@@ -811,6 +811,7 @@ const WORKER_RETIRING: EventType = 'worker.retiring'
 const GENERATION_ENDED: EventType = 'generation.ended'
 const LEASES_DRAINING: EventType = 'leases.draining'
 const SUPERVISOR_RESTARTED: EventType = 'supervisor.restarted'
+const NODE_DETECTED: EventType = 'node.detected'
 const PROCESS_HEARTBEAT: EventType = 'process.heartbeat'
 const WITNESS_RECORDED: EventType = 'witness.recorded'
 const REVIEW_RECORDED: EventType = 'review.recorded'
@@ -1626,6 +1627,19 @@ export function busOnFakeStore(Database: StoreDatabase, rejection: RejectionClas
     reduce: (db, scope, projections) => storeOf(db).reduce(scope, projections),
     projectionDump: db => storeOf(db).dump(),
     ...taskBusOn(db => new TaskQueueFake(storeOf(db), parts)),
+  }
+}
+
+const DETECTING_SESSION = 'detect'
+
+export function detectedOnFakeStore(rejection: RejectionClass, kind: Exclude<Queue, 'restart'>, db: DatabaseSync, ts: string, found: readonly BusQueuedTask[]): void {
+  const store = new BusFakeStore(db, rejection)
+  const tasks = new TaskQueueFake(store, {})
+  const eventId = latestStoredEvent(db).id
+  for (const task of found as readonly QueuedTask[]) {
+    const key = keyOf(task)
+    const outcome = tasks.queueTaskWithin(ts, task) ? 'queued' : 'already'
+    store.append({ ts, type: NODE_DETECTED, actor: `worker:${kind}:${DETECTING_SESSION}`, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${kind}:${key}`, payload: { key, via: 'event', event_id: eventId, outcome }, legacy: false })
   }
 }
 

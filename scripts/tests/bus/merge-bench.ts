@@ -1,30 +1,26 @@
-import type { BusCardVersion, BusContract, BusQueueSource } from '../../core/bus-contract.js'
-import type { CardDecisionReads } from '../../core/card-decisions.js'
+import type { BusQueueSource } from '../../core/bus-contract.js'
 import type { CardBus } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
 import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
 import type { Fold, StoredEvent } from '../../core/stored-event.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
-import type { MergeRules } from '../../nodes/merge/merge-candidates.js'
 import type { MergeOutcome } from '../../nodes/merge/merge-executor.js'
-import type { UpdateBus } from '../../nodes/update/update-candidates.js'
 import type { DecisionEventReads } from '../../policy/decisions/index.js'
 import type { CardWaitParts } from '../../supervisor/card-waits.js'
-import type { QueueRules } from '../../supervisor/derive-queues.js'
 import type { FakeStoreProjections, Lease } from './bus-fake.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { registerCardFunctions } from '../../../src/card/grammar.js'
-import { PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { cardDecisionReads, reviewedUnderTheCardDecision, reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
+import { reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { CHAINS_PROJECTION } from '../../core/chain.js'
 import { readDeclarations } from '../../core/declarations.js'
@@ -46,8 +42,8 @@ import { updateCandidates, updateSource } from '../../nodes/update/update-candid
 import { witnessSource } from '../../nodes/witness/witness-candidates.js'
 import { archiveSpentDecisions, decidedOnTheCardAfter, decisionFolds } from '../../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
-import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
-import { decisionsInForceAt, withDecisionsHeldAt } from '../../policy/shards.js'
+import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
+import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
 import { MAIN_FILES_CAP, requiredCheckOf } from '../../ports/snapshot.js'
 import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, ownerWaitFolds, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
@@ -55,38 +51,18 @@ import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, 
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
-import { fastLaneOnTheBus } from '../../window/window-prs.js'
-import { answerBusOnFakeStore, busOnFakeStore, cardJournalOnFakeStore, cardOpsOnFakeStore, closeOpenWaitsOfCardOnFakeStore, continuationReadsOnFakeStore, contractOnFakeStore, decisionRequestsOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, FAKE_REVIEWS_OF_A_PR, latestStoredEvent, launchReadsOnFakeStore, LEASE_MS, mergeExecutorBusOnFakeStore, mergeReadsOnFakeStore, queueBusOnFakeStore, registerFakeQueueFunctions, roundReadsOnFakeStore, slicesOnFakeStore, taskFoldsOnFakeStore, updateBusOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
+import { answerBusOnFakeStore, busOnFakeStore, cardOpsOnFakeStore, closeOpenWaitsOfCardOnFakeStore, continuationReadsOnFakeStore, decisionRequestsOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, launchReadsOnFakeStore, LEASE_MS, mergeExecutorBusOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { detectMerge } from './merge-detection.js'
+import { contract, decisionReadsOnTheCard, decisionsAt, detectMerge, journalOf, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+import { UPDATE } from './update-detection.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const journalOf = cardJournalOnFakeStore(Rejection)
 const { events: eventsIn } = decisionRequestsOnFakeStore(Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
 const MERGED = 'merged'
-const CARD_CONTRACT = path.resolve(import.meta.dirname, '../../../contract/factory/card.json')
-const UNRECORDED_CARD_VERSION = 1
-
-function cardVersionOfTheContract(): BusCardVersion {
-  const { cardVersion } = JSON.parse(readFileSync(CARD_CONTRACT, 'utf8')) as { cardVersion: number }
-  return {
-    current: cardVersion,
-    of: (payload) => {
-      const recorded = payload === null ? undefined : (JSON.parse(payload) as Record<string, unknown>).cardVersion
-      return typeof recorded === 'number' ? recorded : UNRECORDED_CARD_VERSION
-    },
-  }
-}
-
-const contract: BusContract = contractOnFakeStore(Rejection, { openReadOnly: file => new DatabaseSync(file, { readOnly: true }), cardVersion: cardVersionOfTheContract() })
 const executorBus = mergeExecutorBusOnFakeStore(Rejection, contract, { messageOf, openDecisionWaitsOfCard: (db, cardId) => cardReadsOf(db, journalOf(db)).openDecisionWaitsOfCard(cardId) })
-
-function decisionsAt(db: DatabaseSync, ts: string): ReturnType<typeof decisionsInForceAt> {
-  return decisionsInForceAt(db, new Date(ts))
-}
 
 function cardBusOnTheFake(db: DatabaseSync): CardBus {
   const journal = journalOf(db)
@@ -259,35 +235,7 @@ function benchBusTick(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock): () =>
   }
 }
 
-function latestDecisionOnTheCard(decisions: readonly { decisionId: number, cards: readonly number[] }[], cardId: number): number | undefined {
-  return decisions.filter(decision => decision.cards.includes(cardId)).map(decision => decision.decisionId).sort((a, b) => a - b).at(-1)
-}
-
-const ROUNDS = roundReadsOnFakeStore(Rejection)
-const QUEUES = queueBusOnFakeStore(Rejection, contract, db => cardReadsOf(db, journalOf(db)))
 const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
-
-function decisionReadsOnTheCard(db: DatabaseSync, ts: string): CardDecisionReads {
-  const { storedByKey } = decisionRequestsOnFakeStore(Rejection)
-  return cardDecisionReads(db, decisionsAt(db, ts), { reviewsOfAPr: FAKE_REVIEWS_OF_A_PR, storedByKey, latestOnCard: latestDecisionOnTheCard, reopens: 'card_decision' })
-}
-
-function mergeRulesOnTheFake(): MergeRules & QueueRules {
-  const rules: QueueRules = {
-    queues: QUEUES,
-    prs: pullRequests,
-    mergedCards,
-    decisionsAt,
-    mayRequeue: (db, ts, task) => mayRequeueUnderTheRounds(db, ROUNDS, ts, task),
-    mergeDecided: (db, ts, pr, head) => mergeDecidedPastRoundLimit(db, ROUNDS, ts, pr, head),
-    outOfRounds: (db, queue, pr) => outOfRounds(db, ROUNDS, queue, pr),
-    reviewedUnderTheCardDecision: (db, ts) => reviewedUnderTheCardDecision(decisionReadsOnTheCard(db, ts)),
-  }
-  return { ...rules, fastLane: fastLaneOnTheBus(contract.latest), bus: mergeReadsOnFakeStore(Rejection, journalOf, rules) }
-}
-
-const RULES = mergeRulesOnTheFake()
-const UPDATE = { bus: updateBusOnFakeStore(Rejection, contract, journalOf, RULES) as UpdateBus, topPriority: PRIORITIES[0] }
 const WITNESS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 const CONTINUATIONS = continuationReadsOnFakeStore(Rejection, (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'open').at(-1) ?? null)
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
