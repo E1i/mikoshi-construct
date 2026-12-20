@@ -6,18 +6,20 @@ import { DatabaseSync } from 'node:sqlite'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM, WORKER_DOWN, WORKER_RETIRING } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { keeperHeld, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, QUEUE_HELD } from '../bus/bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
-const { appendEvent, openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
-const { queueHeldByGeneration } = SUPERVISOR_BUS
-const { slicesOf } = WINDOW_SESSION_BUS
+const { appendEvent, openBus, queueHeldByGeneration, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const LAUNCHES = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG))
 
 const HANDED = 'da40b0a'.padEnd(40, '0')
 const OLDER = 'dd60417'.padEnd(40, '0')
@@ -60,7 +62,7 @@ interface Supervised {
 }
 
 function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
-  const update = workerLaunches(reviewLaunch(() => [])).update
+  const update = LAUNCHES.update
   const clock = { now: Date.parse('2026-11-29T16:00:00.000Z') }
   const state: Supervised = { starts: 0, db }
   const start = (launch: DetachedLaunch): BgResult => {
@@ -75,7 +77,7 @@ function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
     processes: () => [],
     reduce: () => [],
     journal: () => {},
-    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date(clock.now).toISOString(), down),
+    down: down => recordWorkerDown({ appendEvent }, db, new Date(clock.now).toISOString(), down),
     held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, HANDED, identityOf)),
     now: () => clock.now,
   })
@@ -132,7 +134,7 @@ describe('a live holder of the generation the supervisor hands is no handover', 
   it('a holder of an older generation keeps the refusal and the alarm once a restart onto other code is recorded after it started', () => {
     const db = bus()
     holderRunning(db, OLDER)
-    recordRestarted(SUPERVISOR_BUS, db, HOLDER_STARTED, HANDED)
+    recordRestarted(LEASE_HOLDER_BUS, db, HOLDER_STARTED, HANDED)
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
     const supervised = superviseTheUpdateQueue(db)
     expect(supervised.starts).toBeGreaterThan(1)
@@ -150,7 +152,7 @@ describe('a live holder of the generation the supervisor hands is no handover', 
   it('the supervisor\'s keeper reads the held queue from the bus, the generation it hands and the process table', () => {
     const db = bus()
     holderRunning(db, HANDED)
-    const update = workerLaunches(reviewLaunch(() => [])).update
+    const update = LAUNCHES.update
     const listed = new InMemoryProcessTable({ rows: [{ pid: HOLDER_PID, ppid: 1, pgid: HOLDER_PID, started: HOLDER_STARTED, command: 'node update' }] })
     expect(keeperHeld(db, { head: () => HANDED }, listed)(update)).toBe(true)
     expect(keeperHeld(db, { head: () => HANDED }, new InMemoryProcessTable({ rows: [] }))(update)).toBe(false)

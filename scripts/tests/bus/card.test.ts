@@ -5,16 +5,39 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { runCard } from '../../cli/card-root.js'
-import { busIntakePorts } from '../../cli/intake-root.js'
+import { runCard } from '../../cli/card.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { pnpmCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { CONTRACT_FIELDS, CONTRACTS } from '../../intake/card-contract.js'
-import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, cardRequestOf, intakeOnFakeStore, intakePortsOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const CARD_PORT = { openReadOnly: BUS_CONTRACT.openReadOnly, chain: BOARD_PAGE_BUS.chain }
+const USAGE = `usage: ${pnpmCommand('card', '<N>', `(--contract <${CONTRACTS.join('|')}> | --md | --chain)`)}`
+const CARD_ROOT = path.resolve(import.meta.dirname, '../../cli/card-root.ts')
+const ROOT_REQUEST_PARSER = `const CARD_NUMBER = /^#?([1-9]\\d*)$/
+
+export function cardRequestOf(args: readonly string[]): CardRequest | string {
+  const [number, flag, contract, ...rest] = args
+  const named = CARD_NUMBER.exec(number ?? '')?.[1]
+  if (named === undefined || rest.length > 0)
+    return USAGE
+  if (flag === '--md' && contract === undefined)
+    return { kind: 'md', card: Number(named) }
+  if (flag === '--chain' && contract === undefined)
+    return { kind: 'chain', card: Number(named) }
+  if (flag !== '--contract' || contract === undefined)
+    return USAGE
+  return isContract(contract) ? { kind: 'contract', card: Number(named), contract } : \`no contract \${contract}; \${USAGE}\`
+}`
 
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
 const CARD = '#90 contract-card [implement/netwatch/S/cheap/auto] · depends — · blocks —'
@@ -65,7 +88,7 @@ function busWithAdmittedCard(): { bus: string, text: string } {
 function run(bus: string, args: string[]): Ran {
   const out: string[] = []
   const err: string[] = []
-  const code = runCard(args, { bus, cardReads: cardReadsOfTheBus, out: text => out.push(text), err: line => err.push(line) })
+  const code = runCard(cardRequestOf(args, CONTRACTS, USAGE), { bus, port: CARD_PORT, cardReads: cardBusOnTheFake, out: text => out.push(text), err: line => err.push(line) })
   return { code, out: out.join(''), err }
 }
 
@@ -200,6 +223,13 @@ describe('pnpm card reads a card from card_bodies', () => {
     expect(ran.out).toBe('')
     expect(ran.err).toEqual([expect.stringMatching(/^\[card\] card #90: the admitted text is refused by the card grammar: /)])
     expect(run(bus, ['90', '--md'])).toEqual({ code: 0, out: refused, err: [] })
+  })
+
+  it('the root of pnpm card hands the request this suite reads to the card module, with the same usage', () => {
+    const root = readFileSync(CARD_ROOT, 'utf8')
+    expect(root).toContain(ROOT_REQUEST_PARSER)
+    expect(root).toContain(`export const USAGE = \`usage: \${pnpmCommand('card', '<N>', \`(--contract <\${CONTRACTS.join('|')}> | --md | --chain)\`)}\``)
+    expect(root).toContain('return card.runCard(cardRequestOf(args), { ...deps, port: { openReadOnly: BUS_CONTRACT.openReadOnly, chain: BUS_CONTRACT } })')
   })
 
   it('an unknown contract is named in the refusal before the usage', () => {

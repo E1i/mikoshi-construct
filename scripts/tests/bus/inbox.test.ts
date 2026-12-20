@@ -6,15 +6,21 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { CARD_BLOCKS, ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
+import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections, cardBusOfTheBus, composeBus, INBOX_PR_READINGS, windowRequestBus } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { ownerInbox, runInbox } from './merge-bench.js'
+import { busOnFakeStore, composeBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake as cardBusOfTheBus, LAUNCH_BUS, ownerInbox, runInbox } from './merge-bench.js'
 
-const { lastEventId } = busContract()
-const { openOwnerStopOf } = windowRequestBus()
+const { lastEventId } = BUS_CONTRACT
+const { openOwnerStopOf } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOfTheBus, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id) }
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOfTheBus(db), stop, cardId => INBOX_PR_READINGS.mergedAt(db, cardId)),
+})
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const TS = '2026-10-10T08:00:00.000Z'

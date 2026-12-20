@@ -1,13 +1,19 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { REVIEW_INSTANCE_FILE, reviewLaunch } from '../../../supervisor/composition.js'
+import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
+import { SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { busLaunches, wantedLaunches, workerLaunches } from '../../../supervisor/workers.js'
+import { fakeReviewLaunch, REVIEW_INSTANCE_FILE } from '../../bus/bus-fake.js'
 
+const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const WORKERS = 'scripts/supervisor/workers.ts'
 const REVIEW_BG = 'scripts/supervisor/review-bg.ts'
 const SUPERVISOR = 'scripts/supervisor/supervisor.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const NOWHERE = '/nonexistent-bus-dir'
+const ROOT_REVIEW_LAUNCH = /export function reviewLaunch\(preflight: \(\) => string\[\]\): DetachedLaunch \{\n {2}return \{[^\n]*\binstanceFile: REVIEW_INSTANCE_FILE,[^\n]*\bpreflight \}\n\}/
 
 describe('the worker registry takes the review launch from its root', () => {
   it('repositoryReport() holds no import scripts/supervisor/workers.ts -> scripts/supervisor/review-bg.ts', () => {
@@ -19,11 +25,14 @@ describe('the worker registry takes the review launch from its root', () => {
   })
 
   it('the review launch the registry hands out is the one its caller gave', () => {
-    const review = reviewLaunch(() => ['a problem'])
+    const review = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, () => ['a problem'])
     expect(workerLaunches(review).review).toBe(review)
     expect(busLaunches(review)).toContain(review)
     expect(review.instanceFile).toBe(REVIEW_INSTANCE_FILE)
     expect(review.preflight?.()).toEqual(['a problem'])
     expect(wantedLaunches(NOWHERE, review).map(launch => launch.script)).not.toContain(review.script)
+    const composition = readFileSync(path.join(ROOT, COMPOSITION), 'utf8')
+    expect(composition).toContain(`export const REVIEW_INSTANCE_FILE = '${REVIEW_INSTANCE_FILE}'`)
+    expect(composition).toMatch(ROOT_REVIEW_LAUNCH)
   })
 })

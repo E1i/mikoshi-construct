@@ -1,13 +1,16 @@
 import { Buffer } from 'node:buffer'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { boardFormatOf, printBoard, runBoardCli } from '../../cli/board-root.js'
+import { runBoardCli } from '../../cli/board-page.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { boardFormatOf, boardRequestOf } from './bus-fake.js'
 
+const BOARD_ROOT = path.resolve(import.meta.dirname, '../../cli/board-root.ts')
 const NOW = new Date('2026-11-06T12:00:00.000Z')
 const WINDOW_CONTEXT_BYTES = 64 * 1024
 const CARDS = 120
@@ -54,7 +57,7 @@ function crowdedBus(): string {
 
 function printed(busPath: string, args: readonly string[]): string {
   const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
-  expect(runBoardCli(busPath, args)).toBe(0)
+  expect(runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))).toBe(0)
   const text = stdout.mock.calls.map(call => String(call[0])).join('')
   stdout.mockRestore()
   return text
@@ -65,6 +68,11 @@ describe('pnpm board with no flag prints a reading that fits a window, and the p
     expect(boardFormatOf([])).toBe('text')
     expect(boardFormatOf(['--html'])).toBe('html')
     expect(boardFormatOf(['--json'])).toBe('json')
+    const root = readFileSync(BOARD_ROOT, 'utf8')
+    expect(root).toContain(`[['--json', 'json'], ['--html', 'html']]`)
+    expect(root).toContain(`return FORMAT_FLAGS.find(([flag]) => args.includes(flag))?.[1] ?? 'text'`)
+    expect(root).toContain('format: boardFormatOf(args)')
+    expect(root).toContain('page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))')
   })
 
   it('pnpm board with no flag prints under 64 KB and no HTML, and --html prints the page', () => {

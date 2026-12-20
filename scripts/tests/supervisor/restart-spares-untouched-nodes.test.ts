@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName } from '../../supervisor/bg.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
 import { BusSupervisor, gitCode } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { fakeReviewLaunch } from '../bus/bus-fake.js'
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -68,7 +69,7 @@ function advanceTouching(changed: string, answerEntry: string = answerSource): {
     [VALUE_MODULE]: 'export const valueOf = (row: { id: number }): string => String(row.id)\n',
     [BARREL_MODULE]: barrelSource,
   })
-  const { answer, merge } = workerLaunches(reviewLaunch(() => []))
+  const { answer, merge } = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG))
   const nodes: DetachedLaunch[] = [answer!, merge!]
   let checkout = OLD_MAIN
   let alive: RunningProcess[] = [
@@ -129,7 +130,7 @@ describe('a main advance restarts only the nodes whose running code it changed',
 
     const lines = await supervisor.step()
 
-    const { answer } = workerLaunches(reviewLaunch(() => []))
+    const { answer } = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG))
     expect(lines.join('\n')).toContain(`a change to the code of ${answer!.script}; restarting only those on ${NEW_MAIN}`)
     expect(stopped).toEqual([ANSWER_PID])
     expect(started).toEqual([launchName(answer!)])
@@ -142,7 +143,7 @@ describe('a main advance restarts only the nodes whose running code it changed',
 
     await supervisor.step()
 
-    const { answer } = workerLaunches(reviewLaunch(() => []))
+    const { answer } = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG))
     expect(stopped).toEqual([ANSWER_PID])
     expect(started).toEqual([launchName(answer!)])
   })
