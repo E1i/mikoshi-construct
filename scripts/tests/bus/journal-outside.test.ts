@@ -7,14 +7,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { JOURNAL_HISTORY_ENDS } from '../../../src/card/closed.js'
 import { admittedRecord, recordIntake } from '../../../src/commands/intake/index.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
-import { runShardCli } from '../../cli/shard-root.js'
 import { GHOST_LINE, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { runShard } from '../../policy/shard.js'
+import { busOnFakeStore, runShardCliOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { ghostLinesText, legacyHistory, openReadOnly } = busContract()
+const { ghostLinesText, openReadOnly } = BUS_CONTRACT
+const { legacyHistory } = LAUNCH_BUS
+const runShardCli = runShardCliOnFakeStore(runShard)
 
 function busHistory(busPath: string): ReturnType<typeof legacyHistory> {
   const db = openReadOnly(busPath)

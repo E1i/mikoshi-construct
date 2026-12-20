@@ -7,20 +7,20 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { bodySha, bodyShaWithoutTouches } from '../../../src/commands/intake/confirm.js'
-import { realDeps, TASK_START_FLAGS } from '../../cli/task-start-root.js'
+import { realDeps } from '../../cli/task-start.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
-import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
-import { busContract } from '../../supervisor/composition.js'
 import { slotsOf } from '../../supervisor/scheduler.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, cardTreeOf, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 import { journalInBus } from './card-started-bus.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
-const BUS_CONTRACT = busContract()
+const TASK_START_BUS = { ...taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds }), cardTree: cardTreeOf }
 
 const BACKFILL_ACTOR = 'worker:backfill:window'
 const SESSION = '0d538601-aaaa-bbbb-cccc-1234567890ab'
@@ -98,7 +98,7 @@ function newWorld(files: Record<string, string> = {}): World {
 
 function depsOf(world: World, session: string | null = SESSION, installs: [string, string[]][] = []): TaskStartDeps {
   return {
-    contract: BUS_CONTRACT,
+    contract: TASK_START_BUS,
     flags: TASK_START_FLAGS,
     cwd: world.repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
@@ -457,7 +457,7 @@ describe('w1: task:start cuts the tree and writes the start', () => {
     const busFile = path.join(tmpdir(), 'task-start-real', 'bus.db')
     vi.stubEnv('CONSTRUCT_BUS_DB', busFile)
     vi.stubEnv('CONSTRUCT_WORKTREE_HOME', '')
-    expect(realDeps(claudeClient).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
+    expect(realDeps(TASK_START_BUS, TASK_START_FLAGS, claudeClient).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
     vi.unstubAllEnvs()
   })
 

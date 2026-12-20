@@ -4,22 +4,26 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { renderBoard } from '../../scripts/cli/board-page.js'
-import { busFacts, busJson } from '../../scripts/cli/board-root.js'
-import { busIntakePorts } from '../../scripts/cli/intake-root.js'
-import { CARD_ADMITTED, CARD_PLANNED, PLAN_OPENED } from '../../scripts/core/events.js'
+import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
+import { CARD_ADMITTED, CARD_PLANNED, EVENT_PAYLOADS, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
+import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../scripts/policy/decisions/index.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { busContract, busProjections, SESSION_BUS } from '../../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
+import { boardFacts } from '../../src/commands/board/bus.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
-const { byId } = busContract()
-const { storedByKey } = SESSION_BUS
+const { byId } = BUS_CONTRACT
+const { storedByKey } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-11-17T09:00:00.000Z')
@@ -107,7 +111,7 @@ describe('an admitted -slice-N card renders in a slice group on the board', () =
         [HELD_SLICE, { card: HELD_SLICE, part: 2, of: SLICES }],
         [ADMITTED_SLICE, { card: HELD_SLICE, part: 1, of: SLICES }],
       ])
-      expect(busFacts(w.db, NOW).cards.map(card => [card.id, card.parent ?? null])).toEqual([
+      expect(boardFacts(BOARD_PAGE_BUS.board, w.db, NOW).cards.map(card => [card.id, card.parent ?? null])).toEqual([
         [HELD_SLICE, { card: HELD_SLICE, part: 2, of: SLICES }],
         [ADMITTED_SLICE, { card: HELD_SLICE, part: 1, of: SLICES }],
       ])
@@ -120,11 +124,11 @@ describe('an admitted -slice-N card renders in a slice group on the board', () =
   it('the text, --json and page render both slices in one group', () => {
     const w = admittedBus()
     try {
-      const facts = busFacts(w.db, NOW)
+      const facts = boardFacts(BOARD_PAGE_BUS.board, w.db, NOW)
       const text = screenLines(facts, PLAIN_LORE).join('\n')
       expect(text).toContain(`#${ADMITTED_SLICE} ◧ 1/${SLICES} · of #${HELD_SLICE}`)
       expect(text).toContain(`#${HELD_SLICE} ◧ 2/${SLICES} · of #${HELD_SLICE}`)
-      const json = JSON.parse(busJson(w.db, NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
+      const json = JSON.parse(busJson(BOARD_PAGE_BUS, w.db, NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
       expect(json.tally).toEqual({ cards: SLICES, tasks: 1 })
       expect(json.cards.map(card => [card.id, card.mark])).toEqual([
         [HELD_SLICE, `◧ 2/${SLICES} · of #${HELD_SLICE}`],

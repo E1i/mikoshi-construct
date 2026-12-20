@@ -1,25 +1,45 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { HoldReads } from '../../core/card-hold.js'
+import type { WaitLiftParts } from '../../supervisor/wait-lifts.js'
 import type { RequestKind, RequestTools } from '../../window/window-requests.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { busCardAdmissions, busCardEvents } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { isWidenAnswer, pathsStillOutsideOn } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
-import { busContract, busProjections, cardReadsOfTheBus, cardStatesOfTheBus, openComposedBus, SUPERVISOR_BUS, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { endingShardsText, renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { ownerWaits } from '../../window/handoff-write.js'
 import { dispatchRequest, REQUEST_EXECUTORS, requestFileOf } from '../../window/requests/index.js'
 import { REQUEST_KINDS, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+
+function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
+  return waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) })
+}
 
 const NOW = new Date('2026-12-08T09:00:00.000Z')
 const CARD = 80
@@ -32,13 +52,14 @@ const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-r
 const SHARED_REQUEST_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
 const ASKED = 7
 const SEEDED = { kind: 'seeded' }
-const { appendEvent, reduce } = SUPERVISOR_BUS
 const NO_CLOSED_WAITS: readonly string[] = []
 
 type HoldEvent = ReturnType<HoldReads['events']>[number]
 
-function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: Parameters<ReturnType<typeof busContract>['openOwnerWait']>[4]): string {
-  return busContract().openOwnerWait(db, NO_CLOSED_WAITS, ts, actor, ask)
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+
+function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: Parameters<typeof openBusWait>[4]): string {
+  return openBusWait(db, NO_CLOSED_WAITS, ts, actor, ask)
 }
 
 afterEach(() => {
@@ -64,7 +85,7 @@ function world(): World {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  const made = { db: openComposedBus(bus), repo, root, channel: path.join(root, 'channel') }
+  const made = { db: composeBus(openBus(bus)), repo, root, channel: path.join(root, 'channel') }
   const result = runAdmit({ file: path.join(root, `${CARD}.md`), body: body(CARD), dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(made.db), admissions: busCardAdmissions(made.db), cardStates: () => cardStatesOfTheBus(made.db) }, () => NOW)
   expect(result.status).toBe('admitted')
   reduce(made.db, 'pending', busProjections())
@@ -85,9 +106,9 @@ function stoppedOnTheOwner(w: World): void {
 }
 
 function asked(w: World, argv: string[]): { type: string, detail: string } {
-  const id = requestFromWindow(windowRequestBus(), w.db, at(2), 'window-1', requestOf(argv)!)
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, at(2), 'window-1', requestOf(argv)!)
   const tools = { closeDropped: () => [] } as unknown as RequestTools
-  new WindowRequests(w.db, () => new Date(at(3)), tools, windowRequestBus(), w.channel, () => null, w.repo, {} as never).run()
+  new WindowRequests(w.db, () => new Date(at(3)), tools, WINDOW_REQUEST_BUS, w.channel, () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', busProjections())
   return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
 }
@@ -114,7 +135,7 @@ describe('a widen answer applies itself', () => {
 
     expect(outcome).toMatchObject({ type: REQUEST_DONE, detail: expect.stringContaining(`widened the touches of card #${CARD} by ${WIDENED}`) })
     expect(latestBody(w)).toMatchObject({ source: 'amend', text: expect.stringContaining(WIDENED) })
-    expect(cardReadsOfTheBus(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'closed' })
+    expect(cardBusOnTheFake(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'closed' })
     expect(stateOf(w)).toBe('queued')
     w.db.close()
   })
@@ -126,7 +147,7 @@ describe('a widen answer applies itself', () => {
     const said = sayToOwnerChannel(w.channel, `${wait}: widen, as you see fit`, new Date(at(1)))
 
     expect(asked(w, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE])).toMatchObject({ type: REQUEST_REFUSED, detail: expect.stringContaining(`${wait} stays open: the widen names no path`) })
-    expect(cardReadsOfTheBus(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'open' })
+    expect(cardBusOnTheFake(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'open' })
     expect([existsSync(said), existsSync(`${said}${USED_WORD}`)]).toEqual([true, false])
     w.db.close()
   })
@@ -190,7 +211,7 @@ describe('a shard renewal applies itself', () => {
     reduce(w.db, 'pending', busProjections())
 
     expect(lines).toEqual(ids.map(id => `${id} ${renewedShardAnswer(renewal)}`))
-    expect(ids.map(id => cardReadsOfTheBus(w.db).ownerWaitOf(id)?.state)).toEqual(['closed', 'closed'])
+    expect(ids.map(id => cardBusOnTheFake(w.db).ownerWaitOf(id)?.state)).toEqual(['closed', 'closed'])
     w.db.close()
   })
 

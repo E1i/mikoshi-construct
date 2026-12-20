@@ -3,18 +3,26 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { requestDecision, requestFromOwnerShell } from '../../cli/decisions-add-root.js'
 import { Rejection } from '../../core/stored-event.js'
 import { boundDecisionLines } from '../../nodes/answer/answer-source.js'
-import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
+import { sayToOwnerChannel } from '../../owner/channel.js'
+import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
+import { expireDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdder, decisionsSettler } from '../../policy/decisions/projection.js'
 import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisions/read.js'
+import * as writer from '../../policy/decisions/writer.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
+import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS, recordDecision, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { BusFakeStore, decisionDoorOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
 
 const NOW = new Date('2026-11-05T10:00:00Z')
 const LATER = new Date('2026-11-05T12:00:00Z')
@@ -49,7 +57,7 @@ function bench(fileText?: string): Bench {
 }
 
 function record(made: Bench, decisionId: number, text: string, cards: number[] = [], supersedes?: number[]): void {
-  recordDecision(made.db, { ts: NOW.toISOString(), decisionId, text, cards, ...(supersedes === undefined ? {} : { supersedes }) })
+  recordDecision(made.db, { ts: NOW.toISOString(), decisionId, text, cards, ...(supersedes === undefined ? {} : { supersedes }) }, DECISION_EVENT_READS)
   made.store.reduce('pending', busProjections())
 }
 
@@ -201,15 +209,15 @@ describe('owner decisions live in the bus', () => {
 
     const channel = path.join(made.root, 'channel')
     const outcome: string[] = []
-    expect(requestFromOwnerShell(['--card', '#730', '[owner] third.'], channel, made.db, NOW, line => outcome.push(line), line => outcome.push(line), runRequest.bind(null, windowRequestBus()))).toBe(0)
-    const [asked] = pendingRequests(windowRequestBus(), made.db)
+    expect(requestFromOwnerShell(['--card', '#730', '[owner] third.'], channel, made.db, NOW, line => outcome.push(line), line => outcome.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    const [asked] = pendingRequests(WINDOW_REQUEST_BUS, made.db)
     expect(JSON.parse(asked!.payload)).toEqual({ kind: 'decisions:add', text: '[owner] third.', from: 'answer', cards: ['#730'], supersedes: [] })
     expect(readFileSync(path.join(channel, readdirSync(channel)[0]!), 'utf8')).toContain('third.')
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
 
     const windowOut: string[] = []
-    expect(requestDecision(['--from', 'answer', '[owner] fourth.'], made.db, NOW, 'window-1', line => windowOut.push(line), runRequest.bind(null, windowRequestBus()))).toBe(0)
-    expect(pendingRequests(windowRequestBus(), made.db)).toHaveLength(2)
+    expect(requestDecision(['--from', 'answer', '[owner] fourth.'], made.db, NOW, 'window-1', line => windowOut.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toHaveLength(2)
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
   })
 
@@ -218,9 +226,9 @@ describe('owner decisions live in the bus', () => {
     const channel = path.join(made.root, 'channel')
     mkdirSync(channel)
     const refused: string[] = []
-    expect(requestFromOwnerShell(['[operator] paraphrase.'], channel, made.db, NOW, () => {}, line => refused.push(line), runRequest.bind(null, windowRequestBus()))).toBe(1)
+    expect(requestFromOwnerShell(['[operator] paraphrase.'], channel, made.db, NOW, () => {}, line => refused.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(1)
     expect(refused).toHaveLength(1)
-    expect(pendingRequests(windowRequestBus(), made.db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toEqual([])
     expect(readdirSync(channel)).toEqual([])
   })
 
@@ -286,10 +294,10 @@ describe('owner decisions live in the bus', () => {
     const made = bench()
     const channel = path.join(made.root, 'channel')
     mkdirSync(channel)
-    expect(requestFromOwnerShell(['--file', made.file, '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, windowRequestBus()))).toBe(2)
-    expect(requestFromOwnerShell(['--settled', '#730', '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, windowRequestBus()))).toBe(2)
+    expect(requestFromOwnerShell(['--file', made.file, '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+    expect(requestFromOwnerShell(['--settled', '#730', '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
     expect(readdirSync(channel)).toEqual([])
-    expect(pendingRequests(windowRequestBus(), made.db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toEqual([])
   })
 
   it('a file import before the first rebuild keeps a superseded and an expired decision archived', () => {

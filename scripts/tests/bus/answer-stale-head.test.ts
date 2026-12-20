@@ -7,20 +7,48 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { NOT_MINE, notMine } from '../../core/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { headOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardContract } from '../../intake/card-contract.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
-import { AnswerNode } from '../../nodes/answer/answer-root.js'
-import { STALE_ANSWER_HEAD } from '../../nodes/answer/answer-worker.js'
+import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
-import { RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, taskKey } from './bus-fake.js'
+import { AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, nodeSupplyOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const CARDS = cardTransitionsOnTheFake()
+const ANSWER_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  declared: ANSWER_NODE,
+  scopeOf: answerScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  executor: AnswerExecutor,
+  cards: CARDS,
+  contract: BUS_CONTRACT,
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  headOf,
+  bodyNotFoldedYet,
+  sourceOf: answerSourceOf,
+  leaseOrder: answerLeaseOrderAmong,
+  lineOf: answerStepLine,
+  reasons: { notMine: NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+} as const
 
 const CARD = 1584
 const PR = 1484
@@ -33,7 +61,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-class AnswerNodeOnALease extends AnswerNode {
+class AnswerNodeOnALease extends AnswerNodeOnFakeStore {
   async step(lease: Lease): Promise<AnswerStep> {
     return this.handle(lease)
   }
@@ -57,7 +85,7 @@ function reviewedCard() {
   return {
     made,
     answerer,
-    node: new AnswerNodeOnALease(parts),
+    node: new AnswerNodeOnALease(ANSWER_WIRING, parts),
     key: `${taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: REVIEWED })}:act-${answerActionOf(verdict)}`,
     lease: () => leaseNext(made.db, pullRequests(made.db), ts(), 'answer', ACTOR),
     close: () => {

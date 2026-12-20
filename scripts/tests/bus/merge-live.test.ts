@@ -1,28 +1,54 @@
-import type { QueuedMerge } from '../../nodes/merge/merge-candidates.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
-import type { DetectionMode, DetectionScope } from './bus-fake.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { CARD_ADMITTED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { MergeNode } from '../../nodes/merge/merge-root.js'
+import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
+import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
+import { MERGE_NODE } from '../../nodes/node-rows.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { benchOrderTick, eventsOf, mergeBench } from './merge-bench.js'
+import { benchOrderTick, benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
-const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 const MODE_READ = 'the mode of the launch was read'
 const benches: MergeBench[] = []
-const NO_PREFLIGHT = reviewLaunch(() => [])
+const NO_PREFLIGHT = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const CARDS = cardTransitionsOnTheFake()
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  declared: MERGE_NODE,
+  scopeOf: mergeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
+  executor: MergeExecutor,
+  bus: BUS_CONTRACT,
+  cards: CARDS,
+  rules: RULES,
+  overlaps: benchOverlaps,
+  requiredCheck: () => requiredCheckOf(readAttachRecord),
+  windowDecision: windowDecisionOfTheCard,
+}
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -34,7 +60,7 @@ afterEach(() => {
     made.close()
 })
 
-class ProbedMergeNode extends MergeNode {
+class ProbedMergeNode extends MergeNodeOnFakeStore {
   private calls = 0
   private failOnCall: number | null = null
 
@@ -42,7 +68,7 @@ class ProbedMergeNode extends MergeNode {
     this.failOnCall = this.calls + after
   }
 
-  protected override candidates(scope?: DetectionScope): QueuedMerge[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -59,10 +85,10 @@ function bench(): MergeBench {
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedMergeNode {
   const parts: MergeNodeParts = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode, env: {} }
-  return new ProbedMergeNode(parts)
+  return new ProbedMergeNode(MERGE_WIRING, parts)
 }
 
-async function once(node: MergeNode): Promise<void> {
+async function once(node: MergeNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -70,17 +96,18 @@ async function once(node: MergeNode): Promise<void> {
 async function modeOfTheMergeLaunch(root: string): Promise<DetectionMode> {
   const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:merge')!
   const modes: DetectionMode[] = []
-  const started = MERGE_BUS.runNode(args, 'merge', path.join(root, 'bus.db'), (_db, mode) => {
+  const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)
     throw new Error(MODE_READ)
-  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  }
+  const started = runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: args, kind: 'merge', busPath: path.join(root, 'bus.db'), build }, { pause: async () => {} })
   await expect(started).rejects.toThrow(MODE_READ)
   return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
   benchNetWatch(made.db, made.gitHub.client, made.clock.now).poll()
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   benchOrderTick(made.db, made.clock).step()
 }
 

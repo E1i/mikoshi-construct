@@ -9,19 +9,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROCESS_ENDED, PROCESS_REFUSED, ROLE_RETURNED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { Rejection } from '../../core/stored-event.js'
-import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
+import { observeRoleStop, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busProjections, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { lastProcessBeats, recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { lastProcessBeatsOn, recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
 import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, LEASE_MS, netWatchBusOnFakeStore, roleBusOnFakeStore, watchBusOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from '../client/claude-window.js'
 import { waitFor } from '../wait-for.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { inTransaction, heartbeats } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const WINDOW_SESSION_BUS = { ...watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), inTransaction, recordBeat: heartbeats.recordBeat }
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop-root.ts')
@@ -635,7 +638,7 @@ function roleWithTheOwner(file: string): void {
   const db = openBus(file)
   const at = (ms: number): string => new Date(Date.parse('2026-10-20T10:00:00.000Z') + ms).toISOString()
   observeRoleStop(ROLE_BUS, db, at(0), 'worker:miko:7', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   roleToOwner(ROLE_BUS, db, at(10), 'worker:restart:w', THRESHOLDS)
   db.close()
 }
@@ -877,7 +880,7 @@ describe('one pnpm miko loop at a time, judged by its heartbeat', () => {
   it('a second loop refuses while one has a live heartbeat', async () => {
     const dir = home(['quiet 0'])
     const db = busOf(dir)
-    recordProcessHeartbeat(db, new Date(Date.now() - 60_000).toISOString(), loopProcess(4242))
+    recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, new Date(Date.now() - 60_000).toISOString(), loopProcess(4242))
     db.close()
 
     const { code, stderr } = await startLoop(dir).done
@@ -902,17 +905,17 @@ describe('one pnpm miko loop at a time, judged by its heartbeat', () => {
     const dir = home([])
     const db = busOf(dir)
     try {
-      recordProcessHeartbeat(db, minutesAgo(1), loopProcess(7))
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(1), loopProcess(7))
       expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(SILENT_MS / 60_000 + 1), loopProcess(8))
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(SILENT_MS / 60_000 + 1), loopProcess(8))
       expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(2), loopProcess(9))
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(2), loopProcess(9))
       expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toEqual({ process: loopProcess(9), lastBeat: minutesAgo(2) })
       recordLoopEnded(WINDOW_SESSION_BUS, db, 9, new Date(NOW - 60_000))
       expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(0.5), 'bus:merge')
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(0.5), 'bus:merge')
       expect(claimLoop(WINDOW_SESSION_BUS, db, 7, new Date(NOW))).toBeNull()
-      expect(lastProcessBeats(db).find(beat => beat.process === loopProcess(7))?.ts).toBe(new Date(NOW).toISOString())
+      expect(lastProcessBeatsOn(WINDOW_SESSION_BUS, db).find(beat => beat.process === loopProcess(7))?.ts).toBe(new Date(NOW).toISOString())
       expect(claimLoop(WINDOW_SESSION_BUS, db, 10, new Date(NOW))).toContain(loopProcess(7))
     }
     finally {

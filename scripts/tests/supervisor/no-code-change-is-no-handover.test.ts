@@ -7,18 +7,21 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, MAIN_ADVANCED } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { LEASE_HOLDER_BUS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
-import { livesIn, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { livesIn } from '../../supervisor/process-groups.js'
+import { recordWorkerDown, WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, HANDOVER_DEADLINE_MS, QUEUE_HELD } from '../bus/bus-fake.js'
+import { busOnFakeStore, drainsOnFakeStore, fakeReviewLaunch, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
-const { appendEvent, codeHandedSinceStart, openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
-const { openDrain, queueHeldByGeneration } = SUPERVISOR_BUS
-const { slicesOf } = WINDOW_SESSION_BUS
+const { appendEvent, codeHandedSinceStart, openBus, queueHeldByGeneration, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const { openDrain } = drainsOnFakeStore(Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 
 const HOLDER_GENERATION = '32225ac7'.padEnd(40, '0')
 const REACHED = 'fc68fb04'.padEnd(40, '0')
@@ -81,7 +84,7 @@ class Bus {
   }
 
   keeperStarts(): number {
-    const merge = workerLaunches(reviewLaunch(() => [])).merge
+    const merge = workerLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)).merge
     const clock = { now: ADVANCED_AT }
     let starts = 0
     const start = (launch: DetachedLaunch): BgResult => {
@@ -95,7 +98,7 @@ class Bus {
       processes: () => [],
       reduce: () => [],
       journal: () => {},
-      down: down => recordWorkerDown(SUPERVISOR_BUS, this.db, iso(clock.now), down),
+      down: down => recordWorkerDown({ appendEvent }, this.db, iso(clock.now), down),
       held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(this.db, kind, REACHED, this.identityOf)),
       now: () => clock.now,
     })

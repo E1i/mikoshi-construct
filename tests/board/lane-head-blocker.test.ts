@@ -4,22 +4,24 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { busJson } from '../../scripts/cli/board-root.js'
-import { busCardEvents } from '../../scripts/cli/intake-root.js'
+import { busJson } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../scripts/core/events.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busProjections, LAUNCH_BUS } from '../../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { screenLines } from '../../src/commands/board/screens.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const TS = '2026-11-17T10:00:00.000Z'
 const NOW = new Date(TS)
@@ -121,7 +123,7 @@ describe('the board prints no lane head outside QUEUE, though the bus still read
     const waits = laneTree(reading.facts, { priorityOf: () => null, cardOfPr: pr => pr === OPEN_PR ? PR_CARD : null }).chains.flatMap(chain => chain.rows).filter(row => row.card.id === PR_HELD).map(row => row.wait)
     expect(waits).toEqual([{ kind: 'card', card: PR_CARD, file: SHARED_PATH }])
 
-    const json = JSON.parse(busJson(bus.db, NOW)) as { laneHeads?: unknown }
+    const json = JSON.parse(busJson(BOARD_PAGE_BUS, bus.db, NOW)) as { laneHeads?: unknown }
     expect(json.laneHeads).toBeUndefined()
   })
 })

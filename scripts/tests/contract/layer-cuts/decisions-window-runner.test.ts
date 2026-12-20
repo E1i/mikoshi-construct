@@ -3,14 +3,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { requestDecision, requestFromOwnerShell } from '../../../cli/decisions-add-root.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
 import { ANSWER_SOURCE } from '../../../core/inbox.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer-process.js'
-import { answerReadsOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
+import { sayToOwnerChannel } from '../../../owner/channel.js'
+import { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
+import * as writer from '../../../policy/decisions/writer.js'
+import { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
+import { answerReadsOnFakeStore, busOnFakeStore, decisionDoorOnFakeStore } from '../../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
 const readsOf = answerReadsOnFakeStore(Rejection)
 
 const ADD = 'scripts/cli/decisions-add-root.ts'
