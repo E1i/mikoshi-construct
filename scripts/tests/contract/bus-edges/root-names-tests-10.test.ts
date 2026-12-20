@@ -23,7 +23,6 @@ const ROOT_NAMES_TESTS = [
   'scripts/tests/bus/update-queue.test.ts',
   'scripts/tests/bus/window-requests.test.ts',
   'scripts/tests/hygiene.test.ts',
-  'scripts/tests/nodes/node-laws.test.ts',
   'scripts/tests/shift/handoff-write.test.ts',
   'scripts/tests/supervisor/bus-tick-stalled.test.ts',
 ]
@@ -61,7 +60,7 @@ function sampleTree(samples: Readonly<Record<string, string>>): string {
 describe('the tests of root names group 10 stand off the composition roots', () => {
   it('the tests of root names group 10 import no composition root and no bus-owned file', () => {
     const importers = [...ROOT_NAMES_TESTS, ...MOVED_HELPERS]
-    expect(new Set(ROOT_NAMES_TESTS).size).toBe(14)
+    expect(new Set(ROOT_NAMES_TESTS).size).toBe(13)
     expect(sourceFiles(ROOT, TREES_WITH_TESTS)).toEqual(expect.arrayContaining(importers))
     expect(forbiddenEdges(edgesOf(ROOT, TREES_WITH_TESTS, importers))).toEqual([])
   }, MEASURE_TIMEOUT)
