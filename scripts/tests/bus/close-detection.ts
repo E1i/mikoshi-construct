@@ -1,15 +1,22 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { DetectionScope } from './bus-fake.js'
-import { CloseNode } from '../../nodes/close/close-root.js'
-import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { latestStoredEvent } from './bus-fake.js'
+import type { DetectionScope, QueuedTask } from './bus-fake.js'
+import { Rejection } from '../../core/stored-event.js'
+import { cardClosed, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { inCloseScope } from '../../nodes/close/close-worker.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
+import { answerCardBodyOf, decisionRequestsOnFakeStore, detectedOnFakeStore } from './bus-fake.js'
+import { QUEUES, RULES } from './merge-detection.js'
 
-class DetectingCloseNode extends CloseNode {
-  detect(scope?: DetectionScope): void {
-    this.detectOn(latestStoredEvent(this.db), scope)
-  }
+const CLOSINGS = { eventsOf: decisionRequestsOnFakeStore(Rejection).events }
+
+function probeClosings(db: DatabaseSync): QueuedTask[] {
+  return probeClosingCardIds(CLOSINGS, db).map((cardId) => {
+    const cardBody = cardClosed(CLOSINGS, db, cardId) ? answerCardBodyOf(QUEUES.withTheCardBody(db, { pr: null, card_id: cardId, head: null })) : undefined
+    return cardBody === undefined ? { queue: 'close', cardId } : { queue: 'close', cardId, cardBody }
+  })
 }
 
-export function detectClose(db: DatabaseSync, clock: () => Date, scope?: DetectionScope): void {
-  new DetectingCloseNode({ silentMs: SILENT_MS, db, reported: () => null, clock, session: 'detect', parking: '/nonexistent/parking', mode: 'live', env: {} }).detect(scope)
+export function detectClose(db: DatabaseSync, clock: () => Date, scope: DetectionScope = {}): void {
+  const ts = clock().toISOString()
+  detectedOnFakeStore(Rejection, 'close', db, ts, [...closeCandidates(db, ts, RULES), ...probeClosings(db)].filter(task => inCloseScope(task, scope)))
 }

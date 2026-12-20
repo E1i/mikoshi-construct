@@ -72,7 +72,7 @@ import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../su
 import { workerLaunches } from '../../supervisor/workers.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from '../bus/bus-fake.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
@@ -1223,8 +1223,21 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
   await mergeHeldOutsideTouchesUntilTheAmend(() => {})
 }
 
+class MergeNodeUnderWitness extends MergeNode {
+  detectUnderWitness(): void {
+    this.detectOn(latestStoredEvent(this.db))
+  }
+}
+
+function benchUnderTheMergeNode(): MergeBench {
+  return mergeBench(undefined, (made) => {
+    detectReview(made)
+    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness()
+  })
+}
+
 async function mergeHeldOutsideTouchesUntilTheAmend(whileHeld: (made: MergeBench) => void): Promise<void> {
-  const made = liveBench()
+  const made = benchUnderTheMergeNode()
   try {
     admittedTouching(made, 'scripts/a.ts', 'body-1')
     made.gitHub.open({ number: OUTSIDE_PR, review: 'success', files: ['scripts/a.ts', 'package.json', 'scripts/tests/a.test.ts'] })
@@ -1928,7 +1941,7 @@ async function launchContinuesInTheDirtyTree(): Promise<void> {
 }
 
 async function mergeHandsADirtyPullRequestToItsAnswer(): Promise<void> {
-  const made = liveBench()
+  const made = benchUnderTheMergeNode()
   try {
     made.gitHub.open({ number: DIRTY_PR, head: sha('a'), review: 'success' })
     made.tick()
