@@ -8,7 +8,7 @@ import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
 import type { WorkerParts } from '../../nodes/review/review-worker.js'
 import type { Review } from '../../nodes/review/reviewer.js'
 import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -44,15 +44,17 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { ReviewWorker } from '../../nodes/review/review-root.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../ports/bus-process-flags.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { cardTree, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../ports/worktree-home.js'
 import { ANSWER_BUS, busProjections, cardTransitions, CLOSE_BUS, LAUNCH_BUS, nodeSupply, openComposedBus, REVIEW_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { busSessionPulseOn } from '../../supervisor/heartbeat.js'
+import { eventsNotifier } from '../../supervisor/reducer-loop.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
 import * as fakeModule from './bus-fake.js'
 import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
+import { Clock } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
@@ -1775,6 +1777,275 @@ describe('the node, review, answerer and report parts of the fake answer as the 
     expect(await launchedBy(FAKE_NODE, over)).toEqual(real)
     expect(real.beats).toHaveLength(1)
     expect(real.events).toContainEqual(expect.objectContaining({ type: NODE_DETECTED, card_id: CARD }))
+  })
+
+  const { Node: RealNode, runNode } = LAUNCH_BUS
+  const FAKE_STAMP = fakeModule.eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+  const FAKE_DRAINS = fakeModule.drainsOnFakeStore(Rejection)
+  const QUEUED_CARDS = [970, 971, 972] as const
+  const [FIRST, SECOND, THIRD] = QUEUED_CARDS.map(card => keyOf(task('review', card))) as [string, string, string]
+
+  interface TurnParts {
+    db: DatabaseSync
+    clock: Clock
+    slots: number
+    candidates?: () => QueuedTask[]
+    handle: (lease: Lease) => fakeModule.NodeStep | Promise<fakeModule.NodeStep>
+  }
+  type TurningNode = Pick<fakeModule.NodeOnFakeStore, 'run' | 'getState' | 'subscribe' | 'emit' | 'actor'>
+  interface Turning {
+    node: (parts: TurnParts) => TurningNode
+    drains: Pick<typeof FAKE_DRAINS, 'openDrain' | 'closeDrain'>
+  }
+
+  const REAL_TURNS: Turning = {
+    drains: SUPERVISOR_BUS,
+    node: ({ db, clock, slots, candidates = () => [], handle }) => {
+      class Turned extends RealNode<fakeModule.NodeStep> {
+        protected candidates(): QueuedTask[] {
+          return candidates()
+        }
+
+        protected handle(lease: Lease): fakeModule.NodeStep | Promise<fakeModule.NodeStep> {
+          return handle(lease)
+        }
+      }
+      return new Turned('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'turns', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() })
+    },
+  }
+  const FAKE_TURNS: Turning = {
+    drains: FAKE_DRAINS,
+    node: ({ db, clock, slots, candidates = () => [], handle }) => {
+      class Turned extends fakeModule.NodeOnFakeStore {
+        protected candidates(): QueuedTask[] {
+          return candidates()
+        }
+
+        protected handle(lease: Lease): fakeModule.NodeStep | Promise<fakeModule.NodeStep> {
+          return handle(lease)
+        }
+      }
+      return new Turned('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'turns', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: FAKE_SUPPLY })
+    },
+  }
+
+  async function onePass(node: TurningNode): Promise<void> {
+    const controller = new AbortController()
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+  }
+
+  function turnsLeft(db: DatabaseSync): unknown {
+    return {
+      events: events(db, { legacy: EITHER_JOURNAL }).map(withoutTheProcessOfTheNode),
+      tasks: db.prepare('SELECT task_key, state, lease_gen, lease_until FROM tasks ORDER BY id').all(),
+      cursors: db.prepare(`SELECT * FROM ${NODE_CURSORS}`).all(),
+      beats: db.prepare(`SELECT * FROM ${HEARTBEATS}`).all(),
+    }
+  }
+
+  function leasesOf(db: DatabaseSync, key: string): number {
+    return events(db, { types: [TASK_LEASED], task: key }).length
+  }
+
+  const releasing = (db: DatabaseSync, clock: Clock, handled = new Set<string>()) => (lease: Lease): fakeModule.NodeStep => {
+    if (handled.has(lease.taskKey))
+      return { kind: 'retaken', taskKey: lease.taskKey }
+    handled.add(lease.taskKey)
+    leaseModule.releaseTask(db, CARDS, clock.now().toISOString(), lease, 'released inside handle')
+    return { kind: 'released', taskKey: lease.taskKey }
+  }
+
+  const TURNS: Readonly<Record<string, { run: (turning: Turning, db: DatabaseSync, clock: Clock) => Promise<unknown>, answers: unknown }>> = {
+    'a drain of its own node holds the pass until the restart or the close, a drain of another node does not': {
+      answers: [0, 1, 1, 1, 2],
+      run: async ({ node, drains }, db, clock) => {
+        const turned = node({ db, clock, slots: 3, handle: releasing(db, clock, new Set()) })
+        const counts: number[] = []
+        const pass = async (): Promise<void> => {
+          await onePass(turned)
+          counts.push([FIRST, SECOND].reduce((sum, key) => sum + leasesOf(db, key), 0))
+        }
+        const ts = clock.now().toISOString()
+        const until = new Date(clock.ms + SILENT_MS).toISOString()
+        queueModule.queueTask(db, ts, task('review', 970))
+        drains.openDrain(db, ts, HEAD, until, 'review')
+        await pass()
+        appendEvent(db, event({ ts, type: RESTARTED, actor: 'policy', dedupeKey: 'restarted', payload: { sha: HEAD } }))
+        await pass()
+        queueModule.withdrawTask(db, ts, task('review', 970))
+        drains.openDrain(db, ts, OTHER_HEAD, until, 'merge')
+        drains.openDrain(db, ts, OTHER_HEAD, until, 'review')
+        queueModule.queueTask(db, ts, task('review', 971))
+        await pass()
+        await pass()
+        drains.closeDrain(db, new Date(clock.ms + 1).toISOString(), OTHER_HEAD, 'review')
+        clock.advance(1)
+        await pass()
+        return counts
+      },
+    },
+    'a task released inside its handle is taken once in one pass, and two tasks fill two slots': {
+      answers: [1, 1, { kind: 'released', taskKey: SECOND }],
+      run: async ({ node }, db, clock) => {
+        for (const card of [970, 971])
+          queueModule.queueTask(db, clock.now().toISOString(), task('review', card))
+        const turned = node({ db, clock, slots: 2, handle: releasing(db, clock) })
+        await onePass(turned)
+        return [leasesOf(db, FIRST), leasesOf(db, SECOND), turned.getState().lastStep]
+      },
+    },
+    'a task queued as another settles is leased on a check wake while the first still runs': {
+      answers: [SECOND, THIRD],
+      run: async ({ node }, db, clock) => {
+        const whileFirstRuns: string[] = []
+        const controller = new AbortController()
+        let finishFirst = (): void => {}
+        for (const card of [970, 971])
+          queueModule.queueTask(db, clock.now().toISOString(), task('review', card))
+        await node({ db, clock, slots: 3, handle: async ({ taskKey: key }) => {
+          if (key === FIRST) {
+            await new Promise<void>((resolve) => {
+              finishFirst = resolve
+            })
+            return { kind: 'fenced', taskKey: key }
+          }
+          whileFirstRuns.push(key)
+          if (key === SECOND)
+            queueModule.queueTask(db, clock.now().toISOString(), task('review', 972))
+          else
+            controller.abort()
+          if (controller.signal.aborted)
+            finishFirst()
+          return { kind: 'fenced', taskKey: key }
+        } }).run({ signal: controller.signal, pause: ms => new Promise((resolve) => {
+          if (ms === CHECK_MS)
+            setImmediate(resolve, null)
+        }) })
+        return whileFirstRuns
+      },
+    },
+    'with its one slot busy an event is delivered once and the cursor passes it': {
+      answers: [['told'], true],
+      run: async ({ node }, db, clock) => {
+        const delivered: unknown[] = []
+        const controller = new AbortController()
+        let finish = (): void => {}
+        queueModule.queueTask(db, clock.now().toISOString(), task('review', 970))
+        const turned = node({ db, clock, slots: 1, handle: async ({ taskKey: key }) => {
+          await new Promise<void>((resolve) => {
+            finish = resolve
+          })
+          return { kind: 'fenced', taskKey: key }
+        } })
+        turned.subscribe(['test.delivered'], (told) => {
+          delivered.push(told.dedupe_key)
+          return undefined
+        })
+        let pauses = 0
+        await turned.run({ signal: controller.signal, pause: async () => {
+          pauses += 1
+          if (pauses === 1) {
+            turned.emit(event({ ts: clock.now().toISOString(), type: 'test.delivered', actor: turned.actor, dedupeKey: 'told' }))
+            return
+          }
+          controller.abort()
+          finish()
+        } })
+        return [delivered, (turned.getState().cursor ?? 0) >= events(db, { types: ['test.delivered'] })[0]!.id]
+      },
+    },
+    'a task the node finds on its tick is recorded, queued and taken once': {
+      answers: [1, 1],
+      run: async ({ node }, db, clock) => {
+        const turned = node({ db, clock, slots: 1, candidates: () => [task('review', 970)], handle: ({ taskKey: key }) => ({ kind: 'fenced', taskKey: key }) })
+        await onePass(turned)
+        await onePass(turned)
+        return [leasesOf(db, FIRST), events(db, { types: [NODE_DETECTED] }).length]
+      },
+    },
+  }
+
+  it.each(Object.entries(TURNS))('the node turns on the fake as the real one does: %s', async (_name, { run, answers }) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const turnedBy = async (turning: Turning): Promise<unknown> => {
+      const db = openBus(':memory:')
+      const answered = await run(turning, db, new Clock())
+      const left = turnsLeft(db)
+      db.close()
+      return { answered, left }
+    }
+    const real = await turnedBy(REAL_TURNS)
+    expect(await turnedBy(FAKE_TURNS)).toEqual(real)
+    expect(real).toMatchObject({ answered: answers })
+  })
+
+  async function readingTurns({ node }: Turning, turns: number, markAt: (turn: number) => string | null): Promise<boolean[]> {
+    const clock = new Clock()
+    const bus = openBus(':memory:')
+    let statements = 0
+    const db = new Proxy(bus, {
+      get(target, property) {
+        const value = Reflect.get(target, property, target) as unknown
+        if (typeof value !== 'function')
+          return value
+        return (...args: unknown[]) => {
+          statements += property === 'prepare' || property === 'exec' ? 1 : 0
+          return (value as (...given: unknown[]) => unknown).apply(target, args)
+        }
+      },
+    })
+    const seen: number[] = []
+    const controller = new AbortController()
+    await node({ db, clock, slots: 1, handle: ({ taskKey: key }) => ({ kind: 'fenced', taskKey: key }) }).run({ signal: controller.signal, eventsMark: () => markAt(seen.length), pause: async (ms) => {
+      seen.push(statements)
+      clock.advance(ms)
+      if (seen.length > turns)
+        controller.abort()
+    } })
+    bus.close()
+    return seen.slice(1).map((count, turn) => count > seen[turn]!)
+  }
+
+  it.each<[string, number, (turn: number) => string | null, number[]]>([
+    ['an unchanged mark', TICK_MS / CHECK_MS - 2, () => '41', []],
+    ['a new mark', 6, turn => turn < 3 ? '41' : '42', [3]],
+    ['no mark', 3, () => null, [1, 2, 3]],
+    ['the minute tick', TICK_MS / CHECK_MS + 1, () => '41', [TICK_MS / CHECK_MS]],
+  ])('an idle node reads the bus on the turns the real one does: %s', async (_name, turns, markAt, reading) => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const real = await readingTurns(REAL_TURNS, turns, markAt)
+    expect(await readingTurns(FAKE_TURNS, turns, markAt)).toEqual(real)
+    expect(real.flatMap((read, turn) => read ? [turn + 1] : [])).toEqual(reading)
+  })
+
+  it('the runner hands the node the events stamp beside the bus, and only a waking event moves it', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    type Mark = () => string | null
+    const marked = async (bus: Parameters<typeof eventsNotifier>[0], runner: (busPath: string, hand: (mark: Mark | undefined) => void) => Promise<number>): Promise<unknown[]> => {
+      const busPath = path.join(scratch(), 'bus.db')
+      const db = openBus(busPath)
+      let mark: Mark | undefined
+      const answers: unknown[] = [await runner(busPath, (handed) => {
+        mark = handed
+      }), mark!()]
+      const notify = eventsNotifier(bus, db, busPath, line => answers.push(line))
+      notify(0)
+      answers.push(mark!())
+      for (const type of Object.keys(EVENT_PAYLOADS)) {
+        appendEvent(db, event({ type, dedupeKey: `one of ${type}`, cardId: CARD }))
+        notify(FAKE_CONTRACT.lastEventId(db))
+        answers.push(`${type} ${mark!()}`)
+      }
+      db.close()
+      return answers
+    }
+    const real = await marked(SUPERVISOR_BUS, (busPath, hand) => runNode([SWITCH_FLAG], 'review', busPath, (db) => {
+      const node = REAL_TURNS.node({ db, clock: new Clock(), slots: 1, handle: lease => ({ kind: 'fenced', taskKey: lease.taskKey }) }) as InstanceType<typeof RealNode<fakeModule.NodeStep>>
+      node.run = async ctx => hand(ctx.eventsMark)
+      return node
+    }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() }))
+    expect(await marked(FAKE_STAMP, (busPath, hand) => fakeModule.runNodeOnFakeStore(openBus, FAKE_STAMP, busPath, () => ({ run: async ctx => hand(ctx.eventsMark) }), { pause: async () => {} }))).toEqual(real)
+    expect(real.slice(0, 3)).toEqual([0, null, '0'])
   })
 
   const FAKE_CLOSE = fakeModule.closeBusOnFakeStore(Rejection, { contract: FAKE_CONTRACT, readOnlyPortAt: fakeModule.readOnlyPortOnFakeStore(existsSync, FAKE_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })

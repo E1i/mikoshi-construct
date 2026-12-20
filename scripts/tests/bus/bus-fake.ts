@@ -31,6 +31,7 @@ import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
 import type { DetachedLaunch } from '../../supervisor/bg.js'
 import type { QueueBus } from '../../supervisor/derive-queues.js'
 import type { busSessionPulseOn } from '../../supervisor/heartbeat.js'
+import type { NotifierBus } from '../../supervisor/reducer-loop.js'
 import type { StalledBus } from '../../supervisor/stalled-sessions.js'
 import type { SupervisorProcessBus } from '../../supervisor/supervisor-process.js'
 import type { TurnWatchBus } from '../../window/turn-watch.js'
@@ -3260,6 +3261,213 @@ export function readOnlyPortOnFakeStore(exists: (file: string) => boolean, openR
     finally {
       db.close()
     }
+  }
+}
+
+export interface FakeNodeParts {
+  rejection: RejectionClass
+  db: DatabaseSync
+  clock: () => Date
+  session: string
+  mode: DetectionMode
+  env: NodeJS.ProcessEnv
+  silentMs: number
+  supply: NodeSupplyOnFakeStore
+}
+
+export interface FakeNodeTurns {
+  pause: (ms: number) => Promise<unknown>
+  signal?: AbortSignal
+  eventsMark?: () => string | null
+}
+
+interface FakeNodeSubscription {
+  pattern: readonly string[]
+  scopeOf: (event: StoredEvent) => DetectionScope | undefined
+}
+
+const IDLE_STEP: NodeStep = { kind: 'idle' }
+
+export abstract class NodeOnFakeStore {
+  readonly actor: string
+  protected readonly db: DatabaseSync
+  private readonly store: BusFakeStore
+  private readonly tasks: TaskQueueFake
+  private readonly slots: number
+  private subscription: FakeNodeSubscription | null = null
+  private lastStep: NodeStep | null = null
+  private started = false
+
+  constructor(private readonly kind: FakeNodeKind, private readonly parts: FakeNodeParts) {
+    this.actor = `worker:${kind}:${parts.session}`
+    this.db = parts.db
+    this.store = new BusFakeStore(parts.db, parts.rejection)
+    this.tasks = new TaskQueueFake(this.store, {})
+    this.slots = parts.supply.slotsOf(kind, parts.env)
+  }
+
+  protected abstract candidates(scope?: DetectionScope): QueuedTask[]
+
+  protected abstract handle(lease: Lease): NodeStep | Promise<NodeStep>
+
+  getState(): { cursor: number | null, lastStep: NodeStep | null } {
+    return { cursor: this.cursor(), lastStep: this.lastStep }
+  }
+
+  subscribe(pattern: readonly string[], scopeOf: FakeNodeSubscription['scopeOf']): void {
+    this.subscription = { pattern, scopeOf }
+  }
+
+  emit(event: BusEvent): void {
+    this.store.append(event)
+  }
+
+  async run({ pause, signal, eventsMark }: FakeNodeTurns): Promise<void> {
+    const { checkMs, tickMs } = this.parts.supply.cadence
+    this.start()
+    const inFlight = new Map<string, Promise<NodeStep>>()
+    let lastTick: number | null = null
+    let seenMark: string | null = null
+    let checkWake: Promise<null> | null = null
+    const nextCheckWake = async (): Promise<null> => {
+      await pause(checkMs)
+      checkWake = null
+      return null
+    }
+    while (signal?.aborted !== true) {
+      const now = this.parts.clock().getTime()
+      const tickDue = lastTick === null || now - lastTick >= tickMs
+      const mark = inFlight.size === 0 ? eventsMark?.() ?? null : null
+      if (tickDue || mark === null || mark !== seenMark) {
+        this.deliver()
+        if (tickDue) {
+          this.tick()
+          lastTick = now
+        }
+        this.fill(inFlight)
+      }
+      seenMark = inFlight.size === 0 ? mark : null
+      if (inFlight.size === 0) {
+        this.lastStep = IDLE_STEP
+        await pause(checkMs)
+        continue
+      }
+      const settled = await Promise.race([...inFlight.values(), new Promise<null>(resolve => setImmediate(resolve, null))])
+      const step = settled ?? await Promise.race([...inFlight.values(), checkWake ??= nextCheckWake()])
+      if (step !== null)
+        await Promise.race([pause(tickMs), ...inFlight.values(), checkWake ??= nextCheckWake()])
+    }
+    await Promise.all(inFlight.values())
+  }
+
+  private ts(): string {
+    return this.parts.clock().toISOString()
+  }
+
+  private start(): void {
+    if (!this.started)
+      this.tasks.recordWorkerStarted(this.ts(), this.actor, { pid: FAKE_NODE_PID, started: this.ts() })
+    this.started = true
+    this.db.prepare(`INSERT INTO ${NODE_CURSORS} (kind, event_id) VALUES (?, ?) ON CONFLICT (kind) DO NOTHING`).run(this.kind, this.store.lastEventId())
+  }
+
+  private cursor(): number | null {
+    const row = this.db.prepare(`SELECT event_id FROM ${NODE_CURSORS} WHERE kind = ?`).get(this.kind) as { event_id: number } | undefined
+    return row?.event_id ?? null
+  }
+
+  private deliver(): void {
+    if (this.subscription === null)
+      return
+    const { pattern, scopeOf } = this.subscription
+    const through = this.store.lastEventId()
+    for (const event of this.store.events({ types: pattern, since: this.cursor() ?? 0, legacy: EITHER_JOURNAL }))
+      scopeOf(storedOf(event))
+    this.db.prepare(`UPDATE ${NODE_CURSORS} SET event_id = ? WHERE kind = ?`).run(through, this.kind)
+  }
+
+  private tick(): void {
+    const process = nodeProcess(this.kind)
+    const through = this.store.lastEventId()
+    const found = this.candidates()
+    this.store.recordBeat({ process, type: PROCESS_HEARTBEAT, ts: this.ts(), payload: { process, queue: this.kind, slots: this.slots } })
+    for (const task of found)
+      this.detected(task, through)
+  }
+
+  private detected(task: QueuedTask, through: number): void {
+    const key = keyOf(task)
+    const live = this.parts.mode === 'live'
+    const outcome = live ? { outcome: this.tasks.queueTaskWithin(this.ts(), task) ? 'queued' : 'already' } : {}
+    this.store.append({ ts: this.ts(), type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : ':tick'}`, payload: { key, via: 'tick', event_id: through, ...outcome }, legacy: false })
+  }
+
+  private fill(inFlight: Map<string, Promise<NodeStep>>): void {
+    const taken: Lease[] = []
+    while (inFlight.size + taken.length < this.slots) {
+      const lease = this.take()
+      if (lease === null)
+        break
+      taken.push(lease)
+    }
+    for (const lease of taken)
+      inFlight.set(lease.taskKey, this.settled(lease, inFlight))
+  }
+
+  private take(): Lease | null {
+    this.tasks.expireLeases(this.parts.supply.cards, this.ts(), this.parts.silentMs)
+    return this.tasks.drainOpen(this.ts(), this.kind) ? null : this.tasks.leaseNext([], this.ts(), this.kind, this.actor)
+  }
+
+  private async settled(lease: Lease, inFlight: Map<string, Promise<NodeStep>>): Promise<NodeStep> {
+    try {
+      this.lastStep = await this.handle(lease)
+      return this.lastStep
+    }
+    finally {
+      inFlight.delete(lease.taskKey)
+    }
+  }
+}
+
+const FAKE_STAMP_FILE = 'bus-events.stamp'
+const UNWAKING_EVENTS: readonly string[] = [SESSION_HEARTBEAT, 'card.pulse', 'window.heartbeat', PROCESS_HEARTBEAT, 'netwatch.tick', 'netwatch.skipped', 'reducer.reduced', NODE_DETECTED, NODE_EQUIVALENCE, TASK_RENEWED] satisfies readonly EventType[]
+
+export interface StampFiles {
+  read: (file: string) => string | null
+  write: (file: string, text: string) => void
+}
+
+export interface EventsStampOnFakeStore extends NotifierBus {
+  readEventsStamp: (busPath: string) => () => string | null
+}
+
+export function eventsStampOnFakeStore(rejection: RejectionClass, { read, write }: StampFiles): EventsStampOnFakeStore {
+  const stampOf = (busPath: string): string => `${busPath.slice(0, busPath.lastIndexOf('/') + 1)}${FAKE_STAMP_FILE}`
+  return {
+    readEventsStamp: busPath => () => read(stampOf(busPath))?.trim() || null,
+    writeEventsStamp: (busPath, through) => write(stampOf(busPath), `${through}\n`),
+    wakingEventsNotifier: (db, notify) => {
+      let scanned: number | null = null
+      return (through) => {
+        const since = scanned
+        scanned = through
+        const woken = since === null || new BusFakeStore(db, rejection).events({ since, before: through + 1, legacy: EITHER_JOURNAL }).some(event => !UNWAKING_EVENTS.includes(event.type))
+        if (woken)
+          notify(through)
+      }
+    },
+  }
+}
+
+export async function runNodeOnFakeStore(open: (file: string) => DatabaseSync, stamp: EventsStampOnFakeStore, busPath: string, build: (db: DatabaseSync) => Pick<NodeOnFakeStore, 'run'>, turns: FakeNodeTurns): Promise<number> {
+  const db = open(busPath)
+  try {
+    await build(db).run({ eventsMark: stamp.readEventsStamp(busPath), ...turns })
+    return 0
+  }
+  finally {
+    db.close()
   }
 }
 
