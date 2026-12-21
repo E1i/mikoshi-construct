@@ -35,6 +35,7 @@ export function placeProblems(rows: readonly GeneratedRow[] = GENERATED_ROWS, re
   const registered = new Set(rows.map(row => row.id))
   return [
     ...rows.filter(row => !placed.has(row.id) && !(row.id in reasons)).map(row => `${row.id} (${row.path}) is neither rebuilt by generated:update nor given a reason in LEFT_OUT_OF_THE_UPDATE`),
+    ...Object.entries(reasons).filter(([, reason]) => reason.trim() === '').map(([id]) => `${id} has a blank reason in LEFT_OUT_OF_THE_UPDATE`),
     ...Object.keys(reasons).filter(id => placed.has(id)).map(id => `${id} has a reason in LEFT_OUT_OF_THE_UPDATE and a place in generated:update`),
     ...Object.keys(reasons).filter(id => !registered.has(id)).map(id => `${id} has a reason in LEFT_OUT_OF_THE_UPDATE and no row in the registry`),
   ]

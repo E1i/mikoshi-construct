@@ -67,6 +67,11 @@ describe('generated:update is the one command for every derived file', () => {
     expect(placeProblems([planted('orphan', null), planted('placed', ['some:render'])], { orphan: 'a reason' })).toEqual([])
   })
 
+  it('a row left out with a blank reason is red', () => {
+    for (const blank of ['', ' '])
+      expect(placeProblems([planted('orphan', null)], { orphan: blank })).toEqual(['orphan has a blank reason in LEFT_OUT_OF_THE_UPDATE'])
+  })
+
   it('the violations only the owner admits need a reason although their row names a rebuild', () => {
     const { knownViolations: _, ...others } = LEFT_OUT_OF_THE_UPDATE
     expect(placeProblems(GENERATED_ROWS, others)).toEqual([expect.stringContaining('knownViolations')])
