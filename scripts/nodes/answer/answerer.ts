@@ -39,7 +39,7 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
-import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
+import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeAdded, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
 import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
@@ -630,7 +630,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const concept = request.concept
       const within = concept === undefined || concept === null
         ? { widened: [], outside: touched.outside }
-        : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
+        : conceptWidening(touched.outside, concept, CONCEPT_RULES, { importers: () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card), added: () => worktreeAdded(git, card.worktree) })
       const probes = probeWatch.probes(within.outside)
       return { followed: [...bySource, ...touched.followed], widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
     }

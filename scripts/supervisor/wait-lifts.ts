@@ -5,9 +5,9 @@ import type { CardReads } from '../core/card-reads.js'
 import type { WaitLift, WaitLiftKind } from '../core/stored-event.js'
 import type { ShardOnTerm } from './shard-term.js'
 import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED } from '../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, SHARD_ISSUED } from '../core/events.js'
 import { isWaitLift } from '../core/stored-event.js'
-import { renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR } from './shard-term.js'
+import { renewalOf, renewalOfTermEnd, renewedShardAnswer, SHARD_TERM_ACTOR } from './shard-term.js'
 
 export interface WaitLiftBus {
   events: BusEventsOf
@@ -73,6 +73,16 @@ function isMergeWait(event: EventRow): boolean {
 
 function closedWaits(bus: Pick<WaitLiftBus, 'events' | 'cards'>, db: DatabaseSync): Set<unknown> {
   return new Set<unknown>([...bus.events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...bus.cards(db).closedWaitIds()])
+}
+
+export function closeStandingWaits(bus: Pick<WaitLiftBus, 'events' | 'cards' | 'closeOwnerWait'>, db: DatabaseSync, now: Date, actor: string, answer: string | undefined): void {
+  if (answer === undefined)
+    return
+  const closed = closedWaits(bus, db)
+  for (const opened of bus.events(db, { types: [OWNER_WAIT_OPENED], actorPrefix: actor })) {
+    if (!closed.has(opened.data?.id))
+      bus.closeOwnerWait(db, now.toISOString(), actor, String(opened.data?.id), answer, opened.id)
+  }
 }
 
 export interface MergeAsk {
@@ -223,8 +233,15 @@ export class WaitLifts {
   private renewal(opened: EventRow): string | null {
     if (opened.actor !== SHARD_TERM_ACTOR || this.parts.liveShards === undefined)
       return null
-    const by = renewalOf(String(opened.data?.text ?? ''), this.parts.liveShards())
+    const text = String(opened.data?.text ?? '')
+    const live = this.parts.liveShards()
+    const by = renewalOf(text, live) ?? renewalOfTermEnd(text, this.issuedAfter(opened, live))
     return by === null ? null : renewedShardAnswer(by)
+  }
+
+  private issuedAfter(opened: EventRow, live: readonly ShardOnTerm[]): ShardOnTerm[] {
+    const issued = new Set(this.bus.events(this.db, { types: [SHARD_ISSUED], since: opened.id }).map(event => event.data?.id))
+    return live.filter(shard => issued.has(shard.id))
   }
 
   private refusalOf(opened: EventRow): string | null {
