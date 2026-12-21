@@ -16,7 +16,6 @@ import { printBoard as printConstructBoard, readBoard } from '../../../src/comma
 import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.js'
 import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { WINDOW_SILENT_MS } from '../../../src/commands/liveness.js'
-import { BOARD_BUS } from '../../../src/program.js'
 import { createUi } from '../../../src/ui/console.js'
 import { BANNER, LORE } from '../../../src/ui/lore/index.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
@@ -35,7 +34,7 @@ import { startBoardThreadOn } from '../../supervisor/run-process.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
 import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
 
 const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)

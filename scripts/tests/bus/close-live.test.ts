@@ -18,7 +18,7 @@ import { CLOSE_NODE } from '../../nodes/node-rows.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { bgCommand, detectionCommand } from '../../supervisor/supervisor.js'
+import { detectionCommand } from '../../supervisor/supervisor-process.js'
 import { liveWorkers, switchDetection, switchWorker, wantedLaunches, WORKERS, WORKERS_FILE } from '../../supervisor/workers.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
@@ -247,9 +247,6 @@ describe('close live', () => {
       const unswitched = await modesOfTheLaunches(root)
       expect(Object.keys(unswitched).sort()).toEqual(expect.arrayContaining(Object.keys(shadowEverywhere)))
       expect(Object.values(unswitched).every(mode => mode === 'shadow')).toBe(true)
-
-      expect(bgCommand(['--live', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: true })
-      expect(bgCommand(['--shadow', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: false })
 
       expect(switchDetection(root, 'close', true)).toEqual(['close'])
       const closeLive = await modesOfTheLaunches(root)

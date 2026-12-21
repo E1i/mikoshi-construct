@@ -12,7 +12,8 @@ import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
-import { keeperHeld, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { keeperHeldOn } from '../../supervisor/supervisor-process.js'
+import { recordWorkerDown, WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
@@ -154,8 +155,8 @@ describe('a live holder of the generation the supervisor hands is no handover', 
     holderRunning(db, HANDED)
     const update = LAUNCHES.update
     const listed = new InMemoryProcessTable({ rows: [{ pid: HOLDER_PID, ppid: 1, pgid: HOLDER_PID, started: HOLDER_STARTED, command: 'node update' }] })
-    expect(keeperHeld(db, { head: () => HANDED }, listed)(update)).toBe(true)
-    expect(keeperHeld(db, { head: () => HANDED }, new InMemoryProcessTable({ rows: [] }))(update)).toBe(false)
+    expect(keeperHeldOn({ queueHeldByGeneration }, db, { head: () => HANDED }, listed)(update)).toBe(true)
+    expect(keeperHeldOn({ queueHeldByGeneration }, db, { head: () => HANDED }, new InMemoryProcessTable({ rows: [] }))(update)).toBe(false)
   })
 
   it('the supervisor hands its keeper the held reading of the bus, the generation it hands and the process table', () => {

@@ -9,9 +9,9 @@ import { recordIntake } from '../../../src/commands/intake/index.js'
 import { declarationFileOf, MODULE_FILES } from '../../core/declarations.js'
 import { CARD_ADMITTED, CARD_WAITING } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busCardEvents } from '../../intake/intake-ports.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busCardEvents } from '../bus/intake-on-fake.js'
 
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 

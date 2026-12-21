@@ -16,15 +16,16 @@ import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBega
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
-import { beatsOfLease } from '../../supervisor/heartbeat-process.js'
+import { beatsOfLeaseOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
-import { busOnFakeStore, keyOf, reviewBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, heartbeatBusOnFakeStore, keyOf, reviewBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, failTask, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 const LEASED_AT = Date.parse('2026-11-30T08:00:00.000Z')
@@ -123,7 +124,7 @@ describe('the reviewer as production wires it', () => {
     const spawn = async (params: SpawnSessionParams): Promise<number> => {
       const read = openBus(busPath)
       try {
-        named.push({ session: params.sessionId!, onLease: beatsOfLease(read, { taskKey: lease.taskKey, leaseGen: lease.leaseGen }).map(beat => beat.session) })
+        named.push({ session: params.sessionId!, onLease: beatsOfLeaseOn(HEARTBEAT_BUS, read, { taskKey: lease.taskKey, leaseGen: lease.leaseGen }).map(beat => beat.session) })
       }
       finally {
         read.close()

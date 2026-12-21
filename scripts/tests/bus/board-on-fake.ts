@@ -28,6 +28,8 @@ export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
   version: (JSON.parse(readFileSync(BUS_SECTION, 'utf8')) as { busVersion: number }).busVersion,
 })
 
+export const { board: BOARD_BUS } = BOARD_PAGE_BUS
+
 export function printBoardOnTheFake(busPath: string, now: Date, write: (text: string) => void, handoffFile?: string, format?: BoardFormat, eddiesFile?: string, liveOnly?: boolean): number {
   return printBoard(BOARD_PAGE_BUS, busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
 }

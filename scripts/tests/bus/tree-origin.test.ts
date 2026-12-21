@@ -27,13 +27,14 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { cutTree, FREE_TREE_CAPACITY, treeOriginIn, treeOriginLine } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, cutTreeOriginsOnFake, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+import { RUN_BUS_ON_THE_FAKE } from './run-on-fake.js'
 
 const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_START_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
@@ -114,7 +115,7 @@ function reviewBench(root: string): { db: DatabaseSync, gitHub: FakeGitHub, tick
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = new BusTickOn(RUN_BUS_ON_THE_FAKE, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   const publish: StatusPublisher = () => {}
   return {
     db,

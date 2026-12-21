@@ -4,15 +4,16 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../../src/program.js'
 import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
+import { superviseUntilReplacedOn } from '../../supervisor/supervisor-process.js'
 import { WindowSubagentTick } from '../../supervisor/window-subagent-tick.js'
 import { AGENTS_FILE } from '../../window/window-agents.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { BOARD_BUS } from './board-on-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch('', ''), () => '')
 
 const NOW = new Date('2026-11-12T07:20:00.000Z')
 const SESSION = '4ae53080'
@@ -116,7 +117,7 @@ describe('the supervisor tick that publishes the window subagents', () => {
   it('the supervisor loop runs the window subagent tick on each tick, beside the window session ends', async () => {
     const printed: string[] = []
     let ticks = 0
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], get ownCodeBehind() {
         return ticks >= 1 ? 'sha' : null
       } } as never,

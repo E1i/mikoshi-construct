@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { decisionCommand } from '../../policy/decisions/decisions.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { detectionCommand } from '../../supervisor/supervisor.js'
+import { detectionCommand } from '../../supervisor/supervisor-process.js'
 import { liveWorkers } from '../../supervisor/workers.js'
 
 const roots: string[] = []

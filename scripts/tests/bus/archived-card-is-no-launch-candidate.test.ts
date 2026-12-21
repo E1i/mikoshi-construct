@@ -13,10 +13,10 @@ import * as intake from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { cardStandings } from '../../supervisor/run.js'
 import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS as LAUNCH_BUS_WITH_NO_ARCHIVE } from './merge-bench.js'
+import { cardStandingsOnTheFake as cardStandings } from './run-on-fake.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })

@@ -8,10 +8,10 @@ import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
-import { busCardEvents } from '../../intake/intake-ports.js'
 import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busCardEvents } from '../bus/intake-on-fake.js'
 
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 

@@ -8,8 +8,8 @@ import { runMove } from '../../../src/commands/intake/move.js'
 import { CARD_BODIES } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_MOVED, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busIntakePorts } from '../../intake/intake-ports.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { busIntakePorts } from './intake-on-fake.js'
 import { projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
