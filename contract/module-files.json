@@ -2953,6 +2953,7 @@
     "tests/template-trust-pin.test.ts",
     "tests/templates.test.ts",
     "tests/test-runner.test.ts",
+    "tests/tool-output-ignored.test.ts",
     "tests/turn-journal.test.ts",
     "tests/ui/lore-owner-command-lines.json",
     "tests/ui/lore-owner-command-lines.ts",
