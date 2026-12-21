@@ -105,7 +105,7 @@ export class WindowRequests {
 
   private answer(request: StoredEvent): RequestOutcome {
     const payload = JSON.parse(request.payload) as RequestPayload
-    const outcome = this.execute(request.id, payload)
+    const outcome = this.executeOrRefuse(request.id, payload)
     const ts = this.context.now()
     const { port } = this.context
     port.inTransaction(this.db, () => {
@@ -115,6 +115,15 @@ export class WindowRequests {
         port.appendEvent(this.db, { ts, type: POLICY_DENIED, actor: QUEUE_ACTOR, cardId: request.card_id, pr: request.pr, head: request.head, dedupeKey: `${POLICY_DENIED}:${WINDOW_REQUEST}:${request.id}`, payload: { kind: 'authority', rule: REQUEST_RULE, command: `${WINDOW_REQUEST} ${String(payload.kind)}`, detail: outcome.detail }, legacy: false })
     })
     return outcome
+  }
+
+  private executeOrRefuse(request: number, payload: RequestPayload): RequestOutcome {
+    try {
+      return this.execute(request, payload)
+    }
+    catch (error) {
+      return { kind: 'refused', request, detail: error instanceof Error ? error.message : String(error) }
+    }
   }
 
   private execute(request: number, payload: RequestPayload): RequestOutcome {

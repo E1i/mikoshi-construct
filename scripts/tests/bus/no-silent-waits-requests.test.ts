@@ -213,6 +213,27 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     w.db.close()
   })
 
+  it('a window request that throws is refused with its error and the next request is executed', () => {
+    const w = amendWorld()
+    const thrown = 'the tree lookup broke'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw new Error(thrown)
+      },
+    }
+    const ts = NOW.toISOString()
+    const throwing = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', { kind: 'tree.cut', card: CARD })
+    const next = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', requestOf(['hold', '--card', String(CARD), '--reason', HOLD_REASON])!)
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+    const answers = w.db.prepare(`SELECT type, json_extract(payload, '$.request') AS request, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) ORDER BY id`).all(REQUEST_DONE, REQUEST_REFUSED) as { type: string, request: number, detail: string }[]
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: throwing, detail: thrown }, expect.objectContaining({ kind: 'done', request: next })])
+    expect(answers).toEqual([{ type: REQUEST_REFUSED, request: throwing, detail: thrown }, expect.objectContaining({ type: REQUEST_DONE, request: next })])
+    w.db.close()
+  })
+
   it('an amend that adds the directory of the refused path as a /** entry requeues its answer', () => {
     const w = amendWorld()
     stoppedOutsideTouches(w)
