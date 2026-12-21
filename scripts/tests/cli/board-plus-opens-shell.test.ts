@@ -11,9 +11,9 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { executableSpawnHelpers, nodePtyLoader, OwnerShells, SPAWN_HELPER } from '../../../src/commands/board/pty.js'
-import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
+import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, fitScriptFile, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
+import { mikoTerminal, TERMINAL_CLOSE, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 
 const LAB_CACHE = path.join(homedir(), '.construct', 'browser-lab', 'npm-cache')
@@ -370,7 +370,7 @@ describe('construct board with no flag serves the live board, and «+» on it op
       writeFileSync(path.join(board, BOARD_FILE), boardHtml(root))
       expect(servesLiveBoard(BARE, false, STALE_HOURS)).toBe(true)
       const shell = new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', PS1: PROMPT, TERM: 'xterm-256color' } })
-      const opening = await openOwnerTerminal({}, { ownerDirectory: owner, shell, inSession: () => false, page: boardPageFiles({ boardDirectory: board, xtermScript: xtermScriptFile() }) })
+      const opening = await openOwnerTerminal({}, { ownerDirectory: owner, shell, inSession: () => false, page: boardPageFiles({ boardDirectory: board, xtermScript: xtermScriptFile(), fitScript: fitScriptFile() }) })
       if (opening.status !== 'started')
         throw new Error(`the live board did not start: ${opening.status}`)
       servers.push(opening.server)
@@ -397,7 +397,7 @@ describe('construct board with no flag serves the live board, and «+» on it op
 
     it('a click on plus in the live board answers with a shell prompt', async () => {
       await inTheLiveBoard(async (page, rows, root) => {
-        expect(await page.locator('[data-terminal-tabs] .tab').allTextContents()).toEqual([path.basename(root)])
+        expect(await page.locator('[data-terminal-tabs] .tab').allTextContents()).toEqual([`${path.basename(root)}${TERMINAL_CLOSE}`])
         await page.keyboard.type(ASKED)
         await page.keyboard.press('Enter')
         await expect.poll(async () => (await rows()).split(ASKED).at(-1) ?? '', { timeout: ANSWER_MS }).toContain(ANSWERED)

@@ -828,7 +828,8 @@ This version changes the knowledge half of the contract:
 ## construct sync
 
 Replays today's templates for the preset `construct.json` recorded, with the variables it recorded,
-and classifies every path the construct owns against the tree as it is now. Without `--apply` it
+adds the frontend rules when the repository carries a web package, whatever the preset, and
+classifies every path the construct owns against the tree as it is now. Without `--apply` it
 prints the classification and writes nothing — not a file, not the manifest it read, so a person can
 look at what would happen before anything happens. With `--apply` it writes the paths the construct
 can prove it owns, and nothing else.
