@@ -13,13 +13,13 @@ import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTIO
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busCardEvents } from '../../intake/intake-ports.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }

@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, LANE_HELD, PLAN_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busCardEvents } from '../../intake/intake-ports.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, laneHeadHolds, launchCandidates, launchLeaseOrder, startHold } from '../../nodes/launch/launch-candidates.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
 import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

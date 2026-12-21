@@ -12,9 +12,10 @@ import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
-import { composeReducerPass } from '../../supervisor/run.js'
+import { composeReducerPassOn } from '../../supervisor/run-process.js'
 import { busOnFakeStore, eventsStampOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+import { RUN_BUS_ON_THE_FAKE } from '../bus/run-on-fake.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { lastEventId } = BUS_CONTRACT
@@ -102,7 +103,7 @@ async function productionTurns(turns: number, arrivals: Arrivals = HEARTBEATS): 
   const bus = openBus(busPath)
   let nowMs = START
   const clock = (): Date => new Date(nowMs)
-  const reducer = composeReducerPass(bus, busPath, clock, root, root, {}, () => {})
+  const reducer = composeReducerPassOn(RUN_BUS_ON_THE_FAKE, bus, busPath, clock, root, root, {}, () => {})
   reducer.run()
   let statements = 0
   const statementsAt: number[] = []

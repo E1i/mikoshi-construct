@@ -6,12 +6,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBoard } from '../../../src/commands/board/index.js'
 import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
-import { BOARD_BUS } from '../../../src/program.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { LADDER_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importRuns, runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
+import { BOARD_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)

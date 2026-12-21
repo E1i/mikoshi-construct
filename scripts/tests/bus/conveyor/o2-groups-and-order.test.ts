@@ -17,11 +17,11 @@ import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, prO
 import { Rejection } from '../../../core/stored-event.js'
 import { cardContract } from '../../../intake/card-contract.js'
 import { PREFIX } from '../../../supervisor/bg.js'
-import { superviseUntilReplaced } from '../../../supervisor/supervisor.js'
+import { superviseUntilReplacedOn } from '../../../supervisor/supervisor-process.js'
 import { dispatchRequest } from '../../../window/requests/index.js'
 import { requestOf } from '../../../window/window-requests.js'
 import { BOARD_PAGE_BUS } from '../board-on-fake.js'
-import { busOnFakeStore, slicesOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, slicesOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../merge-bench.js'
 import { contract } from '../merge-detection.js'
@@ -29,6 +29,7 @@ import { benchNetWatch } from '../net-watch-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch('', ''), () => '')
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const roots: string[] = []
@@ -129,7 +130,7 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
     appendEvent(db, { ts: '2026-11-14T00:00:01Z', type: MAIN_ADVANCED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'o2:main', payload: { sha: 'f'.repeat(40), paths: ['docs/x.md'], pathsTruncated: false, touches_mechanics: false }, legacy: false })
     const printed: string[] = []
     let ticks = 0
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], get ownCodeBehind() {
         ticks += 1
         return ticks > 2 ? 'sha' : null

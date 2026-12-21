@@ -7,10 +7,10 @@ import { textSha } from '../../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
 import { Rejection } from '../../../core/stored-event.js'
-import { busCardEvents } from '../../../intake/intake-ports.js'
 import { layLanes, liveLanes, OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
 import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
 import { busOnFakeStore } from '../../bus/bus-fake.js'
+import { busCardEvents } from '../../bus/intake-on-fake.js'
 import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from '../../bus/merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

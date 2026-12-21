@@ -25,7 +25,6 @@ import { printExport, runExport } from '../src/commands/intake/export.js'
 import { INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { runMove } from '../src/commands/intake/move.js'
 import { parkingTree } from '../src/commands/intake/parking-tree.js'
-import { main } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
@@ -190,7 +189,7 @@ describe('construct intake reads the bus its caller wires in and no journal file
   }
 
   it('construct intake has no journal option and reads closed and merged cards from the bus alone', () => {
-    const intake = (main.subCommands as Record<string, CommandDef>).intake!
+    const intake = (createMain(() => BOARD_PAGE_BUS.board).subCommands as Record<string, CommandDef>).intake!
     expect(Object.keys(intake.args as Record<string, unknown>)).not.toContain('journal')
 
     const w = world()

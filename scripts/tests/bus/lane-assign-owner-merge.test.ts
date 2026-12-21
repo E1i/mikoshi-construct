@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busCardEvents } from '../../intake/intake-ports.js'
 import { chooseLane, layLanes, ownerMergeHolders } from '../../nodes/launch/lane-assign.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
 import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

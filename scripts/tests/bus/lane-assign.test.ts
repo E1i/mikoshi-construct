@@ -12,12 +12,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busCardEvents, busIntakePorts } from '../../intake/intake-ports.js'
 import { chainLaneNumber, DEFAULT_LANE_COUNT, laneCount, laneOverlapRecorder, layLanes, liveLanes, OWNER_MERGE, repositoryLanes, STALLED } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, openOwnerWaitOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busCardEvents, busIntakePorts } from './intake-on-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }

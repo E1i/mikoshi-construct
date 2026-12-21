@@ -567,6 +567,8 @@ describe('pnpm bus:bg', () => {
     expect(bgCommand(['--off', 'review'])).toEqual({ kind: 'switch', worker: 'review', on: false })
     expect(bgCommand([])).toEqual({ kind: 'start' })
     expect(bgCommand(['--supervise'])).toEqual({ kind: 'supervise' })
+    expect(bgCommand(['--live', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: true })
+    expect(bgCommand(['--shadow', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: false })
     expect(switchCommand(busDir, 'deploy', true).exitCode).toBe(1)
     expect(switchCommand(busDir, '', true).exitCode).toBe(1)
     expect(existsSync(path.join(busDir, WORKERS_FILE))).toBe(false)

@@ -1,5 +1,6 @@
 import type { BgResult } from '../../supervisor/bg.js'
-import type { BusSupervisor, WorkerKeeper } from '../../supervisor/supervisor.js'
+import type { BusSupervisor } from '../../supervisor/supervisor-process.js'
+import type { WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
 import { spawnSync } from 'node:child_process'

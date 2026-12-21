@@ -12,13 +12,13 @@ import * as intake from '../../scripts/intake/bus-intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
 import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../scripts/policy/decisions/index.js'
+import { BOARD_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
 import { createMain } from '../../src/command-tree.js'
 import { runIntake } from '../../src/commands/intake/index.js'
-import { BOARD_BUS } from '../../src/program.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })

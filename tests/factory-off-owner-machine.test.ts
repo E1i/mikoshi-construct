@@ -18,14 +18,13 @@ import { SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
 import { renderAgent } from '../scripts/supervisor/launchd/install-process.js'
 import { gitCode, recordStartedOn, switchCommand } from '../scripts/supervisor/supervisor-process.js'
 import { switchedOn } from '../scripts/supervisor/workers.js'
-import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { BOARD_BUS, BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, recutBusOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
 import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
-import { BOARD_BUS } from '../src/program.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }

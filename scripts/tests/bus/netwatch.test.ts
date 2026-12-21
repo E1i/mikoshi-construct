@@ -1,5 +1,5 @@
 import type { GitHub } from '../../ports/github.js'
-import type { ProcessBeat } from '../../supervisor/heartbeat-process.js'
+import type { ProcessBeat } from '../../supervisor/heartbeat.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,13 +15,14 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf, touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { lastProcessBeats } from '../../supervisor/heartbeat-process.js'
-import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from './bus-fake.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore, heartbeatBusOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, MERGER, REPO, sha } from './github-fake.js'
 import { projectionsOnTheFake as busProjections } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
 
 const roots: string[] = []
@@ -207,7 +208,7 @@ describe('netwatch', () => {
   it('every poll that runs beats into the heartbeat table under its process name, the ticked, the rate-limited and the retry-after skipped alike', () => {
     const { db, gitHub, clock } = setUp()
     const netWatch = realNetWatch(db, gitHub.client, clock.now, NETWATCH_SCRIPT)
-    const beats = (): ProcessBeat[] => lastProcessBeats(db)
+    const beats = (): ProcessBeat[] => lastProcessBeatsOn(HEARTBEAT_BUS, db)
     const polled: string[] = []
     const seen: ProcessBeat[][] = []
     gitHub.open({ number: 907 })
@@ -236,7 +237,7 @@ describe('netwatch', () => {
   it('a NetWatch inside bus:run beats as bus:run when no process name is given', () => {
     const { db, netWatch } = setUp()
     expect(netWatch.poll()).toMatchObject({ kind: 'ticked' })
-    expect(lastProcessBeats(db).map(beat => beat.process)).toEqual([RUN_SCRIPT])
+    expect(lastProcessBeatsOn(HEARTBEAT_BUS, db).map(beat => beat.process)).toEqual([RUN_SCRIPT])
     db.close()
   })
 

@@ -33,7 +33,7 @@ describe('a path moved in the factory registry', () => {
     expect(composition).toMatch(REVIEW_MARKERS_OF_THE_REGISTRY)
     expect(composition).toMatch(REVIEW_LAUNCH_UNDER_THE_MARKERS)
     const review = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
-    const { SUPERVISOR_LAUNCH } = await import('../../supervisor/supervisor.js')
+    const { SUPERVISOR_LAUNCH } = await import('../../supervisor/worker-keeper.js')
     const { workerLaunches } = await import('../../supervisor/workers.js')
     const { USAGE } = await import('../../window/window.js')
     const { TREE_PR_ENTRY, treePrCommand } = await import('../../ports/tree-publish.js')
