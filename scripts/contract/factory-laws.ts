@@ -156,8 +156,20 @@ function calleeOf(expression: ts.Expression, modifiers: readonly string[] = []):
 }
 
 function titleOf(call: ts.CallExpression): string | null {
-  const [title, body] = call.arguments
-  return title !== undefined && body !== undefined && ts.isStringLiteralLike(title) ? title.text : null
+  const [title, ...rest] = call.arguments
+  const hasBody = rest.some(argument => !ts.isObjectLiteralExpression(argument))
+  return title !== undefined && hasBody && ts.isStringLiteralLike(title) ? title.text : null
+}
+
+function switchesOff(option: ts.ObjectLiteralElementLike): boolean {
+  if (option.name === undefined || !(ts.isIdentifier(option.name) || ts.isStringLiteralLike(option.name)) || !PROVES_NOTHING.has(option.name.text))
+    return false
+  return !(ts.isPropertyAssignment(option) && option.initializer.kind === ts.SyntaxKind.FalseKeyword)
+}
+
+function provesNothing(call: ts.CallExpression, { modifiers }: Callee): boolean {
+  return modifiers.some(modifier => PROVES_NOTHING.has(modifier))
+    || call.arguments.some(argument => ts.isObjectLiteralExpression(argument) && argument.properties.some(switchesOff))
 }
 
 function titlesUnder(node: ts.Node): string[] {
@@ -171,7 +183,7 @@ function titlesUnder(node: ts.Node): string[] {
   const callee = ts.isCallExpression(node) ? calleeOf(node.expression) : null
   if (!ts.isCallExpression(node) || callee === null || !(TEST_FUNCTIONS.has(callee.name) || SUITE_FUNCTIONS.has(callee.name)))
     return below()
-  if (callee.modifiers.some(modifier => PROVES_NOTHING.has(modifier)))
+  if (provesNothing(node, callee))
     return []
   const title = TEST_FUNCTIONS.has(callee.name) ? titleOf(node) : null
   return title === null ? below() : [title]

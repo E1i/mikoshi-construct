@@ -65,6 +65,15 @@ describe('the laws of the factory', () => {
     ['a test still to be written', `it.todo('${HELD.title}', () => {})\n`],
     ['a test with no body', `it('${HELD.title}')\n`],
     ['a test of a skipped suite', `describe.skip('suite', () => { it('${HELD.title}', () => {}) })\n`],
+    ['a test of a suite skipped under its other name', `suite.skip('suite', () => { it('${HELD.title}', () => {}) })\n`],
+    ['a test skipped by an option', `it('${HELD.title}', { skip: true }, () => {})\n`],
+    ['a test skipped by a quoted option', `it('${HELD.title}', { 'skip': true }, () => {})\n`],
+    ['a test skipped by a shorthand option', `it('${HELD.title}', { skip }, () => {})\n`],
+    ['a test still to be written by an option', `it('${HELD.title}', { todo: true }, () => {})\n`],
+    ['a test expected to fail by an option', `it('${HELD.title}', { fails: true }, () => {})\n`],
+    ['a test with options and no body', `it('${HELD.title}', { timeout: 5 })\n`],
+    ['a test of a suite skipped by an option', `describe('suite', { skip: true }, () => { it('${HELD.title}', () => {}) })\n`],
+    ['a test of a suite skipped by an option under its other name', `suite('suite', { skip: true }, () => { it('${HELD.title}', () => {}) })\n`],
   ])('a title in %s is no witness', (_, text) => {
     expect(unwitnessedInTree(treeWith(text), classWith(HELD))).toHaveLength(1)
   })
@@ -79,7 +88,8 @@ describe('the laws of the factory', () => {
       'it.skipIf(process.platform === \'win32\')(\'on some hosts\', () => {})',
       'it(`in a template`, () => {})',
       'it.each`a`(\'per row\', () => {})',
-    ].join('\n'))).toEqual(['plain', 'named test', 'nested', 'in a suite per case', 'per case: %s', 'on some hosts', 'in a template', 'per row'])
+      'it(\'with options\', { timeout: 5, skip: false }, () => {})',
+    ].join('\n'))).toEqual(['plain', 'named test', 'nested', 'in a suite per case', 'per case: %s', 'on some hosts', 'in a template', 'per row', 'with options'])
   })
 
   it('the ratchet records factory-laws-unwitnessed as the count of the list on this tree', () => {
