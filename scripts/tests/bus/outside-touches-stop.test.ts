@@ -214,6 +214,23 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     expect(run.starter.started).toBe(2)
   })
 
+  it('two questions are read apart, so a negation in one does not hide a re-cut asked in the other', async () => {
+    const run = await stoppedOn('the gate does not run here\nquestion: may the card be re-cut in two')
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION })])
+  })
+
+  it('an R1 path named only by a question the window settles does not make the launch stop the owner\'s', async () => {
+    const run = launching()
+    admit(run.made, 'admission-1', [TOUCHED])
+    await round(run.node, run.made)
+    run.report.text = `${HANDOFF}\nwindow-question: may the touches widen to ${OWNERS_FILE} · D-441\n`
+    run.node.stopOverdue()
+    run.made.tick()
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, widen: [OWNERS_FILE] })])
+  })
+
   it('a question the window settles under a named decision does not make the launch stop the owner\'s', async () => {
     const run = launching()
     admit(run.made, 'admission-1', [TOUCHED])

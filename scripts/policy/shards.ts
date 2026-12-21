@@ -40,8 +40,11 @@ const NEGATES = /\b(?:not|never|no|nor|cannot)\b|n't\b/i
 const WITNESS_ID = /\bW\d+\b/g
 const WITNESS_WORD = /\bwitness(?:es)?\b/gi
 const ASKS_ON_RATCHET_GROWTH = /contract\/ratchet\.json|\bratchet[- ]growth\b|\bgr[eo]w(?:s|n|ing)?\s+(?:the\s+|a\s+)?(?:ratchet|boundary)\b|\b(?:ratchet|boundary)\s+(?:row\s+)?(?:\S+\s+)?gr[eo]w(?:s|n|ing)?\b/i
-const THE_CARD = String.raw`(?:(?:the|this|a)\s+)?(?:card|task|#\d+)\b`
-const RECUTS_THE_CARD = new RegExp(String.raw`\bre-?cut(?:s|ting)?\b|\bsplit(?:s|ting)?\s+(?:up\s+)?${THE_CARD}|${THE_CARD}[^.?!;]+\bbe\s+split\b`, 'i')
+const THE_CARD = String.raw`(?:(?:the|this|a)\s+)?(?:(?:card|task)(?:\s+#?\d+)?|#\d+)`
+const ENDS_THE_CARD = String.raw`(?=\s*(?:$|[?.!,;:]\B)|\s+(?:in|into|by|up|along|across|per|so|and|or|now|then|is|was|would|will)\b)`
+const RECUTS_THE_CARD = new RegExp(String.raw`\bre-?cut(?:s|ting)?\b|\bsplit(?:s|ting)?\s+(?:up\s+)?${THE_CARD}${ENDS_THE_CARD}|${THE_CARD}\s+(?:(?:now|then|also)\s+)?be\s+split\b`, 'i')
+const CLAUSE_END = /[,;:—–]|\s-\s/
+const NEGATES_THE_CLAUSE = /\b(?:nothing|none|neither)\b/i
 const LEFT_TO_THE_OWNER = /\bowner\s+(?:has\s+)?(?:kept|keeps|reserved|reserves)\b|\b(?:kept|reserved)\s+(?:by|for)\s+the\s+owner\b|\bowner\s+(?:must|has\s+to|needs\s+to|should)\s+(?:decide|take|choose|approve)\b|\b(?:is|stays|remains)\s+the\s+owner['’]s\b|\bfor\s+the\s+owner\s+to\s+(?:decide|take|choose|approve)\b/i
 
 function namesOneWitness(sentence: string): boolean {
@@ -58,7 +61,7 @@ function movesAWitness(sentence: string): boolean {
 }
 
 function saysPlainly(words: RegExp, question: string): boolean {
-  return sentencesOf(question).some(sentence => words.test(sentence) && !NEGATES.test(sentence))
+  return sentencesOf(question).flatMap(sentence => sentence.split(CLAUSE_END)).some(clause => words.test(clause) && !NEGATES.test(clause) && !NEGATES_THE_CLAUSE.test(clause))
 }
 
 export function witnessDropped(question: string): boolean {

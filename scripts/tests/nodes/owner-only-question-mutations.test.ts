@@ -51,9 +51,10 @@ interface Card {
   nextAnswer: () => unknown
 }
 
-function startedCard(): Card {
+function startedCard(before: (made: MergeBench) => void = () => {}): Card {
   const made = mergeBench()
   benches.push(made)
+  before(made)
   const trees = mkdtempSync(path.join(tmpdir(), 'owner-only-question-mutations-'))
   roots.push(trees)
   const worktree = path.join(trees, `mc-${CARD}`)
@@ -108,16 +109,28 @@ const GROWTH_WORDS = ['grow', 'grows', 'growing', 'grown', 'growth', 'raise', 'r
 const GROWTH_ARROWS = ['→', '->', '=>', '⟶']
 const ROW_PREFIXES = ['boundary', 'law-gaps', 'lines-scope', 'lines', 'overlaps']
 
-const RECUT_ASKS = ['the card needs a re-cut', 'may I recut it?', 'the owner cuts: re-cutting is due', 'split the card in two?', 'splitting this task is the way', 'may I split up card 7?', 'split #3035 by layer', 'should the card be split?', 'may #3035 now be split?']
+const RECUT_ASKS = ['the card needs a re-cut', 'may I recut it?', 'the owner cuts: re-cutting is due', 'split the card in two?', 'splitting this task is the way', 'may I split up card 7?', 'split #3035 by layer', 'should the card be split?', 'may #3035 now be split?', 'the card cannot be finished as written, it needs a re-cut']
 const KEPT_ASKS = ['the owner kept this choice', 'the owner has kept it', 'the owner keeps it', 'the owner reserved it', 'the owner reserves it', 'it is kept by the owner', 'it is reserved for the owner', 'the owner must decide', 'the owner has to take it', 'the owner needs to choose', 'the owner should approve', 'it is the owner\'s', 'it stays the owner’s', 'it remains the owner\'s', 'this is for the owner to decide', 'for the owner to take', 'for the owner to choose', 'for the owner to approve']
-const PLAIN_ASKS = [PLAIN_QUESTION, 'may I split the test file?', 'the owner merges it later', 'the card is long. The file may be split']
+const PLAIN_ASKS = [PLAIN_QUESTION, 'may I split the test file?', 'the owner merges it later', 'the card is long. The file may be split', 'may I split the card-hold.ts module?', 'may I split the card-automaton tests into two files?', 'may I split the card reader?', 'the card tests are long, may the file be split?', 'split the test file?', 'may I split card.ts?']
 const NO_PATH_IS_OWNED = (): boolean => false
 
-function closedWaitOf(card: Card): string {
-  const wait = openOwnerWait(card.made.db, card.made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'may the card go on?', command: cardDecisionCommand(CARD), card: CARD })
-  appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}:1`, payload: { id: wait, answer: 'go on', request: 1 }, legacy: false })
-  card.made.tick()
+function openWaitOf(made: MergeBench): string {
+  return openOwnerWait(made.db, made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'may the card go on?', command: cardDecisionCommand(CARD), card: CARD })
+}
+
+function closeWait(made: MergeBench, wait: string): string {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}:1`, payload: { id: wait, answer: 'go on', request: 1 }, legacy: false })
+  made.tick()
   return wait
+}
+
+function closedWaitOf(card: Card): string {
+  return closeWait(card.made, openWaitOf(card.made))
+}
+
+function deniedOn(made: MergeBench, reason: string, wait: string): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${POLICY_DENIED}:${reason}:${wait}`, payload: { command: 'answer', kind: 'technical', reason, detail: `the answer session named ${wait}, already closed; no owner question is written` }, legacy: false })
+  made.tick()
 }
 
 describe('a question that names an owner decision', () => {
@@ -152,6 +165,37 @@ describe('a question that names an owner decision', () => {
     await card.asks(`allow ${first}?`)
 
     expect(await card.asks(`allow ${first} and ${second}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+  })
+
+  it('a closed_wait denial from before the last admission does not count, so the question is denied again', async () => {
+    let wait = ''
+    const card = startedCard((made) => {
+      wait = closeWait(made, openWaitOf(made))
+      deniedOn(made, 'closed_wait', wait)
+    })
+    card.stopOnTheAgent(PLAIN_QUESTION)
+
+    expect(await card.asks(`allow ${wait}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+  })
+
+  it('a denial of another reason that names the wait does not count, so the first closed-wait question is denied', async () => {
+    const card = startedCard()
+    const wait = closedWaitOf(card)
+    deniedOn(card.made, 'repeated_stop', wait)
+    card.stopOnTheAgent(PLAIN_QUESTION)
+
+    expect(await card.asks(`allow ${wait}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+  })
+
+  it('a wait only quoted in an earlier denied question, open then, is denied once it is closed', async () => {
+    const card = startedCard()
+    const closed = closedWaitOf(card)
+    const open = openWaitOf(card.made)
+    card.stopOnTheAgent(PLAIN_QUESTION)
+    expect(await card.asks(`allow ${closed} and ${open}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+    closeWait(card.made, open)
+
+    expect(await card.asks(`allow ${open}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
   })
 
   it('each phrase names its reason, and neither a negated sentence nor a plain question does', () => {

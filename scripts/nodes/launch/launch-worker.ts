@@ -685,7 +685,7 @@ export class LaunchDuty {
     const named = dropped.length === 0 ? asks : `${asks}; ${NOT_A_REPOSITORY_PATH}: ${dropped.join(', ')}`
     const detail = refusal === null ? named : `${named}; ${refusal}`
     const toTheOwner = questions.filter(each => !windowQuestions.some(window => window.question === each)).join('; ')
-    const owners = ownerDecisionAsked(toTheOwner, widen, file => riskOf(file).level === 'R1') !== null
+    const owners = ownerDecisionAsked(toTheOwner, widen.filter(file => toTheOwner.includes(file)), file => riskOf(file).level === 'R1') !== null
     return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
       const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { reason: owners ? QUESTION_OWNER : QUESTION_AGENT, code: widen.length === 0 ? OPEN_QUESTION : OUTSIDE_TOUCHES, blocker: questions.join('; '), paths: [...widen], detail, widen: [...widen], ...(dropped.length === 0 ? {} : { dropped: [...dropped] }), ...(reported === null ? {} : { stop_reason: reported }), ...(windowQuestions.length === 0 ? {} : { window: [...windowQuestions] }) }, legacy: false })
