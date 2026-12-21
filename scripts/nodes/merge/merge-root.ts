@@ -20,7 +20,7 @@ import { Meter } from '../../ports/meter.js'
 import { busContract, candidateRules, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { MERGE_NODE } from '../node-rows.js'
-import { mergeCandidates } from './merge-candidates.js'
+import { mergeCandidates, raiseReadyUnmerged } from './merge-candidates.js'
 import { MergeExecutor } from './merge-executor.js'
 import { CATALOG_REBUILD_FAILED, inMergeScope, mergeScopeOf } from './merge-worker.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
@@ -61,7 +61,9 @@ export class MergeNode extends Node<MergeStep> {
 
   protected override derivedCandidates(ts: string): QueuedMerge[] {
     this.smokeVersionHeads(ts)
-    return mergeCandidates(this.db, ts, candidateRules())
+    const rules = candidateRules()
+    raiseReadyUnmerged(this.db, ts, rules, { actor: this.actor, append: event => appendEvent(this.db, event as Parameters<typeof appendEvent>[1]), log: line => this.log(line) })
+    return mergeCandidates(this.db, ts, rules)
   }
 
   private smokeVersionHeads(ts: string): void {
