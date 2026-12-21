@@ -2371,8 +2371,12 @@
       "unknownFlag": "not read"
     },
     "generated:update": {
-      "entries": [],
-      "exits": [],
+      "entries": [
+        "scripts/core/generated-update.ts"
+      ],
+      "exits": [
+        1
+      ],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"

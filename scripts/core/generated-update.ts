@@ -51,13 +51,16 @@ export function renderUpdate(steps: readonly UpdateStep[]): string {
   }).join('')
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const problems = placeProblems()
+export function printUpdate(rows: readonly GeneratedRow[] = GENERATED_ROWS, reasons: Readonly<Record<string, string>> = LEFT_OUT_OF_THE_UPDATE): void {
+  const problems = placeProblems(rows, reasons)
   if (problems.length > 0) {
     console.error(problems.join('\n'))
     process.exitCode = 1
   }
   else {
-    process.stdout.write(renderUpdate(updateSteps()))
+    process.stdout.write(renderUpdate(updateSteps(rows)))
   }
 }
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  printUpdate()

@@ -4,11 +4,14 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { launchedBy } from '../../../tsup.config.js'
 import { commandLine, GENERATED_FILES, GENERATED_ROWS, LEFT_OUT_OF_THE_UPDATE, RATCHET_FILE } from '../../core/generated-files.js'
 import { placeProblems, renderUpdate, updateSteps } from '../../core/generated-update.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const ENTRY = 'scripts/core/generated-update.ts'
 const SLOW = 60_000
 const DECLARATIONS = commandLine(GENERATED_FILES.moduleFiles.rebuild)
 const RATCHET = commandLine(RATCHET_FILE.rebuild)
@@ -40,6 +43,12 @@ function withStubbedPnpm(command: string, failing = NEVER_FAILS) {
 function packageCommand(): string {
   const { scripts } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
   return scripts['generated:update']!
+}
+
+function printedFor(rows: readonly GeneratedRow[], reasons: Record<string, string>) {
+  const module = pathToFileURL(path.join(REPO_ROOT, ENTRY)).href
+  const evaluate = `const { printUpdate } = await import(${JSON.stringify(module)})\nprintUpdate(${JSON.stringify(rows)}, ${JSON.stringify(reasons)})`
+  return spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', evaluate], { cwd: REPO_ROOT, encoding: 'utf8' })
 }
 
 describe('generated:update is the one command for every derived file', () => {
@@ -96,6 +105,22 @@ describe('generated:update is the one command for every derived file', () => {
     expect(status).not.toBe(0)
     expect(ran).toEqual([])
   }, SLOW)
+
+  it('the command refuses to print any step while a row has no place and no reason', () => {
+    const refused = printedFor([planted('orphan', null)], {})
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).toBe('')
+    expect(refused.stderr).toContain('orphan (planted/orphan.json) is neither rebuilt')
+    const printed = printedFor([planted('orphan', null)], { orphan: 'a reason' })
+    expect(printed.status).toBe(0)
+    expect(printed.stdout).toContain(RATCHET_FILE.path)
+  }, SLOW)
+
+  it('the launcher readers see the script behind the command, so it is built and its exit code is recorded', () => {
+    expect(launchedBy(packageCommand())).toEqual([ENTRY])
+    const { scripts } = JSON.parse(readFileSync(path.join(REPO_ROOT, GENERATED_FILES.surface.path), 'utf8')) as { scripts: Record<string, unknown> }
+    expect(scripts['generated:update']).toMatchObject({ entries: [ENTRY], exits: [1] })
+  })
 
   it('an argument with a space or a quote reaches the rebuild as one word', () => {
     const { status, ran } = withStubbedPnpm(renderUpdate([{ rebuild: ['exec', 'it\'s $HOME'], paths: ['planted/quoted.json'] }]))
