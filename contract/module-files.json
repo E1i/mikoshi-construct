@@ -1099,6 +1099,7 @@
     "scripts/tests/core/factory-paths-follow.test.ts",
     "scripts/tests/core/factory-paths.test.ts",
     "scripts/tests/core/generated-files.test.ts",
+    "scripts/tests/core/generated-update.test.ts",
     "scripts/tests/core/gh-callers.test.ts",
     "scripts/tests/core/gh-fake.ts",
     "scripts/tests/core/gh.test.ts",
@@ -2050,6 +2051,7 @@
     "scripts/core/factory-paths-tail.ts",
     "scripts/core/factory-paths.ts",
     "scripts/core/generated-files.ts",
+    "scripts/core/generated-update.ts",
     "scripts/core/handoff-dir.ts",
     "scripts/core/known-sites.ts",
     "scripts/core/session-marks.ts"

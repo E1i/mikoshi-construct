@@ -408,7 +408,7 @@ function productBelowScripts(folder: string): readonly DrawnPart[] {
 }
 
 const LAYOUT_PARTS: readonly DrawnPart[] = [
-  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'generated-update.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 

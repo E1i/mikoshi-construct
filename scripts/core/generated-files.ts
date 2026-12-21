@@ -200,7 +200,14 @@ export interface GeneratorOfFile {
 
 const ENTRY_GLOB_TAIL = /\/(?:\*\*?)?$/
 
-const ADMITTED_ONLY_BY_THE_OWNER: readonly string[] = [GENERATED_FILES.knownViolations.path]
+export const ADMITTED_ONLY_BY_THE_OWNER: readonly string[] = [GENERATED_FILES.knownViolations.path]
+
+export const LEFT_OUT_OF_THE_UPDATE: Readonly<Record<string, string>> = {
+  'knownViolations': 'only the owner admits a violation, so no command rewrites the list',
+  'addPopulation': 'no generator yet',
+  'selfHostingDrift': 'no generator yet',
+  'ui-version': 'no generator yet',
+}
 
 function inputsOfRow(row: GeneratedRow): string[] {
   return [...new Set([...row.followSources ?? [], ...row.seamSources ?? []])]
