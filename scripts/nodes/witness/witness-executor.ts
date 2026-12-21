@@ -5,6 +5,7 @@ import type { ServeRecord } from '../../../src/presets/index.js'
 import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { VERIFICATION_WORDS } from '../../core/verification.js'
 import type { WitnessSubject, WitnessVerdict } from '../../policy/policy.js'
+import type { KilledLauncher, LauncherAsk } from '../../ports/tree-publish.js'
 import type { BaseRun, ReplacementField, Witness } from '../../ports/witnesses.js'
 import type { GitAsync, ShellResult } from '../../ports/worktree.js'
 import type { QueuedWitness } from './witness-candidates.js'
@@ -14,13 +15,16 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { GREEN, RED, UNCHECKED, witnessSubjectOf } from '../../policy/policy.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
+import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { serveRecordAt } from '../../ports/serve-record.js'
 import { witnessEnv } from '../../ports/session.js'
+import { launcherWait, repairedLauncher } from '../../ports/tree-publish.js'
 import { BASE_PHASE, cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, runOnTreeAsync, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { gitIn, gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 
@@ -32,7 +36,7 @@ const LOCKFILE = 'pnpm-lock.yaml'
 const INSTALL = 'pnpm install --frozen-lockfile'
 const VERIFIED_BY_RUNNING_WITNESSES: typeof VERIFICATION_WORDS[number] = 'run'
 
-export interface TimedShellResult extends ShellResult { timedOut: boolean }
+export interface TimedShellResult extends ShellResult { timedOut: boolean, signal?: string | null }
 export type TimedShell = (command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void) => Promise<TimedShellResult>
 
 const GROUP_KILL_GRACE_MS = 10_000
@@ -53,9 +57,11 @@ const GROUP_RUNNER = [
 ].join('\n')
 
 export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void): Promise<TimedShellResult> {
-  const budget = String(Math.max(1, Math.floor(timeoutMs)))
+  const limitMs = Math.max(1, Math.floor(timeoutMs))
   return new Promise((resolve) => {
-    const runner = spawn(process.execPath, ['-e', GROUP_RUNNER, budget, command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const startedAt = performance.now()
+    let ranMs = 0
+    const runner = spawn(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const output = { stdout: '', stderr: '', overBuffer: false, unspawned: false }
     const kill = (): void => {
       runner.kill('SIGKILL')
@@ -73,9 +79,12 @@ export async function realTimedShell(command: string, cwd: string, timeoutMs: nu
     runner.on('error', () => {
       output.unspawned = true
     })
+    runner.on('exit', () => {
+      ranMs = performance.now() - startedAt
+    })
     runner.on('close', (code, signal) => {
       clearTimeout(deadline)
-      resolve({ status: output.overBuffer || output.unspawned ? null : code, output: `${output.stdout}${output.stderr}`, timedOut: signal === 'SIGKILL' || output.overBuffer })
+      resolve({ status: output.overBuffer || output.unspawned ? null : code, output: `${output.stdout}${output.stderr}`, signal, timedOut: (signal === 'SIGKILL' && ranMs >= limitMs) || output.overBuffer })
     })
     if (runner.pid !== undefined)
       started?.(runner.pid)
@@ -128,6 +137,7 @@ export interface WitnessBus extends WitnessEventReads {
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, outcome: BusEventDraft[]) => void
   failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, failure: BusFailure, silentMs: number) => BusAfterFailure
   isStaleLease: (error: unknown) => boolean
+  openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: LauncherAsk) => string
   baseOfKey: (key: string) => string | undefined
   instanceOf: (env: NodeJS.ProcessEnv) => WitnessInstance
   recordChildStarted: (db: DatabaseSync, ts: string, actor: string, child: WitnessChildStart) => boolean
@@ -224,6 +234,12 @@ class ServeAddressTaken extends WitnessNotRun {
 }
 
 class WitnessCouldNotCheck extends Error {}
+
+class WitnessKilledByTheHost extends WitnessCouldNotCheck {
+  constructor(command: string, result: TimedShellResult) {
+    super(`the host killed the witness command twice (${result.signal ?? `exit ${result.status}`}), so it has no verdict: ${command}`)
+  }
+}
 
 class NoServeDeclared extends Error {
   constructor(command: string, head: string) {
@@ -511,10 +527,22 @@ export class WitnessExecutor {
 
   private childEnded(lease: Lease, pid: number, result: TimedShellResult): void {
     try {
-      this.bus.recordChildEnded(this.parts.db, this.ts(), lease.actor, { instance: this.bus.instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.timedOut ? 'SIGKILL' : null })
+      this.bus.recordChildEnded(this.parts.db, this.ts(), lease.actor, { instance: this.bus.instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.signal ?? null })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the end of witness child ${pid} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private launcherKilledAgain(lease: Lease, launcher: KilledLauncher, status: number | null): void {
+    const ask = launcherWait(launcher, status, lease.cardId, 'passing')
+    if (ask === null)
+      return
+    try {
+      this.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), lease.actor, { ...ask, lift: ask.lift })
+    }
+    catch (error) {
+      this.parts.log(`${lease.taskKey}: the owner wait for the launcher ${launcher.file} was not opened: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -525,7 +553,8 @@ export class WitnessExecutor {
         throw new WitnessTimedOut(command, this.bus.witnessBudgetMs)
       return left
     }
-    const run = async (command: string, cwd: string): Promise<ShellResult> => {
+    const killed = (result: TimedShellResult): boolean => killedByTheHost(result.status, result.signal ?? null)
+    const runOnce = async (command: string, cwd: string): Promise<TimedShellResult> => {
       let recorded: number | null = null
       const result = await this.parts.shell(command, cwd, leftOf(command), (pid) => {
         recorded = this.childStarted(lease, pid, cwd) ? pid : null
@@ -534,6 +563,16 @@ export class WitnessExecutor {
         this.childEnded(lease, recorded, result)
       if (result.timedOut)
         throw new WitnessTimedOut(command, this.bus.witnessBudgetMs)
+      return result
+    }
+    const run = async (command: string, cwd: string): Promise<ShellResult> => {
+      const first = await runOnce(command, cwd)
+      const launcher = repairedLauncher(command, cwd, first.status)
+      const result = killed(first) ? await runOnce(command, cwd) : first
+      if (launcher !== null)
+        this.launcherKilledAgain(lease, launcher, result.status)
+      if (killed(result))
+        throw new WitnessKilledByTheHost(command, result)
       last.result = result
       return result
     }

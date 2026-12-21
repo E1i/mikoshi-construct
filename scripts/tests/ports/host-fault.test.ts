@@ -12,7 +12,7 @@ import { HOST_FAULT_RETRY_MS } from '../../nodes/launch/host-gate.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { syncThroughPort } from '../../ports/git.js'
-import { HOST_DEGRADED, hostFaultOf, HostFaultPersists } from '../../ports/host-fault.js'
+import { HOST_DEGRADED, hostFaultOf, HostFaultPersists, killedByTheHost } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { spawnSession } from '../../ports/session.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -154,5 +154,14 @@ describe('a host fault is not a card fault', () => {
     expect(hostFaultOf(new Error('gh api: HTTP 502 Bad Gateway'))).toMatchObject({ source: 'github' })
     expect(hostFaultOf(Object.assign(new Error('ENOENT: no such file or directory, open \'/tree/report.md\''), { code: 'ENOENT', syscall: 'open' }))).toBeNull()
     expect(hostFaultOf(Object.assign(new Error('Command failed: git push'), { stderr: 'remote: Permission to owner/repo.git denied to someone.\n' }))).toBeNull()
+  })
+
+  it('exit 137 and SIGKILL read as killed by the host, exit 1 does not', () => {
+    expect(killedByTheHost(137, null)).toBe(true)
+    expect(killedByTheHost(null, 'SIGKILL')).toBe(true)
+    expect(killedByTheHost(1, null)).toBe(false)
+    expect(killedByTheHost(0, null)).toBe(false)
+    expect(killedByTheHost(null, null)).toBe(false)
+    expect(killedByTheHost(null, 'SIGTERM')).toBe(false)
   })
 })
