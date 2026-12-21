@@ -580,7 +580,7 @@ describe('a core version change on main is a stop reason of a session the loop s
     mkdirSync(path.dirname(coreFile))
     writeFileSync(coreFile, '# Window core\n\nwindow-core v4\n')
     transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 })])
-    const session = path.join(dir, 'session')
+    const session = path.join(dir, 'claude')
     writeFileSync(session, `#!/bin/sh
 echo "$${LOADED_CORE_VARIABLE}" >> "$STUB_DIR/loaded"
 if [ "$(wc -l < "$STUB_DIR/loaded")" -gt 1 ]; then
