@@ -9,7 +9,7 @@ import { RISK_PREFIX, riskReading, SEAM_PREFIX, SLICE_DEPENDS, SLICE_PREFIX } fr
 import { witnessesOf } from '../../src/card/witness-fields.js'
 import { AMEND_SOURCE } from '../../src/commands/intake/admit.js'
 import { OWNER_WORDS_PREFIX } from '../../src/commands/intake/amend.js'
-import { CARD_ADMITTED, PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, UPDATE_DONE } from '../core/events.js'
+import { CARD_ADMITTED, PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, UPDATE_DONE } from '../core/events.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { ALLOW_MERGE, continueFixesDecisionOf, decisionUnder, headsOf, headsWithTheSameDiff, observedHeadsOf } from './decisions/read.js'
@@ -499,10 +499,26 @@ function admittedTextsOf(db: DatabaseSync, reads: RoundReads, cardId: number): A
   return reads.ofCard(db, cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])
 }
 
-function ownerAmendsSince(db: DatabaseSync, reads: RoundReads, review: RoundEvent): AdmittedText[] {
+interface OwnerAmends {
+  carrying: AdmittedText[]
+  sinceTheLastNewWords: AdmittedText[]
+}
+
+function ownerAmendsSince(db: DatabaseSync, reads: RoundReads, review: RoundEvent): OwnerAmends | null {
   const admitted = review.card_id === null ? [] : admittedTextsOf(db, reads, review.card_id)
   const inForce = admitted.filter(admission => admission.id < review.id).at(-1)
-  return inForce === undefined ? [] : admitted.filter(admission => admission.id > review.id && admission.source === AMEND_SOURCE && addsOwnerWords(admission.text, inForce.text))
+  if (inForce === undefined)
+    return null
+  const amended = admitted.filter(admission => admission.id > review.id && admission.source === AMEND_SOURCE)
+  const carrying = amended.filter(admission => addsOwnerWords(admission.text, inForce.text))
+  const lastNewWords = amended.filter(admission => addsOwnerWords(admission.text, admitted[admitted.indexOf(admission) - 1]!.text)).at(-1)
+  return carrying.length === 0 || lastNewWords === undefined ? null : { carrying, sinceTheLastNewWords: admitted.filter(admission => admission.id >= lastNewWords.id) }
+}
+
+function answeredUnder(db: DatabaseSync, reads: RoundReads, pr: number, bodies: readonly AdmittedText[]): boolean {
+  const keyed = new Set(bodies.map(body => `card-body-${String(body.bodySha)}`))
+  return reads.ofPr(db, pr, { types: [TASK_COMPLETED] })
+    .some(({ data }) => data?.queue === 'answer' && String(data.task_key).split(':').some(part => keyed.has(part)))
 }
 
 function pushedAfterTheHead(observedHeads: readonly string[], reviewed: string, head: string): boolean {
@@ -510,9 +526,9 @@ function pushedAfterTheHead(observedHeads: readonly string[], reviewed: string, 
   return at !== -1 && observedHeads.lastIndexOf(head) > at
 }
 
-function passedUnderTheOwnerAmends(review: RoundEvent, amends: readonly AdmittedText[], head: string): boolean {
+function passedUnderTheOwnerAmends(review: RoundEvent, amends: readonly AdmittedText[], sameDiff: readonly (string | null)[]): boolean {
   const read = amends.find(amend => amend.bodySha === review.data?.card_body)
-  return review.data?.verdict === 'pass' && review.head === head && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)
+  return review.data?.verdict === 'pass' && sameDiff.includes(review.head) && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)
 }
 
 function reopenedByTheOwnerAmend(db: DatabaseSync, reads: RoundReads, queue: string, pr: number, head: string | null): boolean {
@@ -521,13 +537,14 @@ function reopenedByTheOwnerAmend(db: DatabaseSync, reads: RoundReads, queue: str
   if (head === null || changes === undefined || changes.head === null)
     return false
   const amends = ownerAmendsSince(db, reads, changes)
-  if (amends.length === 0)
+  if (amends === null)
     return false
+  const sameDiff = headsWithTheSameDiff(head, cleanUpdatesOf(db, reads, pr))
   if (queue === 'answer')
-    return changes.head === head
+    return sameDiff.includes(changes.head) && !answeredUnder(db, reads, pr, amends.sinceTheLastNewWords)
   if (queue === 'review')
-    return pushedAfterTheHead(observedHeadsOnTheBus(db, reads, pr), changes.head, head)
-  return passedUnderTheOwnerAmends(reviews.at(-1)!, amends, head)
+    return !sameDiff.includes(changes.head) && pushedAfterTheHead(observedHeadsOnTheBus(db, reads, pr), changes.head, head)
+  return passedUnderTheOwnerAmends(reviews.at(-1)!, amends.carrying, sameDiff)
 }
 
 export function closedByRounds(db: DatabaseSync, reads: RoundReads, ts: string, queue: string, pr: number | null, head: string | null): boolean {

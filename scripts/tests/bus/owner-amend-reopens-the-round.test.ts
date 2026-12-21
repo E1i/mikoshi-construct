@@ -4,11 +4,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
-import { amendedText } from '../../../src/commands/intake/amend.js'
+import { amendedText, OWNER_WORDS_PREFIX } from '../../../src/commands/intake/amend.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { REVIEW_RECORDED } from '../../core/events.js'
+import { REVIEW_RECORDED, TASK_COMPLETED, UPDATE_DONE } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { closedByRounds } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
@@ -16,7 +17,7 @@ import { sha } from './github-fake.js'
 import { BUS_CONTRACT, liveBench } from './merge-bench.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
-const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_ROUNDS = RULE_READS.reviewRounds
 const ROUND_QUEUES = ['answer', 'review', 'merge'] as const
 
@@ -87,6 +88,19 @@ function push(bench: MergeBench, head: string, verdict: 'failure' | 'success' = 
   bench.tick()
 }
 
+function update(bench: MergeBench, from: string, to: string, verdict: 'failure' | 'success', clean = true): void {
+  appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: UPDATE_DONE, actor: 'worker:update:test', cardId: CARD, pr: PR, head: to, dedupeKey: `${UPDATE_DONE}:${from}:${to}`, payload: { from, to, clean }, legacy: false })
+  push(bench, to, verdict)
+}
+
+function completeTheAnswer(bench: MergeBench): void {
+  const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:test')
+  if (lease === null)
+    throw new Error('no answer was queued')
+  appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: TASK_COMPLETED, actor: lease.actor, cardId: CARD, pr: PR, head: lease.head, dedupeKey: `${TASK_COMPLETED}:${lease.taskKey}:${lease.leaseGen}`, payload: { task_key: lease.taskKey, queue: 'answer', lease_gen: lease.leaseGen }, legacy: false })
+  bench.tick()
+}
+
 function openQueues(bench: MergeBench, head: string | null): string[] {
   return ROUND_QUEUES.filter(queue => !closedByRounds(bench.db, RULE_READS, bench.clock.now().toISOString(), queue, PR, head))
 }
@@ -97,6 +111,10 @@ function queued(bench: MergeBench, queue: string): { head: string }[] {
 
 function answerTasks(bench: MergeBench): { task_key: string, head: string, state: string }[] {
   return bench.db.prepare(`SELECT task_key, head, state FROM tasks WHERE pr = ? AND queue = 'answer' ORDER BY task_key`).all(PR) as { task_key: string, head: string, state: string }[]
+}
+
+function liveAnswers(bench: MergeBench): { task_key: string, head: string, state: string }[] {
+  return answerTasks(bench).filter(task => task.state === 'queued')
 }
 
 describe('an owner amend past the review round limit', () => {
@@ -238,6 +256,90 @@ describe('an owner amend past the review round limit', () => {
     const text = amend(bench, FIRST_BODY, WINDOW_EDIT)
     review(bench, HEAD, 'changes', 'without-the-owner-words', text)
 
+    expect(openQueues(bench, HEAD)).toEqual([])
+  })
+
+  it('a pass under the owner amend holds across a clean update of the passed head, and across no other', () => {
+    for (const clean of [true, false]) {
+      const bench = roundLimited()
+      const text = amend(bench, FIRST_BODY, OWNER_WORDS)
+      push(bench, PUSHED)
+      review(bench, PUSHED, 'pass', 'after-amend', text)
+      update(bench, PUSHED, NEXT_PUSH, 'success', clean)
+
+      expect(openQueues(bench, NEXT_PUSH).includes('merge'), `clean ${clean}`).toBe(clean)
+      expect(queued(bench, 'merge'), `clean ${clean}`).toEqual(clean ? [{ head: NEXT_PUSH }] : [])
+    }
+  })
+
+  it('a clean update of the reviewed head, before or after the owner amend, leaves one live answer on the updated head', () => {
+    const updatedFirst = roundLimited()
+    update(updatedFirst, HEAD, PUSHED, 'failure')
+    const amendedAfter = amend(updatedFirst, FIRST_BODY, OWNER_WORDS)
+
+    const amendedFirst = roundLimited()
+    const amendedBefore = amend(amendedFirst, FIRST_BODY, OWNER_WORDS)
+    update(amendedFirst, HEAD, PUSHED, 'failure')
+
+    for (const [bench, text] of [[updatedFirst, amendedAfter], [amendedFirst, amendedBefore]] as const) {
+      bench.tick()
+      expect(liveAnswers(bench)).toEqual([{ task_key: expect.stringContaining(bodySha(text)), head: PUSHED, state: 'queued' }])
+      expect(openQueues(bench, PUSHED)).toEqual(['answer'])
+    }
+  })
+
+  it('a window edit after the answer to the owner amend ended starts no second answer, and new owner words do', () => {
+    const bench = roundLimited()
+    const text = amend(bench, FIRST_BODY, OWNER_WORDS)
+    completeTheAnswer(bench)
+    const noted = amend(bench, text, WINDOW_EDIT)
+    bench.tick()
+
+    expect(answerTasks(bench).map(task => task.state)).toEqual(['completed'])
+    expect(openQueues(bench, HEAD)).toEqual([])
+
+    const again = amend(bench, noted, MORE_OWNER_WORDS)
+    bench.tick()
+
+    expect(liveAnswers(bench)).toEqual([{ task_key: expect.stringContaining(bodySha(again)), head: HEAD, state: 'queued' }])
+  })
+
+  it('a window edit before the answer to the owner amend leaves one live answer, and its end closes the queue', () => {
+    const bench = roundLimited()
+    const text = amend(bench, FIRST_BODY, OWNER_WORDS)
+    const noted = amend(bench, text, WINDOW_EDIT)
+    bench.tick()
+
+    expect(liveAnswers(bench)).toEqual([{ task_key: expect.stringContaining(bodySha(noted)), head: HEAD, state: 'queued' }])
+    completeTheAnswer(bench)
+    expect(openQueues(bench, HEAD)).toEqual([])
+  })
+
+  it('an answer that ends under the body before the owner amend leaves the owner words to be answered', () => {
+    const bench = roundLimited()
+    const text = amend(bench, FIRST_BODY, OWNER_WORDS)
+    const [first] = liveAnswers(bench)
+    amend(bench, text, MORE_OWNER_WORDS)
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: TASK_COMPLETED, actor: 'worker:answer:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${TASK_COMPLETED}:late`, payload: { task_key: first!.task_key, queue: 'answer', lease_gen: 1 }, legacy: false })
+
+    expect(openQueues(bench, HEAD)).toEqual(['answer'])
+  })
+
+  it('a completed witness of the amended body does not answer the owner words', () => {
+    const bench = roundLimited()
+    const text = amend(bench, FIRST_BODY, OWNER_WORDS)
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: TASK_COMPLETED, actor: 'worker:witness:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${TASK_COMPLETED}:witness`, payload: { task_key: `witness:${CARD}:${PR}:${HEAD}:card-body-${bodySha(text)}`, queue: 'witness', lease_gen: 1 }, legacy: false })
+
+    expect(openQueues(bench, HEAD)).toEqual(['answer'])
+  })
+
+  it('a window note that quotes the owner prefix inside its line reopens nothing', () => {
+    const bench = roundLimited()
+    const text = amend(bench, FIRST_BODY, { note: `the window repeats "${OWNER_WORDS_PREFIX}one more round"` })
+    bench.tick()
+
+    expect(text).toContain(OWNER_WORDS_PREFIX)
+    expect(queued(bench, 'answer')).toEqual([])
     expect(openQueues(bench, HEAD)).toEqual([])
   })
 })
