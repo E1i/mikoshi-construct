@@ -21,6 +21,7 @@ import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
 import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
+import { visualLineOf } from '../../card/visual-only.js'
 import { isWitnessFieldLine } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
@@ -92,7 +93,9 @@ export interface RecordedWitnessVerdict { verdict: string, detail: string }
 
 export interface RecordedIntake { card: string, bodySha: unknown, ts: unknown, confirmation: unknown, source: unknown, text?: string, witnessRecords?: readonly RecordedWitnessVerdict[] }
 
-export type CardAdmissionsPort = (cardId: number) => RecordedIntake | null
+export interface EverAdmitted { id: number, card: string, text: string, archived: string | null }
+
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[] }
 
 export interface IntakeWait {
   kind: WaitKind
@@ -244,6 +247,11 @@ function parkingsSharingNumbers(parking: string, root: string): string[] {
   return isWithin(root, parking) ? [...new Set([parking, ...parkingTree(root)])] : [parking]
 }
 
+const ADMITTED_WITHOUT_STATE = 'held'
+const RUNS_AND_WITNESSES = 2
+const ANY_NAME = '<any>'
+const DERIVED_VISUAL_LINE = visualLineOf({ name: ANY_NAME, styles: ['**'], markup: [], logic: [] }, ['any'], [`\`${ANY_NAME} geometry-witness.mjs\``])!
+
 interface AdmittedCard { id: number, state: string, line: string, body: string }
 
 function bodyUnderTheHeader(text: string): string {
@@ -251,21 +259,35 @@ function bodyUnderTheHeader(text: string): string {
   return lines.slice(lines.findIndex(line => line.trim() === '') + 1).join('\n').trim()
 }
 
-function admittedCards(cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): AdmittedCard[] {
-  if (admissions === undefined)
-    return []
-  return [...cards ?? []].flatMap(([card, state]) => {
-    const recorded = admissions(Number(card))
-    return recorded?.text === undefined ? [] : [{ id: Number(card), state, line: recorded.card, body: bodyUnderTheHeader(recorded.text) }]
-  })
+function admittedCards(cards: BusCardStates | undefined, ever: readonly EverAdmitted[]): AdmittedCard[] {
+  return ever.map(({ id, card, text, archived }) => ({ id, state: archived ?? cards?.get(String(id)) ?? ADMITTED_WITHOUT_STATE, line: card, body: bodyUnderTheHeader(text) }))
+}
+
+function archivedNumbers(cards: CardsOfTheBus | undefined, ever: readonly EverAdmitted[]): number[] {
+  return ever.filter(({ id, archived }) => archived !== null && cards?.foreign?.has(id) !== true).map(({ id }) => id)
+}
+
+function isDerivedVisualLine(line: string): boolean {
+  const [opening, middle] = DERIVED_VISUAL_LINE.split(ANY_NAME)
+  return line.startsWith(opening!) && line.includes(middle!)
+}
+
+function withoutTheVisualLine(paragraphs: string, at: 'first' | 'last'): string {
+  const lines = paragraphs.trim().split('\n')
+  const derived = lines.at(at === 'first' ? 0 : -1)!
+  if (!isDerivedVisualLine(derived))
+    return lines.join('\n')
+  return (at === 'first' ? lines.slice(1) : lines.slice(0, -1)).join('\n').trim()
+}
+
+function opensWithItsOnlyWitnessBlock(text: string): boolean {
+  const openings = text.split('\n').flatMap((line, index) => isWitnessFieldLine(line) || line.trim() === WITNESSES_HEADING ? [index] : [])
+  return openings.length > 0 && openings.length <= RUNS_AND_WITNESSES && openings.every((line, index) => line === index)
 }
 
 function carriesTheTask(body: string, task: string): boolean {
-  const goal = task.trim()
-  if (!body.startsWith(`${goal}\n`))
-    return false
-  const next = body.slice(goal.length).split('\n').find(line => line.trim() !== '')
-  return next !== undefined && (isWitnessFieldLine(next) || next.trim() === WITNESSES_HEADING)
+  const goal = withoutTheVisualLine(task, 'last')
+  return body.startsWith(`${goal}\n\n`) && opensWithItsOnlyWitnessBlock(withoutTheVisualLine(body.slice(goal.length), 'first'))
 }
 
 function alreadyAdmitted(drafted: readonly Pick<DraftCard, 'name' | 'task'>[], admitted: readonly AdmittedCard[]): string[] {
@@ -319,12 +341,13 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   if (taken.kind === 'refused')
     return refused('invalid', [taken.reason])
   const cards = options.cardStates?.()
-  const admittedBefore = admittedCards(cards, options.admissions)
+  const everAdmitted = options.admissions?.everAdmitted?.() ?? []
+  const admittedBefore = admittedCards(cards, everAdmitted)
   const repeated = alreadyAdmitted(draft.cards, admittedBefore)
   if (repeated.length > 0)
     return refused('invalid', repeated)
   const parked = cards === undefined ? parkingsSharingNumbers(options.parking, options.parkingRoot ?? defaultParking()).flatMap(dir => parkedNumbers(parkedFiles(dir))) : []
-  const outsideTheBus = [...taken.numbers, ...parked]
+  const outsideTheBus = [...taken.numbers, ...parked, ...archivedNumbers(cards, everAdmitted)]
   const numbers = nextCardNumbers(cards, outsideTheBus, draft.cards.length)
   const ended = endedCards(cards)
   const checked = checkDraft(draft.cards, numbers, {
