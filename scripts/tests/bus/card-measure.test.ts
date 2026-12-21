@@ -8,12 +8,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
 import { cardMeasure, categoryOf, findingsOf, measureLines, runCardMeasure } from '../../window/card-measure.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busContractOnFakeStore, busOnFakeStore } from './bus-fake.js'
+import { contract } from './merge-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const CUT = '2026-11-07T00:00:00.000Z'

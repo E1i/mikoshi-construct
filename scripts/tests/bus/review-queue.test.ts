@@ -1,28 +1,29 @@
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { importJournal } from '../../cli/import-root.js'
-import { TICK_MS } from '../../core/cadence.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED, TASK_SUPERSEDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as legacy from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf as mergeKeyOf, taskKey } from './bus-fake.js'
-import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { benchOrderTick } from './merge-bench.js'
-import { detectMerge } from './merge-detection.js'
-import { benchNetWatch } from './net-watch-bench.js'
-import { detectReview } from './review-detection.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore, FAILURES_TO_STOP, keyOf as mergeKeyOf, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { cardBody, sha } from './github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from './merge-bench.js'
 
-const { cardBodyShaOfCard } = windowRequestBus()
+const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const { appendEvent, completeTask, leaseNext, openBus, projectionDump, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -48,25 +49,16 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-const IN_MEMORY = ':memory:'
+type SetUp = Pick<MergeBench, 'db' | 'gitHub' | 'clock' | 'tick'>
 
-function setUp(file?: string): { db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, tick: () => void } {
-  const db = openBus(file ?? onDisk())
-  const gitHub = new FakeGitHub()
-  const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
-  const order = benchOrderTick(db, clock)
-  let first = true
-  const tick = (): void => {
-    if (!first)
-      clock.advance(TICK_MS)
-    first = false
-    busTick.run()
-    order.step()
-    detectReview({ db, gitHub, clock })
-    detectMerge({ db, gitHub, clock })
-  }
-  return { db, gitHub, clock, tick }
+function setUp(): SetUp {
+  const bench = liveBench()
+  roots.push(path.dirname(bench.busPath))
+  return bench
+}
+
+function importJournal(db: DatabaseSync, journal: string): void {
+  legacy.importJournal(IMPORT_BUS, db, journal)
 }
 
 function onDisk(): string {
@@ -121,7 +113,7 @@ describe('review queue', () => {
     ])
     expect(taskEvents(db).filter(event => event.type === TASK_SUPERSEDED).map(event => event.dedupe_key)).toEqual([expect.stringMatching(new RegExp(`^${TASK_SUPERSEDED}:${review(921, sha('a'))}:after-\\d+$`))])
     const live = projectionDump(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(projectionDump(db)).toBe(live)
     tick()
     expect(taskEvents(db)).toHaveLength(4)
@@ -152,7 +144,7 @@ describe('review queue', () => {
     const { db, gitHub, clock, tick } = setUp()
     gitHub.open({ number: 924 })
     tick()
-    completeTask(db, cardTransitions(), clock.now().toISOString(), leaseNext(db, pullRequests(db), clock.now().toISOString(), 'review', 'worker:review:s1')!, [])
+    completeTask(db, cardTransitionsOnTheFake(), clock.now().toISOString(), leaseNext(db, pullRequests(db), clock.now().toISOString(), 'review', 'worker:review:s1')!, [])
     gitHub.open({ number: 924, review: 'success' })
     tick()
     const merge = mergeKeyOf({ queue: 'merge', cardId: 1024, pr: 924, head: sha('a'), prBody: prBodySha(cardBody(924)) })
@@ -175,7 +167,7 @@ describe('review queue', () => {
   it('an edit of the pull request body or of the card body after changes on head X gives a new review.recorded on X with no new commit', async () => {
     const { db, gitHub, clock, tick } = setUp()
     const body = cardBody(925)
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(925)!.review = status.state
     }, reviewer: async () => ({ verdict: 'changes', findings: ['the pull request body names no ladder reason'], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
     const recorded = (): { head: string, task: string }[] => (db.prepare(`SELECT head, dedupe_key FROM events WHERE type = '${REVIEW_RECORDED}' ORDER BY id`).all() as { head: string, dedupe_key: string }[]).map(row => ({ head: row.head, task: row.dedupe_key.split(':').slice(1, -1).join(':') }))
@@ -208,7 +200,7 @@ describe('review queue', () => {
     ])
     expect(gitHub.pulls.get(925)!.head).toBe(sha('a'))
     const live = projectionDump(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(projectionDump(db)).toBe(live)
     db.close()
   })
@@ -231,13 +223,13 @@ describe('review queue', () => {
     expect(reviews).toEqual([...heads.slice(0, -1).map(head => ({ task_key: keyOf(head), state: 'superseded', failures: 0 })), { task_key: keyOf(heads.at(-1)!), state: 'completed', failures: 0 }])
     expect(db.prepare(`SELECT type FROM events WHERE type IN (?, ?, 'task.failed')`).all(CARD_STOPPED, BOARD_ALARM)).toEqual([])
     const live = projectionDump(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(projectionDump(db)).toBe(live)
     db.close()
   })
 
-  function passingWorker(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, pr: number): ReviewWorker {
-    return new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+  function passingWorker(db: DatabaseSync, gitHub: SetUp['gitHub'], clock: SetUp['clock'], pr: number): ReviewWorkerOnFakeStore {
+    return new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(pr)!.review = status.state
     }, reviewer: async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
   }
@@ -302,7 +294,7 @@ describe('review queue', () => {
     const body = cardBody(930)
     const edited = `${body}\n\nThe ladder: the rule is named in the body.`
     const keyOf = (prBody: string): string => taskKey({ queue: 'review', cardId: 1030, pr: 930, head: sha('a'), input: { prBody: prBodySha(prBody), cardBody: null } })
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(930)!.review = status.state
     }, reviewer: async () => ({ verdict: 'changes', findings: ['the body names no rule'], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
     gitHub.open({ number: 930, body })
@@ -349,7 +341,7 @@ describe('review queue', () => {
     }
     expect(tasks(db)).toHaveLength(2)
     const live = projectionDump(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(projectionDump(db)).toBe(live)
     db.close()
   })
@@ -384,7 +376,7 @@ describe('review queue', () => {
     const bodies = { A: cardBody(929), B: `${cardBody(929)}\n\nedited` }
     const heads = ['a', 'b', 'c', 'd', 'e'].map(letter => sha(letter))
     for (const sequence of sequences) {
-      const { db, gitHub, clock, tick } = setUp(IN_MEMORY)
+      const { db, gitHub, clock, tick } = setUp()
       let body: keyof typeof bodies = 'A'
       let head = 0
       const expectOneLiveReview = (after: string): void => {
@@ -407,7 +399,7 @@ describe('review queue', () => {
         expectOneLiveReview(sequence.slice(0, index + 1).join(' → '))
       }
       const projection = projectionDump(db)
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(projectionDump(db)).toBe(projection)
       db.close()
     }
@@ -419,11 +411,11 @@ describe('the review round limit of D-104', () => {
 
   const FINDINGS_OF_THE_ROUNDS = [['first.ts:1 wrong order', 'first.ts:2 lost row'], ['second.ts:1 stale cache', 'second.ts:2 leaked handle'], ['third.ts:1 missing guard', 'third.ts:2 bad retry']]
 
-  async function rounds(pr: number, verdicts: ('pass' | 'changes')[]): Promise<{ db: DatabaseSync, gitHub: FakeGitHub, tick: () => void, worker: ReviewWorker, notes: [number, string][] }> {
+  async function rounds(pr: number, verdicts: ('pass' | 'changes')[]): Promise<Omit<SetUp, 'clock'> & { worker: ReviewWorkerOnFakeStore, notes: [number, string][] }> {
     const { db, gitHub, clock, tick } = setUp()
     const notes: [number, string][] = []
     let round = 0
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(pr)!.review = status.state
     }, reviewer: async () => {
       round += 1
@@ -472,7 +464,7 @@ describe('the review round limit of D-104', () => {
     expect(liveTasksOn(db, HEADS[3]!)).toEqual([])
     expect(spentEvents(db)).toHaveLength(1)
     const live = projectionDump(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(projectionDump(db)).toBe(live)
     db.close()
   })
@@ -492,7 +484,7 @@ describe('the review round limit of D-104', () => {
 
   it('three card-body edits on one head spend no review.rounds_spent', async () => {
     const { db, gitHub, clock, tick } = setUp()
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(944)!.review = status.state
     }, reviewer: async () => ({ verdict: 'changes', findings: ['a.ts:1 the finding'], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
     gitHub.open({ number: 944, body: cardBody(944) })

@@ -18,6 +18,7 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/window/requests/requeue.ts': [],
   'scripts/window/requests/takeover.ts': [],
   'scripts/owner/inbox.ts': [],
+  'scripts/owner/inbox-root.ts': [],
   'scripts/cli/board-page.ts': [],
   'scripts/cli/check-catalog.ts': [],
   'scripts/cli/board-warnings.ts': [],
@@ -45,7 +46,8 @@ const TYPE_PREFIX = /^type\s+/
 const BARE_BUS = /^\s*(?:(?:this|context)\.)?(?:db|busPath|defaultBusPath\(\))\s*[,)]/
 const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, \.\.\.REQUEST_READS, \.\.\.REQUEST_WRITES \}/
 const PUSH_PORT_BOUND_AT_THE_ROOT = /releasingTakeoverOnPush\(busPrFolds\(\), \[PR_OBSERVED, PR_OPENED\], db => new BusRead\(db\), cardBusOfTheBus\)/
-const INBOX_PORT_BOUND_AT_THE_ROOT = /runInboxOn\(cardBusOfTheBus\(db\), cardId => INBOX_PR_READINGS\.mergedAt\(db, cardId\),/
+const INBOX_PORT_BOUND_AT_THE_ROOT = /runOwnerInbox\(\{ open: \(\) => openComposedBus\(\), cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS \},/
+const INBOX_READS_THE_PORT_IT_IS_GIVEN = /runInboxOn\(parts\.cardBusOf\(db\), cardId => parts\.prs\.mergedAt\(db, cardId\),/
 const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(busPortAt\(defaultBusPath\(\)\)\)/
 const ROOT_PORT_READ_ONLY = /export function busPortAt\(busPath: string\): BusPort \{\n\s*return readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)/
 const OPENS_THE_BUS_FOR_WRITING = /\bopenBus\b/
@@ -118,14 +120,16 @@ describe('the window, owner and cli importers bind the bus port at their roots',
     const composition = textOf(COMPOSITION)
     expect(REQUEST_PORT_BOUND_AT_THE_ROOT.test(composition)).toBe(true)
     expect(PUSH_PORT_BOUND_AT_THE_ROOT.test(composition)).toBe(true)
-    expect(INBOX_PORT_BOUND_AT_THE_ROOT.test(textOf('scripts/owner/inbox.ts'))).toBe(true)
+    expect(INBOX_PORT_BOUND_AT_THE_ROOT.test(textOf('scripts/owner/inbox-root.ts'))).toBe(true)
+    expect(INBOX_READS_THE_PORT_IT_IS_GIVEN.test(textOf('scripts/owner/inbox.ts'))).toBe(true)
   })
 
   it('the handoff check entry binds the read-only bus port of the parking reads and never opens the bus for writing', () => {
-    const handoffCheck = textOf('scripts/window/handoff-check.ts')
+    const handoffCheck = textOf('scripts/window/handoff-check-root.ts')
     expect(HANDOFF_CHECK_TAKES_THE_ROOT_PORT.test(handoffCheck)).toBe(true)
     expect(ROOT_PORT_READ_ONLY.test(textOf(COMPOSITION))).toBe(true)
     expect(OPENS_THE_BUS_FOR_WRITING.test(handoffCheck)).toBe(false)
+    expect(OPENS_THE_BUS_FOR_WRITING.test(textOf('scripts/window/handoff-check.ts'))).toBe(false)
   })
 
   it('the window, owner and cli importers pass the bus port into the card partners', () => {

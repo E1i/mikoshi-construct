@@ -4,21 +4,22 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, COMMAND_EXECUTED, REQUEST_DONE, REQUEST_REFUSED, TASK_SUPERSEDED } from '../../core/events.js'
-import { generationOfKey } from '../../core/identifiers.js'
+import { CARD_ADMITTED, COMMAND_EXECUTED, EVENT_PAYLOADS, REQUEST_DONE, REQUEST_REFUSED, TASK_SUPERSEDED } from '../../core/events.js'
 import { ANSWER_SOURCE, OWNER } from '../../core/inbox.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
-import { generationField, TASK_FOLDS } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { storedByKey } from '../../core/stored.js'
+import { Rejection } from '../../core/stored-event.js'
 import { consumeOwnerWord, consumeOwnerWordClosing, OWNER_ITSELF, OWNER_WORD_NOT_FOUND, OWNER_WORD_TERM_MS, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
-import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { generationFieldOnFake, sessionBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { ownerWaits: { closeOwnerWait, openOwnerWait } } = WINDOW_REQUEST_BUS
+const { appendEvent, reduce, storedByKey, TASK_FOLDS } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const { generationOfKey } = LAUNCH_BUS
 const CARD = 2936
 const BODY = `card: #${CARD} owner-move-writes-the-owner-word [implement/construct/S/cheap/auto] · depends — · blocks —\n\nThe owner moves it.\n`
 const AGENT_SESSION: Invoker = { card: null, window: null, session: 's-agent' }
@@ -64,7 +65,7 @@ function room(): Room {
 
 function supersededLaunchTask(made: Room): string {
   const { task_key: taskKey } = made.bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'launch' AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD) as { task_key: string }
-  const superseded = { ts: now(made), type: TASK_SUPERSEDED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${TASK_SUPERSEDED}:${taskKey}:owner-move-word`, payload: { task_key: taskKey, queue: 'launch', ...generationField(generationOfKey(taskKey, { queue: 'launch', cardId: CARD })) }, legacy: false }
+  const superseded = { ts: now(made), type: TASK_SUPERSEDED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${TASK_SUPERSEDED}:${taskKey}:owner-move-word`, payload: { task_key: taskKey, queue: 'launch', ...generationFieldOnFake(generationOfKey(taskKey, { queue: 'launch', cardId: CARD })) }, legacy: false }
   appendEvent(made.bench.db, superseded)
   TASK_FOLDS[TASK_SUPERSEDED]!(made.bench.db, storedByKey(made.bench.db, superseded.dedupeKey))
   return taskKey
@@ -72,11 +73,11 @@ function supersededLaunchTask(made: Room): string {
 
 function requeuedBy(made: Room, invoker: Invoker, taskKey: string): { code: number, lines: string[], outcome: RequestOutcome } {
   const lines: string[] = []
-  const code = runRequest(['owner.requeue', '--task', taskKey], made.bench.db, made.bench.clock.now(), 'by-hand', line => lines.push(line), { invoker, ownerChannel: channel(made) })
+  const code = runRequest(WINDOW_REQUEST_BUS, ['owner.requeue', '--task', taskKey], made.bench.db, made.bench.clock.now(), 'by-hand', line => lines.push(line), { invoker, ownerChannel: channel(made) })
   const refuse = (): never => {
     throw new Error('an owner requeue calls no other tool')
   }
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, windowRequestBus()).run()
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client).run()
   reduce(made.bench.db, 'pending', busProjections())
   return { code, lines, outcome: outcome! }
 }
@@ -96,8 +97,8 @@ function close(made: Room, wait: string, answer?: string): { kind: string, detai
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(['owner.wait.close', '--id', wait, ...(answer === undefined ? [] : ['--answer', answer]), '--from', ANSWER_SOURCE], made.bench.db, made.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel(made)).run()
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, ...(answer === undefined ? [] : ['--answer', answer]), '--from', ANSWER_SOURCE], made.bench.db, made.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made)).run()
   return outcome!
 }
 
@@ -178,8 +179,8 @@ describe('a word of the owner is bound to one wait, used once, within its term',
     closeOwnerWait(open.bench.db, now(open), 'policy', wait, 'decided elsewhere', 8)
     expect(stateOf(open, wait)).toBe('closed')
     const word = sayToOwnerChannel(channel(open), `answer ${wait}: ${ANSWER}`, open.bench.clock.now())
-    requestFromWindow(open.bench.db, now(open), 'test', { kind: 'owner.answer', id: wait, text: ANSWER, from: ANSWER_SOURCE })
-    const [outcome] = new WindowRequests(open.bench.db, open.bench.clock.now, { closeDropped: () => [] } as never, channel(open)).run()
+    requestFromWindow(WINDOW_REQUEST_BUS, open.bench.db, now(open), 'test', { kind: 'owner.answer', id: wait, text: ANSWER, from: ANSWER_SOURCE })
+    const [outcome] = new WindowRequests(open.bench.db, open.bench.clock.now, { closeDropped: () => [] } as never, WINDOW_REQUEST_BUS, channel(open)).run()
 
     expect(outcome).toMatchObject({ kind: 'refused', detail: `${wait} is no open owner wait; nothing moves` })
     expect(existsSync(word)).toBe(true)

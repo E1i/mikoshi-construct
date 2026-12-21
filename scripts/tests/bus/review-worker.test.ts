@@ -1,11 +1,14 @@
 import type { HeadReading } from '../../nodes/review/reachability.js'
 import type { DepthSources, ReviewDepth, ReviewPlan, ReviewPlanner } from '../../nodes/review/review-depth.js'
-import type { ReviewRun } from '../../nodes/review/review-worker.js'
+import type { CardBodyOf, ReviewNodeParts, ReviewRun, WorkerParts } from '../../nodes/review/review-worker.js'
 import type { LeftoverTree, Reviewer, TreeTools } from '../../nodes/review/reviewer.js'
 import type { ChangedFile } from '../../policy/morse/rules.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
+import type { GitHub } from '../../ports/github.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Poll } from '../../ports/netwatch.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
+import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { Lease } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,36 +17,125 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { importJournal } from '../../cli/import-root.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import * as prs from '../../core/pr-readings.js'
+import { shadowReading } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
+import { importJournal as importJournalOn } from '../../intake/import.js'
+import { REVIEW_NODE } from '../../nodes/node-rows.js'
+import { recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 import { UNREACHED_FINDING_HEAD } from '../../nodes/review/reachability.js'
 import { authorSessions } from '../../nodes/review/record-verdict.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
-import { busCardBody, dryRun, earlierVerdict, ghNotePr, gitHubPrBody, reviewIsolationCommand, reviewMode, ReviewNode, reviewsDir, ReviewWorker, runReview, ShadowNotClean, sparingLiveLeases, startReviewWorkers, stepLine } from '../../nodes/review/review-worker.js'
-import { BUS_FINDINGS_LINE, claudeReviewer, GIT_TREE_TOOLS, realReviewStart, reviewPrompt, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { recordLeftovers, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nodes/review/review-executor.js'
+import * as reviewWorker from '../../nodes/review/review-worker.js'
+import { BUS_FINDINGS_LINE, claudeReviewer, GIT_TREE_TOOLS, realReviewStart, ReviewFailed, reviewPrompt, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { classify } from '../../policy/morse/rules.js'
 import { withinTouches } from '../../policy/touch-scope.js'
 import { GhBudgetWindow, GhFailed, ghPort } from '../../ports/gh.js'
-import { prBodySha } from '../../ports/identifier-shapes.js'
+import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
+import { pollLine } from '../../ports/netwatch.js'
 import { headlessInvocation } from '../../ports/session.js'
-import { busProjections, candidateRules, cardTransitions, LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
-import { reviewCandidates } from '../../supervisor/derive-queues.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { derivedQueues, reviewCandidates } from '../../supervisor/derive-queues.js'
+import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, keyOf, LEASE_MS, RENEW_MS, taskKey } from './bus-fake.js'
+import { answererBusOnFakeStore, busCardBodyOnFakeStore, busOnFakeStore, dryRunOnFakeStore, eventsStampOnFakeStore, keyOf, LEASE_MS, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, sparingLiveLeasesOnFakeStore, FakeStaleLease as StaleLease, startReviewWorkersOnFakeStore, supervisorDbOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { ownerInbox } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, ownerInbox, projectionsOnTheFake } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
-const { StaleLease } = LAUNCH_BUS
-const { appendEvent, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTaskWithin, reduce, renewLease } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+const { all: pullRequests } = prs
+const { earlierVerdict, ghNotePr, gitHubPrBody, reviewIsolationCommand, reviewMode, reviewsDir, ShadowNotClean, stepLine } = reviewWorker
+const { appendEvent, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTaskWithin, reduce, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })
+const PROJECTIONS = projectionsOnTheFake()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
+const busProjections = (): typeof REPORTED_PROJECTIONS => REPORTED_PROJECTIONS
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const CARDS = cardTransitions()
+const { heartbeats: HEARTBEAT_BUS } = answererBusOnFakeStore(DatabaseSync, Rejection, CARDS.bus)
+const portAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, STAMP),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
+}
+
+function refuseWhatIsNotClean(problems: string[]): void {
+  if (problems.length > 0)
+    throw new ShadowNotClean(problems)
+}
+
+const REVIEW_WIRING = {
+  rejection: Rejection,
+  supply: { ...nodeSupplyOnFakeStore(CARDS, pullRequests), timers: globalThis },
+  declared: REVIEW_NODE,
+  scopeOf: reviewWorker.reviewScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(db, ts, RULES),
+  review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
+  lineOf: stepLine,
+  gate: (db: DatabaseSync, actor: string, ts: string) => {
+    const { problems, foreign } = shadowReading(db, REPORTED_PROJECTIONS, reviewWorker.REVIEW_READS)
+    recordForeignDivergences(REVIEW_BUS, db, actor, ts, foreign)
+    refuseWhatIsNotClean(problems)
+  },
+  recordLeftovers,
+}
+const RUN_WIRING = { node: REVIEW_WIRING, open: openBus, stamp: STAMP, silentMs: SILENT_MS, portAt, failed: ReviewFailed, worker: reviewWorker, shapes: { cardIdOfDescription, prBodySha } }
+
+class ReviewNode extends ReviewNodeOnFakeStore {
+  constructor(parts: ReviewNodeParts) {
+    super(REVIEW_WIRING, parts)
+  }
+}
+
+class ReviewWorker extends ReviewWorkerOnFakeStore {
+  constructor(parts: WorkerParts) {
+    super(REVIEW_WIRING.review, parts)
+  }
+}
+
+function startReviewWorkers(parts: WorkerParts, slots: number): ReviewWorkerOnFakeStore[] {
+  return startReviewWorkersOnFakeStore(REVIEW_WIRING.review, db => refuseWhatIsNotClean(shadowReading(db, REPORTED_PROJECTIONS).problems), parts, slots)
+}
+
+async function runReview(argv: string[], run: ReviewRun): Promise<number> {
+  return runReviewOnFakeStore(RUN_WIRING, argv, run)
+}
+
+async function dryRun(gitHub: GitHub, reviewer: Reviewer, plan: ReviewPlanner, pr: number, cardBodyOf?: CardBodyOf): Promise<string[]> {
+  return dryRunOnFakeStore(RUN_WIRING, { gitHub, reviewer, plan, pr, cardBodyOf })
+}
+
+function busCardBody(busPath: string): CardBodyOf {
+  return busCardBodyOnFakeStore(Rejection, portAt, busPath)
+}
+
+function sparingLiveLeases(busPath: string, tools: TreeTools): TreeTools {
+  return sparingLiveLeasesOnFakeStore(Rejection, portAt, busPath, tools)
+}
+
+function importJournal(db: DatabaseSync, journal: string): void {
+  importJournalOn(IMPORT_BUS, db, journal)
+}
+
+function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
+  recordHeartbeatOn(HEARTBEAT_BUS, db, ts, beat, measure)
+}
+
 const DRY_RUN_ACTOR = 'worker:review:dry-run'
 const TREE_LEFT = 'tree_left'
 
@@ -78,7 +170,7 @@ function setUp(): Bench {
   const db = openBus(busPath)
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   const statuses: ReviewStatus[] = []
   const posted: StatusPublisher = (status) => {
     statuses.push(status)
@@ -479,7 +571,7 @@ describe('review worker', () => {
     tick()
     admit(newer, 'cccc3333dddd4444')
     const ts = clock.now().toISOString()
-    const amended = reviewCandidates(db, ts, candidateRules()).find(candidate => candidate.pr === 967)!
+    const amended = reviewCandidates(db, ts, RULES).find(candidate => candidate.pr === 967)!
     queueTaskWithin(db, ts, amended)
     const prompts: string[] = []
     const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-keyed-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), realReviewStart(REVIEW_BUS), async (params) => {

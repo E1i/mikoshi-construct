@@ -1,4 +1,4 @@
 {
   "worker": "answer",
-  "path": "scripts/nodes/answer/answer-worker.ts"
+  "path": "scripts/nodes/answer/answer-root.ts"
 }

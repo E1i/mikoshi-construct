@@ -1,26 +1,46 @@
 import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { UPDATE_NODE } from '../../nodes/node-rows.js'
+import { updateCandidates } from '../../nodes/update/update-candidates.js'
+import { UpdateExecutor } from '../../nodes/update/update-executor.js'
+import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { MAIN_2, MAIN_3, sha } from './github-fake.js'
-import { benchOrderTick, eventsOf, mergeBench } from './merge-bench.js'
+import { benchOrderTick, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
+import { UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 const MODE_READ = 'the mode of the launch was read'
 
 const benches: MergeBench[] = []
-const NO_PREFLIGHT = reviewLaunch(() => [])
+const NO_PREFLIGHT = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const UPDATE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: UPDATE_NODE,
+  scopeOf: updateScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE),
+  executor: UpdateExecutor,
+  source: UPDATE,
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  lineOf: updateStepLine,
+}
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -32,7 +52,7 @@ afterEach(() => {
     made.close()
 })
 
-class ProbedUpdateNode extends UpdateNode {
+class ProbedUpdateNode extends UpdateNodeOnFakeStore {
   private calls = 0
   private failOnCall: number | null = null
 
@@ -56,10 +76,10 @@ function bench(): MergeBench {
 }
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedUpdateNode {
-  return new ProbedUpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-1', mode, env: {} })
+  return new ProbedUpdateNode(UPDATE_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-1', mode, env: {} })
 }
 
-async function once(node: UpdateNode): Promise<void> {
+async function once(node: UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -67,17 +87,18 @@ async function once(node: UpdateNode): Promise<void> {
 async function modeOfTheUpdateLaunch(root: string): Promise<DetectionMode> {
   const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:update')!
   const modes: DetectionMode[] = []
-  const started = MERGE_BUS.runNode(args, 'update', path.join(root, 'bus.db'), (_db, mode) => {
+  const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)
     throw new Error(MODE_READ)
-  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  }
+  const started = runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: args, kind: 'update', busPath: path.join(root, 'bus.db'), build }, { pause: async () => {} })
   await expect(started).rejects.toThrow(MODE_READ)
   return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
   benchNetWatch(made.db, made.gitHub.client, made.clock.now).poll()
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   benchOrderTick(made.db, made.clock).step()
 }
 

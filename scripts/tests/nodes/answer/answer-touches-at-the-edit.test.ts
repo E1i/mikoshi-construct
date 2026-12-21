@@ -17,13 +17,13 @@ import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION 
 import { claudeAnswerer, KNOWN_VIOLATIONS, realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { processGit } from '../../../ports/git.js'
-import { ANSWER_BUS, cardTransitions } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../../bus/bus-fake.js'
+import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
 import { sha } from '../../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../../bus/merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../../bus/merge-bench.js'
 import { claudeClient } from '../../client/claude-client.js'
 
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TYPECHECK = 'pnpm typecheck'
@@ -159,7 +159,7 @@ async function roundOf(card: number): Promise<Round> {
     },
   })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a'), changedInTheTree: () => [...written] })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => true, localHead: () => sha('a'), changedInTheTree: () => [...written] })
   return { outcome: await executor.answer(lease()), published, gateLinesSent, aborted, made }
 }
 
@@ -380,7 +380,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     return answered
   }
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => false, localHead: () => sha('a'), changedInTheTree: pending })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => false, localHead: () => sha('a'), changedInTheTree: pending })
   return { outcome: await executor.answer(lease()), answered, messages, aborted, worktree, made }
 }
 

@@ -5,13 +5,14 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../../src/program.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { Rejection } from '../../core/stored-event.js'
 import { recordWindowSubagent, runWindowSubagent, windowSubagentCall, windowSubagentKey } from '../../window/window-subagents.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const AT = new Date('2026-10-19T10:00:00.000Z')
 const roots: string[] = []

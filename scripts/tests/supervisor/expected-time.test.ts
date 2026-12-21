@@ -6,12 +6,12 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_SESSION_ENDED, CARD_STARTED, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { basisOf, coverageLines, expectedMinutes, NOT_ENOUGH_DATA, OVER_TIME, RoundOverTime, roundSamples, shapeOf } from '../../supervisor/expected-time.js'
 import { StalledSessions } from '../../supervisor/stalled-sessions.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, leaseHolderReadsOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
 
+const LEASE_HOLDER_BUS = leaseHolderReadsOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
@@ -76,7 +76,7 @@ describe('expected round time from the bus measurements', () => {
 
   it('shows the coverage by size and contour before any expected time', () => {
     const { bench } = room()
-    const samples = roundSamples(bench.db)
+    const samples = roundSamples(LEASE_HOLDER_BUS, bench.db)
     expect(expectedMinutes(samples, 'answer', { size: 'M', contour: 'ladder' })).toBe(20)
     expect(expectedMinutes(samples, 'answer', { size: 'S', contour: 'cheap' })).toBeNull()
     expect(coverageLines(samples)).toEqual(['answer M/ladder: 3 samples · expected within 20 min'])
@@ -86,12 +86,12 @@ describe('expected round time from the bus measurements', () => {
   it('no sample gives not enough data and no alarm while a measured overrun raises over_time and the session runs on', () => {
     const { bench, later, start } = room()
     const asked: (string | null)[] = []
-    const overTime = new RoundOverTime(bench.db, later, (_card, session) => {
+    const overTime = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, later, (_card, session) => {
       asked.push(session)
       return ACTION
     })
     const stopped: string[] = []
-    const sessions = new StalledSessions(bench.db, later, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', overTime, stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null })
+    const sessions = new StalledSessions(bench.db, later, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', overTime, stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null })
 
     const rounds = [UNMEASURED, MEASURED].map(card => ({ lease: { taskKey: `answer:${card}:timed`, queue: 'answer' as const, cardId: card, pr: null, head: null, leaseGen: 1, actor: 'worker:answer:node-1' }, session: null, leasedAt: start }))
     const readings = overTime.readings(rounds)
@@ -134,13 +134,13 @@ describe('a launch round has an expected time per size', () => {
   }
 
   it('measures each launch round from card.started to the card.session.ended of the same session', () => {
-    const samples = roundSamples(launchRoom().db).filter(sample => sample.kind === 'launch')
+    const samples = roundSamples(LEASE_HOLDER_BUS, launchRoom().db).filter(sample => sample.kind === 'launch')
     expect(samples.map(sample => sample.minutes)).toEqual([30, 40, 50])
     expect(expectedMinutes(samples, 'launch', { size: 'M', contour: 'ladder' })).toBe(50)
   })
 
   it('takes the nearest measured size when the card size has too few launch rounds, and none for an unknown size', () => {
-    const samples = roundSamples(launchRoom().db)
+    const samples = roundSamples(LEASE_HOLDER_BUS, launchRoom().db)
     expect(expectedMinutes(samples, 'launch', { size: 'L', contour: 'ladder' })).toBe(50)
     expect(expectedMinutes(samples, 'launch', { size: 'XS', contour: 'cheap' })).toBe(50)
     expect(expectedMinutes(samples, 'launch', { size: '?', contour: '?' })).toBeNull()
@@ -150,7 +150,7 @@ describe('a launch round has an expected time per size', () => {
     const bench = launchRoom()
     const leasedAt = bench.clock.now().toISOString()
     const round = (card: number): LeasedRound => ({ lease: { taskKey: `launch:${card}`, queue: 'launch', cardId: card, pr: null, head: null, leaseGen: 1, actor: 'worker:launch:1' }, session: null, leasedAt })
-    const [borrowed, unknown] = new RoundOverTime(bench.db, () => new Date(Date.parse(leasedAt) + 10 * MINUTE_MS), () => ACTION).readings([round(LAUNCH_L), round(LAUNCH_UNKNOWN)])
+    const [borrowed, unknown] = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, () => new Date(Date.parse(leasedAt) + 10 * MINUTE_MS), () => ACTION).readings([round(LAUNCH_L), round(LAUNCH_UNKNOWN)])
     expect(borrowed?.expected).toBe(50)
     expect(borrowed?.line).toContain('within its expected 50 min for L/ladder by the nearest measured size M (3 rounds measured)')
     expect(unknown?.expected).toBeNull()
@@ -162,16 +162,16 @@ describe('a launch round has an expected time per size', () => {
     const [card] = LAUNCH_M
     const started = bench.db.prepare('SELECT ts FROM events WHERE type = ? AND card_id = ?').get(CARD_STARTED, card) as { ts: string }
     appendEvent(bench.db, { ts: new Date(Date.parse(started.ts) + 80 * MINUTE_MS).toISOString(), type: CARD_SESSION_ENDED, actor: 'worker:launch:1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${card}:again`, payload: { session: `launch-${card}`, stopped: false }, legacy: false })
-    expect(roundSamples(bench.db).filter(sample => sample.kind === 'launch').map(sample => sample.minutes)).toEqual([30, 40, 50])
+    expect(roundSamples(LEASE_HOLDER_BUS, bench.db).filter(sample => sample.kind === 'launch').map(sample => sample.minutes)).toEqual([30, 40, 50])
   })
 
   it('a launch round of a known size gets its time by size alone, whatever its contour', () => {
-    const samples = roundSamples(launchRoom().db)
+    const samples = roundSamples(LEASE_HOLDER_BUS, launchRoom().db)
     expect(expectedMinutes(samples, 'launch', { size: 'M', contour: '?' })).toBe(50)
   })
 
   it('a size with one or two launch rounds of its own is too few and borrows the nearest measured size', () => {
-    const samples = [...roundSamples(launchRoom().db), { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 5 }, { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 6 }]
+    const samples = [...roundSamples(LEASE_HOLDER_BUS, launchRoom().db), { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 5 }, { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 6 }]
     expect(basisOf(samples, 'launch', { size: 'L', contour: 'ladder' }).size).toBe('M')
     expect(expectedMinutes(samples, 'launch', { size: 'L', contour: 'ladder' })).toBe(50)
   })

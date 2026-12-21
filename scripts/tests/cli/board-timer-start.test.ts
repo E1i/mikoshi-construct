@@ -1,9 +1,16 @@
 import type { BoardTimerSpawn } from '../../cli/board-page.js'
-import type { BoardThreadDown } from '../../supervisor/run.js'
+import type { BoardThreadDown } from '../../supervisor/run-process.js'
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, startBoardTimer } from '../../cli/board-page.js'
-import { BOARD_RESTART_CAP_MS, BOARD_THREAD, boardThreadEndedLine, keepBoardThread, restartDelayMs, superviseUntilEnd } from '../../supervisor/run.js'
+import { BOARD_RESTART_CAP_MS, boardThreadEndedLine, keepBoardThreadOn, restartDelayMs, superviseUntilEnd } from '../../supervisor/run-process.js'
+import { BOARD_TIMER_PROCESS as BOARD_THREAD, FAKE_BOARD_PERIOD_MS } from '../bus/bus-fake.js'
+
+const BOARD_BUS = { boardTimer: startBoardTimer, boardThread: BOARD_THREAD, boardPeriodMs: FAKE_BOARD_PERIOD_MS }
+
+function keepBoardThread(busPath: string, periodMs: number, spawn: BoardTimerSpawn, down: (down: BoardThreadDown) => void, now?: () => number): ReturnType<typeof keepBoardThreadOn> {
+  return keepBoardThreadOn(BOARD_BUS, busPath, periodMs, spawn, down, now)
+}
 
 class FakeWorker extends EventEmitter {
   terminated = false
@@ -40,7 +47,7 @@ describe('startBoardTimer and the board thread bus:run keeps', () => {
   it('starts the board timer worker with the bus path and the period', () => {
     const { spawn, started } = fakeSpawn()
     const timer = startBoardTimer('/bus/home/bus.db', 1234, spawn)
-    expect(started.entry?.pathname.endsWith('/board-page/timer.ts')).toBe(true)
+    expect(started.entry?.pathname.endsWith('/cli/board-root.ts')).toBe(true)
     expect(started.workerData).toEqual({ [BOARD_TIMER_BUS_PATH]: '/bus/home/bus.db', [BOARD_TIMER_PERIOD]: 1234 })
     expect(timer.file.startsWith('/bus/home/')).toBe(true)
     expect(timer.dataFile.startsWith('/bus/home/')).toBe(true)

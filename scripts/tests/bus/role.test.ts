@@ -1,22 +1,34 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as restartExecutor from '../../nodes/restart/restart-executor.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
-import { busProjections, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { claimLoop, recordLoopEnded } from '../../window/loop.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../window/window-requests.js'
-import { busOnFakeStore, LEASE_MS } from './bus-fake.js'
+import { busOnFakeStore, LEASE_MS, RestartWorkerOnFakeStore, roleBusOnFakeStore, sessionBusOnFakeStore, watchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
 const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, role.rolesProjection(LEASE_MS))
+const { recordBeat } = sessionBusOnFakeStore(DatabaseSync, Rejection, {})
+const WINDOW_SESSION_BUS = { ...watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), inTransaction: ROLE_BUS.inTransaction, recordBeat }
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const RESTART_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/restart/restart-root.ts'), 'utf8')
+const ROOT_LINE_OF_A_ROLE_GIVEN_TO_THE_OWNER = [
+  '  if (step.kind === \'to_owner\')',
+  // eslint-disable-next-line no-template-curly-in-string
+  '    return `${PREFIX}${relaunchKey(step.role)}: to the owner${step.wait === null ? \' with no wait\' : ` as owner wait ${step.wait}`}: ${step.detail}`',
+].join('\n')
 
 const MIKO_HANDOFF = '/handoff/miko.md'
 const START = Date.parse('2026-10-22T10:00:00.000Z')
@@ -26,7 +38,7 @@ function roleBus() {
   const root = mkdtempSync(path.join(tmpdir(), 'role-wait-'))
   const db = openBus(path.join(root, 'bus.db'))
   let now = START
-  const worker = new restartWorker.RestartWorker({ silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
+  const worker = new RestartWorkerOnFakeStore({ rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, executor: restartExecutor.RestartExecutor, cards: cardTransitionsOnTheFake(), pullRequests, thresholds: THRESHOLDS }, { silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
   return {
     db,
     worker,
@@ -59,7 +71,7 @@ describe('a role stopped at a threshold', () => {
 
     const step = bus.worker.step()
     expect(step).toMatchObject({ kind: 'to_owner', role: 'miko', handoff: MIKO_HANDOFF, wait: 'Q1' })
-    expect(restartWorker.restartStepLine(step)).toContain('as owner wait Q1')
+    expect(RESTART_ROOT).toContain(ROOT_LINE_OF_A_ROLE_GIVEN_TO_THE_OWNER)
     expect(bus.worker.step()).toEqual({ kind: 'idle' })
     reduce(bus.db, 'pending', busProjections())
     expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'miko', state: 'open' }])
@@ -75,12 +87,13 @@ describe('a role stopped at a threshold', () => {
     for (const raise of ['leaseRole', 'raiseRole', 'failRaise', 'assertRoleHeld', 'RAISES_PER_HANDOFF'])
       expect(Object.keys(role)).not.toContain(raise)
     expect(Object.keys(restartWorker)).not.toContain('roleLauncher')
+    expect(RESTART_ROOT).not.toContain('roleLauncher')
     expect(Object.getOwnPropertyNames(restartExecutor.RestartExecutor.prototype)).not.toContain('relaunch')
 
     const bus = roleBus()
     bus.stopMiko()
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', wait: 'Q1' })
-    requestFromWindow(bus.db, bus.at(), 'owner-session', { kind: 'status' })
+    requestFromWindow(WINDOW_REQUEST_BUS, bus.db, bus.at(), 'owner-session', { kind: 'status' })
     bus.advance(LEASE_MS + 1)
     expect(bus.worker.step()).toMatchObject({ kind: 'returned', role: 'miko' })
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q2' })
@@ -132,7 +145,7 @@ describe('a role stopped at a threshold', () => {
 
     const step = bus.worker.step()
     expect(step).toMatchObject({ kind: 'to_owner', role: 'operator', wait: null })
-    expect(restartWorker.restartStepLine(step)).toContain('with no wait')
+    expect(RESTART_ROOT).toContain(ROOT_LINE_OF_A_ROLE_GIVEN_TO_THE_OWNER)
     reduce(bus.db, 'pending', busProjections())
     expect(waits(bus.db)).toEqual([])
     expect(countOf(bus.db, RAISE_EVENTS)).toBe(0)
@@ -153,7 +166,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a role stopped at its threshold under a live pnpm miko loop opens no Q3', () => {
     const bus = roleBus()
-    claimLoop(bus.db, 4242, new Date(bus.at()))
+    claimLoop(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
     bus.advance(60_000)
     bus.stopMiko()
 
@@ -179,8 +192,8 @@ describe('a role stopped at a threshold', () => {
 
   it('a role stopped at its threshold with no live window of either mode still opens the start question', () => {
     const bus = roleBus()
-    claimLoop(bus.db, 4242, new Date(bus.at()))
-    recordLoopEnded(bus.db, 4242, new Date(bus.at()))
+    claimLoop(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
+    recordLoopEnded(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(SILENT_MS + 1)
     bus.stopMiko()

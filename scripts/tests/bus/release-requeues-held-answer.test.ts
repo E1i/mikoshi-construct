@@ -5,14 +5,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
 const { appendEvent, failTask, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const CARD = 906
 const HOLD_REASON = 'the owner reads the witness downgrade'
@@ -48,8 +48,8 @@ function cardWithAQueuedAnswer(): MergeBench {
 }
 
 function request(made: MergeBench, argv: string[]): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]!
 }
 
 function hold(made: MergeBench): RequestOutcome {
@@ -67,7 +67,7 @@ function leaseAnswer(made: MergeBench): AnswerLease {
 }
 
 function failAnswer(made: MergeBench, lease: AnswerLease, reason: string): void {
-  failTask(made.db, cardTransitions(), made.clock.now().toISOString(), lease, { reason, withdraw: true }, SILENT_MS)
+  failTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), lease, { reason, withdraw: true }, SILENT_MS)
 }
 
 function withdrawAnswer(made: MergeBench, reason: string): void {

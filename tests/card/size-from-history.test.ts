@@ -6,17 +6,24 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { busCardHistory, busIntakePorts } from '../../scripts/cli/intake-root.js'
 import { CARD_CLOSED } from '../../scripts/core/events.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
+import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../scripts/policy/decisions/index.js'
 import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { createMain } from '../../src/command-tree.js'
 import { runIntake } from '../../src/commands/intake/index.js'
-import { createMain } from '../../src/program.js'
+import { BOARD_BUS } from '../../src/program.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardHistory } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
@@ -151,10 +158,10 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const draft = path.join(root, 'draft.json')
     writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
     const history = [601, 602, 603].map(card => closed(card, 10, 90, 2))
-    const intake = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
-    const held = intake()
+    const intakeOf = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
+    const held = intakeOf()
     expect(held.status).toBe('awaiting')
-    const written = intake(held.status === 'awaiting' ? held.token : '')
+    const written = intakeOf(held.status === 'awaiting' ? held.token : '')
 
     expect(written.status).toBe('written')
     const texts = written.status === 'written' ? written.cards.map(card => card.text) : []
@@ -185,7 +192,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
+      await runCommand(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
     }
     finally {
       process.exitCode = previousExit

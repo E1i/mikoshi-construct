@@ -5,15 +5,15 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, holdReason, launchCandidates, startableCards, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
-import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -105,7 +105,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const PROGRAM = 'src/program.ts'
+const COMMAND_TREE = 'src/command-tree.ts'
+const BUS_READINGS = 'scripts/core/bus-readings.ts'
 const CUT_FILES = [
   'src/commands/cost/bus.ts',
   'src/commands/cost/ledger.ts',
@@ -16,8 +18,13 @@ const OWNED_PATH = /`\$\{FACTORY_ROOT\}\/([^`]+)`|'([^']+)'/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
 const JS_SUFFIX = /\.js$/
 const SQL_IN_LIVENESS = /sqlite_master|SELECT\s/i
-const COST_BUS_BOUND_AT_THE_ROOT = /costReport\(path\.resolve\(args\.dir\), \{ bus: BOARD_BUS \}\)/
-const LIVENESS_BUS_BOUND_AT_THE_ROOT = /factoryChecklist\(path\.resolve\(args\.dir\), LIVENESS_BUS\)/
+const COST_TAKES_THE_BUS_OF_THE_ROOT = /costReport\(path\.resolve\(args\.dir\), \{ bus: boardBus\(\) \}\)/
+const LIVENESS_TAKES_THE_BUS_OF_THE_ROOT = /factoryChecklist\(path\.resolve\(args\.dir\), boardBus\(\)\.readOnly\)/
+const TREE_TAKES_THE_BUS_AS_A_PARAMETER = /export function createMain\(boardBus: BoardBusOfTheRoot,/
+const TREE_HANDS_THE_BUS_TO_COST_AND_DOCTOR = /const doctor = doctorCommand\(boardBus\)\s+const cost = costCommand\(boardBus\)/
+const BOARD_BUS_BOUND_AT_THE_ROOT = /export const BOARD_BUS = boardBusBindingOf\(busReadings\)/
+const LIVENESS_BUS_BOUND_AT_THE_ROOT = /export const LIVENESS_BUS = BOARD_BUS\.readOnly/
+const TREE_RECEIVES_THE_BOUND_BUS = /export const main = createMain\(\(\) => BOARD_BUS\)/
 
 function textOf(file: string): string {
   return readFileSync(path.join(ROOT, file), 'utf8')
@@ -68,7 +75,18 @@ describe('cost and liveness import no bus-owned file', () => {
 
   it('the program binds the cost and liveness bus ports at its root', () => {
     const program = textOf(PROGRAM)
-    expect(COST_BUS_BOUND_AT_THE_ROOT.test(program)).toBe(true)
+    expect(BOARD_BUS_BOUND_AT_THE_ROOT.test(program)).toBe(true)
     expect(LIVENESS_BUS_BOUND_AT_THE_ROOT.test(program)).toBe(true)
+    expect(TREE_RECEIVES_THE_BOUND_BUS.test(program)).toBe(true)
+    expect(busImportsOf(PROGRAM, program, busOwnedPaths())).toEqual([BUS_READINGS])
+  })
+
+  it('the command tree imports no bus-owned file and gives cost and the factory doctor the bus the program hands it', () => {
+    const tree = textOf(COMMAND_TREE)
+    expect(busImportsOf(COMMAND_TREE, tree, busOwnedPaths())).toEqual([])
+    expect(TREE_TAKES_THE_BUS_AS_A_PARAMETER.test(tree)).toBe(true)
+    expect(TREE_HANDS_THE_BUS_TO_COST_AND_DOCTOR.test(tree)).toBe(true)
+    expect(COST_TAKES_THE_BUS_OF_THE_ROOT.test(tree)).toBe(true)
+    expect(LIVENESS_TAKES_THE_BUS_OF_THE_ROOT.test(tree)).toBe(true)
   })
 })

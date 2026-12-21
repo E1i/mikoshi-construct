@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const LAUNCH = 'scripts/nodes/launch'
 const LAUNCH_ROOT = `${LAUNCH}/launch-root.ts`
+const TREE_PR_ROOT = `${LAUNCH}/tree-pr-cli.ts`
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const DB = 'scripts/core/db.ts'
@@ -66,7 +67,7 @@ describe('the launch node', () => {
     expect(files.flatMap(file => busImportsOf(file, read(file), busPaths).map(target => `${file} -> ${target}`))).toEqual([])
   })
 
-  it('only the launch root takes the port from the composition module, so every other launch file is handed it', () => {
-    expect(launchFiles().filter(file => relativeImportsOf(file, read(file)).includes(COMPOSITION))).toEqual([LAUNCH_ROOT])
+  it('only the launch roots, the node and the tree-pr process, take the port from the composition module, so every other launch file is handed it', () => {
+    expect(launchFiles().filter(file => relativeImportsOf(file, read(file)).includes(COMPOSITION))).toEqual([LAUNCH_ROOT, TREE_PR_ROOT])
   })
 })

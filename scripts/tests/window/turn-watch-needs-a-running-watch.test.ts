@@ -7,14 +7,14 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
 import { ONCE_STORE, OnceStore, ownerFile } from '../../window/watch-store.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const SESSION = 's-window-watch'
 const BEAT_AGE_MS = 60_000
@@ -44,7 +44,7 @@ function windowWithFreshBeat(): { handoff: string, env: NodeJS.ProcessEnv } {
 
 function turnEnd(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
   const lines: string[] = []
-  const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), err: line => lines.push(line) })
+  const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), err: line => lines.push(line) })
   return { code, lines }
 }
 

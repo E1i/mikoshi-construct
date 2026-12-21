@@ -1,6 +1,7 @@
 {
   "composition_roots": [
     "src/cli.ts",
+    "src/command-tree.ts",
     "src/program.ts",
     "scripts/window/miko.ts",
     "scripts/intake/intake.ts",
@@ -20,9 +21,21 @@
     "scripts/cli/intake-root.ts",
     "scripts/cli/decisions-add-root.ts",
     "scripts/cli/release-evidence-root.ts",
+    "scripts/cli/task-close-root.ts",
     "scripts/owner/session.ts",
     "scripts/owner/answer.ts",
     "scripts/supervisor/composition.ts",
-    "scripts/window/window-door.ts"
+    "scripts/window/window-door.ts",
+    "scripts/window/card-measure-root.ts",
+    "scripts/window/exit-root.ts",
+    "scripts/window/handoff-check-root.ts",
+    "scripts/window/handoff-write-root.ts",
+    "scripts/window/loop-root.ts",
+    "scripts/window/owner-command-root.ts",
+    "scripts/window/turn-watch-root.ts",
+    "scripts/window/watch-root.ts",
+    "scripts/window/window-requests-root.ts",
+    "scripts/window/window-root.ts",
+    "scripts/window/window-subagents-root.ts"
   ]
 }

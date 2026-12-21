@@ -12,15 +12,15 @@ import { QUEUED_CARD } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, REJECTED } from '../../core/events.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1784
@@ -62,16 +62,16 @@ function asked(made: Room, argv: string[]): RequestOutcome {
   const refuse = (): never => {
     throw new Error('the owner moves call no other tool')
   }
-  requestFromWindow(made.bench.db, now(made), 'window-1', requestOf(argv)!)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client).run()
-  reduce(made.bench.db, 'pending', busProjections())
+  requestFromWindow(WINDOW_REQUEST_BUS, made.bench.db, now(made), 'window-1', requestOf(argv)!)
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made), () => null, made.root, made.bench.gitHub.client).run()
+  reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
 function started(made: Room, key: string): string {
   const dedupeKey = `${CARD_STARTED}:${key}`
   appendEvent(made.bench.db, { ts: now(made), type: CARD_STARTED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey, payload: { session: SESSION, worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: SESSION_PID, pgid: SESSION_PID, contour: 'cheap' }, legacy: false })
-  reduce(made.bench.db, 'pending', busProjections())
+  reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return dedupeKey
 }
 
@@ -79,13 +79,13 @@ function rejected(made: Room, dedupeKey: string): boolean {
   return made.bench.db.prepare(`SELECT 1 FROM events AS rejection JOIN events AS start ON start.id = json_extract(rejection.payload, '$.event_id') WHERE rejection.type = ? AND start.dedupe_key = ?`).get(REJECTED, dedupeKey) !== undefined
 }
 
-function launchNode(made: Room): LaunchNode {
+function launchNode(made: Room): LaunchNodeOnFakeStore {
   const starter = {
     start: (card: QueuedCard): { kind: 'started', card: StartedCard } => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' } }),
     stop: () => {},
   }
   const table: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: () => false, collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: () => false, collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 
 function sessionEnds(made: Room): string[] {
@@ -129,7 +129,7 @@ describe('a start the reducer rejected opens no session', () => {
     const made = room()
     started(made, 'accepted')
     appendEvent(made.bench.db, { ts: now(made), type: CARD_DEFERRED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_DEFERRED}:rejected-start`, payload: { from: 'lane-a', to: 'lane-b', lane: 'lane-b', bodySha: textSha(BODY) }, legacy: false })
-    reduce(made.bench.db, 'pending', busProjections())
+    reduce(made.bench.db, 'pending', projectionsOnTheFake())
 
     sayToOwnerChannel(channel(made), ownerMoveCommand('stop', CARD), made.bench.clock.now())
     expect(asked(made, ['owner.stop', '--card', String(CARD)])).toMatchObject({ kind: 'done' })
@@ -146,7 +146,7 @@ describe('a start the reducer rejected opens no session', () => {
     started(made, 'accepted')
     appendEvent(made.bench.db, { ts: now(made), type: CARD_DEFERRED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_DEFERRED}:left-running`, payload: { from: 'lane-a', to: 'lane-b', lane: 'lane-b', bodySha: textSha(BODY) }, legacy: false })
     appendEvent(made.bench.db, { ts: now(made), type: CARD_MOVED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_MOVED}:left-running`, payload: { from: 'lane-b', to: 'lane-a', lane: 'lane-a', bodySha: textSha(BODY) }, legacy: false })
-    reduce(made.bench.db, 'pending', busProjections())
+    reduce(made.bench.db, 'pending', projectionsOnTheFake())
     expect(made.bench.db.prepare(`SELECT state FROM cards WHERE card_id = ?`).get(CARD)).toEqual({ state: QUEUED_CARD })
 
     expect(launchNode(made).stopOverdue()).toEqual([])

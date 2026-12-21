@@ -1,6 +1,6 @@
 import type { DiskReader } from '../../ports/disk.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,21 +9,26 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
-import { ANSWER_ON } from '../../nodes/answer/answer-worker.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { boardReadsOfTheBus, busContract, busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, mergeBench, runInbox } from './merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox } from './merge-bench.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { openOwnerWait: openBusWait } = busContract()
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const LAUNCH_WIRING = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
 
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
 const benches: MergeBench[] = []
@@ -58,7 +63,7 @@ function admitWith(made: MergeBench, cardId: number, touches: readonly string[],
 }
 
 function inboxOf(made: MergeBench): string[] {
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   const out: string[] = []
   runInbox(made.db, line => out.push(line))
   return out
@@ -72,8 +77,8 @@ function issueWindowShard(made: MergeBench): void {
 function ownerStop(made: MergeBench, cardId: number, detail: string): string {
   const ts = made.clock.now().toISOString()
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${cardId}`, payload: { reason: QUESTION_OWNER, detail }, legacy: false })
-  const wait = openBusWait(made.db, cardReadsOfTheBus(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${cardId} asks: ${detail}`, command: cardDecisionCommand(cardId), card: cardId })
-  reduce(made.db, 'pending', busProjections())
+  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${cardId} asks: ${detail}`, command: cardDecisionCommand(cardId), card: cardId })
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
@@ -81,13 +86,13 @@ function windowCloses(made: MergeBench, wait: string, answer: string): string {
   const refuse = (): never => {
     throw new Error('not this request')
   }
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer })
-  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer })
+  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
   return outcome!.kind
 }
 
-function endedSession(made: MergeBench, cardId: number, committed: boolean, publish: () => void): LaunchNode {
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, warned: () => false, committed: () => committed, publish, disk: roomy, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+function endedSession(made: MergeBench, cardId: number, committed: boolean, publish: () => void): LaunchNodeOnFakeStore {
+  return new LaunchNodeOnFakeStore(LAUNCH_WIRING, { silentMs: SILENT_MS, db: made.db, starter: { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, warned: () => false, committed: () => committed, publish, disk: roomy, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 
 describe('scope questions settle on the bus', () => {
@@ -97,9 +102,9 @@ describe('scope questions settle on the bus', () => {
     made.tick()
     const report = '#1501 card-1501\nresult: stopped before PR\nquestion: the test needs scripts/tests/lint/policy.test.ts, outside the touches\n'
     const tree = treeHolding('scripts/tests/lint/policy.test.ts')
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: tree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, reportOf: () => report, disk: roomy, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_WIRING, { silentMs: SILENT_MS, db: made.db, starter: { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: tree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, reportOf: () => report, disk: roomy, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
 
     expect(node.stopOverdue()).toEqual([1501])
@@ -109,7 +114,7 @@ describe('scope questions settle on the bus', () => {
   })
 
   it('an amend wakes the answer worker', () => {
-    expect(ANSWER_ON).toContain(CARD_ADMITTED)
+    expect(ANSWER_NODE.on).toContain(CARD_ADMITTED)
   })
 
   it('a touches amend on an open PR spends no round', () => {
@@ -221,7 +226,7 @@ describe('scope questions settle on the bus', () => {
   })
 
   it('a session that ended without a PR gets its PR from the bus', async () => {
-    const run = async (cardId: number, committed: boolean, opens: boolean): Promise<{ made: MergeBench, node: LaunchNode, published: number[] }> => {
+    const run = async (cardId: number, committed: boolean, opens: boolean): Promise<{ made: MergeBench, node: LaunchNodeOnFakeStore, published: number[] }> => {
       const made = bench()
       admitWith(made, cardId, ['src/a.ts'], 'body-1')
       made.tick()
@@ -232,7 +237,7 @@ describe('scope questions settle on the bus', () => {
           appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId, pr: 990, head: null, dedupeKey: `${PR_OPENED}:${cardId}:990`, payload: { pr: 990 }, legacy: false })
       })
       const controller = new AbortController()
-      await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
       made.tick()
       return { made, node, published }
     }

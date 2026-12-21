@@ -1,5 +1,6 @@
 import type { CheckCatalog } from '../../ci/card-runs.js'
 import type { MergeBench } from './merge-bench.js'
+import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -9,10 +10,11 @@ import { cardContract } from '../../intake/card-contract.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { busWidenedPaths, gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busPortAt, busProjections, cardReadsOfTheBus, REVIEW_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1778
@@ -35,11 +37,11 @@ function body(generation: string): string {
 function admit(made: MergeBench, generation: string): void {
   const text = body(generation)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:${generation}`, payload: { card: `#${CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${generation}`, text, textSha: textSha(text), bodySha: generation }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 function widen(made: MergeBench): void {
-  const admission = cardContract(made.db, cardReadsOfTheBus(made.db), CARD)!.admissionEventId
+  const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}`, payload: { paths: [WIDENED], admission, detail: 'in the concept of the card' }, legacy: false })
 }
 
@@ -92,7 +94,7 @@ describe('the review reads the scope the answer node widened', () => {
   it('a paths value that is not an array of strings widens nothing beyond its strings', () => {
     const made = bench()
     admit(made, 'first')
-    const admission = cardContract(made.db, cardReadsOfTheBus(made.db), CARD)!.admissionEventId
+    const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:scalar`, payload: { paths: 'scripts/nodes/merge/merge-executor.ts', admission, detail: 'a scalar' }, legacy: false })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:mixed`, payload: { paths: [WIDENED, 7, null], admission, detail: 'mixed' }, legacy: false })
 

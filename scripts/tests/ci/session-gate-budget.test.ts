@@ -15,10 +15,9 @@ import { weightOf } from '../../ci/shard.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface RecordedGateRun { seconds: number, tests: number }
@@ -163,7 +162,7 @@ describe('the size of the branch card is read from the bus', () => {
     const db = openBus(bus)
     const text = parkingFileText({ card: `#${CARD} a-sized-card [implement/construct/${size}/cheap/auto] · depends — · blocks —`, branch: BRANCH, touches: ['scripts/ci/select.ts'], continue: 'stop', who: 'shift', body: 'Do it.' })
     appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-30T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { text, textSha: textSha(text) } })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     if (body !== undefined)
       db.prepare('UPDATE card_bodies SET text = ? WHERE card_id = ?').run(body, CARD)
     db.close()

@@ -1,7 +1,7 @@
 import type { BusCard, BusFacts } from '../../../src/commands/board/bus.js'
 import type { BoardPage, CardDetail } from '../../cli/board-page.js'
 import type { HandoffState } from '../../window/handoff-write.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,13 +9,19 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { screenLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { boardData, renderBoard } from '../../cli/board-page.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
+import { stillSilent } from '../../supervisor/heartbeat.js'
 import { readBoard } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
+import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const PROJECTIONS = projectionsOnTheFake()
+const BOARD_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 
 const AT = '2026-11-18T10:00:00.000Z'
 const LANE_WORD = /\blane\b|lane-\d/
@@ -96,7 +102,7 @@ describe('the board prints no lane outside QUEUE', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'lanes-retired-board-'))
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
-    const board = readBoard({ bus: boardReadsOfTheBus(db), now: new Date(AT), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: new Date(AT), watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) })
     expect(Object.keys(board)).not.toContain('lanes')
   })
 

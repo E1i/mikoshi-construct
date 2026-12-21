@@ -11,13 +11,13 @@ import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait } from '../../../cor
 import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events.js'
 import { CARD_BLOCKS } from '../../../core/inbox.js'
 import { reduce } from '../../../core/reducer.js'
-import { answerNodeOf } from '../../../nodes/answer/answer-worker.js'
+import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, openComposedBus } from '../../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } from '../../../supervisor/composition.js'
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'
 import { OWNER_WORD_NEEDED, runRequest } from '../../../window/window-requests.js'
 
-const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox.ts')
+const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox-root.ts')
 
 const DB = 'scripts/core/db.ts'
 const GRAMMAR = 'src/card/grammar.ts'
@@ -89,7 +89,7 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     const wait = openBusWait(setup, cardReadsOfTheBus(setup).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${STOPPED_CARD} asks: which path?`, command: cardDecisionCommand(STOPPED_CARD), card: STOPPED_CARD })
     appendEvent(setup, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: STOPPED_CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${STOPPED_CARD}`, payload: { reason: QUESTION_OWNER, detail: 'which path?' }, legacy: false })
     reduce(setup, 'pending', busProjections())
-    expect(runRequest(['owner.wait.close', '--id', wait, '--answer', 'go'], setup, NOW, 'test', () => {})).toBe(0)
+    expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--answer', 'go'], setup, NOW, 'test', () => {})).toBe(0)
 
     let passes = 0
     await runReducerLoop(file, path.join(path.dirname(file), 'home'), 0, () => passes++ === 0, () => {}, () => {})

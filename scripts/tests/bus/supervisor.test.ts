@@ -1,5 +1,5 @@
-import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
-import type { BusCode } from '../../supervisor/supervisor.js'
+import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from '../../supervisor/bg.js'
+import type { BusCode } from '../../supervisor/supervisor-process.js'
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,18 +7,26 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busDirOf } from '../../core/bus-path.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { importClosure } from '../../core/import-closure.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BUS_FLAG, launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { alive as answersSignal, BUS_FLAG, launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { holdRunLock, lockBreakerOf, RUN_LOCK } from '../../supervisor/run.js'
-import { BusSupervisor, entryOf, gitCode, LOCAL_MAIN_REF, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
+import { holdRunLockOn, lockBreakerOf, RUN_LOCK } from '../../supervisor/run-process.js'
+import { BusSupervisor, entryOf, gitCode, LOCAL_MAIN_REF } from '../../supervisor/supervisor-process.js'
+import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches, workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, runLockBusOnFakeStore } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const RUN_BUS = runLockBusOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal })
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+
+function holdRunLock(busPath: string, processes: ProcessList, self?: number, nowMs?: number): BgResult {
+  return holdRunLockOn(RUN_BUS, busPath, processes, self, nowMs)
+}
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -179,7 +187,7 @@ describe('one bus:run serves one bus', () => {
     }
     const nowMs = Date.parse('2026-11-08T12:00:00.000Z')
     const db = openBus(busPath)
-    recordProcessHeartbeat(db, new Date(nowMs - SILENT_MS + 1000).toISOString(), RUN_SCRIPT)
+    recordProcessHeartbeatOn(heartbeatBusOnFakeStore(DatabaseSync, Rejection), db, new Date(nowMs - SILENT_MS + 1000).toISOString(), RUN_SCRIPT)
     db.close()
     expect(holdRunLock(busPath, () => [], 4401).exitCode).toBe(0)
 

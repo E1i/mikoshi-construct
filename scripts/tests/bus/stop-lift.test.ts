@@ -17,17 +17,17 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { decisionOnAWait, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { busContract, busProjections, cardReadsOfTheBus, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { openOwnerWait: openBusWait } = busContract()
-const { ownerWait: openOwnerWait } = LAUNCH_BUS
-const { openOwnerStopOf } = windowRequestBus()
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { openOwnerStopOf } = WINDOW_REQUEST_BUS
 
 type OwnerWaitAsk = Parameters<typeof openOwnerWait>[3]
 
@@ -59,7 +59,7 @@ function lastEventId(made: MergeBench): number {
 
 function admit(made: MergeBench, text: string, generation: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:${generation}`, payload: { card: `#${CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${generation}`, text, textSha: textSha(text), bodySha: generation }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 function stoppedRoom(question: string = RESERVED_QUESTION, underAShard = true, admittedBefore = true, bodyEnd = 'Do it.'): Room {
@@ -78,20 +78,20 @@ function stoppedRoom(question: string = RESERVED_QUESTION, underAShard = true, a
 
 function stopWithItsWait(made: MergeBench, question: string, generation: string): { stop: number, wait: string } {
   const ts = made.clock.now().toISOString()
-  const wait = openBusWait(made.db, cardReadsOfTheBus(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: ${question}`, command: cardDecisionCommand(CARD), card: CARD })
+  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: ${question}`, command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${generation}`, payload: { reason: QUESTION_OWNER, detail: question }, legacy: false })
   const stop = lastEventId(made)
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return { stop, wait }
 }
 
 function openStop(room: Room): number | null {
-  reduce(room.made.db, 'pending', busProjections())
+  reduce(room.made.db, 'pending', projectionsOnTheFake())
   return openOwnerStopOf(room.made.db, CARD)?.id ?? null
 }
 
 function waitState(room: Room): string {
-  reduce(room.made.db, 'pending', busProjections())
+  reduce(room.made.db, 'pending', projectionsOnTheFake())
   return (room.made.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(room.wait) as { state: string }).state
 }
 
@@ -100,8 +100,8 @@ function closes(room: Room, answer: string, ...flags: string[]): { kind: string,
     throw new Error('not this request')
   }
   const argv = ['owner.wait.close', '--id', room.wait, '--answer', answer, ...flags]
-  expect(runRequest(argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(room.made.db, room.made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, room.channel).run()
+  expect(runRequest(WINDOW_REQUEST_BUS, argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(room.made.db, room.made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, room.channel).run()
   return outcome!
 }
 
@@ -162,7 +162,7 @@ describe('a question.owner stop has a named lift for each route', () => {
     const room = stoppedRoom('may the retry back off?', false)
     sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, 'yes'), room.made.clock.now())
     expect(closes(room, 'yes', '--from', ANSWER_SOURCE).kind).toBe('done')
-    reduce(room.made.db, 'pending', busProjections())
+    reduce(room.made.db, 'pending', projectionsOnTheFake())
     const word = sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
 
     expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)).toMatchObject({ kind: 'refused', detail: `${room.wait} is closed already` })
@@ -241,7 +241,7 @@ describe('a question.owner stop has a named lift for each route', () => {
     const room = stoppedRoom('first question', false)
     sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, 'yes'), room.made.clock.now())
     expect(closes(room, 'yes', '--from', ANSWER_SOURCE).kind).toBe('done')
-    reduce(room.made.db, 'pending', busProjections())
+    reduce(room.made.db, 'pending', projectionsOnTheFake())
     const later = stopWithItsWait(room.made, 'second question', 'second')
     expect(later.wait).not.toBe(room.wait)
 
@@ -255,7 +255,7 @@ describe('a question.owner stop has a named lift for each route', () => {
   it('an amend naming another wait of the card does not lift the stop', () => {
     const room = stoppedRoom()
     const other = openOwnerWait(room.made.db, room.made.clock.now().toISOString(), 'policy', { need: 'merge', text: 'merge it', card: CARD, pr: CARD_PR })
-    reduce(room.made.db, 'pending', busProjections())
+    reduce(room.made.db, 'pending', projectionsOnTheFake())
 
     amendsWithNote(room, 'names-other', `see ${other}`)
 
@@ -271,7 +271,7 @@ describe('a question.owner stop has a named lift for each route', () => {
     for (const ask of asks) {
       const room = stoppedRoom()
       const other = openOwnerWait(room.made.db, room.made.clock.now().toISOString(), 'policy', ask)
-      reduce(room.made.db, 'pending', busProjections())
+      reduce(room.made.db, 'pending', projectionsOnTheFake())
       sayToOwnerChannel(room.channel, decisionOnAWait(other, OWNER_WORDS), room.made.clock.now())
 
       const outcome = closes({ ...room, wait: other }, OWNER_WORDS, '--from', ANSWER_SOURCE)
@@ -299,7 +299,7 @@ describe('a question.owner stop has a named lift for each route', () => {
     const room = stoppedRoom()
     const lines: string[] = []
 
-    expect(runRequest(['owner.wait.close', '--id', room.wait], room.made.db, room.made.clock.now(), 'test', line => lines.push(line))).toBe(2)
+    expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', room.wait], room.made.db, room.made.clock.now(), 'test', line => lines.push(line))).toBe(2)
 
     expect(lines.at(-1)).toContain(`--from ${ANSWER_SOURCE}`)
   })
@@ -334,7 +334,7 @@ async function answerRefusedOutsideTouches(refused: readonly string[]) {
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
   }
   const cardTrees: CardTreeTools = { home: root, exists: existsSync, branchOf: () => 'feat/stoplift', recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => `- ${OWNER_PATH}\n`, clock: made.clock.now, trees: cardTrees, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => `- ${OWNER_PATH}\n`, clock: made.clock.now, trees: cardTrees, liveSession: () => null })
   const lease = (): Lease | null => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
   const outcome = await executor.answer(lease()!)
   made.tick()

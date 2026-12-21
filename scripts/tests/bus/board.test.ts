@@ -1,6 +1,10 @@
 import type { BoardFiles } from '../../cli/board-page.js'
+import type { CardText } from '../../nodes/answer/answerer.js'
+import type { Poll } from '../../ports/netwatch.js'
+import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { Board, LeaseOrders, Watched } from '../../window/board.js'
 import type { WindowGauges } from '../../window/window-heartbeat.js'
+import type { Lease } from './bus-fake.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,40 +12,106 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { boardFacts } from '../../../src/commands/board/bus.js'
 import { backlogCards } from '../../../src/commands/board/screens.js'
-import { BOARD_DATA_FILE, DISK_FILES, FLOW_META } from '../../cli/board-page.js'
+import * as page from '../../cli/board-page.js'
 import { liveCardsOf } from '../../cli/board-page/live-cards.js'
-import { boardProjection, busFacts, printBoard, runBoardCli } from '../../cli/board-root.js'
-import { importJournal } from '../../cli/import-root.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { DROPPED_LANE, MERGED_CARD } from '../../core/card-automaton.js'
 import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
+import * as prs from '../../core/pr-readings.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
-import { answerLeaseOrder } from '../../nodes/answer/answer-worker.js'
-import { busReviewPulse } from '../../nodes/review/review-worker.js'
+import { importJournal as importJournalOn } from '../../intake/import.js'
+import { answerLeaseOrderAmong } from '../../nodes/answer/answer-worker.js'
+import { rolesProjection } from '../../nodes/restart/role.js'
+import { reviewBeatLine } from '../../nodes/review/review-worker.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
-import { boardReadsOfTheBus, busContract, busProjections, cardTransitions, pullRequests, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { busSessionPulse, measureCardSession, recordHeartbeat, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { pollLine } from '../../ports/netwatch.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { busSessionPulseOn, measureCardSession, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../../supervisor/heartbeat.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
-import { BusTick } from '../../supervisor/run.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { cardGauges, recordWindowHeartbeat, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
 import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, RENEW_MS } from './bus-fake.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
-const { byId, lastEventId, storedByKey } = WINDOW_SESSION_BUS
-const { markReduced } = busContract()
+const { BOARD_DATA_FILE, DISK_FILES, FLOW_META } = page
+const { all: pullRequests } = prs
+const { byId, markReduced } = BUS_CONTRACT
+const { storedByKey } = decisionRequestsOnFakeStore(Rejection)
 const { appendEvent, completeTask, leaseNext, leaseWhileFree, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const { lastEventId } = WINDOW_SESSION_BUS
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = { ...BUS_CONTRACT, ...roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS)) }
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats: HEARTBEAT_BUS } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
+}
+
+const PROJECTIONS = projectionsOnTheFake()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
+const busProjections = (): typeof REPORTED_PROJECTIONS => REPORTED_PROJECTIONS
+
+function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files?: BoardFiles, handoffFile?: string): page.BoardProjection {
+  return page.boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, files, handoffFile)
+}
+
+function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
+  return boardFacts(BOARD_PAGE_BUS.board, db, now)
+}
+
+function runBoardCli(busPath: string, args: readonly string[] = []): number {
+  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+}
+
+function importJournal(db: DatabaseSync, journal: string): void {
+  importJournalOn(IMPORT_BUS, db, journal)
+}
+
+function answerLeaseOrder(db: DatabaseSync, cardText: CardText): ReturnType<typeof answerLeaseOrderAmong> {
+  return answerLeaseOrderAmong(queuedAnswerCardsOnFakeStore(db), cardText)
+}
+
+function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
+  recordHeartbeatOn(HEARTBEAT_BUS, db, ts, beat, measure)
+}
+
+function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): void {
+  recordProcessHeartbeatOn(LEASE_HOLDER_BUS.heartbeats, db, ts, name)
+}
+
+function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
+  return busSessionPulseOn(HEARTBEAT_BUS, busPath, clock, measure)
+}
+
+function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: SessionMeasure): (lease: Lease, session: string) => void {
+  const pulse = busSessionPulse(busPath, clock, measure)
+  return (lease, session) => say(reviewBeatLine(lease, session, pulse(lease, session)))
+}
+
 const SNAPSHOT = 'snapshot'
 
 const REVIEW_PID = 4242
@@ -90,7 +160,7 @@ function boardBench(): BoardBench {
   const gitHub = new FakeGitHub()
   const clock = new Clock()
   const bench: BoardBench = { db, gitHub, clock, watched: [reviewWorker(REVIEW_PID)], leaseOrders: {}, boards: [], tick: () => bench.boards.at(-1)!, ts: () => clock.now().toISOString() }
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   bench.tick = () => {
     const before = bench.boards.length
     busTick.run()
@@ -140,7 +210,7 @@ function stopCard(bench: BoardBench, cardId: number): void {
 function planEvent(bench: BoardBench, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(bench.db, { ts: bench.ts(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(bench.db, storedByKey(bench.db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(bench.db, storedByKey(bench.db, dedupeKey)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
 }
 
 function openPlan(bench: BoardBench, cards: number[]): void {
@@ -602,7 +672,7 @@ describe('the factory board', () => {
     recordProcessHeartbeat(bench.db, lastBeat, 'bus:merge')
     expect(bench.tick().contract.find(link => link.link === SILENT_PROCESS)).toEqual({ link: SILENT_PROCESS, green: true, fact: 'no process judged silent' })
 
-    recordJudged(bench.db, bench.ts(), { process: 'bus:merge', lastBeat, silentMs: 21 * 60_000 })
+    recordJudged(LEASE_HOLDER_BUS, bench.db, bench.ts(), { process: 'bus:merge', lastBeat, silentMs: 21 * 60_000 })
     expect(bench.tick().contract.find(link => link.link === SILENT_PROCESS)).toEqual({ link: SILENT_PROCESS, green: false, fact: `judged silent, no heartbeat since: bus:merge (last beat ${lastBeat})` })
 
     recordProcessHeartbeat(bench.db, bench.ts(), 'bus:merge')

@@ -5,6 +5,7 @@ import type { PlannedStall, QuestionReleasedOverlap } from '../nodes/launch/laun
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
+import type { HeldCardReads } from '../window/watch-holds.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BY_CARD } from '../../src/commands/board/index.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
@@ -16,7 +17,8 @@ import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
 import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
-import { holdsReadBy, IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
+import { holdsReadBy } from '../window/watch-holds.js'
+import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
 import { rerunModeOf } from './check-catalog.js'
 
@@ -95,8 +97,8 @@ function openPassHeads(db: DatabaseSync): { pr: number, head: string }[] {
   return everyPr(db).flatMap(row => row.state === OPEN && row.verdict_on_head === PASS && row.head !== null ? [{ pr: row.pr, head: row.head }] : [])
 }
 
-export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
-  return outsideTouchesStopsOn(holdsReadBy(db), stops)
+export function outsideTouchesStopsReadBy(busCardReads: HeldCardReads, db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
+  return outsideTouchesStopsOn(holdsReadBy(busCardReads, db), stops)
 }
 
 export function stalePassCountOf(bus: Pick<BoardBus, 'events'>, db: DatabaseSync): number {

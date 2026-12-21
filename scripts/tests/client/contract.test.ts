@@ -14,13 +14,13 @@ import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { cardCommand, launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
 import { parseSessionJournal } from '../../nodes/launch/session-journal.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { WINDOW_MCP_CONFIG, WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { sessionEnv, witnessEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeArgv } from '../../window/loop.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
 import { DEFAULT_CLAUDE } from './claude-window.js'
 
@@ -135,7 +135,7 @@ function cardResumeToday(spot: Spot): Captured {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
   return spot.seen()
 }
 

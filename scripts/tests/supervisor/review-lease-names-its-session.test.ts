@@ -8,21 +8,23 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
-import { beatsOfLease } from '../../supervisor/heartbeat.js'
+import { beatsOfLease } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
-import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
+import { busOnFakeStore, keyOf, reviewBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, failTask, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 const LEASED_AT = Date.parse('2026-11-30T08:00:00.000Z')
@@ -68,7 +70,7 @@ function busWithReview(): { db: DatabaseSync, lease: Lease } {
 function sweep(db: DatabaseSync, life: SessionLife): string[] {
   const clock = (): Date => new Date(at(SWEEP_MINUTES))
   const actionIn = (tree: string, session: string): string | null => tree === REPO && session === REVIEWER ? ACTION : null
-  const overTime = new RoundOverTime(db, clock, actionInCardTree(db, clock, actionIn, REPO))
+  const overTime = new RoundOverTime(cardTransitions().bus, db, clock, actionInCardTree(cardTransitions().bus, db, clock, actionIn, REPO))
   return new StalledSessions(db, clock, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
 }
 

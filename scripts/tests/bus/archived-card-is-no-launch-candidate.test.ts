@@ -1,25 +1,27 @@
 import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, PR_CLOSED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
-import { busOnFakeStore, FakeArchiveStore } from './bus-fake.js'
+import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS as LAUNCH_BUS_WITH_NO_ARCHIVE } from './merge-bench.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
+const LAUNCH_BUS = { ...LAUNCH_BUS_WITH_NO_ARCHIVE, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) }
 
 const TS = '2026-11-30T07:17:57.000Z'
 const NOW_MS = Date.parse(TS) + 20 * 60_000

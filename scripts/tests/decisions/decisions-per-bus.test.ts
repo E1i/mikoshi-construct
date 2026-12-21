@@ -7,21 +7,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { busDirOf, machineBusPath, repoHome } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { DECISIONS_IMPORTED, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OWNER_WORD_NOT_FOUND, ownerChannelOf, ownerChannelOfBus, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { inForceDecisions } from '../../policy/decisions/index.js'
+import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
-import { LIVE_FLAG } from '../../ports/bus-process-flags.js'
-import { recordDecision, reviewLaunch } from '../../supervisor/composition.js'
+import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { startingMode, wantedLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const ALLOW_LIVE_WORDS = '[owner] allow-live launch'
 const ALLOW_LIVE_LAUNCH = `- D-1 · 2026-10-26 — ${ALLOW_LIVE_WORDS} · decisions:add`
@@ -79,7 +82,7 @@ function answerOf(db: DatabaseSync, request: number): { type: string, detail: st
 
 function liveLaunches(bus: Bus, decisions = inForceDecisions(bus.db)): string[] {
   startingMode(busDirOf(bus.path))
-  return wantedLaunches(busDirOf(bus.path), reviewLaunch(() => []), decisions).filter(launch => launch.args.includes(LIVE_FLAG)).map(launch => launch.script)
+  return wantedLaunches(busDirOf(bus.path), fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), decisions).filter(launch => launch.args.includes(LIVE_FLAG)).map(launch => launch.script)
 }
 
 describe('owner decisions belong to the bus of their repository', () => {
@@ -104,7 +107,7 @@ describe('owner decisions belong to the bus of their repository', () => {
 
   it('an allow-live launch decision of the first bus adds no --live node to the second beyond its own set', () => {
     const { clock, machine, repository } = twoBuses()
-    recordDecision(machine.db, { ts: clock.now().toISOString(), decisionId: 1, text: ALLOW_LIVE_WORDS, cards: [] })
+    recordDecision(machine.db, { ts: clock.now().toISOString(), decisionId: 1, text: ALLOW_LIVE_WORDS, cards: [] }, DECISION_EVENT_READS)
     machine.composed.busTick.run()
     repository.composed.busTick.run()
 
@@ -117,7 +120,7 @@ describe('owner decisions belong to the bus of their repository', () => {
     const { home, clock, machine, repository } = twoBuses()
     const words = 'allow-live launch'
     sayToOwnerChannel(ownerChannelOfBus(home, machine.path), words, clock.now())
-    const request = requestFromWindow(repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
+    const request = requestFromWindow(WINDOW_REQUEST_BUS, repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
 
     repository.composed.busTick.run()
 
@@ -125,7 +128,7 @@ describe('owner decisions belong to the bus of their repository', () => {
 
     clock.advance(TICK_MS)
     sayToOwnerChannel(ownerChannelOfBus(home, repository.path), words, clock.now())
-    const own = requestFromWindow(repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
+    const own = requestFromWindow(WINDOW_REQUEST_BUS, repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
     expect(repository.composed.busTick.run()?.poll.kind).toBe('ticked')
 
     expect(answerOf(repository.db, own).type).toBe(REQUEST_DONE)

@@ -7,8 +7,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { REJECTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runDecisionsAdd } from '../../policy/decisions/add.js'
-import { busProjections, recordDecision } from '../../supervisor/composition.js'
-import { BusFakeStore } from './bus-fake.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { BusFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
+import { projectionsOnTheFake } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const FILE = '/d/owner-decisions.md'
 const ARCHIVE = '/d/owner-decisions.archive.md'
@@ -61,7 +64,7 @@ function add({ db }: BusFakeStore, files: Record<string, string>, args: string[]
       delete state[file]
     },
     lock: () => () => {},
-    record: decision => recordDecision(db, decision),
+    record: decision => recordDecision(db, decision, DECISION_EVENT_READS),
     settled: () => false,
     out: () => {},
     err: line => err.push(line),
@@ -86,9 +89,9 @@ describe('owner decisions on the bus', () => {
       payload: JSON.stringify({ decision_id: 2, text: '#807 stays owner-merged.', scope: [807], source: 'owner' }),
     }])
     expect(rows(bus, 'SELECT * FROM decisions')).toEqual([])
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 1, rejected: 0 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 1, rejected: 0 })
     expect(rows(bus, 'SELECT * FROM decisions')).toEqual([{ decision_id: 2, text: '#807 stays owner-merged.', scope: '[807]', source: 'owner', event_id: 1, until: null, supersedes: '[]', state: 'in-force' }])
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 0, rejected: 0 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 0, rejected: 0 })
     expect(rows(bus, 'SELECT decision_id FROM decisions')).toEqual([{ decision_id: 2 }])
   })
 
@@ -97,7 +100,7 @@ describe('owner decisions on the bus', () => {
     for (const actor of ['policy', 'worker:answer:s1'])
       bus.append(recorded(1, [807], actor))
     bus.append(event('decision.recorded', { payload: { decision_id: 2, text: 'two', scope: [], source: 'operator' } }))
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 0, rejected: 3 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 0, rejected: 3 })
     expect(rows(bus, 'SELECT * FROM decisions')).toEqual([])
     expect(rows(bus, `SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}' ORDER BY id`).map(row => row.reason)).toEqual([
       'decision.recorded is the owner\'s, not policy\'s',
@@ -108,7 +111,7 @@ describe('owner decisions on the bus', () => {
 
   it('a failed event write restores owner-decisions.md', () => {
     const bus = newBus()
-    recordDecision(bus.db, { ts: TS, decisionId: 3, text: 'already on the bus', cards: [] })
+    recordDecision(bus.db, { ts: TS, decisionId: 3, text: 'already on the bus', cards: [] }, DECISION_EVENT_READS)
     const before = { [FILE]: '# Owner decisions\n\n- D-1 · 2026-10-08 — one.\n- D-2 · 2026-10-08 — two.\n' }
     const taken = add(bus, before, ['--supersedes', 'D-1', '[owner] three.'])
     expect(taken.code).toBe(1)
@@ -125,15 +128,15 @@ describe('owner decisions on the bus', () => {
   it('a decisions.imported event already in the bus folds to the decisions it lists and a replay gives the same', () => {
     const bus = newBus()
     bus.append(event('decisions.imported', { actor: 'netwatch', payload: { sha256: 'historical', decisions: HISTORICAL_IMPORT } }))
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 1, rejected: 0 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 1, rejected: 0 })
     expect(rows(bus, 'SELECT decision_id, text, scope, source FROM decisions ORDER BY decision_id')).toEqual([
       { decision_id: 2, text: '#807 stays owner-merged.', scope: '[807]', source: 'owner-decisions.md' },
       { decision_id: 77, text: 'Owner-PR мержится шиной по pass ревью воркера и зелёному CI.', scope: '[]', source: 'owner-decisions.md' },
     ])
     const projection = bus.dump()
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 0, rejected: 0 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 0, rejected: 0 })
     expect(bus.dump()).toBe(projection)
-    expect(bus.reduce('rebuild', busProjections())).toEqual({ applied: 1, rejected: 0 })
+    expect(bus.reduce('rebuild', projectionsOnTheFake())).toEqual({ applied: 1, rejected: 0 })
     expect(bus.dump()).toBe(projection)
   })
 
@@ -141,7 +144,7 @@ describe('owner decisions on the bus', () => {
     const bus = newBus()
     bus.append(event('decisions.imported', { actor: 'owner', payload: { decisions: [] } }))
     bus.append(event('decisions.imported', { actor: 'netwatch', payload: { decisions: [{ decision_id: 1, text: 'a', scope: [] }, { decision_id: 1, text: 'b', scope: [] }] } }))
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 0, rejected: 2 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 0, rejected: 2 })
     expect(rows(bus, `SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}' ORDER BY id`).map(row => row.reason)).toEqual([
       'decisions.imported is netwatch\'s, not owner\'s',
       'a decision_id is listed twice',
@@ -157,7 +160,7 @@ describe('owner decisions on the bus', () => {
     bus.append(stopped(810, 'question.owner'))
     bus.append(recorded(2, [807, 808, 811], 'policy'))
     bus.append(recorded(3, [807, 808, 811]))
-    expect(bus.reduce('pending', busProjections())).toEqual({ applied: 6, rejected: 1 })
+    expect(bus.reduce('pending', projectionsOnTheFake())).toEqual({ applied: 6, rejected: 1 })
     expect(rows(bus, 'SELECT card_id, state FROM cards ORDER BY card_id')).toEqual([
       { card_id: 807, state: 'queued' },
       { card_id: 808, state: 'stopped' },

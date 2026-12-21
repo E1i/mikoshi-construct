@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const REVIEW_NODE = 'scripts/nodes/review'
-const REVIEW_ROOT = `${REVIEW_NODE}/review-worker.ts`
+const REVIEW_ROOT = `${REVIEW_NODE}/review-root.ts`
+const REVIEW_PLANNER_ROOT = `${REVIEW_NODE}/review-planner-worker.ts`
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_READ = 'scripts/core/bus-read/index.ts'
 const DB = 'scripts/core/db.ts'
@@ -67,7 +68,7 @@ describe('the review node takes the bus as a port', () => {
     expect(files.flatMap(file => importsOf(file, read(file)).filter(target => busPaths.includes(target)).map(target => `${file} -> ${target}`))).toEqual([])
   })
 
-  it('only the review root takes the bus the composition root binds', () => {
-    expect(reviewFiles().filter(file => importsOf(file, read(file)).includes(COMPOSITION))).toEqual([REVIEW_ROOT])
+  it('only the review roots, the node and its planner process, take the bus the composition root binds', () => {
+    expect(reviewFiles().filter(file => importsOf(file, read(file)).includes(COMPOSITION))).toEqual([REVIEW_PLANNER_ROOT, REVIEW_ROOT])
   })
 })

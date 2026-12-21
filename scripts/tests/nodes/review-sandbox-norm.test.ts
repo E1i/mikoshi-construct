@@ -4,21 +4,25 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullTestNames } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { ISOLATION_GAP, provenWitnessLine, reviewPrompt, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
-import { busContract } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, liveBench } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 1940
@@ -79,7 +83,7 @@ interface Asked {
   proven: () => readonly ProvenWitness[] | undefined
 }
 
-function admitted(witnesses: readonly ProvenWitness[], testSource: TestSource): Asked & { worker: ReviewWorker } {
+function admitted(witnesses: readonly ProvenWitness[], testSource: TestSource): Asked & { worker: ReviewWorkerOnFakeStore } {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const bench = liveBench()
@@ -95,7 +99,7 @@ function admitted(witnesses: readonly ProvenWitness[], testSource: TestSource): 
     asked = proven
     return { verdict: 'pass', findings: [], session: 'review-session' }
   }
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', testSource })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', testSource })
   return { bench, worker, proven: () => asked }
 }
 

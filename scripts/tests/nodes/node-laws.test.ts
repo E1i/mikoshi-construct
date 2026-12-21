@@ -38,40 +38,41 @@ import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { AnswerNode } from '../../nodes/answer/answer-root.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
-import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
+import { CloseNode } from '../../nodes/close/close-root.js'
 import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '../../nodes/launch/launch-root.js'
 import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { MergeNode } from '../../nodes/merge/merge-worker.js'
-import { RestartWorker } from '../../nodes/restart/restart-worker.js'
+import { MergeNode } from '../../nodes/merge/merge-root.js'
+import { RestartWorker } from '../../nodes/restart/restart-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
+import { dryRun, ReviewNode } from '../../nodes/review/review-root.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { UpdateNode } from '../../nodes/update/update-root.js'
 import { UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-worker.js'
+import { WitnessNode } from '../../nodes/witness/witness-root.js'
 import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
-import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busLine, productionDeps, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from '../bus/bus-fake.js'
+import { productionDeps } from '../../window/watch-root.js'
+import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
@@ -203,7 +204,7 @@ async function restartKeepsSession(node: LawNode): Promise<void> {
       stopped.push(instance.pid)
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
     drain: busDrain(db, ts),
     processes: withoutRetiring(() => alive, db),
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
@@ -318,7 +319,7 @@ function netwatchBeatsBesideItsPulse(): void {
         throw new Error('GitHub cannot be reached')
       return gitHub.client(endpoint)
     }
-    const netWatch = benchNetWatch(db, client, clock.now, NETWATCH_SCRIPT)
+    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), PR_HISTORY)
     const beat = (): string | undefined => lastProcessBeats(db).find(each => each.process === NETWATCH_SCRIPT)?.ts
     netWatch.poll()
     if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())
@@ -1222,8 +1223,21 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
   await mergeHeldOutsideTouchesUntilTheAmend(() => {})
 }
 
+class MergeNodeUnderWitness extends MergeNode {
+  detectUnderWitness(): void {
+    this.detectOn(latestStoredEvent(this.db))
+  }
+}
+
+function benchUnderTheMergeNode(): MergeBench {
+  return mergeBench(undefined, (made) => {
+    detectReview(made)
+    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness()
+  })
+}
+
 async function mergeHeldOutsideTouchesUntilTheAmend(whileHeld: (made: MergeBench) => void): Promise<void> {
-  const made = liveBench()
+  const made = benchUnderTheMergeNode()
   try {
     admittedTouching(made, 'scripts/a.ts', 'body-1')
     made.gitHub.open({ number: OUTSIDE_PR, review: 'success', files: ['scripts/a.ts', 'package.json', 'scripts/tests/a.test.ts'] })
@@ -1927,7 +1941,7 @@ async function launchContinuesInTheDirtyTree(): Promise<void> {
 }
 
 async function mergeHandsADirtyPullRequestToItsAnswer(): Promise<void> {
-  const made = liveBench()
+  const made = benchUnderTheMergeNode()
   try {
     made.gitHub.open({ number: DIRTY_PR, head: sha('a'), review: 'success' })
     made.tick()

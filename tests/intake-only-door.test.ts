@@ -4,19 +4,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { busCardEvents } from '../scripts/cli/intake-root.js'
-import { TASK_START_FLAGS } from '../scripts/cli/task-start-root.js'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { CARD_ADMITTED, writtenBeforeHistoryEnds } from '../scripts/core/events.js'
 import { ghostJournalAt } from '../scripts/core/journal.js'
 import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busContract } from '../scripts/supervisor/composition.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
 
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
-const BUS_CONTRACT = busContract()
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
@@ -51,7 +51,7 @@ function world(journal: string[], admitted?: string): World {
     starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     gitCalls,
     deps: {
-      contract: BUS_CONTRACT,
+      contract: TASK_START_CONTRACT,
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

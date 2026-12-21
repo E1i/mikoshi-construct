@@ -12,7 +12,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, candidateRules, cardTransitions, deriveQueuesOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { busProjections, candidateRules, cardTransitions, deriveQueuesOfTheBus, openComposedBus, QUEUE_BUS } from '../../supervisor/composition.js'
 import { reviewCandidates, reviewKeysOfAnOldInput, reviewKeysOfTheCurrentInputAgain } from '../../supervisor/derive-queues.js'
 
 const HEADS = ['0123456789abcdef0123456789abcdef01234567', '89abcdef0123456789abcdef0123456789abcdef']
@@ -72,8 +72,8 @@ function expectReplayKeepsOldReviews(copy: DatabaseSync): void {
   reduce(copy, 'pending', busProjections())
   expect(projectionDump(copy)).toBe(folded)
 
-  const ofAnOldInput = new Set(reviewKeysOfAnOldInput(copy, pullRequests(copy)))
-  const ofTheCurrentInputAgain = new Set(reviewKeysOfTheCurrentInputAgain(copy, pullRequests(copy)))
+  const ofAnOldInput = new Set(reviewKeysOfAnOldInput(QUEUE_BUS, copy, pullRequests(copy)))
+  const ofTheCurrentInputAgain = new Set(reviewKeysOfTheCurrentInputAgain(QUEUE_BUS, copy, pullRequests(copy)))
   deriveQueuesOfTheBus(copy, '2026-10-11T17:30:00.000Z')
   const after = new Map((copy.prepare(`SELECT task_key, state FROM tasks WHERE queue = 'review'`).all() as { task_key: string, state: string }[]).map(row => [row.task_key, row.state]))
   for (const old of oldReviews) {

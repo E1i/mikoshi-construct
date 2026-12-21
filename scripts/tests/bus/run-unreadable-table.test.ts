@@ -7,7 +7,7 @@ import { busDirOf } from '../../core/bus-path.js'
 import { openBus } from '../../core/db.js'
 import { OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { holdRunLock, RUN_LOCK } from '../../supervisor/run.js'
 

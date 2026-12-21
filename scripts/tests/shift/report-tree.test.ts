@@ -5,7 +5,7 @@ import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -14,18 +14,26 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchNode, reportCollector, reportSince } from '../../nodes/launch/launch-root.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
-import { collectReport, REPORT_MISSING } from '../../nodes/launch/report-collect.js'
-import { busCardReturned, busCardStopped, busCardWaited, busLastRefusal, busPrOpened, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { collectReport, missingReportDetail, recordedExitCode, REPORT_MISSING } from '../../nodes/launch/report-collect.js'
+import { busCardReturned, busCardStopped, busCardWaited, busLastRefusal, busPrOpened, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { restoreReport } from '../../ports/tree-publish.js'
-import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, reportCollectorOnFakeStore, reportSinceOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+
+const REPORTS = {
+  reportPath,
+  treeFile: (file: string) => existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null,
+}
+const reportSince = reportSinceOnFakeStore(REPORTS)
+const reportCollector = reportCollectorOnFakeStore({ ...REPORTS, collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved), missing: missingReportDetail, exitCode: recordedExitCode })
 
 const CARD = 951
 const OPENED_PR = 954
@@ -101,14 +109,14 @@ function treePrIn(tree: CardTree): { code: number, stops: { code?: string, detai
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-10-22T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:${CARD}:1`, payload: {}, legacy: false })
   db.close()
-  const bus = { busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
+  const bus = { bus: treePrBusOnFakeStore(DatabaseSync, Rejection), busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
   const card = parkingFileText({ card: `#${CARD} x [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/x', touches: ['docs/x.md'], continue: 'stop', who: 'shift', body: 'Do x.' })
   const code = runTreePr([String(CARD), tree.worktree, reportPath(tree.launchDir, String(CARD))], {
     card: cardId => cardId === CARD ? card : null,
     opened: busPrOpened(bus),
     stopped: busCardStopped(bus),
     waited: busCardWaited(bus),
-    lastRefusal: busLastRefusal(busPath),
+    lastRefusal: busLastRefusal(bus.bus, busPath),
     returned: busCardReturned(bus),
     git,
     gh: openingGh(),
@@ -163,10 +171,10 @@ describe('the shift report lives in the card tree and the bus collects it', () =
       stop: (_card: StartedCard) => {},
     }
     const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, collected: reportCollector(tree.launchDir), disk: roomy, isolation: sandboxed })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, collected: reportCollector(tree.launchDir), disk: roomy, isolation: sandboxed })
     const controller = new AbortController()
 
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
     node.stopOverdue()
 

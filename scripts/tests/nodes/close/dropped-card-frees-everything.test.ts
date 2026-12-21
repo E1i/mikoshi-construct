@@ -6,17 +6,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED, writtenBeforeHistoryEnds } from '../../../core/events.js'
 import { CLOSED_WAIT, Rejection } from '../../../core/stored-event.js'
 import { BRANCH_LEFT, cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_PATCH, UNSAVED } from '../../../nodes/close/ended-card-trees.js'
-import { busProjections, LAUNCH_BUS, REVIEW_BUS } from '../../../supervisor/composition.js'
-import { busOnFakeStore } from '../../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../../bus/merge-bench.js'
+import { busOnFakeStore, closeBusOnFakeStore, openOwnerWaitOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const openOwnerWait = LAUNCH_BUS.ownerWait
-const { TREE_LEFT } = REVIEW_BUS
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { treeLeft: TREE_LEFT } = CLOSE_BUS
 
 const CARD = 2055
 const PR = 1755
@@ -38,7 +39,7 @@ function at(): string {
 }
 
 function settle(): void {
-  reduce(bench.db, 'pending', busProjections())
+  reduce(bench.db, 'pending', projectionsOnTheFake())
 }
 
 function admitted(): void {
@@ -64,8 +65,8 @@ function dropped(): void {
 }
 
 function sweep(trees = gitWorktrees(repo), cwds = NO_LIVE_SESSION): void {
-  const ended = cardTreeSweep(bench.db, {}, bus, repo, trees, bench.clock.now, cwds).free()
-  recordEndedTrees(bench.db, SWEEPER, at(), ended)
+  const ended = cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, trees, bench.clock.now, cwds).free()
+  recordEndedTrees(CLOSE_BUS, bench.db, SWEEPER, at(), ended)
 }
 
 function saved(name: string): string {

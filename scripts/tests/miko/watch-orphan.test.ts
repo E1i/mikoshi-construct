@@ -13,7 +13,7 @@ import { ONCE, parentGoneLine, WATCHING_FROM_CURSOR } from '../../window/watch.j
 import { waitFor } from '../wait-for.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch.ts')
+const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
 const STORE_MODULE = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'window', 'watch-store.ts')).href
 const DEADLINE_MS = 15_000
 const HELD = 'held'

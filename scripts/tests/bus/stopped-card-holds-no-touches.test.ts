@@ -6,27 +6,29 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, reportedWindowQuestions, startHold } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { ownerWait: openOwnerWait } = LAUNCH_BUS
-const { closedPrEvent } = windowRequestBus()
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const TS = '2026-11-12T08:48:00.000Z'
 const MINUTE_MS = 60_000
@@ -120,7 +122,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -139,12 +141,12 @@ async function stoppedWith(reportLine: string): Promise<MergeBench> {
   const made = mergeBench()
   benches.push(made)
   const report = { text: null as string | null }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new OneStarter(scratch('stopped-tree-')), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => report.text !== null, reportOf: () => report.text, machine: new MachineSessions(scratch('stopped-machine-'), () => false, MACHINE_CORES), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter: new OneStarter(scratch('stopped-tree-')), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => report.text !== null, reportOf: () => report.text, machine: new MachineSessions(scratch('stopped-machine-'), () => false, MACHINE_CORES), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const text = `card: #${CARD} a-card [implement/construct/M/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:admission-1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
   made.tick()
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   report.text = `${HANDOFF}\n${reportLine}\n`
   node.stopOverdue()
@@ -190,8 +192,8 @@ describe('a question the window settles under a decision in force', () => {
 
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION, window: [{ question: WINDOW_QUESTION, decision: DECISION }] })])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision', decision: DECISION })])
-    expect(cardReadsOfTheBus(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'window', decision: DECISION })])
-    expect(waitsLines({ waits: cardReadsOfTheBus(made.db).openOwnerWaits() } as Parameters<typeof waitsLines>[0], PLAIN_LORE)).toEqual([expect.stringMatching(/^waits for the window · 1 · /)])
+    expect(cardBusOnTheFake(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'window', decision: DECISION })])
+    expect(waitsLines({ waits: cardBusOnTheFake(made.db).openOwnerWaits() } as Parameters<typeof waitsLines>[0], PLAIN_LORE)).toEqual([expect.stringMatching(/^waits for the window · 1 · /)])
   })
 
   it('a window-question line whose decision tail carries more than the decision id is not a window question', () => {
@@ -203,6 +205,6 @@ describe('a question the window settles under a decision in force', () => {
     const made = await stoppedWith(`question: ${OWNER_QUESTION}`)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision' })])
-    expect(cardReadsOfTheBus(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'owner', decision: null })])
+    expect(cardBusOnTheFake(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'owner', decision: null })])
   })
 })

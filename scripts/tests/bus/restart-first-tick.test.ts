@@ -16,11 +16,11 @@ import { leaseWhileFree } from '../../core/lease.js'
 import { DATABASE_LOCKED, SWITCH_FLAG } from '../../core/node.js'
 import { reduce, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
-import { runRestartWorker } from '../../nodes/restart/restart-worker.js'
+import { runRestartWorker } from '../../nodes/restart/restart-root.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, NETWATCH_BUS, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, NETWATCH_BUS, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
@@ -262,7 +262,7 @@ describe('a bus:run restart holds no write longer than a node waits', () => {
       processes: () => [{ pid: 1, args: `node pnpm.cjs --silent ${launchName(restart)} ${SWITCH_FLAG}` }],
       reduce: () => [],
       journal: entry => journal.push(entry),
-      down: down => recordWorkerDown(supervisorDb, LOCKED_AT, down),
+      down: down => recordWorkerDown(SUPERVISOR_BUS, supervisorDb, LOCKED_AT, down),
       now: () => 0,
     })
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})

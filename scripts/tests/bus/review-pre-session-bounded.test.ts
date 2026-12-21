@@ -7,18 +7,23 @@ import { once } from 'node:events'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { POLICY_DENIED, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
-import { PLAN_STEP, plannerPastItsLimit } from '../../nodes/review/review-executor.js'
-import { childReviewPlanner, planInThisProcess, ReviewWorker } from '../../nodes/review/review-worker.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { PLAN_STEP, plannerPastItsLimit, ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { childReviewPlanner, decisionsOnTheCard, planInThisProcess } from '../../nodes/review/review-worker.js'
 import { plannerProcess } from '../../ports/review-planner.js'
-import { busContract } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
 
-const BUS_CONTRACT = busContract()
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const substitute = vi.hoisted(() => ({ script: null as string | null, children: [] as ChildProcesses.ChildProcess[] }))
 
@@ -108,8 +113,8 @@ function benchOf(prs: readonly number[]): MergeBench {
   return bench
 }
 
-function workerOn(bench: MergeBench, session: string, planLater: ReviewPlannerLater, said: string[], reviewer: Reviewer = passing): ReviewWorker {
-  return new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: planLater, clock: bench.clock.now, session, preSessionLimitMs: LIMIT_MS * 50, say: line => said.push(line) })
+function workerOn(bench: MergeBench, session: string, planLater: ReviewPlannerLater, said: string[], reviewer: Reviewer = passing): ReviewWorkerOnFakeStore {
+  return new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: planLater, clock: bench.clock.now, session, preSessionLimitMs: LIMIT_MS * 50, say: line => said.push(line) })
 }
 
 function leasedReviews(bench: MergeBench): number {
@@ -151,7 +156,7 @@ describe('the review node prepares a lease off its heartbeat path and within a l
     const said: string[] = []
     let reviewed = 0
     const held = heldPlanner()
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
       reviewed += 1
       return { verdict: 'pass', findings: [], session: 'reviewer-session' }
     }, plan: held.planner, clock: bench.clock.now, session: 'worker-1', preSessionLimitMs: LIMIT_MS, say: line => said.push(line) })
@@ -175,7 +180,7 @@ describe('the review node prepares a lease off its heartbeat path and within a l
     const said: string[] = []
     let reviewed = 0
     substitute.script = IGNORES_SIGTERM_AND_NEVER_ENDS
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
       reviewed += 1
       return { verdict: 'pass', findings: [], session: 'never' }
     }, plan: childReviewPlanner(process.cwd()), clock: bench.clock.now, session: 'worker-1', preSessionLimitMs: CHILD_LIMIT_MS, say: line => said.push(line) })
@@ -206,7 +211,7 @@ describe('the review node prepares a lease off its heartbeat path and within a l
     const rejectsWhenAborted: ReviewPlannerLater = (_lease, _earlier, signal) => new Promise<ReviewPlan>((_resolve, reject) => {
       signal.addEventListener('abort', () => reject(new Error('the planning process was killed')))
     })
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => {
       reviewed += 1
       return { verdict: 'pass', findings: [], session: 'never' }
     }, plan: rejectsWhenAborted, clock: bench.clock.now, session: 'worker-1', preSessionLimitMs: LIMIT_MS, say: line => said.push(line) })

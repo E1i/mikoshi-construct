@@ -4,16 +4,28 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { busCardAdmissions, busCardEvents } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
-import { busProjections, cardStatesOfTheBus, composeBus, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
+import * as intake from '../../intake/bus-intake.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -60,26 +72,26 @@ function world(): World {
 function admitted(w: World, id: number, text: string = body(id)): void {
   const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => cardStatesOfTheBus(w.db) }, () => NOW)
   expect(result.status).toBe('admitted')
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function inLane(w: World, id: number): void {
   admitted(w, id)
   busCardEvents(w.db)({ type: CARD_MOVED, cardId: id, ts: NOW.toISOString(), dedupeKey: `${CARD_MOVED}:${id}:test`, payload: { lane: LANE } })
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function ownerAllows(w: World, cardId: number): void {
-  recordDecision(w.db, { ts: NOW.toISOString(), decisionId: cardId, text: `[owner] разрешить понижение свидетеля #${cardId} W2`, cards: [cardId] })
-  reduce(w.db, 'pending', busProjections())
+  recordDecision(w.db, { ts: NOW.toISOString(), decisionId: cardId, text: `[owner] разрешить понижение свидетеля #${cardId} W2`, cards: [cardId] }, DECISION_EVENT_READS)
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function asked(w: World, request: Record<string, unknown>): { type: string, detail: string } {
-  const id = requestFromWindow(w.db, NOW.toISOString(), 'test', { kind: 'amend', ...request })
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'test', { kind: 'amend', ...request })
   const tools = { closeDropped: () => [] } as unknown as RequestTools
   const later = new Date(NOW.getTime() + id * 1000)
-  new WindowRequests(w.db, () => later, tools, path.join(w.root, 'channel'), () => null, w.repo, {} as never, windowRequestBus()).run()
-  reduce(w.db, 'pending', busProjections())
+  new WindowRequests(w.db, () => later, tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+  reduce(w.db, 'pending', projectionsOnTheFake())
   const answer = w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
   return answer
 }

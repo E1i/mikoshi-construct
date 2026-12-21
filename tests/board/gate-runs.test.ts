@@ -7,17 +7,17 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { modeOfArgs } from '../../scripts/ci/gate-runs.js'
 import { ciArgs, recordGateRun } from '../../scripts/ci/prepush.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
-import { busContract } from '../../scripts/supervisor/composition.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { compareGateRuns, gateRunsLines, SMALL_SAMPLE } from '../../src/commands/board/gate-runs.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-11-15T12:00:00.000Z')
 const ROUND = 'a'.repeat(40)

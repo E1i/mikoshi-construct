@@ -8,23 +8,30 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
-import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
-import { observeRoleStop } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions, RESTART_BUS, ROLE_BUS } from '../../supervisor/composition.js'
+import { launchSwitchedOn } from '../../nodes/restart/restart-worker.js'
+import * as role from '../../nodes/restart/role.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
+import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
 import { requestFromWindow } from '../../window/window-requests.js'
-import { busOnFakeStore, LEASE_MS, taskKey } from './bus-fake.js'
+import { busOnFakeStore, LEASE_MS, restartBusOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, roleBusOnFakeStore, runRestartOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { MAIN_1, MAIN_2 } from './github-fake.js'
-import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 
-const { appendEvent, expireLeases, leaseNext, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { observeRoleStop } = role
+const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, role.rolesProjection(LEASE_MS))
+const RESTART_WIRING = { rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, executor: RestartExecutor, cards: cardTransitions(), pullRequests, thresholds: THRESHOLDS }
+const RESTART_BUS = restartBusOnFakeStore(RESTART_WIRING)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const restartStepLine = restartStepLineOnFakeStore(CHECK_MS)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -53,7 +60,7 @@ function restartBench(bus: RestartBus = RESTART_BUS) {
     ...bench,
     signalled,
     processes,
-    worker: (session = 'worker-1') => new RestartWorker({ silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now, session }),
+    worker: (session = 'worker-1') => new RestartWorkerOnFakeStore(RESTART_WIRING, { silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now, session }),
     die: (pid: number): void => {
       dead.add(pid)
     },
@@ -64,7 +71,7 @@ function restartBench(bus: RestartBus = RESTART_BUS) {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, ROLE_BUS)
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, RESTART_BUS)
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
       observeRoleStop(ROLE_BUS, bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
@@ -331,7 +338,7 @@ describe('a role stopped at a threshold', () => {
     bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'context' })
     bench.tick()
     expect(worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q1' })
-    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
     bench.clock.advance(LEASE_MS + 1)
 
     const returned = worker.step()
@@ -359,7 +366,7 @@ describe('the restart worker', () => {
   it('ships switched off: without --on it opens nothing and exits 0', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const bench = restartBench()
-    expect(await runRestartWorker([], { busPath: '/nonexistent/bus.db', processes: bench.processes, launchSwitchedOn: () => false, session: 'worker-1', pause: async () => {} })).toBe(0)
+    expect(await runRestartOnFakeStore({ ...RESTART_WIRING, open: openBus, silentMs: SILENT_MS, cadence: { checkMs: CHECK_MS, tickMs: TICK_MS } }, [], { busPath: '/nonexistent/bus.db', processes: bench.processes, launchSwitchedOn: () => false, session: 'worker-1', pause: async () => {} })).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
     bench.close()
   })

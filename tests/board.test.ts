@@ -5,13 +5,15 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_FORMAT, boardJson, IMPLEMENT_SKILL, printBoard, rawSectionsAsked, readBoard, STALE_HOURS } from '../src/commands/board/index.js'
 import { ciOfChecks as ciOf } from '../src/commands/ci/state.js'
-import { BOARD_BUS } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { subagent, writeBus } from './board/bus-fixture.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000

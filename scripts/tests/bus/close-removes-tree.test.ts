@@ -8,18 +8,35 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { ARTIFACT_KEPT, ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
+import { ARTIFACT_KEPT, ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { gitTreeRemover } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
-import { REVIEW_BUS } from '../../supervisor/composition.js'
+import { cardClosed, CloseExecutor, gitTreeRemover, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
-import { cardVerified, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
-const { TREE_LEFT } = REVIEW_BUS
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { treeLeft: TREE_LEFT } = CLOSE_BUS
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: CLOSE_BUS,
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
 
 const PR = 993
 const CARD = PR + 100
@@ -45,11 +62,11 @@ function listed(repo: string): string[] {
   return git(repo, ['worktree', 'list', '--porcelain']).split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
 }
 
-function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNode {
-  return new CloseNode({ ...parts, mode: 'shadow', env: {} })
+function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNodeOnFakeStore {
+  return new CloseNodeOnFakeStore(CLOSE_WIRING, { ...parts, mode: 'shadow', env: {} })
 }
 
-async function step(node: CloseNode): Promise<NodeStep | null> {
+async function step(node: CloseNodeOnFakeStore): Promise<NodeStep | null> {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })

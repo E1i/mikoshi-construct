@@ -12,6 +12,7 @@ import { Rejection } from '../scripts/core/stored-event.js'
 import { OWNER_CHANNEL_HOME } from '../scripts/owner/channel.js'
 import { windowCommand } from '../scripts/ports/client/claude/adapter.js'
 import { shiftSettings } from '../scripts/ports/shift-settings.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../src/client-record.js'
@@ -24,7 +25,6 @@ import { printFactoryChecklist } from '../src/commands/doctor/report.js'
 import { runInit } from '../src/commands/init.js'
 import { applySync, runSync } from '../src/commands/sync/index.js'
 import { readManifest } from '../src/manifest.js'
-import { LIVENESS_BUS } from '../src/program.js'
 import { ownedSha } from '../src/sync/ownership.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
@@ -32,6 +32,7 @@ import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const LIVENESS_BUS = BOARD_PAGE_BUS.board.readOnly
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const PROJECT_SETTINGS = '.claude/settings.json'

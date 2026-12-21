@@ -1,4 +1,4 @@
 {
   "worker": "merge",
-  "path": "scripts/nodes/merge/merge-worker.ts"
+  "path": "scripts/nodes/merge/merge-root.ts"
 }

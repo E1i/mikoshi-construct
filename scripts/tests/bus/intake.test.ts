@@ -10,22 +10,29 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { createMain } from '../../../src/program.js'
-import { importJournalFile } from '../../cli/import-root.js'
-import { busCardEvents, busIntakePorts } from '../../cli/intake-root.js'
+import { BOARD_BUS } from '../../../src/program.js'
 import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
+import * as intake from '../../intake/bus-intake.js'
+import { importJournalFile } from '../../intake/import.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardEvents } = INTAKE_BUS
+const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const NOW = new Date('2026-10-12T16:00:00.000Z')
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
@@ -114,8 +121,8 @@ function setMode(w: World, mode: string): void {
     throw new Error('a mode request uses no tool')
   }
   try {
-    requestFromWindow(db, NOW.toISOString(), 's1', { kind: 'mode', mode })
-    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+    requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 's1', { kind: 'mode', mode })
+    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
   }
   finally {
     db.close()
@@ -327,7 +334,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     mkdirSync(path.dirname(w.journal), { recursive: true })
     writeFileSync(w.journal, `${JSON.stringify({ event: 'intake', task: '90', card: CARD, confirmation: 'none', corrections: [], bodySha: bodySha(readFileSync(file, 'utf8')), source: 'admit', ts: NOW.toISOString() })}\n`)
     const db = openBus(w.bus)
-    expect(importJournalFile(db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalFile(IMPORT_BUS, db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
     db.close()
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED)).toHaveLength(1)
   })
@@ -338,7 +345,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const file = park(w, '')
     const db = openBus(w.bus)
     try {
-      await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+      await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -355,7 +362,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const db = openBus(w.bus)
     try {
       for (let run = 0; run < 2; run++)
-        await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+        await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -382,7 +389,7 @@ describe('pnpm intake writes card events to bus.db', () => {
       writeFileSync(w.journal, `${JSON.stringify({ event: 'merge', task: '81', pr: 181, by: 'E1i', commit: 'c0ffee', ts: '2026-10-12T18:00:00.000Z' })}\n`)
       const ended = parkAs(91, '#80')
       const late = parkAs(92, '#81')
-      const main = createMain(busIntakePorts(db))
+      const main = createMain(() => BOARD_BUS, busIntakePorts(db))
       await runMain(main, { rawArgs: ['intake', '--admit', ended, '--dir', w.repo, '--plain', '--auto-confirm'] })
       await runMain(main, { rawArgs: ['intake', '--admit', late, '--dir', w.repo, '--plain'] })
     }

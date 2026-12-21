@@ -1,20 +1,36 @@
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
-import { busContract } from '../../supervisor/composition.js'
+import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
-const { keyOf } = busContract()
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds }),
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
 
 interface Bench extends MergeBench {
   root: string
@@ -57,7 +73,7 @@ function verifiedByReport(made: Bench, label: string): void {
 }
 
 async function closePasses(made: Bench, passes = 2): Promise<void> {
-  const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null } })
+  const node = new CloseNodeOnFakeStore(CLOSE_WIRING, { silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null } })
   for (let pass = 0; pass < passes; pass += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })

@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
+import type { BusHolderProcess as HolderProcess, BusProcessStartOf as ProcessStartOf } from '../../../core/bus-contract.js'
 import type { EventType } from '../../../core/events.js'
-import type { HolderProcess, ProcessStartOf } from '../../../supervisor/composition.js'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,19 +13,19 @@ import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { LivenessJudge } from '../../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { psStartOf } from '../../../supervisor/process-groups.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { recordSignalSent } from '../../../supervisor/signal-sent.js'
-import { psStartOf } from '../../../supervisor/supervisor.js'
 import { waitFor } from '../../wait-for.js'
-import { aliveBy, busOnFakeStore, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, renewedByTheSupervisorFor, RESTART_CUT } from '../bus-fake.js'
+import { aliveBy, busOnFakeStore, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, leaseHoldersOnFakeStore, renewedByTheSupervisorFor, RESTART_CUT, slicesOnFakeStore } from '../bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../merge-bench.js'
 
-const { completeTask, eventsIn, expireLeases, leaseHandedOver, leaseNext, openBus, queueTask, recordChildStarted, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const { completeTask, eventsIn, expireLeases, judgeHolders, leaseHandedOver, leaseNext, openBus, queueTask, recordChildStarted, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog } = LAUNCH_BUS
-const { judgeHolders } = SUPERVISOR_BUS
-const { slicesOf } = WINDOW_SESSION_BUS
+const slicesOf = slicesOnFakeStore(Rejection)
 
 type BusRead = ReturnType<typeof slicesOf>
 
@@ -105,7 +105,7 @@ class World {
   readonly release = path.join(this.root, 'release')
   readonly db: DatabaseSync = openBus(path.join(this.root, 'bus.db'))
   readonly clock = new Clock()
-  readonly judge = new LivenessJudge(this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: psStartOf, cards: cardTransitions() })
+  readonly judge = new LivenessJudge(LEASE_HOLDER_BUS, this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: psStartOf, cards: cardTransitions() })
 
   constructor() {
     roots.push(this.root)
@@ -211,7 +211,7 @@ describe('k7: the lease follows the executor over a recorded process table', () 
 
   it('a stopped executor returns its task only through signal.sent and its child.ended with that signal, never as task.expired', () => {
     const { db, at, key } = bench()
-    recordSignalSent(db, at(2_000), { child: { mode: 'child', instance: 'k7', generation: 'g', pid: EXECUTOR.pid, pgid: EXECUTOR.pid, lstart: EXECUTOR.lstart, kind: 'answer', taskKey: key, tree: null }, signal: 'SIGTERM', why: 'drain' })
+    recordSignalSent(LEASE_HOLDER_BUS, db, at(2_000), { child: { mode: 'child', instance: 'k7', generation: 'g', pid: EXECUTOR.pid, pgid: EXECUTOR.pid, lstart: EXECUTOR.lstart, kind: 'answer', taskKey: key, tree: null }, signal: 'SIGTERM', why: 'drain' })
     expect(judgeHolders(db, cardTransitions(), at(3_000), readings({}), SILENT_MS)).toEqual({ returned: [key], freed: [], hung: [], unproven: [] })
     const read = slicesOf(db)
     expect(read.slice(CHILD_ENDED, ['pid', 'exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ pid: EXECUTOR.pid, exit: null, signal: 'SIGTERM', task_key: key }])

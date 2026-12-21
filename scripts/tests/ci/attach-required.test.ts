@@ -12,21 +12,33 @@ import { readAttachRecord, runAttach } from '../../../src/commands/attach/index.
 import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { useIsolatedHome } from '../../../tests/isolated-home.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { freshDenial } from '../../nodes/review/record-verdict.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { Meter } from '../../ports/meter.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { ciOf } from '../../ports/snapshot.js'
-import { busProjections, NETWATCH_BUS, PR_HISTORY, recordDecision, requiredCheckAt } from '../../supervisor/composition.js'
-import { standaloneRequiredCheck } from '../../supervisor/netwatch-root.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { ciOf, requiredCheckOf } from '../../ports/snapshot.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 const NETWATCH_ROOT = 'scripts/supervisor/netwatch-root.ts'
+const COMPOSITION = 'scripts/supervisor/composition.ts'
+
+function requiredCheckAt(root?: string): string {
+  return requiredCheckOf(readAttachRecord, root)
+}
+
+function sourceOf(file: string): string {
+  return readFileSync(path.join(REPOSITORY_ROOT, file), 'utf8')
+}
 
 const ui = createUi(resolveTheme({ plain: true }), silentWriter)
 useIsolatedHome()
@@ -151,14 +163,17 @@ describe('the bus reads the recorded job from the root of the repository it watc
   })
 
   it('the standalone bus:netwatch entry runs from a composition root and reads the recorded job of the working directory', async () => {
-    const scripts = (JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
+    const scripts = (JSON.parse(sourceOf('package.json')) as { scripts: Record<string, string> }).scripts
     expect(scripts['bus:netwatch']).toBe(`node --import tsx ${NETWATCH_ROOT}`)
+    expect(sourceOf(NETWATCH_ROOT)).toContain('export function standaloneRequiredCheck(): string {\n  return requiredCheckAt()\n}')
+    expect(sourceOf(NETWATCH_ROOT)).toContain('await watchTheNetwork(NETWATCH_BUS, standaloneRequiredCheck, ')
+    expect(sourceOf(COMPOSITION)).toContain('export function requiredCheckAt(root?: string): string {\n  return requiredCheckOf(readAttachRecord, root)\n}')
 
     watching(await attachedRepository())
-    expect(standaloneRequiredCheck()).toBe('Build and test')
+    expect(requiredCheckAt()).toBe('Build and test')
 
     watching(repository())
-    expect(standaloneRequiredCheck()).toBe('required')
+    expect(requiredCheckAt()).toBe('required')
   })
 
   it('the review verdict freshness check passes on the recorded job and holds on the check named required', async () => {
@@ -181,8 +196,8 @@ describe('the bus reads the recorded job from the root of the repository it watc
       watching(attached)
       const bench = liveBench()
       bench.gitHub.checkName = 'Build and test'
-      recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] })
-      reduce(bench.db, 'pending', busProjections())
+      recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] }, DECISION_READS)
+      reduce(bench.db, 'pending', projectionsOnTheFake())
       bench.gitHub.open({ number: 960, review: 'success' })
       bench.tick()
       const lease = bench.lease()!

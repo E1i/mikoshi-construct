@@ -2,18 +2,28 @@ import type { DripSources } from '../../nodes/review/review-executor.js'
 import type { MergeBench } from './merge-bench.js'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { REVIEW_DRIP, REVIEW_RECORDED } from '../../core/events.js'
+import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { gitDripSources, isDrip, namedPaths, trackedSuffixes } from '../../nodes/review/review-executor.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { answerParts, busContract } from '../../supervisor/composition.js'
+import { gitDripSources, isDrip, namedPaths, ReviewExecutor, trackedSuffixes } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { answerPartsOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const PR = 1529
 const CARD = PR + 100
@@ -53,13 +63,13 @@ function admit(bench: MergeBench): void {
   const parsed = parseParkingFile(`${CARD}.md`, text)
   if (parsed.kind === 'refused')
     throw new Error(parsed.reason)
-  appendCardEvent(busContract(), bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
+  appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
   bench.tick()
 }
 
 interface Fixture {
   bench: MergeBench
-  worker: ReviewWorker
+  worker: ReviewWorkerOnFakeStore
   reviewer: { findings: string[] }
 }
 
@@ -69,7 +79,7 @@ function fixture(sources: DripSources = READABLE): Fixture {
   const bench = liveBench()
   benches.push(bench)
   const reviewer = { findings: [] as string[] }
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', dripSources: sources })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', dripSources: sources })
   admit(bench)
   return { bench, worker, reviewer }
 }
@@ -87,7 +97,7 @@ function lastRecorded(fixed: Fixture): Record<string, unknown> {
 
 function answersOfThePr(fixed: Fixture): number {
   fixed.bench.tick()
-  return answerCandidates(fixed.bench.db, fixed.bench.clock.now().toISOString(), answerParts()).filter(task => task.pr === PR).length
+  return answerCandidates(fixed.bench.db, fixed.bench.clock.now().toISOString(), ANSWER).filter(task => task.pr === PR).length
 }
 
 describe('a new finding of a later changes round on code the answer did not touch', () => {

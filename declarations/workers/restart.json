@@ -1,4 +1,4 @@
 {
   "worker": "restart",
-  "path": "scripts/nodes/restart/restart-worker.ts"
+  "path": "scripts/nodes/restart/restart-root.ts"
 }

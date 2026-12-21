@@ -1,6 +1,6 @@
 import type { WaitKind } from '../../core/events.js'
 import type { CardWait } from '../../window/board.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -9,15 +9,21 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { cardSection } from '../../contract/factory/card.js'
 import { CARD_ADMITTED, CARD_STOPPED, CARD_WAITS, PR_OPENED, WAIT_LIFTERS } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { boardReadsOfTheBus, busContract, busProjections, LAUNCH_BUS, pullRequests, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { stillSilent } from '../../supervisor/heartbeat.js'
 import { cardWaits, readAtLine, readBoard, waitText } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
-import { busOnFakeStore, IN_ORDER_MARK } from './bus-fake.js'
+import { busOnFakeStore, IN_ORDER_MARK, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { CARDS, OWNER_WAITS, readCurrent } = WINDOW_SESSION_BUS
-const { markReduced } = busContract()
+const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const { CARDS, OWNER_WAITS, readCurrent } = WATCH_BUS
+const { markReduced } = BUS_CONTRACT
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const PROJECTIONS = projectionsOnTheFake()
+const BOARD_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
@@ -141,7 +147,7 @@ describe('card wait states', () => {
   it('the board and the handoff print the wait the contract record holds and nothing else', () => {
     const { db } = standingCards()
     const records = byCard(cardWaits(boardReadsOfTheBus(db), NOW).waits)
-    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) })
     const queued = [...board.ready, ...board.waiting, ...board.blocked]
 
     expect(queued.map(card => Number(card.card)).sort()).toEqual([...records.keys()].sort())
@@ -164,7 +170,7 @@ describe('card wait states', () => {
   it('a reading from a copy names the event it was taken at', () => {
     const { db } = standingCards()
     const last = Number((db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
-    const boardAt = (): number => readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }).waitsAt
+    const boardAt = (): number => readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) }).waitsAt
 
     expect(readCurrent(db, [CARDS], () => 'rows').stale).toMatchObject({ through: 0 })
     expect(cardWaits(boardReadsOfTheBus(db), NOW).at).toBe(0)
@@ -178,7 +184,7 @@ describe('card wait states', () => {
     expect(lastOfTheCards).toBeLessThan(last)
     expect(readCurrent(db, [CARDS], () => 'rows')).toEqual({ stale: null, rows: 'rows', at: lastOfTheCards })
 
-    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: BOARD_PROJECTIONS, pulls: pullRequests(db) })
     expect(stateLines(board).find(line => line.startsWith('blocked:'))).toMatch(new RegExp(`\\(${readAtLine(last)}\\)$`))
     for (const card of [...board.ready, ...board.waiting, ...board.blocked])
       expect(card.wait.event, `#${card.card}`).toBeGreaterThan(0)

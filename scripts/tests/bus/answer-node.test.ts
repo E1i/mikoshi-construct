@@ -12,34 +12,83 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { PREPUSH_COMMAND } from '../../ci/prepush.js'
-import { DROPPED_LANE } from '../../core/card-automaton.js'
+import { DROPPED_LANE, notMine, NOT_MINE as REASON_NOT_MINE } from '../../core/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_DECIDED, SHARD_ISSUED, TASK_ENQUEUED } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { headOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardContract } from '../../intake/card-contract.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { AnswerNode, answerNodeOf } from '../../nodes/answer/answer-worker.js'
+import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer, tokensOf, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, VERSION_PR_RESERVATION } from '../../policy/shards.js'
-import { answerParts, busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
-import { busSessionPulse, lastHeartbeat } from '../../supervisor/heartbeat.js'
+import { cardAllowancesIn } from '../../policy/touch-scope.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
+import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
+import { busSessionPulseOn, lastHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf } from './bus-fake.js'
+import { answerNodeOfOnFakeStore, AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, FAILURES_TO_STOP, heartbeatBusOnFakeStore, keyOf, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { StaleLease } = LAUNCH_BUS
 const { appendEvent, assertHeld, failTask, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const CARDS = cardTransitions()
+const ANSWER_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  declared: ANSWER_NODE,
+  scopeOf: answerScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  executor: AnswerExecutor,
+  cards: CARDS,
+  contract: BUS_CONTRACT,
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  headOf,
+  bodyNotFoldedYet,
+  sourceOf: answerSourceOf,
+  leaseOrder: answerLeaseOrderAmong,
+  lineOf: answerStepLine,
+  reasons: { notMine: REASON_NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+} as const
+const answerNodeOf = answerNodeOfOnFakeStore({
+  node: ANSWER_WIRING,
+  compose: db => db,
+  silentMs: SILENT_MS,
+  promptsDirOf,
+  allowances: db => cardId => cardAllowancesIn(new BusDecisions(db), cardId),
+  windowDecision: windowDecisionOfTheCard,
+}, process.env)
+
+class AnswerNode extends AnswerNodeOnFakeStore {
+  constructor(parts: AnswerNodeParts) {
+    super(ANSWER_WIRING, parts)
+  }
+}
+
+function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {
+  return lastHeartbeatOn(HEARTBEAT_BUS, db, card)
+}
 
 interface Scope {
   pr?: number
@@ -108,7 +157,7 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow'): ProbedAnswerN
   return new ProbedAnswerNode(parts)
 }
 
-async function once(node: AnswerNode): Promise<void> {
+async function once(node: AnswerNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -145,7 +194,7 @@ function keysOf(made: MergeBench, via: 'event' | 'tick'): string[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(keyOf)
+  return answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).map(keyOf)
 }
 
 function answerTasks(made: MergeBench, cardId: number): number {
@@ -438,7 +487,7 @@ describe('the answer node', () => {
     stopped(made, 906)
     reduce(made.db, 'pending', busProjections())
 
-    expect(answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(task => task.cardId)).toEqual([906])
+    expect(answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).map(task => task.cardId)).toEqual([906])
   })
 
   it('i1: in live mode the node and deriveQueues detect one key, and there is one task row and one task.enqueued', async () => {
@@ -595,7 +644,7 @@ describe('the answer node', () => {
       },
       newSession: () => 'new-session-1',
       publish: () => {},
-      pulse: busSessionPulse(made.db.location()!, made.clock.now, () => ({})),
+      pulse: busSessionPulseOn(HEARTBEAT_BUS, made.db.location()!, made.clock.now, () => ({})),
     })
     const held = lease()
     expect(lastHeartbeat(made.db, 905)).toBeNull()

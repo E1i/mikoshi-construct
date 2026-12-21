@@ -11,7 +11,7 @@ const SCRIPTS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 const SESSION_NAME = ['CLAUDE', 'CODE', 'SESSION', 'ID'].join('_')
 const SETTINGS_PATH = ['~', '.claude', 'settings.json'].join('/')
 const SESSION_READERS = [
-  'nodes/close/task-close.ts',
+  'cli/task-close-root.ts',
   'window/eddies-measure.ts',
   'window/window-heartbeat.ts',
   'window/window-requests.ts',

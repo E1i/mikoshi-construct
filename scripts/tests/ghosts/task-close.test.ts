@@ -5,19 +5,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
-import { CARD_VERIFIED } from '../../core/events.js'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
+import { CARD_VERIFIED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { probeClosingCardIds } from '../../nodes/close/close-executor.js'
 import { cardVerifiedClosings, closingHistoryLines, prCardOf, runTaskClose } from '../../nodes/close/task-close.js'
-import { busContract } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { failed, ran, read, unread } from '../core/gh-fake.js'
 import { busWithCardStarted, journalInBus } from './card-started-bus.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 
 const LAUNCH_SESSION = 'ghost-session'
 
@@ -69,6 +70,7 @@ function world(journal: string[], sessionFiles: string[] = [], files: Record<str
   return {
     written: liveClosings(busPath),
     deps: {
+      bus: CLOSE_BUS,
       cwd: '/work',
       read: file => files[file] ?? null,
       busPath,
@@ -153,7 +155,7 @@ describe('w3: task:close writes the closing line the board reads', () => {
     expect(JSON.parse(written[0]!)).not.toHaveProperty('pr')
     const db = openBus(deps.busPath)
     try {
-      expect(probeClosingCardIds(db)).toEqual([123])
+      expect(probeClosingCardIds(CLOSE_BUS, db)).toEqual([123])
     }
     finally {
       db.close()
@@ -966,9 +968,9 @@ describe('task:close takes whose result a PR is from prs.card_id in the bus', ()
       finally {
         db.close()
       }
-      expect(prCardOf(file, 786)).toBe(855)
-      expect(prCardOf(file, 787)).toBeNull()
-      expect(prCardOf(path.join(dir, 'absent.db'), 786)).toBeNull()
+      expect(prCardOf(CLOSE_BUS, file, 786)).toBe(855)
+      expect(prCardOf(CLOSE_BUS, file, 787)).toBeNull()
+      expect(prCardOf(CLOSE_BUS, path.join(dir, 'absent.db'), 786)).toBeNull()
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
@@ -988,7 +990,7 @@ describe('task:close after the cutoff records the closing in the bus', () => {
       expect(result.exitCode).toBe(0)
       expect(written).toEqual([])
       expect(result.stdout.find(line => line.startsWith('RESULT'))).toBe(`RESULT   | closed run · PR #460 · ${CARD_VERIFIED} written to ${bus.file} · forecast not recorded on the start line · actual tokens not recorded, minutes not recorded`)
-      expect(cardVerifiedClosings(bus.file)).toEqual([{ task: '123', pr: 460, verification: 'run', actual: { tokens: null, minutes: null }, event: expect.any(Number) }])
+      expect(cardVerifiedClosings(CLOSE_BUS, bus.file)).toEqual([{ task: '123', pr: 460, verification: 'run', actual: { tokens: null, minutes: null }, event: expect.any(Number) }])
       const db = openBus(bus.file)
       try {
         const row = db.prepare(`SELECT actor, payload FROM events WHERE type = '${CARD_VERIFIED}'`).get() as { actor: string, payload: string }
@@ -1014,7 +1016,7 @@ describe('task:close after the cutoff records the closing in the bus', () => {
       expect(result.exitCode).toBe(1)
       expect(result.stderr.join('\n')).toContain(`${CARD_VERIFIED} could not be written to the bus ${bus.file}`)
       expect(written).toEqual([])
-      expect(cardVerifiedClosings(bus.file)).toEqual([])
+      expect(cardVerifiedClosings(CLOSE_BUS, bus.file)).toEqual([])
     }
     finally {
       bus.remove()
@@ -1035,8 +1037,8 @@ describe('task:close after the cutoff records the closing in the bus', () => {
       finally {
         db.close()
       }
-      expect(closingHistoryLines(bus.file)).toEqual([{ event: 'path', task: '124', path: 'cheap', pr: 461, verification: 'review', ts: before }])
-      expect(closingHistoryLines(path.join(path.dirname(bus.file), 'absent.db'))).toEqual([])
+      expect(closingHistoryLines(CLOSE_BUS, bus.file)).toEqual([{ event: 'path', task: '124', path: 'cheap', pr: 461, verification: 'review', ts: before }])
+      expect(closingHistoryLines(CLOSE_BUS, path.join(path.dirname(bus.file), 'absent.db'))).toEqual([])
     }
     finally {
       bus.remove()

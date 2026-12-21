@@ -4,21 +4,21 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { NODE_DECLARATIONS, nodesSection } from '../../contract/factory/nodes.js'
 import { admittedCardVersion, appendCardEvent } from '../../core/card-bodies.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as nodeRows from '../../nodes/node-rows.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { busContract, cardTransitions, LAUNCH_BUS, nodeSupply, refusesForeignCard } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BUS_VERSION_RECORD, busOnFakeStore, busVersionOf, stampBusVersion, UNRECORDED_VERSION } from './bus-fake.js'
+import { BUS_VERSION_RECORD, busOnFakeStore, busVersionOf, eventsStampOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, refusesForeignCardOnFakeStore, runSwitchedNodeOnFakeStore, stampBusVersion, UNRECORDED_VERSION } from './bus-fake.js'
 import { Clock } from './github-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake } from './merge-bench.js'
 
-const { Node, runNode, understands: UNDERSTOOD_NOW } = LAUNCH_BUS
-const BUS_CONTRACT = busContract()
+const { understands: UNDERSTOOD_NOW } = nodeRows.REVIEW_NODE
 const { current: CARD_VERSION, of: cardVersionIn } = BUS_CONTRACT.cardVersion
 const { appendEvent, completeTask, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -39,6 +39,10 @@ const CARD_VERSION_BEFORE_HISTORY_LINE = 4
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const BUS_VERSION = (recordedFactory(REPO_ROOT) as Factory).bus.busVersion
+const CARDS = cardTransitionsOnTheFake()
+const refusesForeignCard = refusesForeignCardOnFakeStore((db, cardId) => admittedCardVersion(BUS_CONTRACT, db, cardId))
+const SUPPLY = { ...nodeSupplyOnFakeStore(CARDS, pullRequests), busVersion: BUS_VERSION, refuses: refusesForeignCard }
+const STAMP = eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })
 const A_NODE_CLASS = /\bextends Node</
 const FOREIGN = BUS_VERSION + 1
 const CARD = 4242
@@ -64,11 +68,11 @@ function busPath(): string {
 
 const DECLARATION: NodeDeclaration = { kind: 'review', on: ['probe.seen'], understands: UNDERSTOOD_NOW }
 
-class DeclaredNode extends Node<NodeStep> {
+class DeclaredNode extends NodeOnFakeStore {
   handled: string[] = []
 
   constructor(db: DatabaseSync, clock: Clock, private readonly found: QueuedTask[] = []) {
-    super('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'versions', mode: 'live', env: {}, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'versions', mode: 'live', env: {}, supply: SUPPLY })
     this.declare(DECLARATION)
   }
 
@@ -78,7 +82,7 @@ class DeclaredNode extends Node<NodeStep> {
 
   protected handle(lease: Lease): NodeStep {
     this.handled.push(lease.taskKey)
-    completeTask(this.db, cardTransitions(), new Date().toISOString(), lease, [])
+    completeTask(this.db, CARDS, new Date().toISOString(), lease, [])
     return { kind: 'done', taskKey: lease.taskKey }
   }
 }
@@ -101,8 +105,22 @@ function workerFiles(): string[] {
   return [...new Set(Object.values(FACTORY_WORKERS).flatMap(file => nodeFileOf(path.join(REPO_ROOT, file))))].sort()
 }
 
+const ROWS: Readonly<Record<string, unknown>> = nodeRows
+const ROWS_IMPORT = /import \{([^}]*)\} from '[^']*\/node-rows\.js'/g
+const EXPORTED_NAMES = /export \{([^}]*)\}/g
+const DECLARED_NAME = /this\.declare\((\w+)/g
+
 function isDeclaration(value: unknown): value is NodeDeclaration {
   return value != null && typeof value === 'object' && 'kind' in value && 'on' in value && 'understands' in value
+}
+
+function namesIn(text: string, list: RegExp): string[] {
+  return [...text.matchAll(list)].flatMap(match => match[1]!.split(',').map(name => name.trim()))
+}
+
+function exportedDeclarationsOf(text: string): string[] {
+  const rows = namesIn(text, ROWS_IMPORT)
+  return namesIn(text, EXPORTED_NAMES).filter(name => rows.includes(name) && isDeclaration(ROWS[name]))
 }
 
 function storeCard(db: DatabaseSync, card: number, payload: Record<string, unknown>): void {
@@ -121,24 +139,27 @@ async function runOnce(node: DeclaredNode): Promise<void> {
 }
 
 describe('the node versions', () => {
-  it('every node declares its subscription and the versions it understands', async () => {
+  it('every node declares its subscription and the versions it understands', () => {
     const files = workerFiles()
     const recorded = (recordedFactory(REPO_ROOT) as Factory).nodes
 
     expect(files.length).toBe(NODE_DECLARATIONS.length)
     for (const file of files) {
       const text = readFileSync(file, 'utf8')
-      const declarations = Object.values(await import(pathToFileURL(file).href) as Record<string, unknown>).filter(isDeclaration)
+      const exported = exportedDeclarationsOf(text)
+      const declarations = exported.map(name => ROWS[name]).filter(isDeclaration)
 
       expect(text, file).toContain('this.declare(')
       expect(text, file).not.toContain('this.subscribe(')
       expect(declarations, file).toHaveLength(1)
+      expect(namesIn(text, DECLARED_NAME), file).toEqual(exported)
       const [declaration] = declarations
 
       expect(NODE_DECLARATIONS, file).toContain(declaration)
       expect(declaration!.on.length, file).toBeGreaterThan(0)
       expect(declaration!.understands.bus, file).toEqual(expect.arrayContaining([UNRECORDED_VERSION, BUS_VERSION]))
       expect(declaration!.understands.card, file).toContain(CARD_VERSION)
+      expect(declaration!.understands, file).toEqual(UNDERSTOOD_NOW)
       expect(recorded.declared[declaration!.kind], file).toEqual(nodesSection([declaration!]).declared[declaration!.kind])
     }
     expect(recorded).toEqual(JSON.parse(JSON.stringify(nodesSection())))
@@ -152,7 +173,7 @@ describe('the node versions', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const build = (db: DatabaseSync): DeclaredNode => new DeclaredNode(db, new Clock())
 
-    expect(await runNode([SWITCH_FLAG], 'review', foreignBus, build, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })).toBe(1)
+    expect(await runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: [SWITCH_FLAG], kind: 'review', busPath: foreignBus, build }, { pause: async () => {} })).toBe(1)
     expect(error).toHaveBeenCalledWith(expect.stringContaining(`stopped on a foreign version: the bus carries bus version ${FOREIGN}`))
 
     const db = openBus(busPath())

@@ -1,28 +1,33 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
+import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../core/bus-path.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardTreeSweep } from '../../nodes/close/ended-card-trees.js'
-import { handoffLadderSteps, realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { busProjections, DECISION_EVENT_READS, gateRunSpoolPlaces, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../ports/session.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
 import { openingItsDirectory } from './bus-fake-dirs.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, busWorktreeHomeOf as busWorktreeHome, cardTreeOnFakeStore, closeBusOnFakeStore, decisionEventReadsOnFakeStore, ladderTreeOnFakeStore, readOnlyPortOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
-const { busWorktreeHome, cardTree } = WINDOW_SESSION_BUS
+const portAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const cardTree = cardTreeOnFakeStore(Rejection, { oldHome: DEFAULT_WORKTREE_HOME, exists: existsSync, portAt })
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: portAt, worktreeHome, writtenBeforeHistoryEnds })
+const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const DROPPED = 6
 const SWEEPER_TS = '2026-11-01T10:00:00.000Z'
 
 function sweepRoots(env: NodeJS.ProcessEnv, bus: string, repo: string): readonly string[] {
-  return gateRunSpoolPlaces(env, bus, repo).homes
+  return CLOSE_BUS.cardTreeRoots(env, bus, repo).homes
 }
 
 function droppedCardIn(bus: string, tree: string): DatabaseSync {
@@ -51,7 +56,7 @@ function sweptTrees(bus: string, repo: string, tree: string): string[] {
     park: () => null,
   }
   try {
-    cardTreeSweep(db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
+    cardTreeSweep(CLOSE_BUS, db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
   }
   finally {
     db.close()
@@ -128,10 +133,18 @@ describe('card trees per bus', () => {
     const bus = path.join(root, '.construct', 'a--one', 'bus.db')
     const tree = path.join(busDirOf(bus), 'worktrees', '987654')
     const task = { card: { id: 987654 } } as ShiftTask
-    const steps = handoffLadderSteps(path.join(root, 'handoff'), path.join(root, 'repo'), {}, bus)
-    expect(steps.tree(task)).toBeNull()
+    const ladderTree = ladderTreeOnFakeStore(existsSync, {}, bus, cardTree)
+    expect(ladderTree(task)).toBeNull()
     mkdirSync(tree, { recursive: true })
-    expect(steps.tree(task)).toBe(tree)
+    expect(ladderTree(task)).toBe(tree)
+  })
+
+  it('the launch root cuts, the ladder steps read and the spool sweeps the trees of the bus path they are given', () => {
+    const sourceOf = (file: string): string => readFileSync(path.resolve(import.meta.dirname, '../..', file), 'utf8')
+    const launch = sourceOf('nodes/launch/launch-root.ts')
+    expect(launch).toContain('const worktree = LAUNCH_BUS.cardTree(env, busPath, String(task.card.id))')
+    expect(launch).toContain('const tree = LAUNCH_BUS.cardTree(env, busPath, String(task.card.id))\n      return existsSync(tree) ? tree : null')
+    expect(sourceOf('supervisor/composition.ts')).toContain('return { homes: cardTreeRoots(env, busPath, repo).homes, spool: GATE_RUN_SPOOL }')
   })
 
   it('the launch cut returns the per-bus tree of the bus it serves', () => {
@@ -140,7 +153,12 @@ describe('card trees per bus', () => {
     mkdirSync(repo)
     writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ scripts: { 'task:start': 'node -e 0' } }))
     const bus = path.join(root, '.construct', 'a--one', 'bus.db')
-    const ports = realStarterPorts(claudeClient, repo, { ...process.env, [WORKTREE_HOME_VARIABLE]: '' }, '', () => 'u', () => null, () => [], null, bus)
+    const ports = starterPortsOnFakeStore({ client: claudeClient, cut: {
+      env: { ...process.env, [WORKTREE_HOME_VARIABLE]: '' },
+      busPath: bus,
+      windowMarks: [WINDOW_VARIABLE, LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE],
+      taskStart: (args, env) => execFileSync('pnpm', args, { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+    } })
     const task = { card: { id: 987654, line: '#987654 x' }, branch: 'feat/x' } as ShiftTask
     expect(ports.cut(task)).toBe(path.join(busDirOf(bus), 'worktrees', '987654'))
   })
@@ -149,7 +167,7 @@ describe('card trees per bus', () => {
     const root = newRoot()
     const bus = path.join(root, '.construct', 'a--one', 'bus.db')
     const db = openBus(bus)
-    const tools = realRequestTools(windowRequestBus(), db, bus, path.join(root, 'repo'), {}, busProjections(), DECISION_EVENT_READS)
+    const tools = realRequestTools(REQUEST_TOOLS_BUS, db, bus, path.join(root, 'repo'), {}, busProjections(), DECISION_READS)
     expect(tools.treeOf(987654)).toBe(path.join(busDirOf(bus), 'worktrees', '987654'))
     db.close()
   })

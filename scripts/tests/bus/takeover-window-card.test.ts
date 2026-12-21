@@ -3,7 +3,7 @@ import type { BusSupervisor, WorkerKeeper } from '../../supervisor/supervisor.js
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -13,15 +13,17 @@ import { TURN_JOURNAL_FILE } from '../../../src/commands/cost/turns.js'
 import { CLOSED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { CARD_CLOSED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
-import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
+import { superviseUntilReplacedOn } from '../../supervisor/supervisor-process.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { lastEndsOfSessions, SESSION_JOURNAL, WINDOW_SESSION_END_ACTOR, WINDOW_SESSION_SWEEP_MS, WindowSessionEnds } from '../../window/window-session-end.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore, watchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch('', ''), () => '')
 
 const CARD = 1624
 const SESSION = 'f128fb23'
@@ -128,8 +130,8 @@ function treeWithJournal(): string {
 }
 
 function takeover(made: MergeBench): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]!
 }
 
 describe('the end of a window session', () => {
@@ -403,7 +405,7 @@ describe('the supervisor tick', () => {
     const printed: string[] = []
     const replaced: BgResult = { stdout: [], stderr: [], exitCode: 0 }
     let steps = 0
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], get ownCodeBehind() {
         return steps++ === 0 ? null : 'new-head'
       } } as unknown as BusSupervisor,

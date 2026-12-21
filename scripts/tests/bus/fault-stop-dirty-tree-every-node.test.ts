@@ -8,14 +8,14 @@ import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
-import { mergeBench, taskState } from './merge-bench.js'
+import { busOnFakeStore, FAILURES_TO_STOP, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const benches: MergeBench[] = []
 
@@ -40,7 +40,7 @@ function faultStopped(cardId: number): MergeBench {
   const bench = mergeBench()
   benches.push(bench)
   const ts = (): string => bench.clock.now().toISOString()
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter: new FallingStarter(), clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, starter: new FallingStarter(), clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   appendEvent(bench.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: `lane-card-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   bench.tick()
   for (let failure = 0; failure < FAILURES_TO_STOP; failure += 1)
@@ -53,8 +53,8 @@ function plainRequeue(bench: MergeBench, cardId: number, cause: string): { kind:
   const refuse = (): never => {
     throw new Error('the way back writes nothing in the tree')
   }
-  requestFromWindow(bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId) })
-  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()
+  requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId) })
+  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
   bench.tick()
   return outcomes
 }

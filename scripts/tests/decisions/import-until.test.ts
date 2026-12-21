@@ -7,9 +7,10 @@ import { DECISIONS_IMPORTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { termInWords } from '../../policy/decisions/read.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const TERM = '2026-11-06T17:04Z'
 const BEFORE = '2026-11-06T10:00:00.000Z'
 const AFTER = new Date('2026-11-06T18:00:00Z')
@@ -47,13 +48,13 @@ describe('a historical decisions.imported event with a term (D-649)', () => {
     const store = bus()
     const { db } = store
     historicalImport(store)
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
     expect(inForceNumbers(db)).toEqual([1, 2])
     expect(untilOf(db, 2)).toBe(TERM)
     expect(untilOf(db, 1)).toBeNull()
 
     expireDecisions(db, AFTER, DECISION_EVENT_READS)
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
     expect(inForceNumbers(db)).toEqual([1])
   })
 
@@ -61,9 +62,9 @@ describe('a historical decisions.imported event with a term (D-649)', () => {
     const store = bus()
     const { db } = store
     historicalImport(store)
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
     expect(inForceNumbers(db)).toEqual([1, 2])
-    store.reduce('rebuild', busProjections())
+    store.reduce('rebuild', projectionsOnTheFake())
     expect(inForceNumbers(db)).toEqual([1, 2])
   })
 

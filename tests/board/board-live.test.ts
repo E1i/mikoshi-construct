@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { printBoard } from '../../scripts/cli/board-root.js'
+import { printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-08T12:00:00.000Z')
@@ -32,7 +32,7 @@ function seededBus(): string {
 
 function boardJson(busPath: string, liveOnly: boolean): { cards: { id: number }[], waits: unknown[] } {
   let text = ''
-  expect(printBoard(busPath, NOW, (chunk) => {
+  expect(printBoardOnTheFake(busPath, NOW, (chunk) => {
     text += chunk
   }, path.join(path.dirname(busPath), 'miko.md'), 'json', path.join(path.dirname(busPath), 'eddies.json'), liveOnly)).toBe(0)
   return JSON.parse(text) as { cards: { id: number }[], waits: unknown[] }

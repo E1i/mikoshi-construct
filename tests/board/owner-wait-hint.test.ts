@@ -1,17 +1,20 @@
+import type { CardReads } from '../../scripts/core/card-reads.js'
 import type { OwnerWait } from '../../src/commands/board/bus.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { cardReadsOf } from '../../scripts/core/card-reads.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import { allowLiveCommand } from '../../scripts/policy/live-decision.js'
-import { busContract, busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, openBusWaitOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
+import { journalOf } from '../../scripts/tests/bus/merge-detection.js'
 import { waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
-const { openOwnerWait: openBusWait } = busContract()
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const SINCE = '2026-11-14T22:00:00.000Z'
@@ -26,6 +29,10 @@ afterEach(() => {
 
 function ownerWait(id: string, need: OwnerWait['need'], card: number | null, pr: number | null, command: string | null = null): OwnerWait {
   return { id, need, text: `wait ${id}`, command, card, pr, since: SINCE, lifter: 'owner', decision: null }
+}
+
+function cardReadsOnTheFake(db: DatabaseSync): CardReads<OwnerWait['need']> {
+  return cardReadsOf<OwnerWait['need']>(db, journalOf(db))
 }
 
 function answers(id: string): string {
@@ -77,18 +84,18 @@ describe('the owner wait hint is owner:answer', () => {
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
     try {
-      const decision = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), SINCE, 'policy', { need: 'decision', text: 'which path?', card: 1937, pr: 671 })
-      const merge = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), SINCE, 'policy', { need: 'merge', text: 'changes security invariants', card: 1937, pr: 669 })
-      const roundLimit = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), SINCE, 'policy', { need: 'decision', text: 'past the round limit', card: 1938, pr: 670 })
-      const live = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), SINCE, 'policy', { need: 'command', text: 'the merge queue merges unswitched', command: allowLiveCommand('merge') })
-      reduce(db, 'pending', busProjections())
-      const recorded = cardReadsOfTheBus(db).openOwnerWaits().map(wait => [wait.id, wait.command])
+      const decision = openBusWait(db, cardReadsOnTheFake(db).closedWaitIds(), SINCE, 'policy', { need: 'decision', text: 'which path?', card: 1937, pr: 671 })
+      const merge = openBusWait(db, cardReadsOnTheFake(db).closedWaitIds(), SINCE, 'policy', { need: 'merge', text: 'changes security invariants', card: 1937, pr: 669 })
+      const roundLimit = openBusWait(db, cardReadsOnTheFake(db).closedWaitIds(), SINCE, 'policy', { need: 'decision', text: 'past the round limit', card: 1938, pr: 670 })
+      const live = openBusWait(db, cardReadsOnTheFake(db).closedWaitIds(), SINCE, 'policy', { need: 'command', text: 'the merge queue merges unswitched', command: allowLiveCommand('merge') })
+      reduce(db, 'pending', projectionsOnTheFake())
+      const recorded = cardReadsOnTheFake(db).openOwnerWaits().map(wait => [wait.id, wait.command])
       expect(recorded).toEqual([[decision, answers(decision)], [merge, merges(669)], [roundLimit, answers(roundLimit)], [live, answers(live)]])
       for (const [, command] of recorded) {
         for (const old of OLD_FORMS)
           expect(command).not.toContain(old)
       }
-      expect(cardReadsOfTheBus(db).openOwnerWaits().map(wait => waitHint(wait).command)).toEqual(recorded.map(([, command]) => command))
+      expect(cardReadsOnTheFake(db).openOwnerWaits().map(wait => waitHint(wait).command)).toEqual(recorded.map(([, command]) => command))
     }
     finally {
       db.close()

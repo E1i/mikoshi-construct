@@ -5,18 +5,19 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
-import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, PLANNED_STALL_MINUTES, plannedStalls, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
+const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { latestAssignment } = LAUNCH_BUS
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -61,7 +62,7 @@ class Bench {
     const text = cardText(id, touches, who, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${dedupe}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -101,7 +102,7 @@ class Bench {
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId, pr, head, dedupeKey, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 }
 

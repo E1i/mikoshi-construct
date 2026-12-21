@@ -17,14 +17,17 @@ import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
 import { hashBrief, morseApprove } from '../../ladder/hash.js'
-import { busContract, busProjections, busPortAt as readOnlyBusPortAt } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { busWithCardStarted } from './card-started-bus.js'
 import { ownBusFilePerTest } from './own-bus.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
-const { ghostLinesText } = BUS_CONTRACT
+const readOnlyBusPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+
+function ghostLinesText(busPath: string): string {
+  return existsSync(busPath) ? BUS_CONTRACT.ghostLinesText(busPath) : ''
+}
 
 function ghostLines(busPath: string): Record<string, unknown>[] {
   return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
@@ -62,7 +65,7 @@ function admitBody(busPath: string, text: string): void {
   const db = openBus(busPath)
   try {
     appendEvent(db, { ts: NOW.toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: CARD_LINE, lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()

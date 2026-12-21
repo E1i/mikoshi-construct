@@ -1,533 +1,47 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ProcessTable } from '../ports/process-table.js'
-import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } from './bg.js'
-import type { ProcessStartOf } from './composition.js'
-import type { GroupedProcess } from './process-groups.js'
-import type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown } from './worker-keeper.js'
+import type { BgResult, DetachedLaunch } from './bg.js'
 import { appendFileSync, realpathSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { runtimeSourceOf } from '../core/built-entry.js'
-import { busDirOf, pinBus, snapshotPathOf } from '../core/bus-path.js'
+import { snapshotPathOf } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
-import { MAIN_ADVANCED, RESTARTED, TASK_EXPIRED } from '../core/events.js'
-import { FACTORY_LISTS, FACTORY_RUNTIME, FACTORY_WORKERS } from '../core/factory-paths.js'
-import { importClosure } from '../core/import-closure.js'
-import { RESTART_MISSED } from '../core/inbox.js'
+import { shadowReading } from '../core/report.js'
+import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
-import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
-import { LIVE_FLAG } from '../ports/bus-process-flags.js'
-import { processGit } from '../ports/git.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
-import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, printBg, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus } from './bg.js'
+import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, thisBus } from './bg.js'
 import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
-import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
-import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
-import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
+import { busProjections, cardTransitions, LEASE_HOLDER_BUS, orderAndShardTermTicks, recordOwnStart, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
+import { freeLeasesOf } from './executor-lease.js'
+import { DRAIN_WHY, GenerationHandover } from './generation-handover.js'
 import { HOST_VITALS, ownStart, retiredRowsLines } from './heartbeat.js'
 import { expectedRunning, LivenessJudge } from './liveness-judge.js'
-import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf } from './process-groups.js'
-import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, readAsNoneRunning, recordedPidLives, recordingStart, sampledEveryTick, sampledMachineTable, startTable, tableIdentity, unreadLines, unreadReason } from './recorded-worker.js'
-import { busShadowProblems, startReviewWorker } from './review-bg.js'
+import { groupedPsList, livesIn, psStartOf } from './process-groups.js'
+import { generationEnv, handedGeneration, identifiedProcesses, readableRows, recordedPidLives, sampledEveryTick, sampledMachineTable } from './recorded-worker.js'
+import { reviewBgBusOf } from './review-bg-process.js'
 import { RESTART_WHY, signal, signalLog } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
+import { builtStartsOn, busDrainOn, BusSupervisor, decisionsInForceOn, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, lastMainAdvanceOn, LOCAL_MAIN_REF, mainAdvancedSinceOn, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, supervisorProcessBusOf, switchCommand, withoutRetiringOn } from './supervisor-process.js'
 import { WindowSubagentTick } from './window-subagent-tick.js'
-import { backoffMs, causeOf, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
-import { busLaunches, isBusWorker, switchDetection, switchWorker, wantedLaunches, WORKERS } from './workers.js'
+import { recordWorkerDown, restartSilent, stopInstance, SUPERVISE_FLAG, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
+import { busLaunches, wantedLaunches } from './workers.js'
+
+export { freeLeasesOf } from './executor-lease.js'
+export { DRAIN_LIMIT_MS } from './generation-handover.js'
+export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf } from './process-groups.js'
+export type { GroupedProcess } from './process-groups.js'
+export * from './supervisor-process.js'
+export { backoffMs, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
+export type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown } from './worker-keeper.js'
 
 export const ON_FLAG = '--on'
 export const OFF_FLAG = '--off'
 export const LIVE_ON_FLAG = '--live'
 export const LIVE_OFF_FLAG = '--shadow'
-export const RESTART_LIMIT_MS = 5 * 60_000
-export { DRAIN_LIMIT_MS, freeLeasesOf }
-export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf }
-export type { GroupedProcess }
-export { backoffMs, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper }
-export type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown }
-export const GIT_PULL_TIMEOUT_MS = 60_000
-
-const BUILT_BUS_ENTRIES = [FACTORY_RUNTIME.busRunEntry, FACTORY_RUNTIME.busSupervisor, ...Object.values(FACTORY_WORKERS)]
-  .map(entry => `/${BUILD_DIR}/${entry.replace(/\.ts$/, BUILT_MODULE)}`)
-
-export function packageOfBusProcess(args: string): string | null {
-  for (const token of args.split(/\s+/)) {
-    const entry = BUILT_BUS_ENTRIES.find(built => token.endsWith(built))
-    if (entry !== undefined)
-      return token.slice(0, -entry.length)
-  }
-  return null
-}
-
-export function foreignBusLines(processes: readonly RunningProcess[], ownPackage: string): string[] {
-  return processes.flatMap((candidate) => {
-    const root = packageOfBusProcess(candidate.args)
-    return root === null || path.resolve(root) === path.resolve(ownPackage)
-      ? []
-      : [`${PREFIX}pid ${candidate.pid} is a bus process from another package, ${root}, not from ${path.resolve(ownPackage)}: this supervisor neither counts nor stops it; kill ${candidate.pid} once nothing of that package should run`]
-  })
-}
-
-export interface MainAdvance {
-  id: number
-  sha: string
-}
-
-export function lastMainAdvance(db: DatabaseSync): number {
-  return SUPERVISOR_BUS.latest(db, { types: [MAIN_ADVANCED], legacy: SUPERVISOR_BUS.EITHER_JOURNAL })?.id ?? 0
-}
-
-export function mainAdvancedSince(db: DatabaseSync, afterId: number): MainAdvance[] {
-  return SUPERVISOR_BUS.events(db, { types: [MAIN_ADVANCED], since: afterId, legacy: SUPERVISOR_BUS.EITHER_JOURNAL }).flatMap(row => typeof row.data?.sha === 'string' ? [{ id: row.id, sha: row.data.sha }] : [])
-}
-
-export interface BusCode {
-  head: () => string
-  holds: (sha: string) => boolean
-  pull: () => void
-  changedSince: (sha: string) => string[]
-  runs: (entry: string) => ReadonlySet<string>
-  localMain?: () => string | null
-}
-
-export const LOCAL_MAIN_REF = 'refs/heads/main'
-
-export const SHARED_BUS_CODE: readonly string[] = FACTORY_LISTS.busShared
-
-export function entryOf(launch: DetachedLaunch): string | null {
-  return launch.markers.find(marker => marker.startsWith('scripts/'))?.split(' ')[0] ?? null
-}
-
-export function gitCode(cwd: string): BusCode {
-  return {
-    head: () => processGit.read(cwd, ['rev-parse', 'HEAD']).trim(),
-    localMain: () => processGit.readOrNull(cwd, ['rev-parse', '--verify', '--quiet', LOCAL_MAIN_REF])?.trim() ?? null,
-    holds: sha => processGit.succeeds(cwd, ['merge-base', '--is-ancestor', sha, 'HEAD']),
-    pull: () => {
-      processGit.read(cwd, ['pull', '--ff-only', '--quiet'], { timeoutMs: GIT_PULL_TIMEOUT_MS })
-    },
-    changedSince: sha => processGit.read(cwd, ['diff', '--name-only', sha, 'HEAD']).split('\n').filter(file => file !== ''),
-    runs: entry => new Set([...importClosure(entry, runtimeSourceOf(cwd)), ...SHARED_BUS_CODE]),
-  }
-}
-
-export const builtStarts = (build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(startReviewWorker, build), supervisor: builtStart(recordingStart(), build) })
-
-export interface SupervisorParts {
-  known: DetachedLaunch[]
-  wanted: () => DetachedLaunch[]
-  start: (launch: DetachedLaunch) => BgResult
-  stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
-  freeLeases?: (stopped: DetachedLaunch[]) => string[]
-  drain?: Drain
-  processes: ProcessList
-  mainSince: (afterId: number) => MainAdvance[]
-  code: BusCode
-  journal: (entry: Record<string, unknown>) => void
-  missed?: (sha: string, waitedMs: number) => void
-  now: () => number
-}
-
-export interface Drain {
-  held: (running: DetachedLaunch[]) => string[]
-  retire: (launch: DetachedLaunch, pids: readonly number[], sha: string, from: string) => string[]
-  open: (sha: string, untilMs: number, draining: DetachedLaunch[], from: string) => void
-  close: (sha: string, drained: DetachedLaunch[]) => void
-}
-
-interface Restarted {
-  lines: string[]
-  down: string[]
-}
-
-interface RestartScope {
-  launches: DetachedLaunch[]
-  self: boolean
-  every: boolean
-}
-
-interface Drained {
-  waits: boolean
-  lines: string[]
-  free: DetachedLaunch[]
-}
-
-interface EarlyRestart {
-  sha: string
-  scripts: Set<string>
-}
-
-function namesOf(scope: RestartScope): string[] {
-  return [...scope.launches.map(launch => launch.script), ...scope.self ? [SUPERVISOR_LAUNCH.script] : []]
-}
-
-export class BusSupervisor {
-  private codeSha: string
-  private pending: string | null = null
-  private outdatedBy: string | null = null
-  private waiting: { sha: string, since: number, reported: boolean } | null = null
-  private draining: { sha: string, since: number } | null = null
-  private opened: DetachedLaunch[] = []
-  private early: EarlyRestart | null = null
-  private localMain: string | null
-
-  constructor(private readonly parts: SupervisorParts, private seen: number) {
-    this.codeSha = parts.code.head()
-    this.localMain = parts.code.localMain?.() ?? null
-  }
-
-  get ownCodeBehind(): string | null {
-    return this.outdatedBy
-  }
-
-  async step(): Promise<string[]> {
-    try {
-      const advanced = await this.advance()
-      return [...advanced, ...await this.stopSwitchedOff(), ...await this.moveModes(), ...this.watchLimit()]
-    }
-    catch (error) {
-      const waiting = this.pending === null ? '' : `; main.advanced to ${this.pending} stays pending and is retried on the next tick`
-      return [`${PREFIX}supervisor step failed: ${error instanceof Error ? error.message : String(error)}${waiting}`, ...this.watchLimit()]
-    }
-  }
-
-  private watchLimit(): string[] {
-    const sha = this.pending ?? this.outdatedBy
-    if (sha === null || this.drainWaits()) {
-      this.waiting = null
-      return []
-    }
-    if (this.waiting?.sha !== sha)
-      this.waiting = { sha, since: this.parts.now(), reported: false }
-    const waitedMs = this.parts.now() - this.waiting.since
-    if (this.waiting.reported || waitedMs < RESTART_LIMIT_MS)
-      return []
-    try {
-      this.parts.missed?.(sha, waitedMs)
-    }
-    catch (error) {
-      return [`${PREFIX}recording ${RESTART_MISSED} failed: ${error instanceof Error ? error.message : String(error)}; retried on the next tick`]
-    }
-    this.waiting.reported = true
-    return [`${PREFIX}the restart onto ${sha} did not happen within ${RESTART_LIMIT_MS / 60_000} min (waited ${Math.round(waitedMs / 1000)}s); ${RESTART_MISSED} is on the bus and the board`]
-  }
-
-  private drainWaits(): boolean {
-    return this.draining !== null && this.parts.now() - this.draining.since < DRAIN_LIMIT_MS
-  }
-
-  private async stopSwitchedOff(): Promise<string[]> {
-    const processes = this.parts.processes()
-    const wanted = new Set(this.parts.wanted().map(launch => launch.script))
-    const off = this.parts.known.flatMap((launch) => {
-      const instance = wanted.has(launch.script) ? undefined : runningInstance(processes, launch.markers)
-      return instance === undefined ? [] : [{ launch, instance }]
-    })
-    const lines: string[] = []
-    for (const { launch, instance } of off) {
-      await this.parts.stop(instance, launch)
-      lines.push(`${PREFIX}${launchName(launch)} is switched off and was running as pid ${instance.pid}; stopped it`)
-    }
-    return off.length === 0 ? lines : [...lines, ...this.parts.freeLeases?.(off.map(({ launch }) => launch)) ?? []]
-  }
-
-  private async moveModes(): Promise<string[]> {
-    const processes = this.parts.processes()
-    const diverged = this.parts.wanted().flatMap((launch) => {
-      const instance = runningInstance(processes, launch.markers)
-      return instance !== undefined && flagsInArgs(instance.args).includes(LIVE_FLAG) !== launch.args.includes(LIVE_FLAG) ? [{ launch, instance }] : []
-    })
-    const lines: string[] = []
-    for (const { launch, instance } of diverged) {
-      await this.parts.stop(instance, launch)
-      lines.push(`${PREFIX}${launchName(launch)} runs in the other mode than workers.json lists; restarting it ${launch.args.includes(LIVE_FLAG) ? 'live' : 'in shadow'}`)
-      lines.push(...this.parts.freeLeases?.([launch]) ?? [])
-      const started = startedOrTechnical(this.parts.start, launch)
-      lines.push(...started.stdout, ...started.stderr)
-    }
-    return lines
-  }
-
-  private async advance(): Promise<string[]> {
-    const advanced = this.parts.mainSince(this.seen)
-    const movedTo = this.localMainMove()
-    const lines: string[] = []
-    if (advanced.length > 0) {
-      this.seen = advanced.at(-1)!.id
-      this.pending = advanced.at(-1)!.sha
-    }
-    else if (movedTo !== null) {
-      this.pending = movedTo
-      lines.push(`${PREFIX}the local ${LOCAL_MAIN_REF} moved to ${movedTo} with no main.advanced on the bus; the restart follows it`)
-    }
-    if (this.pending === null)
-      return lines
-    if (!this.parts.code.holds(this.pending)) {
-      const failure = this.pullFailure()
-      if (!this.parts.code.holds(this.pending)) {
-        if (advanced.length > 0)
-          lines.push(`${PREFIX}main advanced to ${this.pending}; the checkout does not hold it yet${failure === null ? '' : ` (git pull --ff-only failed: ${failure})`}, the restart waits for it`)
-        return lines
-      }
-    }
-    const sha = this.pending
-    const scope = this.scopeOf(this.parts.code.changedSince(this.codeSha))
-    const head = this.parts.code.head()
-    if (!scope.self && scope.launches.length === 0) {
-      this.settle(head)
-      return [...lines, `${PREFIX}main advanced to ${sha} with no change to the code a bus process runs; nothing restarted`]
-    }
-    lines.push(...this.retireRounds(scope.launches, head))
-    const drained = this.drain(head, scope)
-    if (drained.waits)
-      return [...lines, ...drained.lines, ...await this.restartEarly(drained.free, head)]
-    const restarted = await this.restart({ ...scope, launches: scope.launches.filter(launch => !this.restartedEarly(launch, head)) }, head)
-    this.draining = null
-    this.early = null
-    this.settle(head)
-    if (scope.self)
-      this.outdatedBy = head
-    const notBack = restarted.down.length === 0 ? '' : `; not brought back: ${restarted.down.join(', ')}`
-    const restarting = scope.every
-      ? `a change to the code every bus process runs; restarting every running bus process on ${head}`
-      : `a change to the code of ${namesOf(scope).join(', ')}; restarting only those on ${head}, and every other bus process runs on`
-    return [...lines, ...drained.lines, `${PREFIX}main advanced to ${sha} with ${restarting}${notBack}`, ...restarted.lines]
-  }
-
-  private scopeOf(changed: readonly string[]): RestartScope {
-    const runsChanged = (launch: DetachedLaunch): boolean => {
-      const entry = entryOf(launch)
-      if (entry === null)
-        return changed.length > 0
-      const runs = this.parts.code.runs(entry)
-      return changed.some(file => runs.has(file))
-    }
-    const launches = this.parts.known.filter(runsChanged)
-    const self = runsChanged(SUPERVISOR_LAUNCH)
-    return { launches, self, every: self && launches.length === this.parts.known.length }
-  }
-
-  private localMainMove(): string | null {
-    const now = this.parts.code.localMain?.() ?? null
-    if (now === null || now === this.localMain)
-      return null
-    this.localMain = now
-    return now
-  }
-
-  private restartedEarly(launch: DetachedLaunch, head: string): boolean {
-    return this.early?.sha === head && this.early.scripts.has(launch.script)
-  }
-
-  private async restartEarly(free: DetachedLaunch[], head: string): Promise<string[]> {
-    if (free.length === 0)
-      return []
-    if (this.early?.sha !== head)
-      this.early = { sha: head, scripts: new Set() }
-    for (const launch of free)
-      this.early.scripts.add(launch.script)
-    const relaunched = await this.relaunch(free, head, () => {})
-    const notBack = relaunched.down.length === 0 ? '' : `; not brought back: ${relaunched.down.join(', ')}`
-    return [`${PREFIX}${free.map(launchName).join(', ')} hold no lease in flight; restarted on ${head} at once, and they lease new tasks while the drain waits${notBack}`, ...relaunched.lines]
-  }
-
-  private retireRounds(launches: DetachedLaunch[], head: string): string[] {
-    const drain = this.parts.drain
-    if (drain === undefined)
-      return []
-    return launches.filter(launch => workerKindsOf([launch]).some(kind => RETIRING_WORKERS.includes(kind))).flatMap((launch) => {
-      const pids = instancesOf(this.parts.processes(), launch.markers).map(each => each.pid)
-      const rounds = drain.retire(launch, pids, head, this.codeSha)
-      return rounds.length === 0 ? [] : [`${PREFIX}${launchName(launch)} (pid ${pids.join(', ')}) finishes the rounds it holds on ${this.codeSha} and exits, and new leases go to the worker on ${head}: ${rounds.join(', ')}`]
-    })
-  }
-
-  private drain(head: string, scope: RestartScope): Drained {
-    const drain = this.parts.drain
-    if (drain === undefined)
-      return { waits: false, lines: [], free: [] }
-    const processes = this.parts.processes()
-    const holding = scope.launches.flatMap((launch) => {
-      const keys = runningInstance(processes, launch.markers) === undefined ? [] : drain.held([launch])
-      return keys.length === 0 ? [] : [{ launch, keys }]
-    })
-    const held = holding.flatMap(holder => holder.keys)
-    const draining = this.draining
-    if (held.length === 0) {
-      this.draining = null
-      return { waits: false, lines: [], free: [] }
-    }
-    const holders = holding.map(holder => holder.launch)
-    const free = scope.launches.filter(launch => !holders.includes(launch) && !this.restartedEarly(launch, head))
-    const now = this.parts.now()
-    if (draining?.sha !== head) {
-      const since = draining?.since ?? now
-      drain.open(head, since + DRAIN_LIMIT_MS, holders, this.codeSha)
-      this.opened = [...new Set([...this.opened, ...holders])]
-      this.draining = { sha: head, since }
-      const takers = holders.length === this.parts.known.length ? 'no worker takes a new one' : `${holders.map(launch => launch.script).join(', ')} take no new one`
-      if (now - since < DRAIN_LIMIT_MS)
-        return { waits: true, free, lines: [`${PREFIX}the restart onto ${head} waits for the leases in flight to finish, and ${takers}: ${held.join(', ')}`] }
-    }
-    else if (now - draining.since < DRAIN_LIMIT_MS) {
-      return { waits: true, free, lines: [] }
-    }
-    return { waits: false, free: [], lines: [`${PREFIX}the leases in flight did not finish within ${DRAIN_LIMIT_MS / 60_000} min; restarting on ${head} anyway; their workers are stopped, and each lease is freed as ${TASK_EXPIRED} unless it has a registered executor, which it follows until that executor's end is proven: ${held.join(', ')}`] }
-  }
-
-  private pullFailure(): string | null {
-    try {
-      this.parts.code.pull()
-      return null
-    }
-    catch (error) {
-      return error instanceof Error ? error.message : String(error)
-    }
-  }
-
-  private settle(head: string): void {
-    this.pending = null
-    this.codeSha = head
-  }
-
-  private async restart(scope: RestartScope, head: string): Promise<Restarted> {
-    return this.relaunch(scope.launches, head, () => {
-      if (!scope.self && this.opened.length > 0)
-        this.parts.drain?.close(head, this.opened)
-      this.opened = []
-    })
-  }
-
-  private async relaunch(launches: DetachedLaunch[], head: string, beforeStart: () => void): Promise<Restarted> {
-    const scripts = new Set(launches.map(launch => launch.script))
-    const wanted = this.parts.wanted().filter(launch => scripts.has(launch.script))
-    const processes = this.parts.processes()
-    const running = launches.flatMap((launch) => {
-      const instance = runningInstance(processes, launch.markers)
-      return instance === undefined ? [] : [{ launch, instance }]
-    })
-    const retired: { launch: DetachedLaunch, rounds: string[] }[] = []
-    for (const { launch, instance } of running) {
-      const rounds = this.retireRounds([launch], head)
-      retired.push({ launch, rounds })
-      if (rounds.length === 0)
-        await this.parts.stop(instance, launch)
-    }
-    const stopped = retired.filter(each => each.rounds.length === 0).map(each => each.launch)
-    const freed = [...retired.flatMap(each => each.rounds), ...this.parts.freeLeases?.(stopped) ?? []]
-    beforeStart()
-    const down: string[] = []
-    const lines = wanted.flatMap((launch) => {
-      const name = launchName(launch)
-      const started = startedOrTechnical(this.parts.start, launch)
-      if (started.exitCode !== 0 && started.alreadyRunning === undefined) {
-        down.push(name)
-        this.parts.journal({ ts: new Date(this.parts.now()).toISOString(), event: 'worker.down', worker: name, failures: [causeOf(started)], restart: head })
-      }
-      return [...started.stdout, ...started.stderr]
-    })
-    return { lines: [...freed, ...lines], down }
-  }
-}
-
-export function recordRestartMissed(db: DatabaseSync, ts: string, sha: string, waitedMs: number): void {
-  SUPERVISOR_BUS.appendEvent(db, { ts, type: RESTART_MISSED, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${RESTART_MISSED}:${sha}`, payload: { sha, waited_ms: waitedMs, limit_ms: RESTART_LIMIT_MS }, legacy: false })
-}
-
-export function recordStarted(db: DatabaseSync, ts: string, code: BusCode, log: (line: string) => void): void {
-  try {
-    recordRestarted(db, ts, code.head())
-  }
-  catch (error) {
-    log(`${PREFIX}recording ${RESTARTED} failed: ${error instanceof Error ? error.message : String(error)}; the supervisor starts without it`)
-  }
-}
-
-export function baselineAdvance(last: MainAdvance | undefined, code: BusCode): number {
-  if (last === undefined)
-    return 0
-  return code.holds(last.sha) ? last.id : last.id - 1
-}
-
-export function startingBaseline(db: DatabaseSync, code: BusCode): number {
-  const lastId = lastMainAdvance(db)
-  const readable = mainAdvancedSince(db, lastId - 1).at(-1)
-  return readable === undefined ? lastId : baselineAdvance(readable, code)
-}
-
-export function withoutRetiring(processes: () => (RunningProcess & Partial<GroupedProcess>)[], db: DatabaseSync, holding: () => boolean = () => false): ProcessList {
-  return () => {
-    const listed = processes()
-    if (holding())
-      return listed
-    const retiring = SUPERVISOR_BUS.retiringPids(db)
-    return listed.filter(each => !retiring.has(each.pid) && !retiring.has(each.group ?? each.pid))
-  }
-}
-
-export function busDrain(db: DatabaseSync, ts: () => string, startOf?: ProcessStartOf): Drain {
-  return {
-    held: (running) => {
-      if (startOf !== undefined)
-        SUPERVISOR_BUS.judgeHolders(db, cardTransitions(), ts(), startOf, SILENT_MS)
-      return SUPERVISOR_BUS.leasesHeldBy(db, workerKindsOf(running))
-    },
-    retire: (launch, pids, sha, from) => workerKindsOf([launch]).flatMap(node => SUPERVISOR_BUS.retireHolders(db, ts(), { node, pids, sha, from })),
-    open: (sha, untilMs, draining, from) => {
-      const at = ts()
-      for (const node of workerKindsOf(draining))
-        SUPERVISOR_BUS.openDrain(db, at, sha, new Date(untilMs).toISOString(), node, from)
-    },
-    close: (sha, drained) => {
-      const at = ts()
-      for (const node of workerKindsOf(drained))
-        SUPERVISOR_BUS.closeDrain(db, at, sha, node)
-    },
-  }
-}
-
-export const SUPERVISOR_JOURNAL = 'supervisor.jsonl'
-
-export interface SupervisingParts {
-  supervisor: BusSupervisor
-  keeper: WorkerKeeper
-  judge?: LivenessJudge
-  heal?: BusHealer
-  snapshot?: BusSnapshot
-  windowEnds?: WindowSessionEnds
-  windowSubagents?: Pick<WindowSubagentTick, 'step'>
-  order?: { step: () => string[] }
-  handover?: Pick<GenerationHandover, 'step'>
-  relaunch: Readonly<{ busDir: string, start?: NonNullable<AgentHand['start']>, generation?: Pick<BusCode, 'head'> | null }>
-  print: (line: string) => void
-  pause: () => Promise<unknown>
-}
-
-function replacedBy(head: string, started: BgResult): { lines: string[], replaced: boolean } {
-  const replaced = started.exitCode === 0
-  return { replaced, lines: [...started.stdout, ...started.stderr, replaced ? `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits` : `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
-}
-
-export async function superviseUntilReplaced(parts: SupervisingParts): Promise<void> {
-  for (;;) {
-    const lines = await parts.supervisor.step()
-    const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart())(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }), outsideOwnGroup()))
-    const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
-    for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
-      parts.print(line)
-    if (replacement.replaced)
-      return
-    await parts.pause()
-  }
-}
 
 export type BgCommand
   = | { kind: 'start' }
@@ -551,28 +65,29 @@ export function bgCommand(argv: string[]): BgCommand {
   return { kind: 'start' }
 }
 
-export function detectionCommand(busDir: string, worker: string, live: boolean, decisions: readonly InForceDecision[]): BgResult {
-  if (!isBusWorker(worker))
-    return { stdout: [], stderr: [`${PREFIX}${worker === '' ? 'no worker named' : `unknown worker ${worker}`}; one of ${WORKERS.join(', ')}`], exitCode: 1 }
-  if (live && liveDecisionOf(decisions, worker) === null)
-    return { stdout: [], stderr: [`${PREFIX}${worker} is not switched live: no owner decision in force names it; record one with ${allowLiveCommand(worker)}`], exitCode: 1 }
-  const now = switchDetection(busDir, worker, live)
-  return { stdout: [`${PREFIX}detecting live: ${now.join(', ') || 'none'}; every other worker detects in shadow, and a worker already running changes mode when it is switched off and on`], stderr: [], exitCode: 0 }
-}
+type Rest<F> = F extends (bus: never, ...rest: infer R) => unknown ? R : never
 
-export function switchCommand(busDir: string, worker: string, on: boolean): BgResult {
-  if (!isBusWorker(worker))
-    return { stdout: [], stderr: [`${PREFIX}${worker === '' ? 'no worker named' : `unknown worker ${worker}`}; one of ${WORKERS.join(', ')}`], exitCode: 1 }
-  const now = switchWorker(busDir, worker, on)
-  return { stdout: [`${PREFIX}switched on: ${now.join(', ') || 'none'}; the supervisor starts what is switched on and stops what is switched off on its next tick`], stderr: [], exitCode: 0 }
-}
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(SUPERVISOR_BUS, cardTransitions, reviewBgBusOf(SUPERVISOR_BUS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, busProjections(), REVIEW_READS).problems), reviewLaunch)
+const reviewOfTheBus: DetachedLaunch = SUPERVISOR_PROCESS_BUS.review
 
-export const keeperHeld = (db: DatabaseSync, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => SUPERVISOR_BUS.queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))
+export const lastMainAdvance = (...args: Rest<typeof lastMainAdvanceOn>): ReturnType<typeof lastMainAdvanceOn> => lastMainAdvanceOn(SUPERVISOR_BUS, ...args)
+export const mainAdvancedSince = (...args: Rest<typeof mainAdvancedSinceOn>): ReturnType<typeof mainAdvancedSinceOn> => mainAdvancedSinceOn(SUPERVISOR_BUS, ...args)
+export const builtStarts = (...args: Rest<typeof builtStartsOn>): ReturnType<typeof builtStartsOn> => builtStartsOn(SUPERVISOR_PROCESS_BUS, ...args)
+export const recordRestartMissed = (...args: Rest<typeof recordRestartMissedOn>): void => recordRestartMissedOn(SUPERVISOR_BUS, ...args)
+export const recordStarted = (...args: Rest<typeof recordStartedOn>): void => recordStartedOn(SUPERVISOR_PROCESS_BUS, ...args)
+export const startingBaseline = (...args: Rest<typeof startingBaselineOn>): number => startingBaselineOn(SUPERVISOR_BUS, ...args)
+export const withoutRetiring = (...args: Rest<typeof withoutRetiringOn>): ReturnType<typeof withoutRetiringOn> => withoutRetiringOn(SUPERVISOR_BUS, ...args)
+export const busDrain = (...args: Rest<typeof busDrainOn>): ReturnType<typeof busDrainOn> => busDrainOn(SUPERVISOR_PROCESS_BUS, ...args)
+export const superviseUntilReplaced = async (...args: Rest<typeof superviseUntilReplacedOn>): Promise<void> => superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, ...args)
+export const keeperHeld = (...args: Rest<typeof keeperHeldOn>): ReturnType<typeof keeperHeldOn> => keeperHeldOn(SUPERVISOR_BUS, ...args)
+export const startBus = async (...args: Rest<typeof startBusOn>): ReturnType<typeof startBusOn> => startBusOn(SUPERVISOR_PROCESS_BUS, ...args)
+
+const decisionsInForce = (): ReturnType<typeof decisionsInForceOn> => decisionsInForceOn(SUPERVISOR_BUS)
 
 async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = SUPERVISOR_BUS.defaultBusPath()
   const db = SUPERVISOR_BUS.openBus(busPath)
-  const everyProcess = identifiedProcesses(table, db, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
+  const everyProcess = identifiedProcesses(SUPERVISOR_BUS, table, db, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
   const journal = (entry: Record<string, unknown>): void => appendFileSync(path.join(busDir, SUPERVISOR_JOURNAL), `${JSON.stringify(entry)}\n`)
   const code = gitCode(cwd)
   const starts = builtStarts(checkoutBuildOf(cwd))
@@ -595,8 +110,8 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     known: busLaunches(reviewOfTheBus),
     wanted,
     start,
-    stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)),
-    freeLeases: stopped => freeLeasesOf(db, cardTransitions(), new Date().toISOString(), stopped),
+    stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)),
+    freeLeases: stopped => freeLeasesOf(SUPERVISOR_BUS, db, cardTransitions(), new Date().toISOString(), stopped),
     drain: busDrain(db, () => new Date().toISOString(), pid => psStartOf(pid, table)),
     processes,
     mainSince: afterId => mainAdvancedSince(db, afterId),
@@ -609,9 +124,9 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     wanted,
     start,
     processes,
-    reduce: () => reduceInProcess(db, busProjections(), PREFIX),
+    reduce: () => reduceInProcess(SUPERVISOR_BUS, db, busProjections(), PREFIX),
     journal,
-    down: down => recordWorkerDown(db, new Date().toISOString(), down),
+    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date().toISOString(), down),
     held: keeperHeld(db, generation, table),
     now: () => Date.now(),
   })
@@ -620,13 +135,13 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     await superviseUntilReplaced({
       supervisor,
       keeper,
-      judge: new LivenessJudge(db, () => Date.now(), () => expectedRunning(db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
+      judge: new LivenessJudge(SUPERVISOR_BUS, db, () => Date.now(), () => expectedRunning(SUPERVISOR_BUS, db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
       windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick(SUPERVISOR_BUS.appendEvent, db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
-      handover: new GenerationHandover(db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(db, DRAIN_WHY)), handedGeneration(generation)),
-      heal: new BusHealer({ busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
-      snapshot: new BusSnapshot({ db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
+      handover: new GenerationHandover(SUPERVISOR_BUS, db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(SUPERVISOR_BUS, db, DRAIN_WHY)), handedGeneration(generation)),
+      heal: new BusHealer({ bus: SUPERVISOR_BUS, busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
+      snapshot: new BusSnapshot({ bus: SUPERVISOR_BUS, db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },
       print: line => console.log(line),
       pause: sampledEveryTick(table, async () => sleep(CHECK_MS)),
@@ -636,76 +151,6 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
   finally {
     db.close()
   }
-}
-
-function onBus<T>(read: (db: DatabaseSync) => T): T {
-  const db = SUPERVISOR_BUS.openBus(SUPERVISOR_BUS.defaultBusPath())
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-const decisionsInForce = (): InForceDecision[] => onBus(inForceDecisions)
-
-export function pinnedBusDir(): string {
-  return busDirOf(pinBus(process.env, os.homedir(), process.cwd()))
-}
-
-const reviewOfTheBus = reviewLaunch(() => busShadowProblems(SUPERVISOR_BUS.defaultBusPath()))
-
-export interface AgentHand {
-  env: NodeJS.ProcessEnv
-  processes: ProcessList
-  ownPackage: string
-  stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
-  freeLeases: (stopped: DetachedLaunch[]) => string[]
-  start?: Parameters<typeof runBusBg>[4]
-}
-
-function restampable(instance: RunningProcess, hand: AgentHand): boolean {
-  const root = packageOfBusProcess(instance.args)
-  return provenOnBus(instance, thisBus(hand.env))
-    && (root === null || path.resolve(root) === path.resolve(hand.ownPackage))
-    && stampedOtherwise(instance, hand.env)
-}
-
-export async function startUnderAgentEnv(busDir: string, launches: DetachedLaunch[], hand: AgentHand): Promise<BgResult> {
-  const processes = hand.processes()
-  const stale = [...launches].reverse().flatMap((launch) => {
-    const instance = runningInstance(processes, launch.markers, thisBus(hand.env))
-    return instance !== undefined && restampable(instance, hand) ? [{ launch, instance }] : []
-  })
-  const lines: string[] = []
-  for (const { launch, instance } of stale) {
-    await hand.stop(instance, launch)
-    lines.push(`${PREFIX}${launchName(launch)} ran as pid ${instance.pid} on another agent env than this start was handed; stopped it to start it again on the handed env`)
-  }
-  const freed = stale.length === 0 ? [] : hand.freeLeases(stale.map(({ launch }) => launch))
-  const started = runBusBg(busDir, launches, hand.env, hand.processes, hand.start)
-  return { ...started, stdout: [...lines, ...freed, ...started.stdout] }
-}
-
-function freeLeasesOnBus(stopped: DetachedLaunch[]): string[] {
-  return onBus(db => freeLeasesOf(db, cardTransitions(), new Date().toISOString(), stopped))
-}
-
-export async function startBus(busDir: string = pinnedBusDir(), everyProcess?: () => (RunningProcess & Partial<GroupedProcess>)[], code: Pick<BusCode, 'head'> = installedGeneration() ?? gitCode(process.cwd()), start: AgentHand['start'] = builtStarts(checkoutBuildOf()).node, table: ProcessTable = startTable()): Promise<BgResult> {
-  const listed = everyProcess ?? identifiedOnBus(SUPERVISOR_BUS.defaultBusPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers))
-  const processes: ProcessList = () => onBus(db => withoutRetiring(listed, db)())
-  const blind = unreadReason(table)
-  const judged = [...await restartSilentSupervisorOnBus(busDir, listed), ...unreadLines(PREFIX, blind)]
-  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, reviewOfTheBus, decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
-    env: generationEnv(code),
-    processes,
-    ownPackage: ownPackage(),
-    stop: running => stopInstance(running, processes),
-    freeLeases: freeLeasesOnBus,
-    start,
-  })
-  return { ...started, stdout: [...foreignBusLines(readableRows(table)(), ownPackage()), ...judged, ...started.stdout] }
 }
 
 async function main(): Promise<void> {

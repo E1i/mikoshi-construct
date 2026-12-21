@@ -1,31 +1,103 @@
+import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { CardBus } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
 import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
+import type { Fold, StoredEvent } from '../../core/stored-event.js'
+import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
+import type { HoldingCardTransitions } from '../../nodes/answer/answer-executor.js'
 import type { MergeOutcome } from '../../nodes/merge/merge-executor.js'
-import type { Lease } from './bus-fake.js'
+import type { DecisionEventReads } from '../../policy/decisions/index.js'
+import type { CardWaitParts } from '../../supervisor/card-waits.js'
+import type { StalledCards } from '../../supervisor/stalled-sessions.js'
+import type { FakeStoreProjections, Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { TICK_MS } from '../../core/cadence.js'
+import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
+import { backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { CHAINS_PROJECTION } from '../../core/chain.js'
 import { readDeclarations } from '../../core/declarations.js'
-import { CARD_VERIFIED, REDUCED, REVIEW_RECORDED, SHARD_USED } from '../../core/events.js'
-import { ownerInboxOn, runInboxOn } from '../../core/inbox.js'
+import { messageOf } from '../../core/errors.js'
+import { CARD_PLANNED, CARD_UNPLANNED, CARD_VERIFIED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED, SHARD_USED, SLICE_PARENTS_BACKFILLED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
 import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { Rejection } from '../../core/stored-event.js'
+import { ownerWaitCommand } from '../../core/owner-commands.js'
+import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
+import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { payloadOf, Rejection } from '../../core/stored-event.js'
+import { answerSource } from '../../nodes/answer/answer-candidates.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
-import { busContract, busProjections, candidateRules, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, composeBus, deriveQueuesOfTheBus, INBOX_PR_READINGS, requiredCheckAt, RULE_READS, WINDOW_SESSION_BUS, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { rolesProjection } from '../../nodes/restart/role.js'
+import { updateCandidates, updateSource } from '../../nodes/update/update-candidates.js'
+import { witnessSource } from '../../nodes/witness/witness-candidates.js'
+import { archiveSpentDecisions, decidedOnTheCardAfter, decisionFolds } from '../../policy/decisions/index.js'
+import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
+import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
+import { withDecisionsHeldAt } from '../../policy/shards.js'
+import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
+import { MAIN_FILES_CAP, requiredCheckOf } from '../../ports/snapshot.js'
+import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, ownerWaitFolds, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
+import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, latestStoredEvent } from './bus-fake.js'
+import { foldPlanEvent } from '../../window/plan-folds.js'
+import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
+import { answerBusOnFakeStore, answerExecutorBusOnFakeStore, busContractOnFakeStore, busOnFakeStore, cardOpsOnFakeStore, closeOpenWaitsOfCardOnFakeStore, continuationReadsOnFakeStore, decisionRequestsOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, launchBusOnFakeStore, launchReadsOnFakeStore, LEASE_MS, mergeExecutorBusOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { detectMerge } from './merge-detection.js'
+import { contract, decisionReadsOnTheCard, decisionsAt, detectMerge, journalOf, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+import { UPDATE } from './update-detection.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { events: eventsIn } = decisionRequestsOnFakeStore(Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const MERGED = 'merged'
+const executorBus = mergeExecutorBusOnFakeStore(Rejection, contract, { messageOf, openDecisionWaitsOfCard: (db, cardId) => cardReadsOf(db, journalOf(db)).openDecisionWaitsOfCard(cardId) })
+
+export function cardBusOnTheFake(db: DatabaseSync): CardBus {
+  const journal = journalOf(db)
+  return {
+    ...cardReadsOf(db, journal),
+    ...journal,
+    ...cardOpsOnFakeStore(Rejection, db, {
+      blocksFunction: CARD_BLOCKS,
+      mergedCards: () => mergedCards(db),
+      prOf: pr => pullOf(db, pr),
+      pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
+      decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
+    }),
+  }
+}
+
+export const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, executorBus)
+export const LAUNCH_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))
+const ANSWER_BUS = answerExecutorBusOnFakeStore(Rejection, executorBus, db => cardReadsOf(db, journalOf(db)))
+
+export function cardTransitionsOnTheFake(): HoldingCardTransitions & StalledCards & { busOf: typeof cardBusOnTheFake } {
+  return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(contract, db, event), busOf: cardBusOnTheFake }
+}
+
+function mergedAt(db: DatabaseSync, cardId: number): number[] {
+  return pullsOfCard(db, cardId).filter(row => row.state === MERGED).map(row => row.event_id)
+}
+
+function registerBusFunctions(db: DatabaseSync): void {
+  registerCardFunctions(db, CARD_BLOCKS)
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  db.function(FAKE_OWNER_QUESTION_ANSWERED, stop => stop === null ? 0 : Number(ownerQuestionAnsweredOn(cardBusOnTheFake(db), Number(stop), cardId => mergedAt(db, cardId))))
+}
 
 export const RUN = '/shift/run-1'
 
@@ -63,27 +135,148 @@ export function benchOverlaps(pr: readonly string[], main: readonly string[]): b
 }
 
 export function benchOrderTick(db: DatabaseSync, clock: Clock): PrOrderTick {
-  const events = orderEventsFrom((type, fields, after) => WINDOW_SESSION_BUS.slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
-  return new PrOrderTick(busContract(), db, events, () => clock.now().toISOString(), () => BENCH_DECLARATIONS, '', () => cardReadsOfTheBus(db).openOwnerWaits())
+  const events = orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
+  return new PrOrderTick(contract, db, events, () => clock.now().toISOString(), () => BENCH_DECLARATIONS, '', () => cardReadsOf(db, journalOf(db)).openOwnerWaits())
+}
+
+const PR_FIELDS = { isFullSha, prOf }
+const PR_STATE = { stateOf: (db: DatabaseSync, pr: number) => pullOf(db, pr)?.state ?? null }
+const PLAN_EVENTS = [PLAN_OPENED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_CLOSED, CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED]
+const ENDED_CARD_STATES: readonly (string | null)[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD]
+const NETWATCH_ACTOR = 'netwatch'
+
+type Folds = Record<string, Fold>
+
+const decisionReads: DecisionEventReads = {
+  actorOf: (db, eventId) => contract.byId(db, eventId)?.actor ?? null,
+  projectedBefore: (db, eventId) => eventsIn(db, { types: [DECISIONS_PROJECTED], legacy: 'either', limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
+  expiredDecisionIds: db => eventsIn(db, { types: [DECISION_EXPIRED], legacy: 'either' }).map(event => event.data?.decision_id),
+  recordedByTheOwner: db => eventsIn(db, { types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER),
+  tsOf: (db, eventIds) => new Map(eventsIn(db, { ids: eventIds, legacy: 'either' }).map(event => [event.id, event.ts])),
+  cardEnded: state => ENDED_CARD_STATES.includes(state),
+  waitIdsAmong: (db, ids) => [...cardReadsOf(db, journalOf(db)).waitStatesAmong(ids).keys()],
+  appendEvent,
+  netwatch: NETWATCH_ACTOR,
+  cardStates: db => new Map(cardReadsOf(db, journalOf(db)).cardsWithTheirLines().map(card => [card.id, card.state] as const)),
+  reducePending: (db, projections) => void reduce(db, 'pending', projections),
+  openBus,
+}
+
+function followedBy(first: Folds, second: Folds): Folds {
+  const joined = Object.entries(second).map(([type, fold]): [string, Fold] => [type, (db, event) => {
+    first[type]?.(db, event)
+    fold(db, event)
+  }])
+  return { ...first, ...Object.fromEntries(joined) }
+}
+
+function linkTheCardOfThePr(db: DatabaseSync, event: StoredEvent, pr: number, link: typeof cardLinkObserved): void {
+  const bus = cardBusOnTheFake(db)
+  const cardId = bus.prOf(pr)?.card_id ?? event.card_id
+  if (cardId !== null)
+    link(db, cardId, pr, linkRefusalOn(bus, cardId), event.id)
+}
+
+const cardLinkFolds: Folds = {
+  [PR_OBSERVED]: (db, event) => {
+    if (event.pr !== null)
+      linkTheCardOfThePr(db, event, event.pr, cardLinkObserved)
+  },
+  [PR_OPENED]: (db, event) => linkTheCardOfThePr(db, event, openedPrOf(event, PR_FIELDS), (...link) => cardPrOpened(contract, ...link)),
+}
+
+function releaseTheCardsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent): void {
+  for (const answer of answersOfTheDecisions(db, event.id, decisionReads))
+    cardsAnswered(contract, db, JSON.parse(answer.scope) as number[], answer.named, event.id, PR_STATE)
+}
+
+function closeWaitsOfAnEndedCard(db: DatabaseSync, cardId: number | null, eventId: number): void {
+  closeWaitsOfAnEndedCardOn({
+    cardStatesAmong: cardIds => cardReadsOf(db, journalOf(db)).cardStatesAmong(cardIds),
+    closeOpenWaitsOfCard: (card, answer, closing) => closeOpenWaitsOfCardOnFakeStore(db, card, answer, closing),
+  }, cardId, eventId)
+}
+
+export function projectionsOnTheFake(): FakeStoreProjections {
+  const roles = rolesProjection(LEASE_MS)
+  const tasks = { table: 'tasks', folds: taskFoldsOnFakeStore(Rejection) }
+  const cards = cardFolds(contract, PR_STATE)
+  const waitParts: CardWaitParts = {
+    archiveSpentDecisions: db => archiveSpentDecisions(db, decisionReads),
+    prRow: (db, pr) => pullOf(db, pr) ?? undefined,
+    prsOfCard: (db, cardId) => pullsOfCard(db, cardId).map(row => row.pr),
+    cardFolds: cards,
+    amendLeavesTheWidenOfTheWaitUncovered: (db, cardId, waitOpened, amend) => amendLeavesTheWidenOfTheWaitUncoveredOn(cardBusOnTheFake(db), cardId, waitOpened, amend),
+    closeWaitsOfAnEndedCard,
+  }
+  const pulls = followedBy(prFolds({ transitions: { prMerged: cardPrMerged }, fields: PR_FIELDS, cardOfBranch, links: cardBusOnTheFake, closed: closingTheWaitsOfAClosedPr(waitParts) }), cardLinkFolds)
+  const decisions = followedBy(decisionFolds(decisionReads), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
+  const waits = ownerWaitFolds({
+    commandOf: ownerWaitCommand,
+    decisionFolds: decisions,
+    answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, decisionReads),
+    closeWaitsOfAnEndedCard,
+    eventsOf: eventsIn,
+    latestIdOf: (db, type) => contract.latest(db, { types: [type] })?.id ?? null,
+  })
+  const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
+  return {
+    folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, cardWaitFolds(waitParts)],
+    incremental: [roles, tasks, CHAINS_PROJECTION, CARDS_PROJECTION],
+  }
 }
 
 function reducedOnTheFake(db: DatabaseSync, ts: string): void {
-  const before = reduce(db, 'pending', busProjections())
+  const before = reduce(db, 'pending', projectionsOnTheFake())
   const through = latestStoredEvent(db).id
-  const after = reduce(db, 'pending', busProjections())
+  const after = reduce(db, 'pending', projectionsOnTheFake())
   appendEvent(db, { ts, type: REDUCED, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${REDUCED}:${ts}`, payload: { through_event_id: through, applied: before.applied + after.applied, rejected: before.rejected + after.rejected }, legacy: false })
 }
 
 function benchBusTick(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock): () => void {
-  composeBus(db)
+  registerBusFunctions(db)
   const netWatch = benchNetWatch(db, gitHub.client, clock.now)
   return () => {
     if (netWatch.poll()?.kind !== 'ticked')
       return
     const ts = clock.now().toISOString()
     reducedOnTheFake(db, ts)
-    deriveQueuesOfTheBus(db, ts)
+    queuesDerivedOnTheFake(db, ts)
   }
+}
+
+const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
+const WITNESS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const CONTINUATIONS = continuationReadsOnFakeStore(Rejection, (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'open').at(-1) ?? null)
+const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
+const ANSWER: AnswerParts = {
+  bus: answerBusOnFakeStore(Rejection, db => cardReadsOf(db, journalOf(db))),
+  rules: RULES,
+  answered: questionAnswered,
+  continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATIONS),
+  windowWho: WINDOW_WHO,
+  nobodyHolds: cardBusOnTheFake,
+}
+
+const QUEUE_SOURCES: readonly BusQueueSource[] = [
+  noCardTreeSource(QUEUES, PRS),
+  witnessSource(WITNESS),
+  mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }),
+  downgradeParkedSource(QUEUES, PRS),
+  dueAgainSource(QUEUES, PRS, (db, ts) => [...mergeCandidates(db, ts, RULES), ...updateCandidates(db, ts, UPDATE)]),
+  updateSource(UPDATE),
+  causeGoneSource(QUEUES, PRS, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidates(db, ts, RULES), QUEUES.keyOf, key => UPDATE.bus.taskRow(db, key))),
+  stopNoLongerHoldsSource(QUEUES, PRS, questionAnswered, cardBusOnTheFake),
+  settleSource(QUEUES, PRS, cardBusOnTheFake),
+  restartSource(PRS, RULES),
+  answerSource(ANSWER),
+  launchSource(LAUNCH_BUS),
+]
+
+function queuesDerivedOnTheFake(db: DatabaseSync, ts: string): void {
+  if (slicesOf(db).slice(SLICE_PARENTS_BACKFILLED, [], 'last').length === 0)
+    backfillPendingSliceParents(contract, db, ts)
+  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: QUEUE_SOURCES, mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
 }
 
 export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes = NO_NODES): MergeBench {
@@ -94,7 +287,7 @@ export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes
   const clock = new Clock()
   const busTick = benchBusTick(db, gitHub, clock)
   const seed = intake(db, clock)
-  const executor = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
+  const executor = new MergeExecutor({ bus: executorBus, cards: cardTransitionsOnTheFake(), rules: RULES, silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckOf(readAttachRecord), windowDecision: windowDecisionOfTheCard })
   const order = benchOrderTick(db, clock)
   const tick = (): void => {
     seed()
@@ -137,18 +330,18 @@ export function cardVerified(db: DatabaseSync, ts: string, cardId: number, pr: n
 }
 
 export function spendReviewRounds(bench: MergeBench, pr: number, head: string): void {
-  for (let round = 1; round <= RULE_READS.reviewRounds; round += 1) {
-    const reviewed = round === RULE_READS.reviewRounds ? head : sha(String(round))
+  for (let round = 1; round <= FAKE_REVIEW_ROUNDS; round += 1) {
+    const reviewed = round === FAKE_REVIEW_ROUNDS ? head : sha(String(round))
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: `worker:review:session-${round}`, cardId: pr + 100, pr, head: reviewed, dedupeKey: `${REVIEW_RECORDED}:round-${round}`, payload: { head: reviewed, verdict: 'changes', reviewer_session: `session-${round}`, findings: [] }, legacy: false })
   }
 }
 
 export function ownerInbox(db: DatabaseSync): InboxLine[] {
-  return ownerInboxOn(cardBusOfTheBus(db), cardId => INBOX_PR_READINGS.mergedAt(db, cardId))
+  return ownerInboxOn(cardBusOnTheFake(db), cardId => mergedAt(db, cardId))
 }
 
 export function runInbox(db: DatabaseSync, out: (line: string) => void): number {
-  return runInboxOn(cardBusOfTheBus(db), cardId => INBOX_PR_READINGS.mergedAt(db, cardId), out)
+  return runInboxOn(cardBusOnTheFake(db), cardId => mergedAt(db, cardId), out)
 }
 
 export function eventsOf(db: DatabaseSync, type: string): Record<string, unknown>[] {

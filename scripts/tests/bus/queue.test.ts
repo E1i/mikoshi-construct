@@ -1,24 +1,25 @@
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
-import { busContract, cardTransitions, LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { LEASE_MS } from './bus-fake.js'
+import { answererBusOnFakeStore, busOnFakeStore, LEASE_MS, RENEW_MS, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
 
-const { appendEvent, completeTask, failTask } = busContract()
-const { expireLeases, leaseNext, leaseQueued, RENEW_MS, taskKey } = REVIEW_BUS
+const { appendEvent, completeTask, expireLeases, failTask, leaseNext, leaseQueued } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
 const { LAUNCH_STOP_WITH_NO_PULL_REQUEST, ownerWait: openOwnerWait, StaleLease } = LAUNCH_BUS
-const { failuresToStop: FAILURES_TO_STOP, ownerWaits: { closeOwnerWait }, queueTask } = windowRequestBus()
+const { failuresToStop: FAILURES_TO_STOP, ownerWaits: { closeOwnerWait }, queueTask } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const benches: MergeBench[] = []
 
@@ -75,11 +76,11 @@ function queuedAnswer(made: MergeBench): string {
 }
 
 function beat(made: MergeBench, lease: Lease): void {
-  recordHeartbeat(made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient))
 }
 
 function cardBeat(made: MergeBench): void {
-  recordHeartbeat(made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient))
 }
 
 function failUntilTheLast(made: MergeBench): void {

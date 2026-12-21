@@ -15,17 +15,18 @@ import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { AnswerOutcomes } from '../../../nodes/answer/duties/outcomes.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { RESTART_WHY, signalLog } from '../../../supervisor/signal-sent.js'
-import { stopInstance } from '../../../supervisor/supervisor.js'
-import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
+import { stopInstance } from '../../../supervisor/worker-keeper.js'
+import { busOnFakeStore, drainsOnFakeStore, leaseHoldersOnFakeStore, RESTART_CUT, slicesOnFakeStore } from '../bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../merge-bench.js'
 
 const { leaseWhileFree, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog } = LAUNCH_BUS
-const { openDrain } = SUPERVISOR_BUS
-const { slicesOf } = WINDOW_SESSION_BUS
+const { openDrain } = drainsOnFakeStore(Rejection)
+const SUPERVISOR_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 type SessionLog = InstanceType<typeof ChildLog>
 type ChildRun = Parameters<SessionLog['started']>[0]
@@ -176,7 +177,7 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
     expect(child?.fields).toMatchObject({ pid: bench.session, pgid: bench.worker.pid })
     const lstart = child!.fields.lstart
     const running: RunningProcess = { pid: bench.worker.pid!, args: `node -e worker` }
-    await stopInstance(running, () => alive(running.pid) ? [running] : [], async () => bench.workerExited, signalLog(bench.db, RESTART_WHY))
+    await stopInstance(running, () => alive(running.pid) ? [running] : [], async () => bench.workerExited, signalLog(SUPERVISOR_BUS, bench.db, RESTART_WHY))
     const ended = await bench.sessionEnded
     expect(ended).toEqual({ code: null, signal: 'SIGTERM' })
     expect(alive(bench.session)).toBe(false)

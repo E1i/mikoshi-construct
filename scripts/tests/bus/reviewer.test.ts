@@ -6,15 +6,21 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewOf, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { headlessInvocation } from '../../ports/session.js'
-import { REVIEW_BUS } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
+import { reviewBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { cardBusOnTheFake } from './merge-bench.js'
+
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 
 const lease = { taskKey: `review:1050:950:${sha('a')}`, queue: 'review' as const, cardId: 1050, pr: 950, head: sha('a'), leaseGen: 1, actor: 'worker:review:w' }
 const full = fullReview('a fixed plan')

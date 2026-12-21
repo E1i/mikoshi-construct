@@ -7,16 +7,33 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { UNFIT, WITNESS_UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-worker.js'
+import { WITNESS_NODE } from '../../nodes/node-rows.js'
+import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
+import { UNFIT, WITNESS_UNFIT, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, witnessDenial } from '../../policy/policy.js'
 import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { contract, RULES } from '../bus/merge-detection.js'
+
+const RULE_READS = BUS_CONTRACT
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const WITNESS = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: WITNESS_NODE,
+  scopeOf: witnessScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
+  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
+  executor: WitnessExecutor,
+}
 
 const CARD = 1759
 const PR = 2759
@@ -84,7 +101,8 @@ function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, h
   const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], continue: 'stop', who: 'shift', body })
   store.append({ ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
   store.append({ ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
-  store.reduce('pending', busProjections())
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  store.reduce('pending', projectionsOnTheFake())
   return { db, repo, base, head }
 }
 
@@ -96,7 +114,7 @@ async function witnessRun(w: World, gitDiff: 'reads' | 'fails' = 'reads'): Promi
     return run(tree)
   }
   const trees = { baseOf: async () => w.base, withTree: <T>(base: string, run: (tree: string) => Promise<T>) => gitDiff === 'fails' ? withoutHeadObjects(run) : withWorktreeAsync(w.repo, base, run, turns) }
-  const node = new WitnessNode({ silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
+  const node = new WitnessNodeOnFakeStore(WITNESS, { silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
   for (let round = 0; round < 2; round += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })

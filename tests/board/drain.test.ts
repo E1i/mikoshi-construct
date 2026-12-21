@@ -4,17 +4,18 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { Rejection } from '../../scripts/core/stored-event.js'
-import { SUPERVISOR_BUS } from '../../scripts/supervisor/composition.js'
 import { recordRestarted } from '../../scripts/supervisor/generation-handover.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, drainsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { drainsAt } from '../../src/commands/board/drain.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_BUS = drainsOnFakeStore(Rejection)
 const { closeDrain, openDrain } = SUPERVISOR_BUS
 
 const NOW = new Date('2026-11-03T16:40:00.000Z')
@@ -50,7 +51,7 @@ describe('the board drain reader', () => {
   it('a closed drain, a lapsed one and one from before the last restart are not shown', () => {
     const file = busWith((db) => {
       openDrain(db, '2026-11-03T15:00:00.000Z', NEW_MAIN, UNTIL, 'merge', OLD_MAIN)
-      recordRestarted(db, '2026-11-03T15:10:00.000Z', NEW_MAIN)
+      recordRestarted(SUPERVISOR_BUS, db, '2026-11-03T15:10:00.000Z', NEW_MAIN)
       openDrain(db, OPENED, NEW_MAIN, UNTIL, 'answer', OLD_MAIN)
       closeDrain(db, '2026-11-03T16:35:00.000Z', NEW_MAIN, 'answer')
       openDrain(db, OPENED, NEW_MAIN, '2026-11-03T16:39:00.000Z', 'close', OLD_MAIN)

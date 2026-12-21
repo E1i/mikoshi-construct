@@ -9,7 +9,7 @@ import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -18,11 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { COVERING_REASON } from '../../../src/card/grammar.js'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { busIntakePorts } from '../../cli/intake-root.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { BUS_DB_VARIABLE, machineBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
@@ -31,36 +30,113 @@ import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { treeReportPath } from '../../core/places.js'
+import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { approvalSha256, canonicalImplementText } from '../../ladder/approval.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
-import { CONTINUE_PROMPT, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
+import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import { reviewOf } from '../../ladder/verdict.js'
+import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, MAX_RESTARTS, stoppedOnSpend } from '../../nodes/launch/continuation.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, LaunchNode, launchNodeBuilder, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
 import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
+import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchDuty, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
+import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
+import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { transcriptFile } from '../../ports/client/claude/adapter.js'
+import { carryTranscript, clientLastSteps, cardIsolationCommand as launchIsolationCommand, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { processGit } from '../../ports/git.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
+import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
+import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
+import { heartbeatEnv, measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS } from './bus-fake.js'
+import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
 
-const { ghostLinesText } = busContract()
+const { ghostLinesText } = BUS_CONTRACT
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 const NODE_CURSORS = 'node_cursors'
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty, declared: LAUNCH_NODE }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions(), pullRequests)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+
+const REPORTS = {
+  reportPath,
+  treeFile: (file: string) => existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null,
+}
+const reportSince = reportSinceOnFakeStore(REPORTS)
+const { eddiesWarned, handoffWrittenSince, hasCommitsAhead, reportResultLine, reportWrittenSince } = sessionResultsOnFake({
+  ...REPORTS,
+  refusal: continuationRefusal,
+  commitsAhead: (worktree, base) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]),
+  eddiesJournalPath,
+  evidence: eddiesEvidence,
+})
+
+function writtenWithItsDirectory(file: string, text: string): void {
+  mkdirSync(path.dirname(file), { recursive: true })
+  writeFileSync(file, text)
+}
+
+const handoffLadderSteps = handoffLadderStepsOnFakeStore({
+  briefPathOf,
+  tasksFilePathOf,
+  tasksFileText,
+  read: file => REPORTS.treeFile(file)?.content ?? null,
+  write: writtenWithItsDirectory,
+  ghostLinesText,
+  exists: existsSync,
+  step: ladderStep,
+  briefBody,
+  reviewBody,
+  reviewOf,
+})
+const launchPlaces = launchPlacesOnFake({ launchDirOf, machineBusPath, treePr: treePrCommand })
+const takingParts = takingPartsOnFake(SessionTaking)
+const reportCollector = reportCollectorOnFakeStore({ ...REPORTS, collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved), missing: missingReportDetail, exitCode: recordedExitCode })
+const handoffBuilder = handoffBuilderOnFakeStore({
+  ...REPORTS,
+  built: builtHandoff,
+  write: writtenWithItsDirectory,
+  changedPaths: gitChangedPaths,
+  diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
+  lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+})
+const launchNodeBuilder = launchNodeBuilderOnFakeStore({
+  wiring: LAUNCH_ON_THE_FAKE,
+  taking: SessionTaking,
+  silentMs: SILENT_MS,
+  partsOf: run => ({
+    endedWith: reportResultLine(run.launchDir),
+    reportOf: reportSince(run.launchDir),
+    collected: reportCollector(run.launchDir),
+    warned: eddiesWarned,
+    spendStopped: card => stoppedOnSpend(card.worktree, card.session),
+    buildHandoff: handoffBuilder(run.launchDir),
+    prompts: promptsDirOf(run.busPath),
+  }),
+})
+
+class LaunchNode extends LaunchNodeOnFakeStore {
+  constructor(parts: LaunchNodeParts) {
+    super(LAUNCH_ON_THE_FAKE, parts)
+  }
+}
 
 type DetectionMode = 'shadow' | 'live'
 
@@ -115,7 +191,7 @@ class ProbedLaunchNode extends LaunchNode {
     return this.candidates().map(keyOf)
   }
 
-  protected override candidates(): QueuedLaunch[] {
+  override candidates(): QueuedLaunch[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -144,9 +220,9 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow', starter: CardS
   return new DetectingLaunchNode(parts)
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 function launchKey(cardId: number): string {
@@ -565,9 +641,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1302) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1302) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
     expect(taskState(made.db, launchKey(1302))).toMatchObject({ state: 'queued' })
   })
@@ -586,9 +662,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1304) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1304) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
 
     await once(node)
@@ -611,9 +687,9 @@ describe('the launch node', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1303) })
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1303) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
     made.tick()
     expect(taskState(made.db, launchKey(1303))).toMatchObject({ state: 'completed' })
   })
@@ -704,8 +780,8 @@ describe('the launch node', () => {
     try {
       const channel = path.join(root, 'owner-answers')
       sayToOwnerChannel(channel, `${wait}: go on without them`, made.clock.now())
-      requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
-      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+      requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
+      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
       rmSync(root, { recursive: true, force: true })
@@ -979,7 +1055,7 @@ describe('the launch node', () => {
     const live = new Set<string>()
     let sessions = 0
     const bodyOf = (id: number): string | null => cardBodyText(made.db, id)
-    const real = realStarterPorts(claudeClient, root, {}, 'Shift task {{task}}\n\n', () => 'unused', bodyOf)
+    const real = starterPortsOnFakeStore({ client: claudeClient, bodyOf, header: { text: 'Shift task {{task}}\n\n', render: renderPrompt, decided: continuedOnCardTextOnFake({ continuePrompt: CONTINUE_PROMPT, parse: parseParkingFile }, bodyOf) } })
     const ports: StarterPorts = {
       ...real,
       cut: () => `/trees/mc-${cardId}`,
@@ -1231,7 +1307,7 @@ describe('the launch node', () => {
   }
 
   function beat(made: MergeBench, cardId: number): void {
-    recordHeartbeat(made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(HEARTBEAT_BUS, made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
   }
 
   it('a card.started with no pull request and no heartbeat for 20 minutes is warned once and keeps running', async () => {
@@ -1631,7 +1707,7 @@ describe('where a launched session works', () => {
     execFileSync('git', ['-C', tree, 'init', '-q'])
     execFileSync('git', ['-C', tree, 'remote', 'add', 'origin', 'git@github.com:o/r.git'])
     execFileSync('git', ['-C', tree, 'remote', 'add', 'upstream', 'ssh://git@github.com/o/u.git'])
-    const env = { ...process.env, ...realStarterPorts(claudeClient, tree, {}, '', () => 'u').envOf(1114) }
+    const env = { ...process.env, ...starterPortsOnFakeStore({ client: claudeClient, session: { repo: tree, env: {}, originEnv: HTTPS_ORIGIN_ENV, sizeIn: cardSizeIn, overlay: cardSessionOverlay, sessionEnv, heartbeatEnv } }).envOf(1114) }
     const url = (remote: string, ...args: string[]): string => execFileSync('git', ['-C', tree, 'remote', 'get-url', ...args, remote], { encoding: 'utf8', env }).trim()
 
     expect({ fetch: url('origin'), push: url('origin', '--push') }).toEqual({ fetch: 'https://github.com/o/r.git', push: 'https://github.com/o/r.git' })
@@ -2142,7 +2218,7 @@ describe('the launch node picks the next card when one ends', () => {
     return spawn.args[1]!.includes(`tree-pr ${cardId} ${shellWord(treeOf(cardId))}`)
   }
 
-  async function realNodeTaking(atContextLine: (card: StartedCard) => boolean = () => false): Promise<{ made: MergeBench, node: LaunchNode, spawned: Spawned[] }> {
+  async function realNodeTaking(atContextLine: (card: StartedCard) => boolean = () => false): Promise<{ made: MergeBench, node: LaunchNodeOnFakeStore, spawned: Spawned[] }> {
     const made = bench()
     admitTouching(made, ENDING, [LAUNCH_WORKER])
     made.tick()
@@ -2212,7 +2288,7 @@ describe('the launch node picks the next card when one ends', () => {
     const source = transcriptFile(home, treeOf(ENDING), session)!
     mkdirSync(path.dirname(source), { recursive: true })
     writeFileSync(source, 'the ended conversation\n')
-    const ports = realStarterPorts(claudeClient, home, env, 'header', () => 'unused')
+    const ports = starterPortsOnFakeStore({ client: claudeClient, carry: (ended, from, to) => carryTranscript(env, ended, from, to) })
     expect(ports.carry!(session, treeOf(ENDING), treeOf(COMPATIBLE))).toBe(true)
     expect(readFileSync(transcriptFile(home, treeOf(COMPATIBLE), session)!, 'utf8')).toBe('the ended conversation\n')
   })

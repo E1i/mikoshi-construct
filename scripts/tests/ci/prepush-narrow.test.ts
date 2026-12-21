@@ -16,11 +16,11 @@ import { CI_DIFF, gateRecorder, gateSelection, greenGateOfCard, prepush, recorde
 import { runSummary } from '../../ci/select.js'
 import { GATE_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busContractOnFakeStore, busOnFakeStore } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const ERRORS = 'scripts/core/errors.ts'

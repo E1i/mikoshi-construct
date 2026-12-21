@@ -17,15 +17,16 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { treePublishing } from '../../nodes/answer/answer-worker.js'
-import { publishedTreePr } from '../../nodes/launch/launch-root.js'
-import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { builtTreePr, launchDirOf, TREE_PR_ENTRY, treePrCommand, treePrOfThisBuild } from '../../ports/tree-publish.js'
+import { BUILD_DIR, BUILT_MODULE } from '../../supervisor/bg.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake as cardTransitions, eventsOf, mergeBench } from './merge-bench.js'
 
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
+const LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD = /export function publishedTreePr\(repo: string, installed: string \| null\): string \{\n {2}if \(installed === null\)\n {4}return treePrCommand\(repo\)\n {2}return builtTreePr\(path\.join\(installed, BUILD_DIR, `\$\{TREE_PR_ENTRY\}\$\{BUILT_MODULE\}`\)\)\n\}/
 
 const CARD = 1495
 const OPENED_PR = 9495
@@ -277,13 +278,15 @@ describe('the tree-publish port both workers import', () => {
   it('from a source checkout runs the launch node\'s command, a path with a quote in it included', () => {
     const repo = '/work/o\'brien/repo'
 
-    expect(treePrOfThisBuild(repo, 'file:///work/scripts/ports/tree-publish.ts')).toBe(publishedTreePr(repo, null))
+    expect(LAUNCH_ROOT).toMatch(LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD)
+    expect(treePrOfThisBuild(repo, 'file:///work/scripts/ports/tree-publish.ts')).toBe(treePrCommand(repo))
   })
 
   it('from an installed package runs the launch node\'s built entry', () => {
     const installed = '/opt/pkg/'
 
-    expect(treePrOfThisBuild('/unused', `file://${installed}dist/scripts/ports/tree-publish.js`)).toBe(publishedTreePr('/unused', installed))
+    expect(LAUNCH_ROOT).toMatch(LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD)
+    expect(treePrOfThisBuild('/unused', `file://${installed}dist/scripts/ports/tree-publish.js`)).toBe(builtTreePr(path.join(installed, BUILD_DIR, `${TREE_PR_ENTRY}${BUILT_MODULE}`)))
   })
 
   it('finds the saved reports beside the shift on the machine bus and beside the bus elsewhere', () => {

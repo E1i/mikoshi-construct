@@ -200,11 +200,11 @@ describe('the miko entry and the repository context it reads', () => {
 
   it('routes no arguments to the loop and the window words to their scripts, beside the entry', () => {
     expect(mikoRoute([], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', `${LOOP_SCRIPT_NAME}.ts`), args: [] })
-    expect(mikoRoute(['handoff', 'write', 'a', 'b'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'handoff-write.ts'), args: ['a', 'b'] })
-    expect(mikoRoute(['handoff', 'check', 'a'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'handoff-check.js'), args: ['a'] })
-    expect(mikoRoute(['request', 'mode'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'window-requests.ts'), args: ['mode'] })
-    expect(mikoRoute(['watch', '--once'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'watch.js'), args: ['--once'] })
-    expect(mikoRoute(['exit'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'exit.ts'), args: [] })
+    expect(mikoRoute(['handoff', 'write', 'a', 'b'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'handoff-write-root.ts'), args: ['a', 'b'] })
+    expect(mikoRoute(['handoff', 'check', 'a'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'handoff-check-root.js'), args: ['a'] })
+    expect(mikoRoute(['request', 'mode'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'window-requests-root.ts'), args: ['mode'] })
+    expect(mikoRoute(['watch', '--once'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'watch-root.js'), args: ['--once'] })
+    expect(mikoRoute(['exit'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'exit-root.ts'), args: [] })
   })
 
   it('hands every other word to the product CLI, from source beside a .ts entry and built beside a .js one', () => {

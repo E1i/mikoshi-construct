@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-root.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
@@ -46,7 +46,7 @@ function pageOf(events: SeedEvent[], roles: { role: string, status: string, stat
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({ contextLimit: 1_000_000, cardContextLine: 900_000, sessionSpend: 10_000_000, agentSpend: AGENT_SPEND, warnRatio: WARN_RATIO }))
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   return html

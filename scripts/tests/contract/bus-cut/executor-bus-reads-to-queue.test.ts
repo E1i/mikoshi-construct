@@ -6,11 +6,12 @@ import { findSites } from '../../../contract/factory/overlaps.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
 import { CARD_RELEASED, CARD_STOPPED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../../core/events.js'
 import { CLOSED_WAIT, OPEN_WAIT, QUEUED, Rejection } from '../../../core/stored-event.js'
-import { ANSWER_BUS, cardReadsOfTheBus, LAUNCH_BUS } from '../../../supervisor/composition.js'
 import { busOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from '../../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { latestAnswerOf, latestReleaseOf, latestWidenStopOf, leased: LEASED, reviewsInFlightOn, widenedOnTheAdmission } = ANSWER_BUS
+const { latestAnswerOf, latestReleaseOf, latestWidenStopOf, leased: LEASED } = cardTransitionsOnTheFake().bus
+const { reviewsInFlightOn, widenedOnTheAdmission } = BUS_CONTRACT
 const { COMPLETED } = LAUNCH_BUS
 
 const REPO_RUN_TIMEOUT = 180_000
@@ -130,11 +131,11 @@ describe('the executors read the bus through named readers of core/queue.ts', ()
     wait(db, { id: 'Q1', need: 'merge', card: CARD, state: OPEN_WAIT, openedAt: '2026-11-18T06:00:00.000Z' })
     wait(db, { id: 'Q0', need: 'decision', card: OTHER_CARD, state: OPEN_WAIT, openedAt: '2026-11-18T06:00:00.000Z' })
 
-    expect(cardReadsOfTheBus(db).openDecisionWaitsOfCard(CARD)).toEqual([
+    expect(cardBusOnTheFake(db).openDecisionWaitsOfCard(CARD)).toEqual([
       { id: 'Q4', text: 'text of Q4' },
       { id: 'Q3', text: 'text of Q3' },
       { id: 'Q5', text: 'text of Q5' },
     ])
-    expect(cardReadsOfTheBus(db).openDecisionWaitsOfCard(9)).toEqual([])
+    expect(cardBusOnTheFake(db).openDecisionWaitsOfCard(9)).toEqual([])
   })
 })

@@ -16,15 +16,16 @@ import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
 import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
-import { ANSWER_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { answererBusOnFakeStore, busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from './claude-client.js'
 
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const client = vi.hoisted(() => ({ binary: '', specs: [] as SessionSpec[] }))
 
@@ -206,7 +207,7 @@ async function resume(spot: Spot): Promise<Spawned> {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(claudeClient, busPath)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath)(CARD, spot.root, PROMPT)).toBe(true)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT], stdin: '' }
 }
 
@@ -233,7 +234,7 @@ it('every spawn point takes the golden argv from the adapter', async () => {
   }
 })
 
-const SPAWN_FILES = ['ports/session.ts', 'nodes/answer/answerer.ts', 'nodes/launch/launch-root.ts', 'nodes/launch/tree-pr-cli.ts']
+const SPAWN_FILES = ['ports/session.ts', 'nodes/answer/answerer.ts', 'nodes/launch/launch-root.ts', 'nodes/launch/tree-pr-cli.ts', 'nodes/launch/tree-pr-process.ts']
 
 it('the client binary literal is gone from the spawn files', () => {
   for (const file of SPAWN_FILES) {

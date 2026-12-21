@@ -9,13 +9,13 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
-import { cardBusOfTheBus, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
 
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, failTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 970
@@ -44,8 +44,8 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 }
 
 function request(made: MergeBench, argv: string[]): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]!
 }
 
 function startedCard(made: MergeBench): void {
@@ -66,7 +66,7 @@ function redCardTakenOver(): MergeBench {
   startedCard(made)
   made.gitHub.open({ number: PR, head: TAKEN_HEAD, required: 'failure', failed: ['required'] })
   made.tick()
-  failTask(made.db, cardTransitions(), made.clock.now().toISOString(), leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!, { reason: HELD_FOR_OWNER, withdraw: true }, SILENT_MS)
+  failTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!, { reason: HELD_FOR_OWNER, withdraw: true }, SILENT_MS)
   made.clock.advance(TAKEOVER_AFTER_MINUTES * MINUTE)
   expect(request(made, ['takeover', '--card', String(CARD), '--reason', REASON])).toMatchObject({ kind: 'done' })
   made.tick()
@@ -81,14 +81,14 @@ describe('a takeover ends at the push', () => {
   it('a push after a takeover releases the card', () => {
     const made = redCardTakenOver()
     expect(heldHeads(made)).toEqual([TAKEN_HEAD])
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
     expect(eventsOf(made.db, CARD_TAKEOVER)).toHaveLength(1)
 
     made.gitHub.open({ number: PR, head: PUSHED_HEAD, required: 'failure', failed: ['required'] })
     made.tick()
 
     expect(eventsOf(made.db, CARD_RELEASED)).toEqual([expect.objectContaining({ request: expect.any(Number) as unknown, reason: `takeover pushed ${PUSHED_HEAD}` })])
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBeNull()
 
     made.gitHub.open({ number: PR, head: sha('c'), required: 'failure', failed: ['required'] })
     made.tick()
@@ -103,7 +103,7 @@ describe('a takeover ends at the push', () => {
     made.tick()
 
     expect(eventsOf(made.db, CARD_RELEASED)).toEqual([])
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
 
     const owner = mergeBench()
     benches.push(owner)
@@ -116,7 +116,7 @@ describe('a takeover ends at the push', () => {
     owner.tick()
 
     expect(eventsOf(owner.db, CARD_RELEASED)).toEqual([])
-    expect(ownerHoldOf(owner.db, cardBusOfTheBus(owner.db), CARD)).toBe(`card #${CARD} is held for the owner: the owner reads it first`)
+    expect(ownerHoldOf(owner.db, cardBusOnTheFake(owner.db), CARD)).toBe(`card #${CARD} is held for the owner: the owner reads it first`)
   })
 
   it('a released takeover card gets its answer and merge tasks again', () => {
@@ -129,7 +129,7 @@ describe('a takeover ends at the push', () => {
     expect(answerStates(red).filter(task => task.state === 'queued')).not.toEqual([])
     const answer = leaseNext(red.db, pullRequests(red.db), red.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
     expect(answer).not.toBeNull()
-    expect(ownerHoldOf(red.db, cardBusOfTheBus(red.db), CARD)).toBeNull()
+    expect(ownerHoldOf(red.db, cardBusOnTheFake(red.db), CARD)).toBeNull()
 
     const green = liveBench()
     benches.push(green)
@@ -160,7 +160,7 @@ describe('a takeover ends at the push', () => {
     made.gitHub.open({ number: PR, head: PUSHED_HEAD, required: 'failure', failed: ['required'] })
     made.tick()
 
-    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBeNull()
     expect(launchStates(made)).toEqual(['queued'])
     expect(answerStates(made).filter(task => task.state === 'queued')).not.toEqual([])
   })

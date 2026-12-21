@@ -8,14 +8,14 @@ import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
-import { importRuns } from '../../cli/import-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { LADDER_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { importRuns, runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 
@@ -31,7 +31,7 @@ function busWith(lines: string[]): string {
   const file = path.join(scratch(), 'bus.db')
   const db = openBus(file)
   try {
-    importRuns(db, `${lines.join('\n')}\n`)
+    importRuns(IMPORT_BUS, db, `${lines.join('\n')}\n`)
   }
   finally {
     db.close()
@@ -94,8 +94,8 @@ describe('the frozen runs.jsonl moves into the bus', () => {
     const db = openBus(':memory:')
     try {
       const ledger = `${run('wf_one')}\nnot json\n${run('wf_two')}\n`
-      expect(importRuns(db, ledger)).toEqual({ imported: 2, present: 0, unreadable: [2] })
-      expect(importRuns(db, ledger)).toEqual({ imported: 0, present: 2, unreadable: [2] })
+      expect(importRuns(IMPORT_BUS, db, ledger)).toEqual({ imported: 2, present: 0, unreadable: [2] })
+      expect(importRuns(IMPORT_BUS, db, ledger)).toEqual({ imported: 0, present: 2, unreadable: [2] })
       const rows = db.prepare('SELECT type, card_id, legacy, ts FROM events WHERE type = ? ORDER BY id').all(LADDER_RUN)
       expect(rows).toEqual([
         { type: LADDER_RUN, card_id: 1666, legacy: 1, ts: '2026-11-09T09:00:00.000Z' },

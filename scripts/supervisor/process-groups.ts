@@ -1,4 +1,4 @@
-import type { HolderProcess } from '../core/lease.js'
+import type { BusHolderProcess } from '../core/bus-contract.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ProcessList, RunningProcess } from './bg.js'
 import type { LivesNow } from './generation-handover.js'
@@ -12,7 +12,7 @@ export function lstartToIso(line: string): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString()
 }
 
-export function psStartOf(pid: number, table: ProcessTable = new OsProcessTable()): HolderProcess {
+export function psStartOf(pid: number, table: ProcessTable = new OsProcessTable()): BusHolderProcess {
   const snapshot = table.snapshot()
   if (!snapshot.readable)
     return { state: 'unreadable' }

@@ -1,13 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardBusEvent, CardBusEventsQuery } from '../core/card-reads.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readBodyCard, SIZES } from '../../src/card/grammar.js'
-import { defaultBusPath } from '../core/bus-path.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
-import { busContract } from '../supervisor/composition.js'
 
 export const UNKNOWN_SIZE = 'unknown'
 export const CATEGORIES = ['behaviour', 'touches', 'witnesses', 'mutations', 'form', 'unclassified'] as const
@@ -373,7 +368,3 @@ export function runCardMeasure(bus: MeasuredBus, args: readonly string[], busPat
     db.close()
   }
 }
-
-const isEntry = process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
-if (isEntry)
-  process.exitCode = runCardMeasure(busContract(), process.argv.slice(2), defaultBusPath(), line => process.stdout.write(`${line}\n`))

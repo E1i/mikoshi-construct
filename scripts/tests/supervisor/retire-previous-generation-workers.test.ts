@@ -6,12 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busPanelFacts } from '../../../src/commands/board/bus-panel.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat, retiredRowsLines } from '../../supervisor/heartbeat.js'
-import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD } from '../bus/bus-fake.js'
+import { recordProcessHeartbeat, retiredRowsLines } from '../../supervisor/heartbeat-process.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD, retirePreviousGenerationOnFakeStore as retirePreviousGeneration } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { retirePreviousGeneration } = SUPERVISOR_BUS
 
 const OLD_BEAT = '2026-11-16T08:00:00.000Z'
 const GENERATION_START = '2026-11-16T09:00:00.000Z'
@@ -41,7 +40,7 @@ function bus(): DatabaseSync {
 }
 
 function counted(db: DatabaseSync): string[] {
-  const row = WINDOW_SESSION_BUS.busCardReads(db).busPanelRow({ since: OLD_BEAT, mark: 'none', pulse: 'none', quiet: [], recent: 0, heartbeat: PROCESS_HEARTBEAT, alarm: 'none', cleared: 'none' })
+  const row = BOARD_PAGE_BUS.board.busPanelRow(db, { since: OLD_BEAT, mark: 'none', pulse: 'none', quiet: [], recent: 0, heartbeat: PROCESS_HEARTBEAT, alarm: 'none', cleared: 'none' })
   return busPanelFacts(row, NOW).workers.map(worker => worker.process)
 }
 

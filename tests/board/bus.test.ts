@@ -6,34 +6,43 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { busCardEvents } from '../../scripts/cli/intake-root.js'
 import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
-import { ANSWER_SOURCE } from '../../scripts/core/inbox.js'
+import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
+import { ofCard as pullsOfCard } from '../../scripts/core/pr-readings.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
 import { sayToOwnerChannel } from '../../scripts/owner/channel.js'
-import { busProjections, composeBus, LAUNCH_BUS, nodeSupply } from '../../scripts/supervisor/composition.js'
 import { SILENT_MS } from '../../scripts/supervisor/liveness-sites.js'
 import { slotsVariable } from '../../scripts/supervisor/scheduler.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../../scripts/window/window-requests.js'
+import { registerCardFunctions } from '../../src/card/grammar.js'
 import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus.js'
 import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { checkMatrix, subagent, writeBus } from './bus-fixture.js'
 
-const { Node } = LAUNCH_BUS
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000
 
-class IdleMergeNode extends Node<NodeStep> {
+class IdleMergeNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, clock: () => Date, slots: string) {
-    super('merge', { silentMs: SILENT_MS, db, clock, session: 'board', mode: 'shadow', env: { [slotsVariable('merge')]: slots }, supply: nodeSupply() })
+    super('merge', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'board', mode: 'shadow', env: { [slotsVariable('merge')]: slots }, supply: NODE_SUPPLY })
     this.subscribe(['probe.seen'])
   }
 
@@ -127,22 +136,22 @@ describe('the board bus reader', () => {
       throw new Error('not used by an owner wait')
     }
     const channel = path.join(scratch(), 'owner-answers')
-    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, channel)
+    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel)
     const board = busReaderAt(file, clock)
     const waitsOnTheBoard = (): BusFacts['waits'] => {
       const reading = board(BOARD_BUS)
       return reading.status === 'read' ? reading.facts.waits : []
     }
     try {
-      requestFromWindow(db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
+      requestFromWindow(WINDOW_REQUEST_BUS, db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
       expect(requests.run().map(outcome => outcome.detail)).toEqual(['opened Q1'])
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }])
       sayToOwnerChannel(channel, 'Q1: the first path', NOW)
-      requestFromWindow(db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
+      requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
       expect(requests.run().map(outcome => outcome.kind)).toEqual(['done'])
       expect(waitsOnTheBoard()).toEqual([])
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(waitsOnTheBoard()).toEqual([])
     }
     finally {
@@ -362,7 +371,7 @@ describe('the board bus reader', () => {
       const events = busCardEvents(db, 'by-hand')
       expect(runAdmit({ file, dir: path.join(root, 'repo'), dryRun: false, autoConfirm: true, parkingRoot: parking, events }, () => NOW).status).toBe('admitted')
       expect(runMove({ move: '#1425', to: '2026-10-30-folded', draft: undefined, taken: undefined, admit: undefined, parking, events }, () => NOW).status).toBe('moved')
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()

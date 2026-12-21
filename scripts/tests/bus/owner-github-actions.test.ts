@@ -5,19 +5,22 @@ import type { MergeBench } from './merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { MERGED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
-import { CLOSED_WAIT, QUEUE_ACTOR } from '../../core/stored-event.js'
+import { CLOSED_WAIT, QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
-import { LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { OWNER_WAITS_TABLE } from './bus-fake.js'
+import { openOwnerWaitOnFakeStore, OWNER_WAITS_TABLE, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 
 const PR = 995
 const CARD = PR + 100
@@ -69,7 +72,7 @@ function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPo
     closeDropped: () => closer.closeDropped(),
     appendBodyFile: (attempt, pr, file) => appender.append(attempt, pr, file),
     rerunCi: (attempt, pr) => rerunner.rerun(attempt, pr),
-  })
+  }, WINDOW_REQUEST_BUS)
 }
 
 function firstSeen(bench: MergeBench, head: string): number {
@@ -78,7 +81,7 @@ function firstSeen(bench: MergeBench, head: string): number {
 }
 
 function ask(bench: MergeBench, request: Record<string, unknown>): number {
-  return requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', request)
+  return requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', request)
 }
 
 function commandEvents(bench: MergeBench, type: string, command: string): Record<string, unknown>[] {

@@ -5,19 +5,20 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { ownerHolds } from '../../cli/board-page/live-cards.js'
-import { printBoard } from '../../cli/board-root.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { cardHoldOn, outsideTouchesReason, outsideTouchesStopsOn } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, launchCandidates, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
-import { busProjections, cardBusOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, slicesOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { slicesOf } = LAUNCH_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const slicesOf = slicesOnFakeStore(Rejection)
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-27T22:57:00.000Z'
@@ -30,7 +31,7 @@ const MISSED = ['scripts/cli/card.ts', 'scripts/cli/mutate.ts']
 const BOARD_NO_REASON = 'the hold names no reason'
 
 function cardHoldOf(db: DatabaseSync, card: number): string | null {
-  return cardHoldOn(cardBusOfTheBus(db), card)
+  return cardHoldOn(cardBusOnTheFake(db), card)
 }
 const roots: string[] = []
 
@@ -79,7 +80,7 @@ class Bench {
 
   printedBoard(): string {
     const written: string[] = []
-    expect(printBoard(path.join(this.root, 'bus.db'), new Date(LATER_MS), text => written.push(text), path.join(this.root, 'handoff.md'), 'text')).toBe(0)
+    expect(printBoardOnTheFake(path.join(this.root, 'bus.db'), new Date(LATER_MS), text => written.push(text), path.join(this.root, 'handoff.md'), 'text')).toBe(0)
     return written.join('')
   }
 
@@ -97,7 +98,7 @@ class Bench {
 
   boardReason(): string | undefined {
     const read = slicesOf(this.db)
-    return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsOn(cardBusOfTheBus(this.db), read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
+    return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsOn(cardBusOnTheFake(this.db), read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
   }
 
   launchLine(): string | undefined {
@@ -114,7 +115,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

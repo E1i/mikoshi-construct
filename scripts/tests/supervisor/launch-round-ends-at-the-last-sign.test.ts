@@ -6,9 +6,10 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RoundOverTime, roundSamples } from '../../supervisor/expected-time.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, leaseHolderReadsOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
+const LEASE_HOLDER_BUS = leaseHolderReadsOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MINUTE_MS = 60_000
@@ -96,9 +97,9 @@ describe('a launch round ends at the session\'s last sign, not at the drop-path 
     const { bench, leasedAt } = bus()
     const now = (): Date => new Date(Date.parse(leasedAt) + MINUTE_MS)
 
-    const [s, xs] = new RoundOverTime(bench.db, now, () => null).readings([lease(S_LEASED, leasedAt), lease(XS_LEASED, leasedAt)])
+    const [s, xs] = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, now, () => null).readings([lease(S_LEASED, leasedAt), lease(XS_LEASED, leasedAt)])
 
-    const sMinutes = roundSamples(bench.db).filter(sample => sample.kind === 'launch' && sample.size === 'S').map(sample => sample.minutes).sort((a, b) => a - b)
+    const sMinutes = roundSamples(LEASE_HOLDER_BUS, bench.db).filter(sample => sample.kind === 'launch' && sample.size === 'S').map(sample => sample.minutes).sort((a, b) => a - b)
     expect(sMinutes.map(minutes => Math.round(minutes * 1000) / 1000)).toEqual(ROUNDS_ENDED_AT_THEIR_LAST_SIGN_MINUTES)
     expect(s?.expected).not.toBe(EXPECTED_ON_BASE_MINUTES)
     expect(s?.expected).toBe(EXPECTED_ON_HEAD_MINUTES)
@@ -141,7 +142,7 @@ describe('a launch round takes the last sign of its own session, inside the roun
     for (const [index, round] of SIGNED_ROUNDS.entries())
       signedRound(bench, round, firstStartMs + index * 1000 * MINUTE_MS, 39_000 + index)
 
-    const minutes = roundSamples(bench.db).filter(sample => sample.kind === 'launch').map(sample => Math.round(sample.minutes * 1000) / 1000)
+    const minutes = roundSamples(LEASE_HOLDER_BUS, bench.db).filter(sample => sample.kind === 'launch').map(sample => Math.round(sample.minutes * 1000) / 1000)
     expect(minutes).toEqual(SIGNED_ROUNDS.map(round => round.measuredMinutes))
   })
 })

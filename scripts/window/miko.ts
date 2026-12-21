@@ -4,14 +4,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
-export const LOOP_SCRIPT_NAME = 'loop'
+export const LOOP_SCRIPT_NAME = 'loop-root'
 export const TAB_WORD = '--tab'
 export const WINDOW_SCRIPTS: ReadonlyArray<readonly [readonly string[], string]> = [
-  [['watch'], 'watch'],
-  [['handoff', 'write'], 'handoff-write'],
-  [['handoff', 'check'], 'handoff-check'],
-  [['request'], 'window-requests'],
-  [['exit'], 'exit'],
+  [['watch'], 'watch-root'],
+  [['handoff', 'write'], 'handoff-write-root'],
+  [['handoff', 'check'], 'handoff-check-root'],
+  [['request'], 'window-requests-root'],
+  [['exit'], 'exit-root'],
 ]
 
 export const FACTORY_START_WORD = 'start'

@@ -1,25 +1,28 @@
-import type { NetWatch } from '../../ports/netwatch.js'
-import type { ProcessBeat } from '../../supervisor/heartbeat.js'
+import type { GitHub } from '../../ports/github.js'
+import type { ProcessBeat } from '../../supervisor/heartbeat-process.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { TICK_MS, WAKE_GAP_MS } from '../../core/cadence.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { parseIncluded } from '../../ports/github.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { touchesMechanics } from '../../ports/snapshot.js'
+import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { requiredCheckOf, touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { lastProcessBeats } from '../../supervisor/heartbeat.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { lastProcessBeats } from '../../supervisor/heartbeat-process.js'
+import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, MERGER, REPO, sha } from './github-fake.js'
-import { benchNetWatch } from './net-watch-bench.js'
+import { projectionsOnTheFake as busProjections } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -34,7 +37,11 @@ function setUp(): { db: ReturnType<typeof openBus>, gitHub: FakeGitHub, clock: C
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  return { db, gitHub, clock, netWatch: benchNetWatch(db, gitHub.client, clock.now) }
+  return { db, gitHub, clock, netWatch: realNetWatch(db, gitHub.client, clock.now) }
+}
+
+function realNetWatch(db: DatabaseSync, client: GitHub, clock: () => Date, process: string = RUN_SCRIPT): NetWatch {
+  return new NetWatch(NETWATCH_BUS, db, client, clock, process, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
 }
 
 function events(db: ReturnType<typeof openBus>, type: string): { pr: number | null, card_id: number | null, head: string | null, dedupe_key: string, payload: Record<string, unknown> }[] {
@@ -199,7 +206,7 @@ describe('netwatch', () => {
 
   it('every poll that runs beats into the heartbeat table under its process name, the ticked, the rate-limited and the retry-after skipped alike', () => {
     const { db, gitHub, clock } = setUp()
-    const netWatch = benchNetWatch(db, gitHub.client, clock.now, NETWATCH_SCRIPT)
+    const netWatch = realNetWatch(db, gitHub.client, clock.now, NETWATCH_SCRIPT)
     const beats = (): ProcessBeat[] => lastProcessBeats(db)
     const polled: string[] = []
     const seen: ProcessBeat[][] = []

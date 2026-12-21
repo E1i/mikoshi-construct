@@ -9,7 +9,7 @@ export { GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from './generated-files.j
 export const FACTORY_ROOT = 'scripts'
 
 export const BUS_CORE = /^scripts\/core\/(?:db|reducer|sqlite|stored|identifiers)\.ts$/
-export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter)\.ts$/
+export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter|root)\.ts$/
 
 function generatedPath(id: string): string {
   const row = (GENERATED_FILES as Readonly<Record<string, GeneratedFile>>)[id]
@@ -21,11 +21,11 @@ function generatedPath(id: string): string {
 export const FACTORY_RUNTIME = {
   busRunEntry: 'scripts/supervisor/run.ts',
   busSupervisor: 'scripts/supervisor/supervisor.ts',
-  busWindow: 'scripts/window/window.ts',
+  busWindow: 'scripts/window/window-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.known.json',
   layerMap: generatedPath('layer-map'),
   livenessJudge: 'scripts/supervisor/liveness-judge.ts',
-  mikoLoopEntry: 'scripts/window/loop.ts',
+  mikoLoopEntry: 'scripts/window/loop-root.ts',
   shiftBriefFinish: 'scripts/ladder/brief-finish-entry.ts',
   shiftHeader: 'scripts/nodes/launch/header.md',
   shiftTreePr: 'scripts/nodes/launch/tree-pr-cli.ts',
@@ -33,14 +33,14 @@ export const FACTORY_RUNTIME = {
 } as const
 
 export const FACTORY_WORKERS = {
-  answer: 'scripts/nodes/answer/answer-worker.ts',
-  close: 'scripts/nodes/close/close-worker.ts',
+  answer: 'scripts/nodes/answer/answer-root.ts',
+  close: 'scripts/nodes/close/close-root.ts',
   launch: 'scripts/nodes/launch/launch-root.ts',
-  merge: 'scripts/nodes/merge/merge-worker.ts',
-  restart: 'scripts/nodes/restart/restart-worker.ts',
-  review: 'scripts/nodes/review/review-worker.ts',
-  update: 'scripts/nodes/update/update-worker.ts',
-  witness: 'scripts/nodes/witness/witness-worker.ts',
+  merge: 'scripts/nodes/merge/merge-root.ts',
+  restart: 'scripts/nodes/restart/restart-root.ts',
+  review: 'scripts/nodes/review/review-root.ts',
+  update: 'scripts/nodes/update/update-root.ts',
+  witness: 'scripts/nodes/witness/witness-root.ts',
 } as const
 
 export const FACTORY_NAMED = {
@@ -89,13 +89,13 @@ export const FACTORY_FORMER_FOLDERS = {
 
 export const FACTORY_FOLDERS = {
   busTests: ['scripts/tests/bus'],
-  entries: ['cli', 'core', 'intake', 'ladder', 'nodes', 'owner', 'supervisor', 'window'],
+  entries: ['cli', 'intake', 'ladder', 'nodes', 'owner', 'supervisor', 'window'],
   sharedCode: ['scripts/cli', 'scripts/core', 'scripts/intake', 'scripts/ladder', 'scripts/nodes', 'scripts/policy', 'scripts/ports', 'scripts/supervisor', 'scripts/window'],
   tests: ['scripts/tests'],
 } as const satisfies Record<string, readonly string[]>
 
 export const FACTORY_LISTS = {
-  busShared: ['scripts/core/bus-contract.ts', 'scripts/core/card-automaton.ts', 'scripts/core/card-reads.ts', 'scripts/core/errors.ts', 'scripts/core/reducer.ts', 'scripts/core/stored-event.ts', 'scripts/ports/git.ts', 'scripts/supervisor/composition.ts', 'scripts/supervisor/stamp.ts'],
+  busShared: ['scripts/core/bus-contract.ts', 'scripts/core/card-automaton.ts', 'scripts/core/card-reads.ts', 'scripts/core/errors.ts', 'scripts/core/reducer.ts', 'scripts/core/stored-event.ts', 'scripts/nodes/node-rows.ts', 'scripts/ports/git.ts', 'scripts/supervisor/composition.ts', 'scripts/supervisor/stamp.ts'],
   changesetReaders: ['tests/changesets-one-line.test.ts'],
 } as const satisfies Record<string, readonly string[]>
 

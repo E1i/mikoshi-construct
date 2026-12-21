@@ -21,12 +21,12 @@ import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { cardTransitions, LAUNCH_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, taskKey } from './bus-fake.js'
-import { eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path
@@ -63,7 +63,7 @@ class RecordingStarter implements CardStarter {
 function launchBench() {
   const bench = mergeBench()
   const starter = new RecordingStarter()
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
   const ts = (): string => bench.clock.now().toISOString()
   return {
     ...bench,
@@ -179,7 +179,7 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
       write(cwd, MODULE_FILES, REBUILT_TEXT)
       return { status: 0, stderr: '' }
     }
-    const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => second.tree, rebuild) })
+    const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => second.tree, rebuild) })
     const leased: Lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!
     expect(leased).toMatchObject({ queue: 'update', cardId, pr, head: second.head })
 

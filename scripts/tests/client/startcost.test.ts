@@ -12,11 +12,13 @@ import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
-import { recordHeartbeat, runHeartbeat } from '../../supervisor/heartbeat.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { recordHeartbeatOn, runHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { answererBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from './claude-client.js'
 
-const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const { openBus } = heartbeats
 
 const SESSION = '11111111-2222-3333-4444-555555555555'
 const PROMPT = 'the prompt'
@@ -168,7 +170,7 @@ describe('the heartbeat of a card session', () => {
   function payloadOf(home: string): Record<string, unknown> {
     vi.stubEnv('HOME', home)
     const file = path.join(aRoot(), 'bus.db')
-    expect(runHeartbeat(claudeClient, ENV, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
+    expect(runHeartbeatOn(heartbeats, claudeClient, ENV, SESSION, file, () => new Date('2026-11-05T00:00:00.000Z'), home, home)).toBe(0)
     const db = openBus(file)
     try {
       const row = db.prepare(`SELECT payload FROM events WHERE type = 'session.heartbeat'`).get() as { payload: string }
@@ -203,7 +205,7 @@ describe('the heartbeat of a card session', () => {
 
     const file = path.join(aRoot(), 'bus.db')
     const db = openBus(file)
-    recordHeartbeat(db, '2026-11-05T00:00:00.000Z', { card: 5, pr: null, head: null, step: 'launch', session: SESSION, lease: null }, () => ({ reason: 'no-transcript' }))
+    recordHeartbeatOn(heartbeats, db, '2026-11-05T00:00:00.000Z', { card: 5, pr: null, head: null, step: 'launch', session: SESSION, lease: null }, () => ({ reason: 'no-transcript' }))
     const row = db.prepare(`SELECT payload FROM events WHERE type = 'session.heartbeat'`).get() as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toMatchObject({ start_context: null, read_before_edit: null })

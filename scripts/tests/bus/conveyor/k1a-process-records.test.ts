@@ -1,8 +1,9 @@
 import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { ProcessTable, RowIdentity } from '../../../ports/process-table.js'
 import type { DetachedLaunch, RunningProcess } from '../../../supervisor/bg.js'
-import type { Lease, NodeStep, QueuedTask } from '../bus-fake.js'
+import type { Lease, NodeStep, NodeSupplyOnFakeStore, QueuedTask } from '../bus-fake.js'
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,36 +12,55 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
+import { witnessesOf } from '../../../../src/card/witness-fields.js'
+import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
+import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
 import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
+import { WITNESS_NODE } from '../../../nodes/node-rows.js'
 import { realReviewStart } from '../../../nodes/review/reviewer.js'
-import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../../nodes/witness/witness-worker.js'
-import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../../../ports/bus-process-flags.js'
+import { witnessCandidates } from '../../../nodes/witness/witness-candidates.js'
+import { realTimedShell, WitnessExecutor } from '../../../nodes/witness/witness-executor.js'
+import { witnessScopeOf } from '../../../nodes/witness/witness-worker.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
-import { ANSWER_BUS, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordOwnStart, RESTART_BUS, REVIEW_BUS, reviewLaunch, SUPERVISOR_BUS, workerIdentity } from '../../../supervisor/composition.js'
+import { ownStart } from '../../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { detachedChildIdentity, generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, snapshotIdentities, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
-import { busOnFakeStore, keyOf } from '../bus-fake.js'
-import { eventsOf, mergeBench } from '../merge-bench.js'
+import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, reviewBusOnFakeStore, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { contract, RULES } from '../merge-detection.js'
 
-const { appendEvent, leaseNext, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { ChildLog, instanceOf, Node } = LAUNCH_BUS
-const { judgeHolders } = SUPERVISOR_BUS
-const { recordWorkerIdentity } = RESTART_BUS
+const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ChildLog, instanceOf } = LAUNCH_BUS
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity, uuid: randomUUID })
+const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities() })
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const WITNESS = {
+  rejection: Rejection,
+  supply: nodeSupply(),
+  declared: WITNESS_NODE,
+  scopeOf: witnessScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
+  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
+  executor: WitnessExecutor,
+  identity: detachedChildIdentity(),
+}
 
 type SessionLog = InstanceType<typeof ChildLog>
-type NodeSupply = ReturnType<typeof nodeSupply>
 type ProcessIdentity = NonNullable<ReturnType<typeof ownIdentity>>
 
 const roots: string[] = []
@@ -109,7 +129,7 @@ describe('k1a: recordingStart is the start that records a spawned worker', () =>
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
     const launch = workerLaunches(reviewLaunch(() => [])).restart
-    const result = recordingStart({ argv: ['nohup', 'sleep', '120'], table: everyPidListed })(launch, busDir, env, noProcesses)
+    const result = recordingStart(LEASE_HOLDER_BUS, { argv: ['nohup', 'sleep', '120'], table: everyPidListed })(launch, busDir, env, noProcesses)
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -123,7 +143,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('a worker started through startDetached records its identity', async () => {
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
-    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: recordSpawned })
+    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) })
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -142,8 +162,8 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
       throw new Error('the table broke')
     }, clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
     const { busPath } = bus()
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
-    expect(recordSpawned({}, 'bus:run', handed, process.pid)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, {}, 'bus:run', handed, process.pid)).toBe(false)
     expect(handed).toEqual({ [INSTANCE_VARIABLE]: 'instance-1', [GENERATION_VARIABLE]: GENERATION })
     expect(handedIdentity({})[GENERATION_VARIABLE]).toBe(UNHANDED)
   })
@@ -151,14 +171,14 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('the spawned actor is one appendEvent admits', () => {
     const { busPath, db } = bus()
     const handed = handedIdentity({}, 'instance-2')
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
     expect(started(db)[0]).toMatchObject({ worker: 'worker:bus-run:instance-2', pid: process.pid })
   })
 })
 
 const WITNESS_CARD = 1927
 
-class WitnessNodeOnOneLease extends WitnessNode {
+class WitnessNodeOnOneLease extends WitnessNodeOnFakeStore {
   async handleOne(lease: Lease): Promise<unknown> {
     return this.handle(lease)
   }
@@ -188,7 +208,7 @@ describe('k1a [needs ps]: a witness command records its start and its true exit'
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:witness:k1a')!
     const seen: { identity: RowIdentity | null, tree: string | null } = { identity: null, tree: null }
     const turns = new SetupTurns()
-    await new WitnessNodeOnOneLease({
+    await new WitnessNodeOnOneLease(WITNESS, {
       db,
       clock: () => new Date(TS),
       session: 'k1a',
@@ -308,7 +328,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath }
     const restart = workerLaunches(reviewLaunch(() => [])).restart
     const busRunStandIn = ['nohup', 'sleep', '120']
-    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: recordSpawned } : { record: recordSpawned }))
+    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) } : { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) }))
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const leaders = result.stdout.map(Number).filter(Number.isInteger)
     groups.push(...leaders)
@@ -335,7 +355,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
   })
 })
 
-class IdleNode extends Node<NodeStep> {
+class IdleNode extends NodeOnFakeStore {
   protected candidates(): QueuedTask[] {
     return []
   }
@@ -356,8 +376,8 @@ describe('k1a [needs ps]: every record writer', () => {
   it('node.identity takes pgid and lstart only from a table row of its own pid', () => {
     const { db } = bus()
     const own: ProcessIdentity = { pid: process.pid, pgid: 77, lstart: '2026-11-14T08:00:00.000Z' }
-    const supply = (identity: ProcessIdentity): NodeSupply => ({ ...nodeSupply(), ownIdentity: () => identity })
-    const parts = { db, clock: () => new Date(TS), session: 's', mode: 'shadow' as const, env: { [INSTANCE_VARIABLE]: 'n-1' }, silentMs: SILENT_MS }
+    const supply = (identity: ProcessIdentity): NodeSupplyOnFakeStore => ({ ...nodeSupply(), ownIdentity: () => identity })
+    const parts = { rejection: Rejection, db, clock: () => new Date(TS), session: 's', mode: 'shadow' as const, env: { [INSTANCE_VARIABLE]: 'n-1' }, silentMs: SILENT_MS }
     const proven = new IdleNode('merge', { ...parts, self: { pid: process.pid, started: TS }, supply: supply(own) }).identity()
     expect(proven).toMatchObject({ pid: process.pid, pgid: 77, lstart: own.lstart, instance: 'n-1', generation: UNHANDED, started: TS })
     const foreign = new IdleNode('merge', { ...parts, self: { pid: process.pid, started: TS }, supply: supply({ ...own, pid: process.pid + 1 }) }).identity()
@@ -413,8 +433,8 @@ describe('k1a: the answer, review and continued sessions record their child', ()
 
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null).children).toBeInstanceOf(ChildLog)
-    expect(realReviewStart(REVIEW_BUS, busPath).children).toBeInstanceOf(ChildLog)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null).children).toBeInstanceOf(FakeChildLog)
+    expect(realReviewStart(REVIEW_BUS, busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })
 

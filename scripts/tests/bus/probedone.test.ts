@@ -12,11 +12,12 @@ import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busContract, busProjections, cardTransitions, LAUNCH_BUS, WITNESS_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, witnessExecutorBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WITNESS_BUS = witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const CARD = 1501
 const PROBE = 1502
 const TS = '2026-10-29T10:00:00.000Z'
@@ -50,24 +51,24 @@ function world(onMain: string): World {
   dbs.push(db)
   const text = parkingFileText({ card: `#${CARD} done-on-main [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/done-on-main', touches: ['done.txt'], continue: 'stop', who: 'shift', body: 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main' })
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return { repo, db, main: git(repo, 'rev-parse', 'HEAD') }
 }
 
 function leasedWitness(w: World): Parameters<WitnessExecutor['run']>[0] {
   const task = { queue: 'witness', cardId: CARD, head: w.main } as const
-  const taskKey = busContract().keyOf(task)
+  const taskKey = BUS_CONTRACT.keyOf(task)
   appendEvent(w.db, { ts: TS, type: TASK_ENQUEUED, actor: 'policy', cardId: CARD, pr: null, head: w.main, dedupeKey: `${TASK_ENQUEUED}:${taskKey}`, payload: { task_key: taskKey, queue: task.queue }, legacy: false })
   appendEvent(w.db, { ts: TS, type: TASK_LEASED, actor: WITNESS_ACTOR, cardId: CARD, pr: null, head: w.main, dedupeKey: `${TASK_LEASED}:${taskKey}:${FIRST_LEASE}`, payload: { task_key: taskKey, queue: task.queue, lease_gen: FIRST_LEASE }, legacy: false })
-  expect(reduce(w.db, 'pending', busProjections())).toEqual({ applied: 2, rejected: 0 })
+  expect(reduce(w.db, 'pending', projectionsOnTheFake())).toEqual({ applied: 2, rejected: 0 })
   return { taskKey, queue: task.queue, cardId: CARD, pr: null, head: w.main, leaseGen: FIRST_LEASE, actor: WITNESS_ACTOR }
 }
 
 async function witnessOnMain(w: World): Promise<void> {
   const lease = leasedWitness(w)
   const turns = new SetupTurns()
-  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
-  reduce(w.db, 'pending', busProjections())
+  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function cardState(db: DatabaseSync, cardId: number): string | undefined {
@@ -82,7 +83,7 @@ describe('a card whose goal is already on main', () => {
     const closed = w.db.prepare('SELECT pr, head, payload FROM events WHERE type = ? AND card_id = ?').all(CARD_CLOSED, CARD) as { pr: number | null, head: string, payload: string }[]
     expect(closed.map(row => ({ pr: row.pr, head: row.head, payload: JSON.parse(row.payload) as unknown }))).toEqual([{ pr: null, head: w.main, payload: { verification: 'run', witnessedOnMain: w.main } }])
     expect(cardState(w.db, CARD)).toBe('closed')
-    expect(unsatisfiedDependencies(busContract(), w.db, dependencyReadings(LAUNCH_BUS, w.db))([CARD])).toEqual([])
+    expect(unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([CARD])).toEqual([])
   })
 
   it('a card whose witness is red on main records the red and stays open', async () => {
@@ -93,7 +94,7 @@ describe('a card whose goal is already on main', () => {
     expect(recorded.map(row => [row.pr, (JSON.parse(row.payload) as { verdict: string }).verdict])).toEqual([[null, 'red']])
     expect(w.db.prepare('SELECT 1 FROM events WHERE type = ? AND card_id = ?').get(CARD_CLOSED, CARD)).toBeUndefined()
     expect(cardState(w.db, CARD)).toBe('queued')
-    expect(unsatisfiedDependencies(busContract(), w.db, dependencyReadings(LAUNCH_BUS, w.db))([CARD])).toEqual([CARD])
+    expect(unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([CARD])).toEqual([CARD])
   })
 })
 
@@ -101,8 +102,8 @@ describe('a probe closed by report', () => {
   it('is a satisfied dependency from its card.verified on, before the close node folds card.closed', () => {
     const w = world('done.txt')
     appendEvent(w.db, { ts: TS, type: CARD_VERIFIED, actor: 'worker:task-close:by-hand', cardId: PROBE, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${PROBE}:${TS}`, payload: { verification: 'run', report: '/reports/1502.md' }, legacy: false })
-    reduce(w.db, 'pending', busProjections())
+    reduce(w.db, 'pending', projectionsOnTheFake())
 
-    expect(unsatisfiedDependencies(busContract(), w.db, dependencyReadings(LAUNCH_BUS, w.db))([PROBE, CARD])).toEqual([CARD])
+    expect(unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([PROBE, CARD])).toEqual([CARD])
   })
 })

@@ -10,11 +10,10 @@ import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { GATE_BUS_ONLY_SHRINKS, RATCHET_ONLY_FALLS, ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine } from '../../nodes/answer/derived-refusal.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
@@ -97,7 +96,7 @@ function startedCard(witnessed = false): Card {
       newSession: () => CARD_SESSION,
       publish: () => {},
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
     const outcome = await executor.answer(lease)
     made.tick()
     return outcome

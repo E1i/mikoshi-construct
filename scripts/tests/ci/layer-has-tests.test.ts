@@ -13,10 +13,9 @@ import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { readLayerMap } from '../../core/layer-map.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -63,7 +62,7 @@ function catalogBus(): { db: DatabaseSync, file: string } {
 function admitUntested(db: DatabaseSync): void {
   const text = parkingFileText({ card: CARD_LINE, branch: BRANCH, touches: [CORE], continue: 'stop', who: 'shift', body: `Do it.\n\n${runsLine([`layer:${UNTESTED}`])}` })
   appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-05T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 describe('the law: every layer of the check catalog has a test', () => {

@@ -5,18 +5,30 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { requestDecision } from '../../cli/decisions-add-root.js'
-import { busCardAdmissions, busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { ARCHIVE_HEADER, runDecisionsAdd } from '../../policy/decisions/add.js'
+import * as intake from '../../intake/bus-intake.js'
+import { sayToOwnerChannel } from '../../owner/channel.js'
+import { ARCHIVE_HEADER, roundLimitHeadRefusal, runDecisionsAdd } from '../../policy/decisions/add.js'
 import { runDecisionsRead } from '../../policy/decisions/read.js'
-import { busProjections, composeBus, windowRequestBus } from '../../supervisor/composition.js'
+import * as writer from '../../policy/decisions/writer.js'
+import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
 import { pendingRequests, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, decisionDoorOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { requestDecision } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
+const { busCardAdmissions, busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const FILE = '/d/owner-decisions.md'
 const ARCHIVE = '/d/owner-decisions.archive.md'
@@ -208,13 +220,13 @@ describe('pnpm decisions:add in a window session asks the bus', () => {
     const db = composeBus(openBus(path.join(root, 'bus.db')))
     try {
       const out: string[] = []
-      expect(requestDecision(['--from', 'answer', '--file', FILE, '[owner] x.'], db, NOW, 'window-1', line => out.push(line), runRequest)).toBe(2)
-      expect(pendingRequests(db)).toEqual([])
+      expect(requestDecision(['--from', 'answer', '--file', FILE, '[owner] x.'], db, NOW, 'window-1', line => out.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+      expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
       expect(out.some(line => line.includes('not written yet'))).toBe(false)
 
       const asked: string[] = []
-      expect(requestDecision(['--from', 'answer', '--card', '#5', '[owner] x.'], db, NOW, 'window-1', line => asked.push(line), runRequest)).toBe(0)
-      const [request] = pendingRequests(db)
+      expect(requestDecision(['--from', 'answer', '--card', '#5', '[owner] x.'], db, NOW, 'window-1', line => asked.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+      const [request] = pendingRequests(WINDOW_REQUEST_BUS, db)
       expect(JSON.parse(request!.payload)).toEqual({ kind: 'decisions:add', text: '[owner] x.', from: 'answer', cards: ['#5'], supersedes: [] })
       expect(asked.at(-1)).toBe(`[decisions] not written yet: window.request ${request!.id} waits for bus:run, which records it in the bus, rebuilds owner-decisions.md from the bus and answers window.request.done or window.request.refused; while bus:run is down nothing is written`)
     }
@@ -235,15 +247,15 @@ describe('pnpm decisions:add in a window session asks the bus', () => {
       busCardEvents(db, 's1')({ type: CARD_ADMITTED, cardId: 5, ts: NOW.toISOString(), dedupeKey: 'admit-5', payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', bodySha: textSha(text), text, textSha: textSha(text) } })
       reduce(db, 'pending', busProjections())
       const out: string[] = []
-      expect(requestDecision(['--from', 'answer', '--card', '#5', '--creates', 'src/new.ts', '[owner] the card writes src/new.ts.'], db, NOW, 'window-1', line => out.push(line), runRequest), out.join('\n')).toBe(0)
-      expect(pendingRequests(db).map(request => (JSON.parse(request.payload) as { kind: string }).kind)).toEqual(['amend', 'decisions:add'])
-      expect(JSON.parse(pendingRequests(db)[1]!.payload)).toMatchObject({ kind: 'decisions:add', text: '[owner] the card writes src/new.ts.', cards: ['#5'] })
-      new WindowRequests(db, () => NOW, { closeDropped: () => [] } as unknown as RequestTools, path.join(root, 'channel'), () => null, repo, {} as never, windowRequestBus()).run()
+      expect(requestDecision(['--from', 'answer', '--card', '#5', '--creates', 'src/new.ts', '[owner] the card writes src/new.ts.'], db, NOW, 'window-1', line => out.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS)), out.join('\n')).toBe(0)
+      expect(pendingRequests(WINDOW_REQUEST_BUS, db).map(request => (JSON.parse(request.payload) as { kind: string }).kind)).toEqual(['amend', 'decisions:add'])
+      expect(JSON.parse(pendingRequests(WINDOW_REQUEST_BUS, db)[1]!.payload)).toMatchObject({ kind: 'decisions:add', text: '[owner] the card writes src/new.ts.', cards: ['#5'] })
+      new WindowRequests(db, () => NOW, { closeDropped: () => [] } as unknown as RequestTools, WINDOW_REQUEST_BUS, path.join(root, 'channel'), () => null, repo, {} as never).run()
       reduce(db, 'pending', busProjections())
       const body = busCardAdmissions(db)(5)!.text!
       expect(body).toMatch(/^touches: src\/a\.ts, src\/new\.ts$/m)
-      expect(requestDecision(['--from', 'answer', '--creates', 'src/other.ts', '[owner] no card.'], db, NOW, 'window-1', () => {}, runRequest)).toBe(2)
-      expect(pendingRequests(db)).toHaveLength(0)
+      expect(requestDecision(['--from', 'answer', '--creates', 'src/other.ts', '[owner] no card.'], db, NOW, 'window-1', () => {}, runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+      expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toHaveLength(0)
     }
     finally {
       db.close()

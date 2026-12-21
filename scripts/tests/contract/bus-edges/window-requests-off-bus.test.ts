@@ -3,9 +3,9 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const ENTRIES = ['scripts/window/owner-command.ts', 'scripts/window/window-requests.ts']
+const ENTRIES = ['scripts/window/owner-command-root.ts', 'scripts/window/window-requests-root.ts']
 const HANDLERS = ['amend', 'context', 'owner-answer', 'owner-stop', 'plan', 'reach', 'request', 'requeue', 'takeover'].map(name => `scripts/window/requests/${name}.ts`)
-const SLICE = [...ENTRIES, 'scripts/window/window-request-tools.ts', ...HANDLERS]
+const SLICE = [...ENTRIES, 'scripts/window/owner-command.ts', 'scripts/window/window-requests.ts', 'scripts/window/window-request-tools.ts', ...HANDLERS]
 const DB = 'scripts/core/db.ts'
 const BUS_READ = 'scripts/core/bus-read/index.ts'
 const EVENTS_QUERY = 'scripts/core/events-query.ts'
@@ -64,7 +64,7 @@ describe('the window request handlers stand off the bus', () => {
   })
 
   it('the window requests slice imports no bus-owned file', () => {
-    expect(SLICE).toHaveLength(12)
+    expect(SLICE).toHaveLength(14)
     expect(SLICE.flatMap(file => busImportsOf(file, read(file), busPaths).map(target => `${file} -> ${target}`))).toEqual([])
   })
 

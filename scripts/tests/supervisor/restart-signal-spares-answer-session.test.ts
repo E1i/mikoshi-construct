@@ -14,14 +14,19 @@ import { CARD_ANSWERED, TASK_RELEASED } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { BUS_RUN_LAUNCH, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busDrain, BusSupervisor, groupedPsList, stopInstance, withoutRetiring } from '../../supervisor/supervisor.js'
+import { groupedPsList } from '../../supervisor/process-groups.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
+import { stopInstance } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf, RESTART_CUT } from '../bus/bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, keyOf, RESTART_CUT, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 
 const { completeTask, leaseWhileFree, openBus, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -114,13 +119,13 @@ describe('a restart signal spares the session of a retiring answer worker', () =
       { pid: busRun.pid!, ppid: process.pid, pgid: busRun.pid!, started: '', command: `node -e bus ${BUS_RUN_LAUNCH.markers[0]!}` },
     ]))
 
-    const { answer } = workerLaunches(reviewLaunch(() => []))
+    const { answer } = workerLaunches(REVIEW_LAUNCH)
     recordWorkerStarted(db, ts(), 'worker:answer:old', { pid: worker.pid!, started: ts() })
     const lease = leaseWhileFree(db, ts(), { queue: 'answer', cardId: 1852 }, 'worker:answer:old', 2)!
-    const drain = busDrain(db, ts)
+    const drain = busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts)
     expect(drain.retire(answer, [worker.pid!], NEW_MAIN, OLD_MAIN)).toEqual([lease.taskKey])
 
-    const processes = withoutRetiring(sessionFirst, db)
+    const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, sessionFirst, db)
     let head = OLD_MAIN
     const supervisor = new BusSupervisor({
       known: [BUS_RUN_LAUNCH],

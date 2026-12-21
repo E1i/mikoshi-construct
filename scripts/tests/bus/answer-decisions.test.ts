@@ -15,13 +15,15 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
-import { ANSWER_BUS, busProjections, cardTransitions, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const NETWATCH = DECISION_EVENT_READS.netwatch
 
@@ -84,7 +86,7 @@ function startedCard(): Bench {
       newSession: () => CARD_SESSION,
       publish: () => {},
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
     return { outcome: await executor.answer(lease), prompt }
   }
   return { made, worktree, ts, asks }
@@ -100,12 +102,12 @@ function agentStop(bench: Bench): void {
 }
 
 function decided(bench: Bench, decisionId: number, text: string, cards: number[]): void {
-  recordDecision(bench.made.db, { ts: bench.ts(), decisionId, text, cards })
+  recordDecision(bench.made.db, { ts: bench.ts(), decisionId, text, cards }, DECISION_EVENT_READS)
   bench.made.tick()
 }
 
 function openWaitsOf(bench: Bench): unknown[] {
-  reduce(bench.made.db, 'pending', busProjections())
+  reduce(bench.made.db, 'pending', projectionsOnTheFake())
   return bench.made.db.prepare(`SELECT id FROM owner_waits WHERE card_id = ? AND state = 'open'`).all(CARD)
 }
 

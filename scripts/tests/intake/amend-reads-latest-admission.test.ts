@@ -7,12 +7,17 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runExport } from '../../../src/commands/intake/export.js'
-import { busCardAdmissions, busIntakePorts } from '../../cli/intake-root.js'
 import { admittedBodyText, cardBodyText } from '../../core/card-bodies.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1784
@@ -70,7 +75,7 @@ function intakeOf(w: World, db: DatabaseSync) {
 function admitThenWidenUnfolded(w: World, db: DatabaseSync): void {
   const intake = intakeOf(w, db)
   expect(runAdmit({ ...intake, file: w.parked }, () => AT).status).toBe('admitted')
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   expect(runAmend({ ...intake, card: `#${CARD}`, flags: { note: WIDENED } }, () => WIDENED_AT).status).toBe('admitted')
   expect(cardBodyText(db, CARD)).not.toContain(WIDENED)
 }
@@ -81,10 +86,10 @@ describe('--amend and --export read the body from the latest card.admitted, not 
     inBus(w, (db) => {
       admitThenWidenUnfolded(w, db)
       expect(runAmend({ ...intakeOf(w, db), card: `#${CARD}`, flags: { note: SECOND } }, () => AMENDED_AT).status).toBe('admitted')
-      const latest = admittedBodyText(busContract(), db, CARD)
+      const latest = admittedBodyText(BUS_CONTRACT, db, CARD)
       expect(latest).toContain(WIDENED)
       expect(latest).toContain(SECOND)
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(cardBodyText(db, CARD)).toBe(latest)
     })
   })

@@ -12,16 +12,17 @@ import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RAISED_VARIABLE } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
-import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { lastWindowBeat, LIVE_WATCH, NO_LIVE_WATCH, NOT_A_WINDOW, ownCardHasNoPr, ownCardWithoutPr, realTurnWatchDeps, runTurnWatch, TAB_CONTINUE, TAB_STOPS, watchIsLive } from '../../window/turn-watch.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { recordWindowHeartbeat, WINDOW_BEAT_MS } from '../../window/window-heartbeat.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const TURN_WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'turn-watch.ts')
@@ -53,7 +54,7 @@ function beat(bus: string, session: string, at: number): void {
 function lastBeatIn(bus: string, session: string): string | null {
   const db = openBus(bus)
   try {
-    return lastWindowBeat(db, session)
+    return lastWindowBeat(WINDOW_SESSION_BUS, db, session)
   }
   finally {
     db.close()
@@ -89,9 +90,9 @@ function ownCardAfter(who: string, story: (db: DatabaseSync) => void = () => {},
     cardEvent(db, CARD_ADMITTED, { card: text.split('\n')[0]!.slice('card: '.length), lane: 'lane-1', depends: [], text, textSha: textSha(text) })
     cardEvent(db, CARD_STARTED, { session: 's-window', worktree: `/trees/${OWN_CARD}`, branch: `feat/${OWN_CARD}` })
     story(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     unreduced(db)
-    return ownCardWithoutPr(db)
+    return ownCardWithoutPr(WINDOW_SESSION_BUS, db)
   }
   finally {
     db.close()
@@ -228,7 +229,7 @@ describe('a window turn ends only while a miko:watch holds the cursor and beats 
 describe('the loop window waits on a watch, a tab window on the STATUS of its handoff', () => {
   function hook(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
     const lines: string[] = []
-    const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), lastBeat: () => null, watchRunning: () => false, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
+    const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), lastBeat: () => null, watchRunning: () => false, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
     return { code, lines }
   }
 

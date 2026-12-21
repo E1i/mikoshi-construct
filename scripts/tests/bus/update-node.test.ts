@@ -6,19 +6,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_ALLOWED, POLICY_DENIED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { UPDATE_NODE } from '../../nodes/node-rows.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, keyOf, NODE_CURSORS } from './bus-fake.js'
+import { busOnFakeStore, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
-import { eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, taskState } from './merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const UPDATE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: UPDATE_NODE,
+  scopeOf: updateScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE),
+  executor: UpdateExecutor,
+  source: UPDATE,
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  lineOf: updateStepLine,
+}
 
 const UPDATE_DONE = 'update.done'
 const benches: MergeBench[] = []
@@ -33,7 +46,7 @@ afterEach(() => {
     bench.close()
 })
 
-class ProbedUpdateNode extends UpdateNode {
+class ProbedUpdateNode extends UpdateNodeOnFakeStore {
   failOnCall: number | null = null
   private calls = 0
 
@@ -62,10 +75,10 @@ function bench(): MergeBench {
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow', env: NodeJS.ProcessEnv = {}): ProbedUpdateNode {
   const parts: UpdateNodeParts = { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'node-1', mode, env }
-  return new ProbedUpdateNode(parts)
+  return new ProbedUpdateNode(UPDATE_WIRING, parts)
 }
 
-async function once(node: UpdateNode): Promise<void> {
+async function once(node: UpdateNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -82,7 +95,7 @@ function behindAndLeased(parts: Partial<ConstructorParameters<typeof UpdateExecu
   made.tick()
   mainMovesPastEveryPr(made)
   detectUpdate(made)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, ...parts })
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, ...parts })
   return { made, outcome: executor.update(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1')!) }
 }
 
@@ -91,7 +104,7 @@ function updateKey(pr: number, head = sha('a')): string {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return updateCandidates(made.db, made.clock.now().toISOString(), updateParts()).map(keyOf)
+  return updateCandidates(made.db, made.clock.now().toISOString(), UPDATE).map(keyOf)
 }
 
 function deniedByAuthority(made: MergeBench, pr: number): number {
@@ -108,7 +121,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
   return eventsOf(made.db, NODE_DETECTED).filter(each => each.via === 'event')
 }
 
-function detectedKeysBy(made: MergeBench, node: UpdateNode): unknown[] {
+function detectedKeysBy(made: MergeBench, node: UpdateNodeOnFakeStore): unknown[] {
   return made.db.prepare('SELECT payload FROM events WHERE type = ? AND actor = ? ORDER BY id').all(NODE_DETECTED, node.actor).map(row => (JSON.parse(String(row.payload)) as Record<string, unknown>).key)
 }
 

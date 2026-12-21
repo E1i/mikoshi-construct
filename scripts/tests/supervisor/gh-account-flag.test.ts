@@ -1,5 +1,5 @@
 import type { GhSpawned } from '../../ports/gh.js'
-import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/launchd/install.js'
+import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/launchd/install-process.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,7 +9,7 @@ import { accountToken, GhBudgetWindow, InMemoryGh, writesToGitHub } from '../../
 import { ghStatusPublisher, REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { ghApi, ghApiPost } from '../../ports/github.js'
 import { BUS_FLAG, stampedOtherwise } from '../../supervisor/bg.js'
-import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, recallAccount, renderAgent, withAccountInPlist } from '../../supervisor/launchd/install.js'
+import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, recallAccount, renderAgent, withAccountInPlist } from '../../supervisor/launchd/install-process.js'
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../..')
 const INSTALLED = '/installed/package'

@@ -10,33 +10,74 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { importJournal } from '../../cli/import-root.js'
 import { SECURITY_INVARIANTS, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
-import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '../../core/card-decisions.js'
+import { NOT_MINE, notMine } from '../../core/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions, withDecidedContinuations } from '../../core/card-decisions.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
 import { inboxText } from '../../core/inbox.js'
+import { headOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { importJournal } from '../../intake/import.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
+import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf, NO_RECORDED_SESSION } from '../../nodes/answer/answer-source.js'
-import { AnswerNode, runAnswerWorker, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
+import { recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
 import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
-import { ANSWER_BUS, boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, recordDecision, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
+import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
-import { answerCardBodyOf, busOnFakeStore, FAILURES_TO_STOP, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, taskKey } from './bus-fake.js'
+import { answerCardBodyOf, AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventCount, eventsOf, mergeBench, ownerInbox, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
-const { cardBodyShaOfCard } = windowRequestBus()
-const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const REVIEW_ROUNDS = RULE_READS.reviewRounds
+const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_ROUNDS = FAKE_REVIEW_ROUNDS
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const PROJECTIONS = busProjections()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const CARDS = cardTransitions()
+const ANSWER_BUS = CARDS.bus
+const ANSWER_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  declared: ANSWER_NODE,
+  scopeOf: answerScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  executor: AnswerExecutor,
+  cards: CARDS,
+  contract: BUS_CONTRACT,
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  headOf,
+  bodyNotFoldedYet,
+  sourceOf: answerSourceOf,
+  leaseOrder: answerLeaseOrderAmong,
+  lineOf: answerStepLine,
+  reasons: { notMine: NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+} as const
+const ANSWER_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/answer/answer-root.ts'), 'utf8')
+
+function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+  recordDecisionWith(db, decision, DECISION_EVENT_READS)
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -107,7 +148,7 @@ function answerBench(storesPrompts = false) {
     startLine: (line: Record<string, unknown>): void => {
       if (typeof line.worktree === 'string')
         mkdirSync(line.worktree, { recursive: true })
-      importJournal(bench.db, JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
+      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
     },
     question: (cardId: number, pr?: number, head?: string): string => {
       const { stop } = bench.db.prepare(`SELECT max(id) AS stop FROM events WHERE type = '${CARD_STOPPED}' AND card_id = ?`).get(cardId) as { stop: number }
@@ -264,7 +305,7 @@ describe('the answer queue', () => {
       return { session: CARD_SESSION, resumed: true, before: sha('a'), after: PUSHED, owner: null }
     })
     const trees: CardTreeTools = { home: bench.home, exists: existsSync, branchOf: pr => `feat/card-${pr + 100}`, recreate: () => {}, bringTo: () => {} }
-    const node = new AnswerNode({ liveSession: () => null, silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => OWNER_MERGES, clock: bench.clock.now, session: 'node-1', cardText: () => null, mode: 'live', env: {}, trees })
+    const node = new AnswerNodeOnFakeStore(ANSWER_WIRING, { liveSession: () => null, silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => OWNER_MERGES, clock: bench.clock.now, session: 'node-1', cardText: () => null, mode: 'live', env: {}, trees })
     const once = async (): Promise<void> => {
       const controller = new AbortController()
       await node.run({ pause: async () => controller.abort(), signal: controller.signal })
@@ -938,7 +979,7 @@ describe('the answer queue', () => {
     expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([])
     bench.tick()
 
-    const row = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
+    const row = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: REPORTED_PROJECTIONS, pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
     expect(row).toMatchObject({ pr: 1071, stage: 'fixes', markers: [] })
     bench.close()
   })
@@ -1440,7 +1481,11 @@ describe('the card tree of every start path', () => {
 describe('the answer worker', () => {
   it('ships switched off: without --on it opens nothing and exits 0', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    expect(await runAnswerWorker([], { liveSession: () => null, busPath: '/nonexistent/bus.db', answerer: async () => ({ session: 's', resumed: true, before: null, after: null, owner: null }), ownerMerges: () => OWNER_MERGES, cardText: () => null, session: 'worker-1', pause: async () => {}, isolation: () => ({ level: 'none', why: 'switched off' }) })).toBe(0)
+    const opened = vi.fn(openBus)
+    const build = (db: DatabaseSync): AnswerNodeOnFakeStore => new AnswerNodeOnFakeStore(ANSWER_WIRING, { liveSession: () => null, silentMs: SILENT_MS, db, answerer: async () => ({ session: 's', resumed: true, before: null, after: null, owner: null }), ownerMerges: () => OWNER_MERGES, clock: () => new Date(), cardText: () => null, session: 'worker-1', mode: 'shadow', env: {}, isolation: () => ({ level: 'none', why: 'switched off' }) })
+    expect(ANSWER_ROOT).toMatch(/export async function runAnswerWorker\(argv: string\[\], run: AnswerRun\): Promise<number> \{\n {2}return ANSWER_BUS\.runNode\(argv, 'answer', run\.busPath, /)
+    expect(await runSwitchedNodeOnFakeStore(opened, STAMP, { argv: [], kind: 'answer', busPath: '/nonexistent/bus.db', build }, { pause: async () => {} })).toBe(0)
+    expect(opened).not.toHaveBeenCalled()
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
   })
 })

@@ -1,22 +1,25 @@
 import type { DetectionMode, DetectionScope, Lease, NodeStep, QueuedTask } from './bus-fake.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
-import { lastProcessBeats } from '../../supervisor/heartbeat.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SLOTS, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { COMPLETION_OF, windowOf } from '../../window/window.js'
-import { busOnFakeStore, HEARTBEATS, keyOf, NODE_CURSORS } from './bus-fake.js'
+import { busOnFakeStore, HEARTBEATS, keyOf, NODE_CURSORS, NodeOnFakeStore, nodeSupplyOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
 import { Clock, sha } from './github-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake } from './merge-bench.js'
 
-const { Node } = LAUNCH_BUS
+const CARDS = cardTransitionsOnTheFake()
+const SUPPLY = nodeSupplyOnFakeStore(CARDS, pullRequests)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const { appendEvent, completeTask, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 type NodeKind = keyof typeof SLOTS
@@ -45,12 +48,12 @@ function task(pr: number): QueuedTask {
   return { queue: 'merge', cardId: pr + 100, pr, head: sha('a') }
 }
 
-class FakeNode extends Node<NodeStep> {
+class FakeNode extends NodeOnFakeStore {
   found: QueuedTask[] = []
   derived: QueuedTask[] | null = null
 
   constructor(db: DatabaseSync, readonly clock: Clock, mode: DetectionMode, pattern: readonly string[] = [PROBE_SEEN, 'ci.*'], env: NodeJS.ProcessEnv = {}) {
-    super('merge', { silentMs: SILENT_MS, db, clock: clock.now, session: 'fake', mode, env, supply: nodeSupply() })
+    super('merge', { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'fake', mode, env, supply: SUPPLY })
     this.subscribe(pattern, event => ({ pr: event.pr ?? undefined }))
   }
 
@@ -63,7 +66,7 @@ class FakeNode extends Node<NodeStep> {
   }
 
   protected handle(lease: Lease): NodeStep | Promise<NodeStep> {
-    completeTask(this.db, cardTransitions(), this.clock.now().toISOString(), lease, [])
+    completeTask(this.db, CARDS, this.clock.now().toISOString(), lease, [])
     return { kind: 'done', taskKey: lease.taskKey }
   }
 }
@@ -79,9 +82,9 @@ function refusalOf(work: () => unknown): unknown {
   }
 }
 
-class KindNode extends Node<NodeStep> {
+class KindNode extends NodeOnFakeStore {
   constructor(kind: NodeKind, db: DatabaseSync, clock: Clock, env: NodeJS.ProcessEnv) {
-    super(kind, { silentMs: SILENT_MS, db, clock: clock.now, session: 'kind', mode: 'shadow', env, supply: nodeSupply() })
+    super(kind, { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'kind', mode: 'shadow', env, supply: SUPPLY })
     this.subscribe([PROBE_SEEN])
   }
 
@@ -142,7 +145,7 @@ describe('a node', () => {
     })
 
     expect(db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ?`).all(PROCESS_HEARTBEAT)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1) }])
-    expect(lastProcessBeats(db)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1) }])
+    expect(lastProcessBeatsOn(WINDOW_SESSION_BUS, db)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1) }])
     expect(count(db, 'SELECT count(*) AS n FROM events WHERE type = ?', PROCESS_HEARTBEAT)).toBe(0)
   })
 
@@ -279,7 +282,7 @@ describe('a node', () => {
     node.derived = [task(972)]
     await once(node)
 
-    const window = windowOf(db, 'merge')
+    const window = windowOf(WINDOW_SESSION_BUS, db, 'merge')
     expect(window.run.map(entry => entry.key)).toEqual([key])
     expect(window.ticks).toBe(1)
     expect(window.oneSided.map(({ only_node, only_derive }) => ({ only_node, only_derive }))).toEqual([{ only_node: [keyOf(task(970))], only_derive: [keyOf(task(972))] }])

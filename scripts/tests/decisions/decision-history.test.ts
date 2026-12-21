@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
-import { decisionHistory, decisionRows, inForceDecisions, recordedNumbers, startProjectingDecisions } from '../../policy/decisions/index.js'
-import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { decisionHistory, decisionRows, inForceDecisions, recordDecision, recordedNumbers, startProjectingDecisions } from '../../policy/decisions/index.js'
+import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RECORDED_AT = '2026-10-11T16:48:41.490Z'
 const SECOND_AT = '2026-10-12T04:27:41.909Z'
 const IMPORTED_AT = '2026-11-05T17:26:35.942Z'
@@ -24,7 +25,7 @@ function bus(): BusFakeStore {
 
 function imported(store: BusFakeStore, key: string, decisions: readonly { decision_id: number, text: string, scope: number[] }[]): void {
   store.append({ ts: IMPORTED_AT, type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `decisions.imported:${key}`, payload: { decisions }, legacy: false })
-  store.reduce('pending', busProjections())
+  store.reduce('pending', projectionsOnTheFake())
 }
 
 function eventIdOf(db: DatabaseSync, decisionId: number): number {
@@ -40,9 +41,9 @@ function tableRows(db: DatabaseSync): Record<string, unknown>[] {
 }
 
 function recordTwo(store: BusFakeStore): void {
-  recordDecision(store.db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] })
-  recordDecision(store.db, { ts: SECOND_AT, decisionId: 90, text: 'second.', cards: [841], supersedes: [84] })
-  store.reduce('pending', busProjections())
+  recordDecision(store.db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] }, DECISION_EVENT_READS)
+  recordDecision(store.db, { ts: SECOND_AT, decisionId: 90, text: 'second.', cards: [841], supersedes: [84] }, DECISION_EVENT_READS)
+  store.reduce('pending', projectionsOnTheFake())
 }
 
 describe('the history of decisions reads the events', () => {
@@ -61,8 +62,8 @@ describe('the history of decisions reads the events', () => {
   it('an import leaves the date of a recorded decision as its event wrote it', () => {
     const store = bus()
     const { db } = store
-    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] })
-    store.reduce('pending', busProjections())
+    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] }, DECISION_EVENT_READS)
+    store.reduce('pending', projectionsOnTheFake())
     const before = decisionHistory(db, DECISION_EVENT_READS)
 
     imported(store, 'reworded', [{ decision_id: 84, text: 'first, reworded in the file.', scope: [] }])
@@ -96,7 +97,7 @@ describe('the history of decisions reads the events', () => {
     imported(store, 'without-both', [{ decision_id: 54, text: 'only in the file.', scope: [] }])
     const table = tableRows(db)
 
-    store.reduce('rebuild', busProjections())
+    store.reduce('rebuild', projectionsOnTheFake())
 
     expect(table.map(row => row.decision_id)).toEqual([54, 84, 90])
     expect(tableRows(db)).toEqual(table)
@@ -110,7 +111,7 @@ describe('the history of decisions reads the events', () => {
     const inForce = inForceDecisions(db)
     removeAsTheFoldBefore1604Did(db, 84)
 
-    store.reduce('rebuild', busProjections())
+    store.reduce('rebuild', projectionsOnTheFake())
 
     expect(inForceDecisions(db)).toEqual(inForce)
     expect(tableRows(db).map(row => row.decision_id)).toEqual([84, 90])
@@ -130,7 +131,7 @@ describe('the history of decisions reads the events', () => {
     const { db } = store
     recordTwo(store)
     startProjectingDecisions(db, AFTER_THE_CUT, DECISION_EVENT_READS)
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
     const history = decisionHistory(db, DECISION_EVENT_READS)
     const rows = decisionRows(db, DECISION_EVENT_READS)
 
@@ -153,9 +154,9 @@ describe('the history of decisions reads the events', () => {
   it('a second event with a number already given is refused by the fold and moves neither the history nor the date', () => {
     const store = bus()
     const { db } = store
-    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] })
+    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] }, DECISION_EVENT_READS)
     store.append({ ts: SECOND_AT, type: 'decision.recorded', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:84:again', payload: { decision_id: 84, text: 'again.', scope: [], source: 'owner' }, legacy: false })
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
 
     expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([
       { decisionId: 84, text: 'first.', cards: [], supersedes: [], eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
@@ -167,9 +168,9 @@ describe('the history of decisions reads the events', () => {
   it('a malformed event between two recorded decisions leaves both of them in the history', () => {
     const store = bus()
     const { db } = store
-    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] })
+    recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] }, DECISION_EVENT_READS)
     store.append({ ts: RECORDED_AT, type: 'decision.recorded', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:malformed', payload: { decision_id: 'D-7', text: 'no number.', scope: [], source: 'owner' }, legacy: false })
-    recordDecision(db, { ts: SECOND_AT, decisionId: 90, text: 'second.', cards: [] })
+    recordDecision(db, { ts: SECOND_AT, decisionId: 90, text: 'second.', cards: [] }, DECISION_EVENT_READS)
 
     expect(decisionHistory(db, DECISION_EVENT_READS).map(decision => decision.decisionId)).toEqual([84, 90])
   })
@@ -186,7 +187,7 @@ describe('the history of decisions reads the events', () => {
     store.append({ ts: RECORDED_AT, type: 'decision.recorded', actor, cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:7', payload, legacy: false })
 
     expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([])
-    store.reduce('pending', busProjections())
+    store.reduce('pending', projectionsOnTheFake())
     expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected'`).get()).toEqual({ n: 1 })
   })

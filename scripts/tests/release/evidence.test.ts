@@ -3,12 +3,13 @@ import type { VerifiedClosing } from '../../nodes/close/task-close.js'
 import type { BusMerge } from '../../nodes/close/task-merged.js'
 import type { EvidenceDeps } from '../../release/evidence.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_VERIFIED } from '../../core/events.js'
@@ -17,16 +18,18 @@ import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
-import { busContract, NETWATCH_BUS } from '../../supervisor/composition.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, netWatchBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 
 type JournalEvent = Record<string, unknown>
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
-const { legacyHistory, openReadOnly } = busContract()
-const { prClosed } = NETWATCH_BUS
+const { openReadOnly } = BUS_CONTRACT
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { legacyHistory } = CLOSE_BUS
+const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 
 function busHistory(busPath: string): JournalEvent[] {
   const db = openReadOnly(busPath)
@@ -299,7 +302,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       db.close()
       const period = new Set([1, 2, 3, 4].map(commit))
       const fromJournal = journal.filter(line => line.event === 'merge' && period.has(String(line.commit)))
-      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(bus) }, period).map(({ entry }) => entry)
+      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(CLOSE_BUS, bus) }, period).map(({ entry }) => entry)
       const merge = ({ task, pr, by, commit, merged }: Record<string, unknown>): Record<string, unknown> => ({ task, pr, by, commit, merged })
       expect(fromBus.map(merge)).toEqual(fromJournal.map(merge))
       expect(fromBus.map(entry => entry.task)).toEqual(['1', '2', '3', '4'])

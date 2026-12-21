@@ -10,13 +10,13 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { PREPUSH_TIMEOUT, prepushTimedOutOverGreenWitnesses, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { LaunchDuty, PREPUSH_TIMEOUT, prepushTimedOutOverGreenWitnesses, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1749
@@ -55,7 +55,7 @@ class TreeStarter implements CardStarter {
 interface Ended {
   made: MergeBench
   worktree: string
-  node: LaunchNode
+  node: LaunchNodeOnFakeStore
   starter: TreeStarter
   run: () => Promise<void>
 }
@@ -71,10 +71,10 @@ async function sessionThatEnded(result: string, report = `#${CARD} a-card\nresul
   const worktree = mkdtempSync(path.join(tmpdir(), 'prepush-tree-'))
   roots.push(worktree)
   const starter = new TreeStarter(worktree)
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => report, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => report, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const run = async (): Promise<void> => {
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
   }
   await run()

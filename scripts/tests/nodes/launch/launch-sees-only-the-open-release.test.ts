@@ -1,17 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { busCardEvents } from '../../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { busCardEvents } from '../../../intake/intake-ports.js'
 import { layLanes, liveLanes, OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
 import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections, LAUNCH_BUS, SUPERVISOR_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from '../../bus/merge-bench.js'
 
-const { appendEvent, openBus, reduce } = SUPERVISOR_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-29T10:00:00.000Z'
 const OLD_HEAD = 'a'.repeat(40)
@@ -83,7 +85,7 @@ class ScopeBench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -165,8 +167,8 @@ class Bench {
 
   waitForOwnerMerge(): this {
     this.append(CARD_STOPPED, null, { reason: 'merge.owner' }, null)
-    busContract().openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
-    reduce(this.db, 'pending', busProjections())
+    BUS_CONTRACT.openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -177,7 +179,7 @@ class Bench {
   private append(type: string, pr: number | null, payload: Record<string, unknown>, head: string | null): void {
     this.seq += 1
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: CARD, pr, head, dedupeKey: `${type}:${this.seq}`, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 }
 

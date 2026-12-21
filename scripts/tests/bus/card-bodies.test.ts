@@ -5,16 +5,24 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { busCardAdmissions, busIntakePorts, intakeAdmissions } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { admittedCardRow, cardBodyText } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { replayDifferences } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, reportBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const PROJECTIONS = busProjections()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
 const CARD = '#90 body-card [implement/netwatch/S/cheap/auto] · depends — · blocks —'
@@ -106,7 +114,7 @@ describe('the reducer folds every admitted text into card_bodies', () => {
         decision: 'auto',
         depends: '[]',
       })
-      expect(replayDifferences(db, busProjections()).differences).toEqual([])
+      expect(replayDifferences(db, REPORTED_PROJECTIONS).differences).toEqual([])
       const before = projectionDump(db)
       reduce(db, 'pending', busProjections())
       expect(projectionDump(db)).toBe(before)
@@ -170,7 +178,7 @@ describe('the admitted body intake and launch read back from card_bodies', () =>
     admit(w)
     withBus(w, (db) => {
       expect(cardBodyText(db, 90)).toBeNull()
-      expect(busCardAdmissions(db)(90)).toEqual({ ...intakeAdmissions(db).at(-1), text: readFileSync(w.file, 'utf8') })
+      expect(busCardAdmissions(db)(90)).toEqual({ ...intake.intakeAdmissions(INTAKE.bus, db).at(-1), text: readFileSync(w.file, 'utf8') })
     })
   })
 
@@ -191,7 +199,7 @@ describe('the admitted body intake and launch read back from card_bodies', () =>
     withBus(w, (db) => {
       appendEvent(db, { ts: '2026-10-13T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:s1', cardId: 90, pr: null, head: null, dedupeKey: 'textless', payload: { card: CARD, lane: 'lane-7', bodySha: 'b', confirmation: 'none', source: 'admit' }, legacy: false })
       const admission = busCardAdmissions(db)(90)
-      expect(admission).toEqual(intakeAdmissions(db).at(-1))
+      expect(admission).toEqual(intake.intakeAdmissions(INTAKE.bus, db).at(-1))
       expect(admission).not.toHaveProperty('text')
     })
   })

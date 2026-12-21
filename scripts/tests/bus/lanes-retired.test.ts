@@ -5,12 +5,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { busIntakePorts } from '../../cli/intake-root.js'
 import { CARD_BODIES } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_MOVED, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busIntakePorts } from '../../intake/intake-ports.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -81,7 +81,7 @@ describe('lanes leave intake and the card body', () => {
     const w = world()
     try {
       expect(admit(w, park(w, PARENT, 'src/a.ts'))).toBe('admitted')
-      reduce(w.db, 'pending', busProjections())
+      reduce(w.db, 'pending', projectionsOnTheFake())
       expect(w.db.prepare(`SELECT card_id, lane FROM ${CARD_BODIES}`).all()).toEqual([{ card_id: PARENT, lane: null }])
       expect(payloads(w, CARD_ADMITTED).map(payload => 'lane' in payload)).toEqual([false])
     }

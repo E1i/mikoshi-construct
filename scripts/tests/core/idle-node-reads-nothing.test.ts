@@ -1,19 +1,19 @@
 import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { Rejection } from '../../core/stored-event.js'
-import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsNotifier } from '../../supervisor/reducer-loop.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, runNodeOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { Node, runNode } = LAUNCH_BUS
+const SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50
@@ -58,9 +58,9 @@ function countedBus(): CountedBus {
   return { db, busPath, statements: () => statements }
 }
 
-class IdleNode extends Node<NodeStep> {
+class IdleNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, clock: () => Date) {
-    super('review', { silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: SUPPLY })
   }
 
   protected candidates(_scope?: DetectionScope): QueuedTask[] {
@@ -84,10 +84,10 @@ class MarkHoldingNode extends IdleNode {
 
 async function markHandedToTheNodeOf(busPath: string): Promise<EventsMark> {
   const nodes: MarkHoldingNode[] = []
-  const started = await runNode([SWITCH_FLAG], 'review', busPath, (db) => {
+  const started = await runNodeOnFakeStore(openBus, STAMP, busPath, (db) => {
     nodes.push(new MarkHoldingNode(db, () => new Date(START)))
     return nodes[0]!
-  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  }, { pause: async () => {} })
   expect(started).toBe(0)
   expect(nodes[0]?.mark).toBeTypeOf('function')
   return nodes[0]!.mark!
@@ -157,7 +157,7 @@ describe('an idle node wakes on new events, not by reading the bus', () => {
     const mark = await markHandedToTheNodeOf(bus.busPath)
     expect(mark()).toBeNull()
     const refused: string[] = []
-    eventsNotifier(bus.db, bus.busPath, line => refused.push(line))(17)
+    eventsNotifier(STAMP, bus.db, bus.busPath, line => refused.push(line))(17)
     expect(refused).toEqual([])
     expect(mark()).toBe('17')
     expect(filesNaming(path.dirname(bus.busPath), 17)).toHaveLength(1)

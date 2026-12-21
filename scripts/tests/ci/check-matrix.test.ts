@@ -10,16 +10,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../../src/program.js'
 import { buildCatalog, writeCatalog } from '../../cli/check-catalog.js'
 import { appendMatrix, buildMatrix, busMatrix, matrixArguments, matrixSummary, runMatrix, runMutation } from '../../cli/check-matrix.js'
 import { CHECKS_MATRIX_EVENT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 function openDatabase(file: string): DatabaseSync {
   return new DatabaseSync(file)

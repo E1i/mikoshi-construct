@@ -12,8 +12,8 @@ import { openBus } from '../../core/db.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { GENERATION_VARIABLE, nodeProcess, UNHANDED } from '../../core/node.js'
 import { builtStart, checkoutBuildOf, installedPackage, isRunningCheckout, pnpmBuild, startDetached } from '../../supervisor/bg.js'
-import { REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { LEASE_HOLDER_BUS, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
+import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { recordedWorker } from '../../supervisor/recorded-worker.js'
 import { builtStarts } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
@@ -209,6 +209,6 @@ describe('a bus node starts from the built entry of its checkout', () => {
     const pid = process.pid + 100_000
     writeFileSync(file, `${pid}\n`)
     const listed = { pid, args: `node ${path.join(root, CHECKOUT_BUILD_DIR, FACTORY_WORKERS.review.replace(/\.ts$/, '.js'))} --on` }
-    expect(recordedWorker({ file, node: nodeProcess('review'), markers: REVIEW_WORKER_MARKERS, bus: busPath }, () => [listed], () => true, nowMs)).toEqual(listed)
+    expect(recordedWorker(LEASE_HOLDER_BUS, { file, node: nodeProcess('review'), markers: REVIEW_WORKER_MARKERS, bus: busPath }, () => [listed], () => true, nowMs)).toEqual(listed)
   })
 })

@@ -6,28 +6,51 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, SHARD_ISSUED, TASK_FAILED, UPDATE_DONE, WITNESS_RECORDED } from '../../core/events.js'
-import { anOpenPrOnTheHead } from '../../core/pr-readings.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { anOpenPrOnTheHead, mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { mergeSource } from '../../nodes/merge/merge-candidates.js'
+import { WITNESS_NODE } from '../../nodes/node-rows.js'
 import { manualUpdateDone, recordedVerdictOn } from '../../nodes/update/update-executor.js'
 import { witnessCandidates, witnessSource } from '../../nodes/witness/witness-candidates.js'
-import { UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-worker.js'
+import { UNFIT, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { answerParts, busProjections, candidateRules, mergeParts, SESSION_BUS, WINDOW_SESSION_BUS, witnessParts } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, FAKE_LATER_SHARDS, keyOf, nodeSupplyOnFakeStore, registerFakeQueueFunctions, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { contract, RULES } from './merge-detection.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { lastEventId } = WINDOW_SESSION_BUS
+const { lastEventId } = contract
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const WITNESS_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: WITNESS_NODE,
+  scopeOf: witnessScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
+  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
+  executor: WitnessExecutor,
+}
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
 
 const PR = 977
 const UNREADABLE_BODY = cardBody(PR, 'none')
@@ -202,7 +225,7 @@ describe('the review input segment of a task key', () => {
 
   it('is absent from the key of an answer candidate whose row carries a pull request body sha', () => {
     const bench = benchWithAPullRequest('red', 'changes')
-    const keys = answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts()).map(keyOf)
+    const keys = answerCandidates(bench.db, bench.clock.now().toISOString(), ANSWER).map(keyOf)
 
     expect(keys.length).toBeGreaterThan(0)
     for (const key of keys) {
@@ -213,7 +236,7 @@ describe('the review input segment of a task key', () => {
 
   it('is absent from the key of a witness candidate', () => {
     const bench = benchWithAPullRequest('green', null)
-    const keys = witnessCandidates(bench.db, bench.clock.now().toISOString(), witnessParts()).map(keyOf)
+    const keys = witnessCandidates(bench.db, bench.clock.now().toISOString(), WITNESS_READS).map(keyOf)
 
     expect(keys.length).toBeGreaterThan(0)
     for (const key of keys)
@@ -222,7 +245,7 @@ describe('the review input segment of a task key', () => {
 
   it('is kept in the key of a review candidate', () => {
     const bench = benchWithAPullRequest('green', null)
-    const keys = reviewCandidates(bench.db, bench.clock.now().toISOString(), candidateRules()).map(keyOf)
+    const keys = reviewCandidates(bench.db, bench.clock.now().toISOString(), RULES).map(keyOf)
 
     expect(keys).toHaveLength(1)
     expect(keys[0]).toContain(`:pr-body-${prBodySha(cardBody(PR))}`)
@@ -255,7 +278,7 @@ describe('an authority denial of a merge task', () => {
 })
 
 function bus(): DatabaseSync {
-  const db = openBus(':memory:')
+  const db = composeBus(openBus(':memory:'))
   dbs.push(db)
   return db
 }
@@ -286,7 +309,7 @@ function shardIssued(db: DatabaseSync, cardId: number): void {
 }
 
 function requeuedMerges(db: DatabaseSync): string[] {
-  return mergeSource(mergeParts()).requeue!(db, TS).map(row => row.task_key)
+  return mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }).requeue!(db, TS).map(row => row.task_key)
 }
 
 const MERGE_KEY = `merge:${CARD}:${READS_PR}:${HEAD}`
@@ -362,7 +385,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     reviewed(db, HEAD, 'pass')
 
-    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not a newer review on another head', () => {
@@ -370,7 +393,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     reviewed(db, OLD_HEAD, 'changes')
 
-    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not an update onto the head that carried nothing', () => {
@@ -378,7 +401,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     appendEvent(db, manualUpdateDone({ ts: TS, session: 'window', cardId: CARD, pr: READS_PR, from: OLD_HEAD, to: HEAD }))
 
-    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is the verdict an update onto the head carried', () => {
@@ -386,7 +409,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     recorded(db, UPDATE_DONE, { cardId: CARD, pr: READS_PR, head: OLD_HEAD, payload: { from: OLD_HEAD, to: HEAD, carried: 'pass' } })
 
-    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 })
 
@@ -399,7 +422,7 @@ function witnessRecorded(db: DatabaseSync, cardId: number, head: string, payload
 }
 
 function requeuedOnAWitness(db: DatabaseSync): string[] {
-  return witnessSource(witnessParts()).requeue!(db, TS).map(row => row.task_key)
+  return witnessSource(WITNESS_READS).requeue!(db, TS).map(row => row.task_key)
 }
 
 const CLOSE_KEY = `close:${CARD}:-:${HEAD}`
@@ -473,7 +496,7 @@ describe('a witness candidate on a denied base', () => {
     witnessDenied(db, CARD, HEAD, { command: 'merge', base: OTHER_BASE }, READS_PR)
     witnessDenied(db, CARD, HEAD, { command: 'merge', base: BASE }, READS_PR)
 
-    expect(witnessCandidates(db, TS, witnessParts()).map(task => task.base)).toEqual([BASE])
+    expect(witnessCandidates(db, TS, WITNESS_READS).map(task => task.base)).toEqual([BASE])
   })
 })
 
@@ -497,7 +520,7 @@ function cardIn(db: DatabaseSync, cardId: number, state: string): void {
 }
 
 function witnessedOnMain(db: DatabaseSync): number[] {
-  return witnessCandidates(db, TS, witnessParts()).filter(task => task.pr === undefined).map(task => task.cardId)
+  return witnessCandidates(db, TS, WITNESS_READS).filter(task => task.pr === undefined).map(task => task.cardId)
 }
 
 describe('a witness candidate on main', () => {
@@ -568,7 +591,7 @@ describe('the witness node judges a witness against the latest admission of the 
     execFileSync('git', ['init', '-q', repo])
     const base = committed(repo, { 'README.md': 'base\n' }, 'base')
     const head = committed(repo, { [ADDED_TEST]: 'it passes\n' }, 'head')
-    const db = openBus(path.join(root, 'bus.db'))
+    const db = composeBus(openBus(path.join(root, 'bus.db')))
     dbs.push(db)
     admittedWith(db, ['tests/newdir/**', 'tests/other/**'], '2026-11-26T09:00:00.000Z', 'first')
     admittedWith(db, ['tests/newdir/**'], '2026-11-26T09:30:00.000Z', 'latest')
@@ -576,7 +599,7 @@ describe('the witness node judges a witness against the latest admission of the 
     reduce(db, 'pending', busProjections())
     const turns = new SetupTurns()
     const trees = { baseOf: async () => base, withTree: <T>(at: string, run: (tree: string) => Promise<T>) => withWorktreeAsync(repo, at, run, turns) }
-    const node = new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
+    const node = new WitnessNodeOnFakeStore(WITNESS_WIRING, { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: vitestLike, trees })
     for (let round = 0; round < 2; round += 1) {
       const controller = new AbortController()
       await node.run({ pause: async () => controller.abort(), signal: controller.signal })

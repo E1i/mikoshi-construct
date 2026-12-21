@@ -8,13 +8,13 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
-import { OWNER_SHELL_USAGE } from '../scripts/cli/decisions-add-root.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
+import { ADD_COMMAND, CARD_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../scripts/policy/decisions/writer.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
-import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
+import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start-process.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
 import { assetsNamedBy, checkoutBuild, checkoutEntries, checkoutOnlyGraph, copyFactoryAssets, FACTORY_DIRECTORIES, factoryAssets, factoryBuild, factoryEntries, factoryGraph, generatedRecordsReadBy, importsOf, launchedBy, locatedBy, OUT_DIR, packIgnores, productBuild, scriptsNamedBy } from '../tsup.config.js'
 
@@ -33,17 +33,22 @@ const TEST_SOURCES = 'scripts/tests/'
 const SCRIPT_PATH_IN_BUILT_CODE = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
 const BUNDLER_SOURCE_COMMENT = /^\s*\/\/ .*$/gm
 
+const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
+
 const STARTS: Record<string, { args: string[], exit: number, prints: string }> = {
-  'scripts/core/reducer.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
-  'scripts/cli/slot.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
-  'scripts/intake/witness-fields-backfill.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
+  'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
+  'scripts/owner/inbox-root.ts': { args: [], exit: 0, prints: 'the owner inbox is empty' },
+  'scripts/supervisor/report-root.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
+  'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
+  'scripts/intake/witness-fields-backfill-root.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
-  'scripts/nodes/close/task-close.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
+  'scripts/cli/task-close-root.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
+  'scripts/nodes/close/close-root.ts': { args: [], exit: 0, prints: '[bus:close] switched off; start it with --on' },
   'scripts/cli/task-start-root.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
   'scripts/supervisor/start.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
   'scripts/cli/decisions-root.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
-  'scripts/window/watch.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
+  'scripts/window/watch-root.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
   'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
   'scripts/cli/decisions-add-root.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },
@@ -81,7 +86,7 @@ const PATH_BESIDE_AN_ENTRY = /path\.dirname\(FACTORY_\w+\.\w+\)/
 
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
 const REVIEW_WORKER = 'scripts/nodes/review/review-worker.ts'
-const MERGE_WORKER = 'scripts/nodes/merge/merge-worker.ts'
+const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
 const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
 const PLANNER_TIMEOUT_MS = 60_000
 const UNKNOWN_HEAD_LEASE = { taskKey: 'review:1:consumer', queue: 'review', cardId: 1, pr: null, head: null, leaseGen: 1, actor: 'worker:review' }
@@ -450,7 +455,7 @@ describe('the packed tarball in an empty consumer', () => {
     gitOfTheConsumer('remote', 'add', 'origin', origin)
     gitOfTheConsumer('push', '-q', 'origin', 'main')
 
-    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_WORKER))).href
+    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_ROOT))).href
     const evaluate = [
       'const { liveMergeRun } = await import(process.env.WORKER)',
       'const rebuilt = liveMergeRun(process.cwd(), process.env.CONSTRUCT_BUS_DB).rebuildCatalog(process.env.REF)',

@@ -12,18 +12,19 @@ import { ownerAnsweredTheDowngrade } from '../../../src/commands/intake/downgrad
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer.js'
+import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { downgradeWaitId } from '../../supervisor/card-waits.js'
-import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
-import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const { events } = busContract()
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { events } = BUS_CONTRACT
 const { appendEvent, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface Room {
@@ -56,23 +57,23 @@ function room(): Room {
 function downgradeWait(at: Room, witnesses: readonly string[] = [WITNESS], admitted: readonly string[] = ADMITTED, bodySha = 'sha'): string {
   const actions = witnesses.map(witness => downgradeAction(CARD, witness, admitted))
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:${bodySha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses, actions, bodySha }, legacy: false })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   const waiting = events(at.bench.db, { types: [CARD_WAITING], card: CARD }).find(event => event.data?.bodySha === bodySha)
   const id = downgradeWaitId(waiting!.id)
-  expect(cardReadsOfTheBus(at.bench.db).openWaitsOfCard(CARD).map(open => open.id)).toContain(id)
+  expect(cardBusOnTheFake(at.bench.db).openWaitsOfCard(CARD).map(open => open.id)).toContain(id)
   return id
 }
 
 function decisionWait(at: Room): string {
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: OWNER_WAIT_OPENED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:Q1`, payload: { id: 'Q1', need: 'decision', text: 'take the card on?', card: CARD, request: 1 }, legacy: false })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   expect(stateOf(at, 'Q1')).toBe('open')
   return 'Q1'
 }
 
 function closeWait(at: Room, wait: string): void {
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}`, payload: { id: wait, answer: 'the card was admitted again with a new body' }, legacy: false })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   expect(stateOf(at, wait)).toBe('closed')
 }
 
@@ -81,14 +82,14 @@ function refuse(): never {
 }
 
 function tools(at: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, busProjections(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
 function answer(at: Room, words: string): RequestOutcome {
-  expect(runOwnerAnswer([`#${CARD}`, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)).toBe(0)
-  reduce(at.bench.db, 'pending', busProjections())
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  expect(runOwnerAnswer([`#${CARD}`, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
@@ -117,16 +118,16 @@ function answerStates(at: Room): string[] {
 
 function ownerCloses(at: Room, wait: string, words: string): RequestOutcome {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, words), at.bench.clock.now())
-  expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
 function admittedCard(at: Room): void {
   const text = `card: #${CARD} card-${CARD} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
 }
 
 function deadEnds(at: Room): number {
@@ -167,9 +168,9 @@ describe('an owner answer to a witness-downgrade wait', () => {
   it('a waiting that carries an empty action opens no wait, so no answer can join it into an allowance', () => {
     const at = room()
     appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:empty`, payload: { reason: WITNESS_DOWNGRADE, witnesses: [WITNESS], actions: [downgradeAction(CARD, WITNESS, ADMITTED), ''], bodySha: 'empty' }, legacy: false })
-    reduce(at.bench.db, 'pending', busProjections())
+    reduce(at.bench.db, 'pending', projectionsOnTheFake())
 
-    expect(cardReadsOfTheBus(at.bench.db).openWaitsOfCard(CARD)).toEqual([])
+    expect(cardBusOnTheFake(at.bench.db).openWaitsOfCard(CARD)).toEqual([])
     expect(allowed(at)).toBe(false)
   })
 
@@ -210,7 +211,7 @@ describe('an owner answer to a witness-downgrade wait', () => {
     const at = room()
     const first = downgradeWait(at, [WITNESS], BOTH_ADMITTED, 'first-body')
     const second = downgradeWait(at, [OTHER_WITNESS], BOTH_ADMITTED, 'second-body')
-    expect(cardReadsOfTheBus(at.bench.db).openWaitsOfCard(CARD).map(open => open.id)).toEqual(expect.arrayContaining([first, second]))
+    expect(cardBusOnTheFake(at.bench.db).openWaitsOfCard(CARD).map(open => open.id)).toEqual(expect.arrayContaining([first, second]))
 
     const outcome = ownerCloses(at, second, 'да')
 

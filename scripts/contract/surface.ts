@@ -10,6 +10,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { ATLAS_EXIT } from '../../src/atlas/index.js'
+import { createMain, SAY_EXIT } from '../../src/command-tree.js'
 import { ATTACH_EXIT, SETTINGS_FILE } from '../../src/commands/attach/index.js'
 import { BOARD_EXIT } from '../../src/commands/board/index.js'
 import { COST_EXIT } from '../../src/commands/cost/index.js'
@@ -27,7 +28,6 @@ import { FAILED_EXIT } from '../../src/failure.js'
 import { DISCOVERY_MARKERS } from '../../src/manifest.js'
 import { blockMarkers, discoveryTags } from '../../src/materialize/strategies.js'
 import { PRESET_LIST } from '../../src/presets/index.js'
-import { main, SAY_EXIT } from '../../src/program.js'
 import { packageScriptStarter, repositoryRoot } from '../core/built-entry.js'
 import { treeReportPath } from '../core/places.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../policy/policy.js'
@@ -54,7 +54,7 @@ const IN_THE_HARNESS = 'In the harness.'
 const UNDECLARED_FLAG_PROBE = '--undeclared-flag-probe'
 const PROBE_TIMEOUT_MS = 60_000
 const FLAGS_OF_EVERY_FORM = new Set(['json', 'plain', 'johnny'])
-const THIN_ENTRY_SUFFIX = /-entry\.ts$/
+const THIN_ENTRY_SUFFIX = /-(?:entry|root)\.ts$/
 const TSX_ENTRY = new RegExp(`${packageScriptStarter()} (\\S+\\.ts)(?=\\s|$)`, 'g')
 const FLAG_AT_START = /^--([a-z][\w-]*)/
 const FLAG_NAME = /^[a-z][\w-]*$/
@@ -589,7 +589,9 @@ function contours(): Record<string, string> {
 }
 
 export function headCommands(): Record<string, CommandSurface> {
-  return commandsOf(main)
+  return commandsOf(createMain(() => {
+    throw new Error('contract/surface.json is read from the command definitions, which run no command and open no bus')
+  }))
 }
 
 function ownCommands(commands: Record<string, CommandSurface>): [string, Record<string, Flag>][] {

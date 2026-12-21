@@ -1,30 +1,30 @@
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
-import type { Lease, QueuedTask } from './bus-fake.js'
+import type { FakeNodeTurns, Lease, NodeStep, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ANSWERED, TASK_EXPIRED, WORKER_RETIRING } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LAUNCH_BUS, nodeSupply, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
+import { DRAIN_LIMIT_MS } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
-import { busDrain, BusSupervisor, DRAIN_LIMIT_MS, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, supervisorProcessBusOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
 
-const { retiringPids } = SUPERVISOR_BUS
-const { Node, recordChildStarted } = LAUNCH_BUS
-const { completeTask, leaseWhileFree, leasedByRetiring, openBus, queueTaskWithin, recordWorkerStarted, workerRetiring } = busOnFakeStore(DatabaseSync, Rejection)
-
-type NodeContext = Parameters<InstanceType<typeof Node>['run']>[0]
-
-interface NodeStep {
-  kind: string
-  taskKey?: string
-}
+const { completeTask, leaseWhileFree, leasedByRetiring, openBus, queueTaskWithin, recordChildStarted, recordWorkerStarted, workerRetiring } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
+const { retiringPids } = SUPERVISOR_PROCESS_BUS.supervisor
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -45,16 +45,16 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-class RoundNode extends Node<NodeStep> {
+class RoundNode extends NodeOnFakeStore {
   readonly taken: string[] = []
   private readonly rounds: (() => void)[] = []
   private readonly awaitingTaken: { count: number, reached: () => void }[] = []
 
   constructor(db: DatabaseSync, clock: () => Date, session: string, private readonly codeOf: string, private readonly commit: (lease: Lease) => void) {
-    super('answer', { silentMs: SILENT_MS, db, clock, session, mode: 'live', env: { [slotsVariable('answer')]: '2' }, self: { pid: session === 'old' ? OLD_PID : 701, started: clock().toISOString() }, supply: nodeSupply() })
+    super('answer', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session, mode: 'live', env: { [slotsVariable('answer')]: '2' }, self: { pid: session === 'old' ? OLD_PID : 701, started: clock().toISOString() }, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests) })
   }
 
-  override async run(ctx: NodeContext): Promise<void> {
+  override async run(ctx: FakeNodeTurns): Promise<void> {
     return super.run({ ...ctx, codeSha: () => this.codeOf })
   }
 
@@ -64,7 +64,7 @@ class RoundNode extends Node<NodeStep> {
 
   protected async handle(lease: Lease): Promise<NodeStep> {
     const session = SESSION_PID + this.taken.length
-    recordChildStarted(this.db, this.parts.clock().toISOString(), this.actor, { mode: 'child', instance: this.codeOf, generation: this.codeOf, pid: session, pgid: session, lstart: this.parts.clock().toISOString(), kind: 'answer', taskKey: lease.taskKey, tree: null })
+    recordChildStarted(this.db, this.ts(), this.actor, { mode: 'child', instance: this.codeOf, generation: this.codeOf, pid: session, pgid: session, lstart: this.ts(), kind: 'answer', taskKey: lease.taskKey, tree: null })
     this.taken.push(`${this.codeOf}:${lease.taskKey}`)
     for (const waiting of this.awaitingTaken.filter(each => each.count <= this.taken.length)) {
       this.awaitingTaken.splice(this.awaitingTaken.indexOf(waiting), 1)
@@ -98,12 +98,12 @@ function bench(holderStart: { pid: number, started: string } | null = { pid: OLD
   const clock = { now: 0 }
   const date = (): Date => new Date(MERGED_AT + clock.now)
   const ts = (): string => date().toISOString()
-  const { answer, close } = workerLaunches(reviewLaunch(() => []))
-  let alive: RunningProcess[] = [{ pid: OLD_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` }, { pid: OLD_PID, args: `node --import tsx scripts/nodes/answer/answer-worker.ts --on` }]
+  const { answer, close } = workerLaunches(REVIEW_LAUNCH)
+  let alive: RunningProcess[] = [{ pid: OLD_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` }, { pid: OLD_PID, args: `node --import tsx scripts/nodes/answer/answer-root.ts --on` }]
   const started: string[] = []
   const stopped: number[] = []
   let head = OLD_MAIN
-  const processes = withoutRetiring(() => alive, db)
+  const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, () => alive, db)
   const supervisorOn = (known: DetachedLaunch[] = [answer]): BusSupervisor => new BusSupervisor({
     known,
     wanted: () => known,
@@ -118,8 +118,8 @@ function bench(holderStart: { pid: number, started: string } | null = { pid: OLD
       stopped.push(instance.pid)
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
-    drain: busDrain(db, ts),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
+    drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
     processes,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {
@@ -239,7 +239,7 @@ describe('a restart of the bus code keeps the rounds in flight', () => {
     await supervisorOn().step()
 
     expect(retiringPids(db)).toEqual(new Set([OLD_PID, OLD_WRAPPER_PID]))
-    expect(freeLeasesOf(db, cardTransitions(), ts(), [answer])).toEqual([])
+    expect(freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), [answer])).toEqual([])
     expect(db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(held.taskKey)).toEqual({ state: 'leased' })
     expect(stopped).toEqual([])
     expect(alive().map(each => each.pid)).toEqual(expect.arrayContaining([OLD_WRAPPER_PID, OLD_PID, 701]))
@@ -264,9 +264,9 @@ describe('a restart of the bus code keeps the rounds in flight', () => {
     leaseWhileFree(db, ts(), { queue: 'answer', cardId: 1483 }, 'worker:answer:old', 3)
     await supervisorOn().step()
 
-    const heldForHeal = withoutRetiring(alive, db, () => true)
+    const heldForHeal = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, alive, db, () => true)
     expect(heldForHeal().map(each => each.pid)).toContain(OLD_PID)
-    expect(withoutRetiring(alive, db)().map(each => each.pid)).not.toContain(OLD_PID)
+    expect(withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, alive, db)().map(each => each.pid)).not.toContain(OLD_PID)
     db.close()
   })
 

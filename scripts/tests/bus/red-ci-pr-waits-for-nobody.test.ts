@@ -5,23 +5,30 @@ import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
-import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { answerParts, candidateRules, cardTransitions, deadEndEvents, updateParts, windowRequestBus } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { actionOfKey, busOnFakeStore, keyOf } from './bus-fake.js'
+import { actionOfKey, answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { liveBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+import { detectUpdate, UPDATE } from './update-detection.js'
 
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, leaseNext, queueTaskWithin, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection)
 
 const DEPENDENCY_PR = 1962
@@ -56,9 +63,9 @@ function aDependentPrOnAnOpenDependency(pull: Partial<FakePull>): MergeBench {
 }
 
 const OF_THE_BUS = {
-  answer: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, answerParts()),
-  merge: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, candidateRules()),
-  update: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, updateParts()),
+  answer: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  merge: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
+  update: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE),
 }
 
 function tasksOfTheDependent(bench: MergeBench, candidates: (db: DatabaseSync, ts: string) => QueuedTask[]): { pr: number | null | undefined, head: string | undefined }[] {
@@ -110,12 +117,12 @@ function ranToTheEnd(made: MergeBench, task: QueuedTask): string {
   queued(made, task)
   const lease = leaseNext(made.db, pullRequests(made.db), ts(made), task.queue, `worker:${task.queue}:worker-1`)
   expect(lease?.taskKey).toBe(keyOf(task))
-  completeTask(made.db, cardTransitions(), ts(made), lease!, [])
+  completeTask(made.db, cardTransitionsOnTheFake(), ts(made), lease!, [])
   return keyOf(task)
 }
 
 function answersOf(made: MergeBench): QueuedTask[] {
-  return answerCandidates(made.db, ts(made), answerParts()).filter(task => task.pr === VERDICT_PR)
+  return answerCandidates(made.db, ts(made), ANSWER).filter(task => task.pr === VERDICT_PR)
 }
 
 function keysOf(made: MergeBench): string[] {
@@ -140,7 +147,7 @@ function aChangesVerdictOnTheHead(made: MergeBench, session: string): number {
 
 function requestContext(db: DatabaseSync, at: Date): RequestContext {
   const tools = { causeHolds: () => null } as unknown as RequestTools
-  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, windowRequestBus())
+  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, WINDOW_REQUEST_BUS)
 }
 
 function alarmKeysOf(db: DatabaseSync): unknown[] {
@@ -185,7 +192,7 @@ describe('case #2526: an answer to a changes verdict carries the verdict it answ
     const other = ranToTheEnd(made, { queue: 'witness', cardId: VERDICT_CARD, pr: VERDICT_PR, head: VERDICT_HEAD })
     made.db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, (SELECT max(id) FROM events))').run(VERDICT_CARD, 'in_review', VERDICT_PR)
     const at = new Date(made.clock.now().getTime() + PAST_THE_ROUND_MS)
-    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['answer'], events: deadEndEvents(made.db), relaunchesOnItsAnswer }).step()
+    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['answer'], events: deadEndEventsOnFakeStore(Rejection, made.db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()
     expect(lines).toHaveLength(1)
     expect(alarmKeysOf(made.db)).toEqual([answer])
     expect(answer).not.toBe(other)

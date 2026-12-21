@@ -5,11 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
 import { windowOpenPrs } from '../../window/window-prs.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { contract } from './merge-detection.js'
 
-const { latest } = busContract()
+const { latest } = contract
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []

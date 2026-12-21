@@ -9,16 +9,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf, withoutCard } from '../../ports/session.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { TAB_WORD as LOOP_TAB_WORD, MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoHelp, mikoRoute, TAB_WORD } from '../../window/miko.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT, misaddressedPromptRefusal, NO_WINDOW, noWindowRefusal, PROMPT_REFUSED_EXIT, tabWindowOf } from '../../window/tab.js'
 import { windowBeat, windowOf } from '../../window/window-heartbeat.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 import { CLAUDE_VARIABLE } from '../client/claude-window.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WINDOW_DIR = path.join(REPO_ROOT, 'scripts', 'window')
@@ -83,17 +83,17 @@ describe('a window is what miko started, not what a hook read', () => {
     windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, TAB), Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(1)
 
-    const write = script('handoff-write', [handoff, draft], dir, BARE)
+    const write = script('handoff-write-root', [handoff, draft], dir, BARE)
     expect(write.status).toBe(1)
     expect(write.stderr).toContain(NO_WINDOW)
     expect(existsSync(handoff)).toBe(false)
 
-    const watch = script('watch', ['--once'], dir, BARE)
+    const watch = script('watch-root', ['--once'], dir, BARE)
     expect(watch.status).toBe(1)
     expect(watch.stderr).toContain(NO_WINDOW)
     expect(heartbeats(bus)).toBe(1)
 
-    const help = script('watch', ['--help'], dir, BARE)
+    const help = script('watch-root', ['--help'], dir, BARE)
     expect(help.status).toBe(2)
     expect(help.stderr).toContain('usage:')
     expect(help.stderr).not.toContain(NO_WINDOW)

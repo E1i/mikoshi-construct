@@ -1,0 +1,10 @@
+{
+  "module": "command-tree",
+  "may_use": ["atlas", "commands", "detect", "failure", "known-flags", "presets", "ui", "version"],
+  "may_use_factory": [
+    "core/bus-path.js",
+    "core/owner-commands.js",
+    "owner/channel.js"
+  ],
+  "may_use_factory_within": {}
+}

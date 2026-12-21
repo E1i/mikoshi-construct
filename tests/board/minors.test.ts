@@ -3,16 +3,20 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OWNER_WAIT_CLOSED } from '../../scripts/core/events.js'
-import { CLOSED_WAIT, OPEN_WAIT } from '../../scripts/core/stored-event.js'
-import { busContract, cardReadsOfTheBus, openComposedBus, SUPERVISOR_BUS } from '../../scripts/supervisor/composition.js'
-import { OWNER_WAITS_TABLE } from '../../scripts/tests/bus/bus-fake.js'
+import { CLOSED_WAIT, OPEN_WAIT, Rejection } from '../../scripts/core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, OWNER_WAITS_TABLE } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { boardJson, glanceBus, printBoard, printLiveBoard, readBoard, runLiveBoard, showLiveBoard } from '../../src/commands/board/index.js'
 import { BROWSER_OPENERS, browserFor, KEPT_BOARD_VARIABLE, openBrowser } from '../../src/commands/board/opener.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000
@@ -82,7 +86,7 @@ describe('board minors of #444', () => {
   })
 })
 
-const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/program.ts'), 'utf8')
+const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/command-tree.ts'), 'utf8')
 
 describe('construct board with no flag opens the live board in the browser', () => {
   const PAGE = 'http://127.0.0.1:4100/board.html?token=t'
@@ -204,17 +208,17 @@ describe('a glance at another bus reads its newest event and its open owner wait
   })
 
   it('counts open the waits the full board read lists: stored open, less the ones an event closed', () => {
-    const db = openComposedBus(':memory:')
+    const db = openBus(':memory:')
     buses.push(db)
-    const ask = (text: string): string => busContract().openOwnerWait(db, [], at(0), 'policy', { need: 'command', text, command: `pnpm ${text}` })
+    const ask = (text: string): string => BUS_CONTRACT.openOwnerWait(db, [], at(0), 'policy', { need: 'command', text, command: `pnpm ${text}` })
     const waits = [ask('first'), ask('second'), ask('third')]
     const [, closedByEvent, closedInTable] = waits
-    const close = (ts: string, id: string, request: number): boolean => SUPERVISOR_BUS.appendEvent(db, { ts, type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${id}:${request}`, payload: { id, answer: 'done', request }, legacy: false })
+    const close = (ts: string, id: string, request: number): boolean => appendEvent(db, { ts, type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${id}:${request}`, payload: { id, answer: 'done', request }, legacy: false })
     expect([close(at(1), closedByEvent!, 1), close(at(2), closedInTable!, 2)]).toEqual([true, true])
     const stored = db.prepare(`INSERT INTO ${OWNER_WAITS_TABLE} (id, need, text, state, opened_at, event_id) VALUES (?, 'command', ?, ?, ?, 1)`)
     waits.forEach(id => stored.run(id!, id!, id === closedInTable ? CLOSED_WAIT : OPEN_WAIT, at(0)))
     const glanced = BOARD_BUS.glance(db)
-    expect(glanced.waits).toBe(cardReadsOfTheBus(db).openOwnerWaits().length)
+    expect(glanced.waits).toBe(cardBusOnTheFake(db).openOwnerWaits().length)
     expect(glanced).toEqual({ newest: at(2), waits: 1 })
   })
 })

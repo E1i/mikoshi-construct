@@ -11,19 +11,20 @@ import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
 import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
-import { answerWord, runOwnerAnswer } from '../../owner/answer.js'
+import { answerWord, runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, LAUNCH_BUS } from '../../supervisor/composition.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface Room {
@@ -63,24 +64,24 @@ function refuse(): never {
 }
 
 function tools(at: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, busProjections(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
 function busRun(at: Room): RequestOutcome[] {
-  reduce(at.bench.db, 'pending', busProjections())
-  const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
+  const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcomes
 }
 
 function waitAsking(at: Room, need: string, command: string | null): string {
   const wait = openOwnerWait(at.bench.db, at.bench.clock.now().toISOString(), 'policy', { need: need as typeof OWNER_WAIT_NEEDS[number], text: `card #${CARD} waits on ${need} ${command ?? ''}`, card: CARD, pr: PR, ...(command === null ? {} : { command }) })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function printedFor(at: Room, wait: string, asked: string | null = null): string {
-  const row = cardReadsOfTheBus(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
+  const row = cardBusOnTheFake(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
   const printed = ownerWaitCommand({ id: row.id, need: row.need, card: row.card, pr: row.pr }, asked)
   expect(row.command).toBe(printed)
   return printed
@@ -95,11 +96,11 @@ function ownerRuns(at: Room, printed: string, words = OWNER_WORDS): number {
 }
 
 function answers(at: Room, named: string, words: string): number {
-  return runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)
+  return runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
 }
 
 function written(at: Room, payload: Record<string, unknown>): number {
-  return requestFromWindow(at.bench.db, at.bench.clock.now().toISOString(), 'one-owner-entry', payload)
+  return requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, at.bench.clock.now().toISOString(), 'one-owner-entry', payload)
 }
 
 function ownerSaysMove(at: Room, move: typeof OWNER_MOVES[number], target: string | number): void {
@@ -152,7 +153,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
 
     expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }])
     expect(liveDecisionOf(decisionsInForceAt(at.bench.db, at.bench.clock.now()), 'merge')).not.toBeNull()
-    expect(cardReadsOfTheBus(at.bench.db).openOwnerWaits()).toEqual([])
+    expect(cardBusOnTheFake(at.bench.db).openOwnerWaits()).toEqual([])
   })
 
   it.each(OWNER_WAIT_NEEDS)('every owner wait need prints one owner answer command that closes it: %s', (need) => {
@@ -162,12 +163,12 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const printed = printedFor(at, wait, ASKED_BY_NEED[need])
 
     if (need === 'merge') {
-      const row = cardReadsOfTheBus(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
+      const row = cardBusOnTheFake(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
       expect(printed).toBe(ownerMergeLine(PR))
       expect(row.command).toContain(`merge PR #${PR}`)
       expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_START)
       const said: string[] = []
-      expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), requestFromWindow)).toBe(2)
+      expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
       expect(said.join('\n')).toContain(`${wait} closes when PR #${PR} merges, not on an answer; the owner runs: merge PR #${PR}`)
       expect(requestsOf(at)).toEqual([])
       written(at, { kind: 'owner.answer', id: wait, text: OWNER_WORDS, from: ANSWER_SOURCE })
@@ -176,7 +177,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
       expect(stateOf(at, wait)).toBe('open')
       at.bench.gitHub.close(PR, true)
       at.bench.tick()
-      reduce(at.bench.db, 'pending', busProjections())
+      reduce(at.bench.db, 'pending', projectionsOnTheFake())
       expect(stateOf(at, wait)).toBe('closed')
       return
     }
@@ -237,7 +238,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const at = room()
     waitAsking(at, 'command', ownerMoveCommand('launch', CARD))
     waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-    expect(cardReadsOfTheBus(at.bench.db).openOwnerWaits()).toHaveLength(2)
+    expect(cardBusOnTheFake(at.bench.db).openOwnerWaits()).toHaveLength(2)
 
     expect(answers(at, `#${CARD}`, `launch: ${MOVE_REASON}`)).toBe(0)
 

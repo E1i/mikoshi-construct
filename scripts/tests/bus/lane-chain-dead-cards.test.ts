@@ -4,15 +4,15 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { QUEUED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { cannotLaunch, laneOverlapRecorder, layLanes, relayBehindStalls } from '../../nodes/launch/lane-assign.js'
 import { droppedDependencyWaitText, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { routeOf } from '../../supervisor/route-table.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -69,7 +69,7 @@ class Board {
   }
 
   reason(id: number): unknown {
-    return busContract().latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
+    return BUS_CONTRACT.latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
   }
 
   everyAfter(id: number): number[] {
@@ -82,14 +82,14 @@ class Board {
 
   private append(type: string, id: number): this {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${type}:${id}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   lay(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -101,7 +101,7 @@ class Board {
 
   tick(): void {
     launchCandidates(LAUNCH_BUS, this.db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'))
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 
   waitsOf(id: number): string[] {

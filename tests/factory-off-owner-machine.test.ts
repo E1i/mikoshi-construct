@@ -6,25 +6,31 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { boardProjection } from '../scripts/cli/board-root.js'
+import { boardProjection } from '../scripts/cli/board-page.js'
 import { BUS_DB_VARIABLE, busDirOf, busPathOf, machineBusPath, pinBus, repoIdOf, repoSlugOf, repoSlugOfUrl } from '../scripts/core/bus-path.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
 import { ghInRepositoryOf, noGitRemoteReason } from '../scripts/core/places.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import { keepDryRun } from '../scripts/nodes/review/dry-run-record.js'
 import { reviewsDir } from '../scripts/nodes/review/review-worker.js'
-import { busProjections, DECISION_EVENT_READS, windowRequestBus } from '../scripts/supervisor/composition.js'
-import { renderAgent } from '../scripts/supervisor/launchd/install.js'
-import { gitCode, recordStarted, switchCommand } from '../scripts/supervisor/supervisor.js'
+import { SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
+import { renderAgent } from '../scripts/supervisor/launchd/install-process.js'
+import { gitCode, recordStartedOn, switchCommand } from '../scripts/supervisor/supervisor-process.js'
 import { switchedOn } from '../scripts/supervisor/workers.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, recutBusOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
 import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_BUS } from '../src/program.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), () => '')
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PLIST = path.join(ROOT, 'scripts/supervisor/launchd/dev.mikoshi.bus.plist')
@@ -45,6 +51,7 @@ const FACTORY_FILES = [
   'scripts/nodes/close/task-close.ts',
   'src/commands/board/bus.ts',
   'src/commands/board/index.ts',
+  'src/command-tree.ts',
   'src/program.ts',
 ]
 const OWNER_NAMES = [/E1i/, /projects\/mikoshi-construct/, /'projects', 'mikoshi-construct'/]
@@ -177,7 +184,7 @@ describe('per-repository bus home', () => {
     admitCard(gadgetsBus, 9)
     const db = openBus(widgetsBus)
     try {
-      const board = boardProjection(db, widgetsBus, TICK_MS, undefined, path.join(scratch, 'no-handoff.md'))
+      const board = boardProjection(BOARD_PAGE_BUS, db, widgetsBus, TICK_MS, undefined, path.join(scratch, 'no-handoff.md'))
       board.project(NOW)
       expect(board.file).toBe(path.join(home, '.construct', 'acme--widgets', BOARD_FILE))
       expect(statSync(board.file).isFile()).toBe(true)
@@ -237,7 +244,7 @@ describe('per-repository bus home', () => {
     keepDryRun(dir)('session-1', record)
     const db = openBus(busPath)
     try {
-      expect(realRequestTools(windowRequestBus(), db, busPath, repo, env, busProjections(), DECISION_EVENT_READS).dryRunOf('session-1')).toEqual(record)
+      expect(realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, busProjections(), DECISION_READS).dryRunOf('session-1')).toEqual(record)
     }
     finally {
       db.close()
@@ -292,9 +299,9 @@ describe('the gh token stays with gh', () => {
     const db = openBus(busPath)
     const log: string[] = []
     try {
-      recordStarted(db, NOW.toISOString(), gitCode(repo), line => log.push(line))
+      recordStartedOn(SUPERVISOR_PROCESS_BUS, db, NOW.toISOString(), gitCode(repo), line => log.push(line))
       expect(switchCommand(busDir, 'review', true).exitCode).toBe(0)
-      boardProjection(db, busPath, TICK_MS, undefined, path.join(scratch, 'no-handoff.md')).project(NOW)
+      boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, undefined, path.join(scratch, 'no-handoff.md')).project(NOW)
       const events = db.prepare('SELECT type, actor, dedupe_key, payload FROM events').all()
       expect(events.length).toBeGreaterThan(1)
       expect(JSON.stringify(events)).not.toContain(FAKE_TOKEN)

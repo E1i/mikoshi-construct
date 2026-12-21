@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { modelLabel } from '../../cli/board-page/session-card.js'
-import { printBoard } from '../../cli/board-root.js'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
@@ -36,7 +36,7 @@ function pageOf(events: SeedEvent[], seed: { beats?: SeedBeat[], roles?: typeof 
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({ contextLimit: 1_000_000, sessionSpend: 10_000_000, agentSpend: 1_000_000, warnRatio: 0.8 }))
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   return html

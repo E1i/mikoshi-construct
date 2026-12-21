@@ -13,10 +13,10 @@ import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { escaped } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
-import { printBoard } from '../../cli/board-root.js'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { promptTokens } from '../../ports/client/claude/adapter.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 import { busVersionOfTheContract } from './bus-fake.js'
 
 const BUS_VERSION = busVersionOfTheContract(JSON.stringify(recordedFactory(path.resolve(import.meta.dirname, '../../..'))))
@@ -72,7 +72,7 @@ function pageOf(events: SeedEvent[], roles: { role: string, status: string, stat
   if (handoff !== null)
     writeFileSync(path.join(root, 'miko.md'), handoff)
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   return html
@@ -240,7 +240,7 @@ function nodePageOf(queue: string, events: SeedEvent[]): string {
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({ contextLimit: 1_000_000, sessionSpend: 10_000_000, agentSpend: 1_000_000, warnRatio: 0.8 }))
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   const start = html.indexOf(`<div class="svc bevel" data-role="${queue}"`)

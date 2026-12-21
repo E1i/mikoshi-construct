@@ -3,10 +3,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_PATH_EXCLUSIONS, FACTORY_PATH_ROOTS, FACTORY_ROOT, FACTORY_RUNTIME, FACTORY_WORKERS, inScopes, scopeOf } from '../../core/factory-paths.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { builtEntryOf } from '../../supervisor/bg.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
-import { SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
+import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
+import { fakeReviewLaunch } from '../bus/bus-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const REGISTRY = 'scripts/core/factory-paths.ts'
@@ -109,7 +110,7 @@ describe('the factory path registry', () => {
     expect(hooks.length).toBeGreaterThan(0)
     expect(hooks.filter(hook => !existsSync(path.join(REPO_ROOT, hook)))).toEqual([])
     const scripts = (JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
-    const launches = [...busLaunches(reviewLaunch(() => [])), SUPERVISOR_LAUNCH]
+    const launches = [...busLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)), SUPERVISOR_LAUNCH]
     const spawned = launches.map((launch) => {
       const source = FACTORY_SCRIPT.exec(scripts[launch.script] ?? '')?.[1]
       return { launch, source, built: builtEntryOf(REPO_ROOT, launch.script) }

@@ -6,9 +6,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE } from '../../cli/board-page.js'
-import { printBoard } from '../../cli/board-root.js'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 import { busVersionOfTheContract } from './bus-fake.js'
 
 const BUS_VERSION = busVersionOfTheContract(JSON.stringify(recordedFactory(path.resolve(import.meta.dirname, '../../..'))))
@@ -54,7 +54,7 @@ function pageOf(seed: BusSeed, snapshotWrittenMinutesAgo: number | null = null, 
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({}))
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html', eddiesFile)).toBe(0)
   return { html, root }

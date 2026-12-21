@@ -7,6 +7,7 @@ const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
   'scripts/nodes/answer/answer-executor.ts': [],
+  'scripts/nodes/answer/answer-root.ts': [],
   'scripts/nodes/answer/answer-source.ts': [],
   'scripts/nodes/answer/answer-worker.ts': [],
   'scripts/nodes/answer/answerer.ts': [],
@@ -15,7 +16,9 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/nodes/launch/launch-worker.ts': [],
   'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
+  'scripts/nodes/merge/merge-root.ts': [],
   'scripts/nodes/merge/merge-worker.ts': [],
+  'scripts/nodes/review/review-root.ts': [],
   'scripts/nodes/review/review-worker.ts': [],
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
@@ -37,9 +40,9 @@ const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\
 const JS_SUFFIX = /\.js$/
 const BARE_DB_OR_PATH = /^\s*(?:this\.)?(?:parts\.)?(?:db|busPath)\s*[,)]/
 
-const EXECUTOR_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/merge/merge-worker.ts']
+const EXECUTOR_ROOTS = ['scripts/nodes/answer/answer-root.ts', 'scripts/nodes/merge/merge-root.ts']
 const PORT_INTO_THE_CARDS_PART = /cards: \{ (?:bus: ANSWER_BUS, )?\.\.\.this\.suppliedCards, busOf: cardBusOfTheBus \}/
-const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/launch/launch-root.ts', 'scripts/nodes/review/review-worker.ts']
+const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-root.ts', 'scripts/nodes/launch/launch-root.ts', 'scripts/nodes/review/review-root.ts']
 const CARD_BODIES_BOUND_AT_THE_ROOT = /\bcardBodiesAt\(busPath\)/
 const COMPOSITION_BINDINGS = [
   /appendedOnCard: \(db, event\) => appendedOnCard\(BUS_CONTRACT, db, event\), busOf: cardBusOfTheBus \}/,
