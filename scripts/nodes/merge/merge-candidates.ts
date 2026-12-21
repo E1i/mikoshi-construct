@@ -3,7 +3,7 @@ import type { BusEventDraft } from '../../core/bus-contract.js'
 import type { CardEventReads, EitherJournal } from '../../core/card-reads.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
-import { BOARD_ALARM, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
+import { BOARD_ALARM, MERGE_DONE, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
 import { anOpenPrOnTheHead } from '../../core/pr-readings.js'
 
 export const MERGE_KIND = 'merge'
@@ -234,6 +234,10 @@ function endedOrLeasedTaskOf(tasks: readonly MergeTask[], merge: QueuedMerge): M
   return tasks.find(task => task.state !== QUEUED && task.pr === merge.pr && task.head === merge.head && task.task_key.endsWith(inputs))
 }
 
+function mergedOnTheHead(bus: MergeBusReads, db: DatabaseSync, pr: MergePr): boolean {
+  return bus.events(db, { types: [MERGE_DONE], pr: pr.pr, head: pr.head ?? undefined }).length > 0
+}
+
 function sentToUpdateOnTheHead(bus: MergeBusReads, db: DatabaseSync, pr: MergePr): boolean {
   return bus.events(db, { types: [POLICY_DENIED], pr: pr.pr, head: pr.head ?? undefined }).some(({ data }) => data?.command === MERGE_KIND && data.reason === NEEDS_UPDATE)
 }
@@ -252,7 +256,7 @@ function skipDetail(pr: MergePr, reason: string): string {
 export function mergeSkips(db: DatabaseSync, ts: string, rules: MergeRules): MergePartition {
   const { bus } = rules
   const merged = rules.mergedCards(db)
-  const ready = rules.prs(db).filter(pr => pr.state === 'open' && pr.verdict_on_head === PASS)
+  const ready = rules.prs(db).filter(pr => pr.state === 'open' && pr.verdict_on_head === PASS && !mergedOnTheHead(bus, db, pr))
   const { passed } = mergeGates(db, ts, rules, bus.recordedOrder(db))
   const rows = new Map(bus.rowsWithAPass(db, ready, merged).map(row => [row.pr, row]))
   const found = new Map(mergeCandidates(db, ts, rules).map(merge => [merge.pr, merge]))

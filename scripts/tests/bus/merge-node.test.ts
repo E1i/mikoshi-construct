@@ -966,6 +966,112 @@ describe('a ready pull request names why it is not merged', () => {
     expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
   })
 
+  it('a merge done on the head is no skip and no alarm while the pull request still reads open with a pass', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: 970 }])
+    detectMerge(made, { pr: 970 })
+    made.merge(made.lease()!)
+    expect(eventsOf(made.db, MERGE_DONE)).toHaveLength(1)
+    expect(taskState(made.db, mergeKey(970))).toMatchObject({ state: 'completed' })
+    expect(pullRequests(made.db).find(pr => pr.pr === 970)).toMatchObject({ state: 'open', verdict_on_head: 'pass' })
+
+    made.clock.advance(2 * READY_UNMERGED_AFTER_MS)
+    const partition = skipsOf(made)
+    expect([...partition.candidates, ...partition.skips].map(each => each.pr)).toEqual([971])
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
+  })
+
+  it('a merge task that ended with no merge is a skip that names its state', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    completeTask(made.db, CARDS, made.clock.now().toISOString(), made.lease()!, [])
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'turn_held_by_#971', 971: 'merge_task_completed' })
+  })
+
+  it('a closed pull request with a pass on its head is neither a candidate nor a skip', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    made.gitHub.close(970, false)
+    made.tick()
+    expect(pullRequests(made.db).find(pr => pr.pr === 970)).toMatchObject({ state: 'closed', verdict_on_head: 'pass' })
+
+    const partition = skipsOf(made)
+    expect([...partition.candidates, ...partition.skips].map(each => each.pr)).toEqual([971])
+  })
+
+  it('a candidate whose merge task is queued on its head stays a candidate', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    expect(taskState(made.db, mergeKey(971))).toMatchObject({ state: 'queued' })
+    expect(skipsOf(made)).toMatchObject({ candidates: [{ pr: 971 }], skips: [{ pr: 970 }] })
+  })
+
+  it('a merge task that ended on an earlier head does not skip the new head', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    detectMerge(made, { pr: 971 })
+    completeTask(made.db, CARDS, made.clock.now().toISOString(), made.lease()!, [])
+    made.gitHub.open({ number: 971, head: sha('d'), review: 'success' })
+    made.tick()
+    groupsAre(made, [{ prs: [971], turn: 971 }])
+    expect(taskState(made.db, mergeKey(971))).toMatchObject({ state: 'completed' })
+    expect(skipsOf(made).candidates).toMatchObject([{ pr: 971, head: sha('d') }])
+  })
+
+  it('a merge denied for another reason than an update stays unexplained', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    groupsAre(made, [{ prs: [970, 971], turn: null }])
+    made.gitHub.open({ number: 970, review: 'success', required: 'failure' })
+    made.gitHub.open({ number: 971, review: 'success', required: 'failure' })
+    made.tick()
+    for (const [pr, reason] of [[970, NEEDS_UPDATE], [971, 'no_pass_on_head']] as const)
+      appendEvent(made.db, { ts: made.clock.now().toISOString(), type: POLICY_DENIED, actor: 'worker:merge:worker-0', cardId: pr + 100, pr, head: HEAD, dedupeKey: `${POLICY_DENIED}:${pr}`, payload: { command: 'merge', reason }, legacy: false })
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'needs_update', 971: 'unexplained' })
+  })
+
+  it('a merge state that is not mergeable is named beside a red check and on a draft', () => {
+    const made = bench()
+    made.gitHub.open({ number: 970, head: sha('b'), review: 'success', mergeable_state: 'dirty', required: 'failure' })
+    made.gitHub.open({ number: 971, head: sha('c'), review: 'success', mergeable_state: 'dirty', draft: true })
+    made.tick()
+    expect(pullRequests(made.db).map(pr => [pr.pr, pr.ci, pr.draft])).toEqual([[970, 'red', 0], [971, 'green', 1]])
+    expect(reasonsOf(skipsOf(made))).toEqual({ 970: 'merge_state_dirty', 971: 'merge_state_dirty' })
+  })
+
+  it('two passing reviews on one head age from the later one', () => {
+    const { made, passedAt } = twoReadyWithTheTurnAt971()
+    const again = passedAt + READY_UNMERGED_AFTER_MS / 2
+    clockAt(made, again)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-2', cardId: 1070, pr: 970, head: HEAD, dedupeKey: `${REVIEW_RECORDED}:again`, payload: { head: HEAD, verdict: 'pass', reviewer_session: 'reviewer-2', findings: [] }, legacy: false })
+
+    clockAt(made, again + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+    made.clock.advance(1)
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([970])
+  })
+
+  it('an observation of the head before its pass does not start the age', () => {
+    const made = bench()
+    made.gitHub.open({ number: 971, head: sha('b') })
+    made.tick()
+    made.clock.advance(READY_UNMERGED_AFTER_MS)
+    made.gitHub.open({ number: 971, head: sha('b'), review: 'success', mergeable_state: 'dirty' })
+    made.tick()
+    const observed = made.db.prepare('SELECT ts, payload FROM events WHERE type = ? AND pr = 971 ORDER BY id').all(PR_OBSERVED).map(row => ({ ts: String(row.ts), verdict: (JSON.parse(String(row.payload)) as { verdict_on_head: unknown }).verdict_on_head }))
+    expect(observed.map(each => each.verdict === 'pass')).toEqual([false, true])
+
+    clockAt(made, Date.parse(observed[1]!.ts) + READY_UNMERGED_AFTER_MS)
+    expect(alarmsRaised(made).alarms).toEqual([])
+    made.clock.advance(1)
+    expect(alarmsRaised(made).alarms.map(alarm => alarm.pr)).toEqual([971])
+  })
+
+  it('a skip whose pass no event records is raised at once', () => {
+    const { made } = twoReadyWithTheTurnAt971()
+    const passUnrecorded: MergeRules = { ...RULES, bus: { ...RULES.bus, events: (db, query) => query.types.some(type => type === REVIEW_RECORDED || type === PR_OBSERVED) ? [] : RULES.bus.events(db, query) } }
+
+    expect(alarmsRaised(made).alarms).toEqual([])
+    expect(alarmsRaised(made, passUnrecorded).alarms.map(alarm => alarm.pr)).toEqual([970])
+  })
+
   it('a reading that fails is logged and stops no merge', () => {
     const { made } = twoReadyWithTheTurnAt971()
     const tasksOfQueue = (): never => {
