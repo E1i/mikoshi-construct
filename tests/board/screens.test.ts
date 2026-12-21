@@ -185,6 +185,34 @@ describe('the standing of a card', () => {
     ])
   })
 
+  describe('behind the head of a lane', () => {
+    const behind = card(8, 'queued', 'lane-2', '#8 eight [x] · depends — · blocks —')
+    const lineOf = (each: BusCard, overrides: Partial<BusFacts> = {}, held: ReadonlyMap<number, string> = new Map()): string | null => {
+      const read = { ...facts, cards: [...facts.cards, each], ...overrides }
+      return standingLine(each, read, standingOf(read, held), PLAIN_LORE)
+    }
+
+    it('a card behind the held head of its lane names that head and its reason', () => {
+      expect(lineOf(behind)).toBe('no open release · waits behind #5: the lane is full')
+      expect(lineOf({ ...behind, stage: 'queue' }, { queued: [{ card: 8, queue: 'launch', since: null, behind: [] }] })).toBe('no open release · waits behind #5: the lane is full')
+    })
+
+    it('its own hold, owner wait, open depends and head reason come before the head of the lane', () => {
+      expect(lineOf(behind, {}, new Map([[8, 'D-325 holds it']]))).toBe('no open release · held: D-325 holds it')
+      expect(lineOf(behind, { waits: [{ ...facts.waits[0]!, card: 8 }] })).toBe('no open release · waits: Q7 which way?')
+      expect(lineOf({ ...behind, line: '#8 eight [x] · depends #1 · blocks —' })).toBe('no open release · blocked by #1')
+      expect(lineOf(behind, { laneHeads: [...facts.laneHeads!, { lane: 'lane-2', card: 8, reason: 'its own reason' }] })).toBe('no open release · waits: its own reason')
+    })
+
+    it('a card with no lane, in a lane with no recorded head, or stopped keeps the line without a blocker', () => {
+      const none = 'no open release · no blocker recorded'
+      expect(lineOf({ ...behind, lane: null })).toBe(none)
+      expect(lineOf({ ...behind, lane: 'lane-3' })).toBe(none)
+      expect(lineOf(behind, { laneHeads: undefined })).toBe(none)
+      expect(lineOf({ ...behind, state: 'stopped', stage: 'stopped' })).toBe(none)
+    })
+  })
+
   it('the text backlog appends the standing to the stage and the lore says the same', () => {
     const lines = screenLines(facts, PLAIN_LORE, false, new Map([[3, 'D-325 holds it']]))
     expect(lines).toContain('  #3 three [x] · depends — · blocks — · planned · no open release · held: D-325 holds it')

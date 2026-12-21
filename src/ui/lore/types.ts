@@ -392,6 +392,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardCardHeld: (reason: string) => string
   boardCardBlockedBy: (cards: string[]) => string
   boardCardWaitsOn: (reason: string) => string
+  boardCardBehind: (card: string, reason: string) => string
   boardCardNoBlocker: string
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string

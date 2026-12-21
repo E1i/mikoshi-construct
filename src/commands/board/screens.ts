@@ -1,11 +1,11 @@
 import type { Lore } from '../../ui/lore/index.js'
-import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, OwnerWait } from './bus.js'
+import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, LaneHead, OwnerWait } from './bus.js'
 import type { CardStage, CardStanding } from './live-view.js'
 import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
 import { SHORT_SHA } from './bus.js'
 import { planLine } from './goal.js'
 import { dependsOf } from './lane-chains.js'
-import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled } from './live-view.js'
+import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled, laneMark } from './live-view.js'
 import { queuedLine } from './sessions.js'
 
 export type { CardStanding }
@@ -123,6 +123,10 @@ function openDepends(card: BusCard, cards: readonly BusCard[]): string[] {
   return dependsOf(card).filter(id => open.has(id)).map(id => `#${id}`)
 }
 
+function headAhead(card: BusCard, facts: StandingFacts): LaneHead | undefined {
+  return laneMark(card) === 'waits' ? facts.laneHeads?.find(head => head.lane === card.lane && head.card !== card.id) : undefined
+}
+
 function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string {
   const held = standing.held.get(card.id)
   const wait = facts.waits.find(each => each.card === card.id)
@@ -137,6 +141,9 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
     return lore.boardCardBlockedBy(depends)
   if (lane !== undefined)
     return lore.boardCardWaitsOn(lane.reason)
+  const ahead = headAhead(card, facts)
+  if (ahead !== undefined)
+    return lore.boardCardBehind(`#${ahead.card}`, ahead.reason)
   return queued === undefined ? lore.boardCardNoBlocker : lore.boardCardWaitsOn(queuedLine(queued, new Date(facts.at)))
 }
 
