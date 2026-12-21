@@ -46,7 +46,7 @@ const PRIORITY_VALUES: readonly string[] = [...PRIORITIES, NO_PRIORITY]
 const LIST_SEPARATOR = ','
 const LIST_ENTRY_SEPARATOR = /,|\s+(?=[+-])/
 const PROSE_WITNESS_ID = /^W([1-9]\d*)$/
-const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
+export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
 const ADD = '+'
 const REMOVE = '-'
 const WITNESS_ITEM_PREFIX = '- '
