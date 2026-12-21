@@ -234,6 +234,50 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     w.db.close()
   })
 
+  it('a window request that throws a value that is not an Error is refused with that value as its detail', () => {
+    const w = amendWorld()
+    const thrown = 'a bare string thrown'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw thrown
+      },
+    }
+    const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'window-1', { kind: 'tree.cut', card: CARD })
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: id, detail: thrown }])
+    w.db.close()
+  })
+
+  it('a window request that meets a locked bus stays pending and runs on the next pass', () => {
+    const w = amendWorld()
+    let locked = true
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        if (locked)
+          throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5, errstr: 'database is locked' })
+        return 'unused-tree'
+      },
+    }
+    const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'window-1', { kind: 'tree.cut', card: CARD })
+    const requests = (): WindowRequests => new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never)
+    const answers = (): unknown[] => w.db.prepare(`SELECT type FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).all(REQUEST_DONE, REQUEST_REFUSED, id)
+
+    expect(() => requests().run()).toThrow('database is locked')
+    expect(answers()).toEqual([])
+
+    locked = false
+    const [outcome] = requests().run()
+
+    expect(outcome).toMatchObject({ request: id })
+    expect(outcome!.detail).toContain('unused-tree')
+    expect(answers()).toHaveLength(1)
+    w.db.close()
+  })
+
   it('an amend that adds the directory of the refused path as a /** entry requeues its answer', () => {
     const w = amendWorld()
     stoppedOutsideTouches(w)
