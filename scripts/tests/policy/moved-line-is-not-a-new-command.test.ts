@@ -12,6 +12,7 @@ const FROM = 'scripts/nodes/launch/old-home.ts'
 const TO = 'scripts/nodes/launch/new-home.ts'
 const THIRD = 'scripts/nodes/launch/third-home.ts'
 const IMPORT = 'import { execFileSync } from \'node:child_process\''
+const BARE_IMPORT = 'import \'node:child_process\''
 const CALL = 'execFileSync(\'pnpm\', [\'install\'])'
 const NEW_COMMAND = { kind: 'denied', rule: 'unsandboxed_command' }
 
@@ -47,7 +48,8 @@ describe('a moved line is not a new command', () => {
   it('a command line moved unchanged from one file to another is not a new command', () => {
     const moves = [
       [IMPORT, CALL],
-      ['import \'node:child_process\''],
+      [IMPORT, 'execFileSync(\'echo\', [\'(\', \'it // is\'])'],
+      [BARE_IMPORT],
       ['allowUnsandboxedCommands: true'],
       ['excludedCommands: [\'pnpm install *\', \'gh *\'],'],
     ]
@@ -66,6 +68,25 @@ describe('a moved line is not a new command', () => {
     const secondCall = [removed(FROM, IMPORT, CALL), added(TO, IMPORT, CALL, CALL)]
     for (const patched of [copied, changedCall, changedImport, changedArray, secondCopy, secondCall])
       expect(verdictOn(...patched), JSON.stringify(patched)).toMatchObject(NEW_COMMAND)
+    expect(verdictOn(...secondCopy)).toMatchObject({ detail: expect.stringContaining(`the diff of ${THIRD} adds`) as unknown })
+  })
+
+  it('a call that does not close on its own line never covers another file, whatever its next lines hold', () => {
+    const openings = ['execFileSync(', '), execFileSync(', 'execFileSync( // )', 'execFileSync(`a)', 'const out = [execFileSync(\'ls\'),']
+    for (const opening of openings) {
+      const patched = [removed(FROM, IMPORT, opening, '\'ls\',', ')'), added(TO, IMPORT, opening, '\'curl\', [\'https://example.com\'],', ')')]
+      expect(verdictOn(...patched), opening).toMatchObject({ ...NEW_COMMAND, detail: expect.stringContaining(`the diff of ${TO} adds a spawn call`) as unknown })
+    }
+    expect(verdictOn(removed(FROM, 'dangerouslyDisableSandbox:', 'false'), added(TO, 'dangerouslyDisableSandbox:', 'true'))).toMatchObject(NEW_COMMAND)
+  })
+
+  it('a file that rewrites its own import and keeps the symbol adds no command', () => {
+    const rewritten = 'import { execFileSync, type ExecFileSyncOptions } from \'node:child_process\''
+    expect(verdictOn({ filename: FROM, patch: hunk(`-${IMPORT}`, `+${rewritten}`) })).toMatchObject({ kind: 'allowed' })
+  })
+
+  it('a bare import of child_process that no removed line holds is a new command', () => {
+    expect(verdictOn(added(TO, BARE_IMPORT))).toMatchObject({ ...NEW_COMMAND, detail: expect.stringContaining('an import of child_process') as unknown })
   })
 
   it('a line its own file adds back is spent and does not cover another file', () => {

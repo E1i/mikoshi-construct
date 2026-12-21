@@ -205,8 +205,10 @@ function callKey(call: CommandCall): string {
   return `${call.form}\u0000${call.text}`
 }
 
-function movedLineKey(call: CommandCall): string {
-  return `${callKey(call)}\u0000${call.line}`
+function closesOnItsLine({ line }: CommandCall): boolean {
+  const bare = line.replace(STRING_LITERAL, '')
+  const open = [...bare].reduce((depth, char) => '(['.includes(char) ? depth + 1 : ')]'.includes(char) ? Math.max(0, depth - 1) : depth, 0)
+  return open === 0 && !/["'`]|\/[/*]|[:=]$/.test(bare)
 }
 
 function bracketDepthChange(text: string): number {
@@ -341,7 +343,7 @@ function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   if (unread !== undefined)
     return denied('unsandboxed_command', `GitHub gives no patch for ${unread.filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
   const unpairedOn = (side: PatchSide): (CommandCall & { filename: string })[] => judged.flatMap(({ filename, patch = '' }) => unpairedInFile(patch, side).map(call => ({ ...call, filename })))
-  const call = unpairedCalls(unpairedOn('+'), unpairedOn('-'), movedLineKey)[0]
+  const call = unpairedCalls(unpairedOn('+'), unpairedOn('-').filter(closesOnItsLine), moved => `${callKey(moved)}\u0000${moved.line}`)[0]
   return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
 }
 
