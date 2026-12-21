@@ -251,14 +251,37 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     w.db.close()
   })
 
-  it('a window request that meets a locked bus stays pending and runs on the next pass', () => {
+  it('a window request that throws a SQLite error that is not a lock is refused and the next request is executed', () => {
+    const w = amendWorld()
+    const thrown = 'UNIQUE constraint failed: events.dedupe_key'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw Object.assign(new Error(thrown), { code: 'ERR_SQLITE_ERROR', errcode: 2067, errstr: 'constraint failed' })
+      },
+    }
+    const ts = NOW.toISOString()
+    const throwing = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', { kind: 'tree.cut', card: CARD })
+    const next = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', requestOf(['hold', '--card', String(CARD), '--reason', HOLD_REASON])!)
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: throwing, detail: thrown }, expect.objectContaining({ kind: 'done', request: next })])
+    w.db.close()
+  })
+
+  it.each([
+    ['SQLITE_BUSY', 5],
+    ['SQLITE_BUSY_RECOVERY', 261],
+    ['SQLITE_BUSY_SNAPSHOT', 517],
+  ])('a window request that meets a locked bus (%s) stays pending and runs on the next pass', (_name, errcode) => {
     const w = amendWorld()
     let locked = true
     const tools: RequestTools = {
       ...UNUSED_REQUEST_TOOLS,
       treeOf: () => {
         if (locked)
-          throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode: 5, errstr: 'database is locked' })
+          throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode, errstr: 'database is locked' })
         return 'unused-tree'
       },
     }

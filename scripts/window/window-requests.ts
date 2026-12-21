@@ -40,9 +40,11 @@ export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend 
 
 const BY_HAND = 'by-hand'
 const SQLITE_BUSY = 5
+const PRIMARY_RESULT_CODE = 0xFF
 
 function isBusBusy(error: unknown): boolean {
-  return error instanceof Error && (error as { errcode?: unknown }).errcode === SQLITE_BUSY
+  const code = (error as { errcode?: unknown } | null)?.errcode
+  return typeof code === 'number' && (code & PRIMARY_RESULT_CODE) === SQLITE_BUSY
 }
 export const HELP_FLAGS = ['--help', '-h']
 
