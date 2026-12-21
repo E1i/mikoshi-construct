@@ -21,7 +21,7 @@ import { launchPolicy } from '../../ports/client/role-policy.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
-import { restoreReport, shellWord } from '../../ports/tree-publish.js'
+import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
@@ -95,7 +95,8 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
 }
 
 export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string, id: string }, positional: readonly string[] = [...CARD_MCP_FLAGS, '-p', '--session-id', session.id]): string[] {
-  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`, 'shift', ...positional]
+  const treePr = `${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`
+  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
 
 export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
