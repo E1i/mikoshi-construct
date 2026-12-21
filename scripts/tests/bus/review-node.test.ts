@@ -23,14 +23,14 @@ import { Rejection } from '../../core/stored-event.js'
 import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { recordLeftovers, ReviewExecutor } from '../../nodes/review/review-executor.js'
 import * as reviewWorker from '../../nodes/review/review-worker.js'
-import { reviewPrompt } from '../../nodes/review/reviewer.js'
+import { ReviewFailed, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventCount, eventsOf, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
@@ -59,8 +59,9 @@ const REVIEW_WIRING = {
   review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
   lineOf: reviewWorker.stepLine,
   gate: refuseAnUncleanShadowReport,
+  recordLeftovers,
 }
-const RUN_WIRING = { node: REVIEW_WIRING, open: openBus, stamp: STAMP, silentMs: SILENT_MS, worker: reviewWorker, shapes: { cardIdOfDescription, prBodySha } }
+const RUN_WIRING = { node: REVIEW_WIRING, open: openBus, stamp: STAMP, silentMs: SILENT_MS, portAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), failed: ReviewFailed, worker: reviewWorker, shapes: { cardIdOfDescription, prBodySha } }
 const REVIEW_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/review/review-root.ts'), 'utf8')
 const ROOT_KEEPS_THE_REVIEW_MODES = [
   'const { problems, foreign } = shadowReading(db, busProjections(), REVIEW_READS)',

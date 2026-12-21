@@ -45,6 +45,7 @@
   "scripts/tests/ghosts/morse-launch.e2e.test.ts",
   "scripts/tests/ghosts/status.test.ts",
   "scripts/tests/miko/watch-orphan.test.ts",
+  "scripts/tests/nodes/node-laws.test.ts",
   "scripts/tests/ports/bus-read-seal.test.ts",
   "scripts/tests/ports/bus-read.test.ts",
   "scripts/tests/supervisor/bus-heal.test.ts",

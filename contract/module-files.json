@@ -993,6 +993,7 @@
     "scripts/tests/contract/bus-edges/rest-off-roots-session.test.ts",
     "scripts/tests/contract/bus-edges/rest-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/root-names-tests-1.test.ts",
+    "scripts/tests/contract/bus-edges/root-names-tests-10.test.ts",
     "scripts/tests/contract/bus-edges/root-names-tests-2.test.ts",
     "scripts/tests/contract/bus-edges/root-names-tests-3.test.ts",
     "scripts/tests/contract/bus-edges/root-names-tests-4.test.ts",

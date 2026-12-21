@@ -4,19 +4,47 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { droppedLine, GATE_DUE, GATE_OPEN, goalOf, planLine } from '../../../src/commands/board/goal.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { exportedPlan, printBoard, printPlan, runBoardCli } from '../../cli/board-root.js'
-import { runBusIntake } from '../../cli/intake-root.js'
+import * as page from '../../cli/board-page.js'
 import { CARD_ADMITTED, CARD_PLANNED, PLAN_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { boardRequestOf, busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+function exportedPlan(db: DatabaseSync, release: string, now: Date): string | null {
+  return page.exportedPlan(BOARD_PAGE_BUS, db, release, now)
+}
+
+function printPlan(busPath: string, release: string, now: Date, write: (text: string) => void): number {
+  return page.printPlan(BOARD_PAGE_BUS, busPath, release, now, write)
+}
+
+function runBoardCli(busPath: string, args: readonly string[]): number {
+  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+}
 
 const RELEASE = 'factory-0.45.2'
 const GATE = 'VEDETIRUN'
