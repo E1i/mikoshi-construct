@@ -318,16 +318,18 @@ describe('a draft is admitted once', () => {
     expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST + 1 }] })
   })
 
-  it('the visual line intake writes under the task is not part of the task', () => {
+  it('a draft whose admitted body carries the visual line intake derived is refused', () => {
     const one = factory()
-    admitDraft(one, [CARD])
-    const admissions = busIntakePorts(one.db, 'test').cardAdmissions
-    const withVisual = (id: number): ReturnType<typeof admissions> => {
-      const recorded = admissions(id)
-      return recorded?.text === undefined ? recorded : { ...recorded, text: recorded.text.replace(TASK, `${TASK}\n\nvisual: vue — local gate`) }
-    }
+    writeFileSync(path.join(one.root, 'construct.json'), JSON.stringify({ visual: { name: 'vue', styles: ['look/**'], markup: [], logic: [] } }))
+    mkdirSync(path.join(one.root, 'look'), { recursive: true })
+    writeFileSync(path.join(one.root, 'look/field.css'), 'a {}\n')
+    const card = { ...CARD, touches: ['look/field.css'], witnesses: ['W1: `node scripts/construct/geometry-witness.mjs field` is green'] }
+    expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST }] })
+    expect(busIntakePorts(one.db, 'test').cardAdmissions(FIRST)?.text).toContain(`${TASK}\n\nvisual: vue`)
+    const before = eventCount(one.db)
 
-    expect(admitDraft(one, [CARD], { admissions: withVisual })).toMatchObject({ status: 'refused', refusal: 'invalid' })
+    expect(admitDraft(one, [card])).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
+    expect(eventCount(one.db)).toBe(before)
   })
 
   it('a draft the intake cut into slices is refused by the slices it became', () => {

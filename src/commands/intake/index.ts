@@ -246,8 +246,6 @@ function parkingsSharingNumbers(parking: string, root: string): string[] {
 
 interface AdmittedCard { id: number, state: string, line: string, body: string }
 
-const VISUAL_LINE_PREFIX = 'visual: '
-
 function bodyUnderTheHeader(text: string): string {
   const lines = text.split('\n')
   return lines.slice(lines.findIndex(line => line.trim() === '') + 1).join('\n').trim()
@@ -266,7 +264,7 @@ function carriesTheTask(body: string, task: string): boolean {
   const goal = task.trim()
   if (!body.startsWith(`${goal}\n`))
     return false
-  const next = body.slice(goal.length).split('\n').find(line => line.trim() !== '' && !line.startsWith(VISUAL_LINE_PREFIX))
+  const next = body.slice(goal.length).split('\n').find(line => line.trim() !== '')
   return next !== undefined && (isWitnessFieldLine(next) || next.trim() === WITNESSES_HEADING)
 }
 
@@ -351,9 +349,9 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     return refused('invalid', unlisted)
   const cutBySlices = slice.cards.some(card => card.slices.length > 0)
   const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
-  const repeatedSlices = cutBySlices ? alreadyAdmitted(cut, admittedBefore) : []
-  if (repeatedSlices.length > 0)
-    return refused('invalid', repeatedSlices)
+  const repeatedAsWritten = alreadyAdmitted(cut, admittedBefore)
+  if (repeatedAsWritten.length > 0)
+    return refused('invalid', repeatedAsWritten)
   if (options.dryRun)
     return { status: 'dryRun', parking: options.parking, cards: slice.cards }
   const token = confirmationToken(slice.cards)
