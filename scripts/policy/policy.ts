@@ -198,10 +198,17 @@ function callsCommand(text: string, bindings: readonly ImportBinding[]): boolean
 interface CommandCall {
   form: string
   text: string
+  line: string
 }
 
 function callKey(call: CommandCall): string {
   return `${call.form}\u0000${call.text}`
+}
+
+function closesOnItsLine({ line }: CommandCall): boolean {
+  const bare = line.replace(STRING_LITERAL, '')
+  const open = [...bare].reduce((depth, char) => '(['.includes(char) ? depth + 1 : ')]'.includes(char) ? Math.max(0, depth - 1) : depth, 0)
+  return open === 0 && !/["'`]|\/[/*]|[:=]$/.test(bare)
 }
 
 function bracketDepthChange(text: string): number {
@@ -230,9 +237,9 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     const trimmed = text.trim()
     if (own) {
       const importLine = new RegExp(FROM_CHILD_PROCESS.source).test(text) || BARE_CHILD_PROCESS_IMPORT.test(text)
-      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed })))
+      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed, line: trimmed })))
       if (callsCommand(text, bindings))
-        calls.push({ form: SPAWN_CALL, text: trimmed })
+        calls.push({ form: SPAWN_CALL, text: trimmed, line: trimmed })
     }
     let inside: string | undefined
     if (depth > 0) {
@@ -242,7 +249,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
       const key = text.indexOf(EXCLUDED_COMMANDS)
       if (key !== -1) {
         if (own)
-          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed })
+          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed, line: trimmed })
         const rest = text.slice(key + EXCLUDED_COMMANDS.length)
         const open = rest.indexOf('[')
         keyAwaitsArray = open === -1 && /^["']?\??\s*(?:[:=]\s*)?$/.test(rest)
@@ -259,7 +266,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     if (inside === undefined)
       continue
     if (own)
-      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry })))
+      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry, line: trimmed })))
     depth = Math.max(0, depth + bracketDepthChange(inside))
   }
   return calls
@@ -289,8 +296,8 @@ function importBindingsOf(clause: string): ImportBinding[] {
   return bindings
 }
 
-function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): ImportBinding[] {
-  const bindings: ImportBinding[] = []
+function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): (ImportBinding & { clause: string })[] {
+  const bindings: (ImportBinding & { clause: string })[] = []
   for (const hunk of hunks) {
     const text = sideText(hunk, side)
     for (const match of text.matchAll(FROM_CHILD_PROCESS)) {
@@ -298,56 +305,46 @@ function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): Impo
       const start = head.lastIndexOf(IMPORT_KEYWORD)
       const clause = start === -1 ? '' : head.slice(start + IMPORT_KEYWORD.length).trim()
       if (!TYPE_ONLY_CLAUSE.test(clause))
-        bindings.push(...importBindingsOf(clause))
+        bindings.push(...importBindingsOf(clause).map(binding => ({ ...binding, clause })))
     }
   }
   return bindings
 }
 
-function childProcessSymbolsOn(hunks: readonly string[], side: PatchSide): Set<string> {
-  const symbols = new Set(childProcessBindingsOn(hunks, side).map(binding => binding.imported))
-  if (hunks.some(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side))))
-    symbols.add(SIDE_EFFECT_IMPORT)
-  return symbols
+function childProcessImportsOn(hunks: readonly string[], side: PatchSide): CommandCall[] {
+  const named = childProcessBindingsOn(hunks, side).map(({ imported, clause }) => ({ form: CHILD_PROCESS_IMPORT, text: imported, line: clause }))
+  const bare = hunks.filter(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side)))
+  return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function newChildProcessSymbolIn(hunks: readonly string[]): CommandCall | undefined {
-  const removed = childProcessSymbolsOn(hunks, '-')
-  const added = [...childProcessSymbolsOn(hunks, '+')].find(symbol => !removed.has(symbol))
-  return added === undefined ? undefined : { form: CHILD_PROCESS_IMPORT, text: added }
+function unpairedCalls<Call extends CommandCall>(calls: readonly Call[], others: readonly CommandCall[], keyOf: (call: CommandCall) => string): Call[] {
+  const held = new Map<string, number>()
+  for (const other of others)
+    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
+  return calls.filter((call) => {
+    const left = held.get(keyOf(call)) ?? 0
+    held.set(keyOf(call), left - 1)
+    return left <= 0
+  })
 }
 
-function newCommandCallIn(patch: string): CommandCall | undefined {
+function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
-  const symbol = newChildProcessSymbolIn(hunks)
-  if (symbol !== undefined)
-    return symbol
-  const removed = new Map<string, number>()
-  const removedBindings = childProcessBindingsOn(hunks, '-')
-  const addedBindings = childProcessBindingsOn(hunks, '+')
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '-', removedBindings)))
-    removed.set(callKey(call), (removed.get(callKey(call)) ?? 0) + 1)
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '+', addedBindings))) {
-    const held = removed.get(callKey(call)) ?? 0
-    if (held === 0)
-      return call
-    removed.set(callKey(call), held - 1)
-  }
-  return undefined
+  const otherSide = side === '+' ? '-' : '+'
+  const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
+  const callsOn = (at: PatchSide): CommandCall[] => hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at)))
+  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...unpairedCalls(callsOn(side), callsOn(otherSide), callKey)]
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
-  for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
-      continue
-    if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
-      return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
-    const call = patch === undefined ? undefined : newCommandCallIn(patch)
-    if (call !== undefined)
-      return denied('unsandboxed_command', `the diff of ${filename} adds ${call.form} (${call.text}) that its removed lines do not hold: a command outside the sandbox stays the owner's under every shard and every decision`)
-  }
-  return null
+  const judged = facts.patched.filter(({ filename }) => !(RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH)))
+  const unread = judged.find(({ filename, patch, additions }) => patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
+  if (unread !== undefined)
+    return denied('unsandboxed_command', `GitHub gives no patch for ${unread.filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
+  const unpairedOn = (side: PatchSide): (CommandCall & { filename: string })[] => judged.flatMap(({ filename, patch = '' }) => unpairedInFile(patch, side).map(call => ({ ...call, filename })))
+  const call = unpairedCalls(unpairedOn('+'), unpairedOn('-').filter(closesOnItsLine), moved => `${callKey(moved)}\u0000${moved.line}`)[0]
+  return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
