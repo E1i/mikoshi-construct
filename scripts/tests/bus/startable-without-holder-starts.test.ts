@@ -5,9 +5,10 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
+import { dependsReach } from '../../nodes/launch/holders.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, holdReason, launchCandidates, startableCards, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
@@ -51,10 +52,10 @@ class Bench {
     this.db = openBus(path.join(this.root, 'bus.db'))
   }
 
-  admit(id: number, touches: readonly string[], priority = 'p1', source?: string): this {
+  admit(id: number, touches: readonly string[], priority = 'p1', source?: string, depends: readonly number[] = []): this {
     const text = cardText(id, touches, priority)
     const amend = source === undefined ? {} : { source }
-    busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text), ...amend } })
+    busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [...depends], decision: 'auto', contour: 'cheap', text, textSha: textSha(text), ...amend } })
     layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
@@ -72,6 +73,11 @@ class Bench {
     this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
     const pr = id + 1000
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: false }, HEAD)
+  }
+
+  beat(id: number): this {
+    appendEvent(this.db, { ts: new Date(LATER_MS).toISOString(), type: SESSION_HEARTBEAT, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${id}`, payload: { session: `card-session-${id}` }, legacy: false })
+    return this.reduced()
   }
 
   holdForOwner(id: number): this {
@@ -176,4 +182,34 @@ describe('a startable card with no holder starts on the tick', () => {
     expect(bench.withoutHolder()).toEqual([1])
     expect(bench.reasonOf(1)).not.toContain('outside its touches')
   })
+
+  it('a card starts past a sessionless holder of its lane that depends on it through another card', () => {
+    const bench = dependencyChain()
+
+    expect(bench.withoutHolder()).toEqual([3])
+    expect(bench.tick().started).toEqual([3])
+  })
+
+  it('the walk over depends reaches every card behind a holder once and stops on a cycle', () => {
+    const cards = new Map([[1, { depends: [2] }], [2, { depends: [3, 1] }], [3, { depends: [2] }]])
+
+    expect([...dependsReach(1, cards)].sort()).toEqual([1, 2, 3])
+    expect([...dependsReach(4, cards)]).toEqual([])
+  })
+
+  it('a holder with a live session keeps its files against its own dependency', () => {
+    const bench = dependencyChain().beat(1)
+
+    expect(bench.withoutHolder()).toEqual([])
+    expect(bench.tick().started).toEqual([])
+    expect(bench.reasonOf(3)).toContain('#1')
+  })
 })
+
+function dependencyChain(): Bench {
+  return new Bench()
+    .admit(3, ['scripts/c.ts'])
+    .admit(2, ['scripts/x.ts'], 'p1', undefined, [3])
+    .admit(1, ['scripts/a.ts', 'scripts/c.ts'], 'p1', undefined, [2])
+    .openPr(1, ['scripts/a.ts', 'scripts/c.ts'])
+}

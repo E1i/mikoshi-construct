@@ -27,7 +27,7 @@ import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { prOf } from '../../ports/identifier-shapes.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
-import { holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
+import { dependsReach, holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
@@ -421,7 +421,7 @@ function holdsOf(bus: LaunchReads, db: DatabaseSync, lives: ReadonlyMap<number, 
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
     const { task, holdsLane } = pullRequestHold(life.task, openPrs.has(life.cardId), life.diff, sessionless)
-    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld)
+    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld, sessionless ? dependsReach(life.cardId, lives) : undefined)
     if (isStalled)
       holds.heldByStalls.set(life.lane!, [...(holds.heldByStalls.get(life.lane!) ?? []), holder])
     else if (life.lane !== null && holdsLane)

@@ -9,20 +9,22 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, TASK_RELEASED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, TASK_RELEASED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { busCardEvents } from './intake-on-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { ownerWaits: { closeOwnerWait } } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -31,6 +33,8 @@ const CARD = 1791
 const TOUCHED = 'scripts/a.ts'
 const READER = 'scripts/core/layer-map.ts'
 const OUTSIDE_QUESTION = `the touches do not cover ${READER}, which reads contract/factory.json; widen them`
+const OWNERS_FILE = 'eslint.config.mjs'
+const OWNER_PATH_QUESTION = `the touches do not cover ${OWNERS_FILE}; widen them`
 const OPEN_OWNER_QUESTION = 'the allowlist decides whether the session may run the gate; which list holds?'
 const HANDOFF = ['current card: #1791', 'queue: #1791', 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: context warn at the third step', 'continue when: now'].join('\n')
 const roots: string[] = []
@@ -90,6 +94,7 @@ function launching(): Launching {
   const worktree = scratch('z8-tree-')
   mkdirSync(path.join(worktree, path.dirname(READER)), { recursive: true })
   writeFileSync(path.join(worktree, READER), 'export const map = {}\n')
+  writeFileSync(path.join(worktree, OWNERS_FILE), 'export default []\n')
   const starter = new CountingStarter(worktree)
   const report = { text: null as string | null }
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => report.text !== null, reportOf: () => report.text, machine: new MachineSessions(scratch('z8-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
@@ -185,6 +190,57 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     await relaunched(run, 'admission-3', [TOUCHED])
 
     expect(run.starter.started).toBe(2)
+  })
+
+  it('a launch stop that asks to widen to an R1 path is question.owner and opens an owner wait', async () => {
+    const run = await stoppedOn(OWNER_PATH_QUESTION)
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, widen: [OWNERS_FILE] })])
+    expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision', card: CARD, text: expect.stringContaining(OWNER_PATH_QUESTION) })])
+  })
+
+  it('a launch stop that asks for a re-cut starts the card again once the owner decides it', async () => {
+    const run = await stoppedOn('may the card be re-cut in two?')
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION })])
+    const waits = eventsOf(run.made.db, OWNER_WAIT_OPENED)
+    expect(waits).toHaveLength(1)
+
+    recordDecision(run.made.db, { ts: run.made.clock.now().toISOString(), decisionId: 1, text: `#${CARD}: no re-cut, go on`, cards: [CARD] }, DECISION_EVENT_READS)
+    run.made.clock.advance(3_600_000)
+    run.made.tick()
+    run.made.tick()
+    await round(run.node, run.made)
+
+    expect(run.starter.started).toBe(2)
+  })
+
+  it('two questions are read apart, so a negation in one does not hide a re-cut asked in the other', async () => {
+    const run = await stoppedOn('the gate does not run here\nquestion: may the card be re-cut in two')
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION })])
+  })
+
+  it('an R1 path named only by a question the window settles does not make the launch stop the owner\'s', async () => {
+    const run = launching()
+    admit(run.made, 'admission-1', [TOUCHED])
+    await round(run.node, run.made)
+    run.report.text = `${HANDOFF}\nwindow-question: may the touches widen to ${OWNERS_FILE} · D-441\n`
+    run.node.stopOverdue()
+    run.made.tick()
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, widen: [OWNERS_FILE] })])
+  })
+
+  it('a question the window settles under a named decision does not make the launch stop the owner\'s', async () => {
+    const run = launching()
+    admit(run.made, 'admission-1', [TOUCHED])
+    await round(run.node, run.made)
+    run.report.text = `${HANDOFF}\nwindow-question: may the card be re-cut in two? · D-441\n`
+    run.node.stopOverdue()
+    run.made.tick()
+
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION })])
+    expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
   })
 
   it('an answer session that stops on paths outside the touches spends no answer restart', async () => {
