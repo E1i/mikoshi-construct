@@ -1556,6 +1556,7 @@
     "scripts/tests/window/owner-answer-moves-the-card.test.ts",
     "scripts/tests/window/owner-answers-apply-themselves.test.ts",
     "scripts/tests/window/owner-merge-refusal.test.ts",
+    "scripts/tests/window/owner-move-wakes-the-window.test.ts",
     "scripts/tests/window/owner-move-writes-the-owner-word.test.ts",
     "scripts/tests/window/owner-moves-a-card.test.ts",
     "scripts/tests/window/rejected-start-opens-no-session.test.ts",
