@@ -8,7 +8,8 @@ import { parkingFileText, parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX, riskReading, SEAM_PREFIX, SLICE_DEPENDS, SLICE_PREFIX } from '../../src/card/risk.js'
 import { witnessesOf } from '../../src/card/witness-fields.js'
 import { AMEND_SOURCE } from '../../src/commands/intake/admit.js'
-import { PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, UPDATE_DONE } from '../core/events.js'
+import { OWNER_WORDS_PREFIX } from '../../src/commands/intake/amend.js'
+import { CARD_ADMITTED, PR_OBSERVED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, UPDATE_DONE } from '../core/events.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { ALLOW_MERGE, continueFixesDecisionOf, decisionUnder, headsOf, headsWithTheSameDiff, observedHeadsOf } from './decisions/read.js'
@@ -30,6 +31,7 @@ export interface RoundEvent {
   id: number
   ts: string | null
   type: string
+  card_id: number | null
   head: string | null
   data: Record<string, unknown> | null
 }
@@ -42,6 +44,7 @@ export interface RoundReview {
 
 export interface RoundReads {
   all: (db: DatabaseSync, types: readonly string[], query: { legacy: 'either' }) => readonly RoundEvent[]
+  ofCard: (db: DatabaseSync, card: number, query: { types: readonly string[] }) => readonly RoundEvent[]
   ofPr: (db: DatabaseSync, pr: number, query: { types: readonly string[] }) => RoundEvent[]
   reviewsOfPr: (db: DatabaseSync, pr: number) => readonly RoundReview[]
   bodiesAdmittedBySourceForAPr: (source: string) => string
@@ -471,12 +474,68 @@ function continuedPastRoundLimit(db: DatabaseSync, reads: RoundReads, ts: string
   return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOnTheBus(db, reads, pr), cleanUpdates, changesHeads: changesHeadsOf(db, reads, pr) })
 }
 
+function ownerWordsIn(text: string): string[] {
+  return text.split('\n').filter(line => line.startsWith(OWNER_WORDS_PREFIX))
+}
+
+function addsOwnerWords(text: string, before: string): boolean {
+  const known = ownerWordsIn(before)
+  return ownerWordsIn(text).some((line) => {
+    const at = known.indexOf(line)
+    if (at !== -1)
+      known.splice(at, 1)
+    return at === -1
+  })
+}
+
+interface AdmittedText {
+  id: number
+  source: unknown
+  bodySha: unknown
+  text: string
+}
+
+function admittedTextsOf(db: DatabaseSync, reads: RoundReads, cardId: number): AdmittedText[] {
+  return reads.ofCard(db, cardId, { types: [CARD_ADMITTED] }).flatMap(({ id, data }) => typeof data?.text === 'string' ? [{ id, source: data.source, bodySha: data.bodySha, text: data.text }] : [])
+}
+
+function ownerAmendsSince(db: DatabaseSync, reads: RoundReads, review: RoundEvent): AdmittedText[] {
+  const admitted = review.card_id === null ? [] : admittedTextsOf(db, reads, review.card_id)
+  const inForce = admitted.filter(admission => admission.id < review.id).at(-1)
+  return inForce === undefined ? [] : admitted.filter(admission => admission.id > review.id && admission.source === AMEND_SOURCE && addsOwnerWords(admission.text, inForce.text))
+}
+
+function pushedAfterTheHead(observedHeads: readonly string[], reviewed: string, head: string): boolean {
+  const at = observedHeads.lastIndexOf(reviewed)
+  return at !== -1 && observedHeads.lastIndexOf(head) > at
+}
+
+function passedUnderTheOwnerAmends(review: RoundEvent, amends: readonly AdmittedText[], head: string): boolean {
+  const read = amends.find(amend => amend.bodySha === review.data?.card_body)
+  return review.data?.verdict === 'pass' && review.head === head && read !== undefined && !addsOwnerWords(amends.at(-1)!.text, read.text)
+}
+
+function reopenedByTheOwnerAmend(db: DatabaseSync, reads: RoundReads, queue: string, pr: number, head: string | null): boolean {
+  const reviews = reads.ofPr(db, pr, { types: [REVIEW_RECORDED] })
+  const changes = reviews.filter(review => review.data?.verdict === 'changes').at(-1)
+  if (head === null || changes === undefined || changes.head === null)
+    return false
+  const amends = ownerAmendsSince(db, reads, changes)
+  if (amends.length === 0)
+    return false
+  if (queue === 'answer')
+    return changes.head === head
+  if (queue === 'review')
+    return pushedAfterTheHead(observedHeadsOnTheBus(db, reads, pr), changes.head, head)
+  return passedUnderTheOwnerAmends(reviews.at(-1)!, amends, head)
+}
+
 export function closedByRounds(db: DatabaseSync, reads: RoundReads, ts: string, queue: string, pr: number | null, head: string | null): boolean {
   if (pr === null || !outOfRounds(db, reads, queue, pr))
     return false
   if (queue === 'merge' && mergeDecidedPastRoundLimit(db, reads, ts, pr, head) !== null)
     return false
-  return !continuedPastRoundLimit(db, reads, ts, queue, pr, head)
+  return !continuedPastRoundLimit(db, reads, ts, queue, pr, head) && !reopenedByTheOwnerAmend(db, reads, queue, pr, head)
 }
 
 export function mayRequeueUnderTheRounds(db: DatabaseSync, reads: RoundReads, ts: string, task: { queue: string, pr: number | null, head: string | null }): boolean {

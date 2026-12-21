@@ -2038,6 +2038,7 @@ export function roundReadsOnFakeStore(rejection: RejectionClass): RoundReads & {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     all: (db, types, query) => storeOf(db).events({ ...query, types }),
+    ofCard: (db, card, query) => storeOf(db).events({ ...query, card }),
     ofPr: (db, pr, query) => storeOf(db).events({ ...query, pr }),
     reviewsOfPr: (db, pr) => storeOf(db).events({ types: [REVIEW_RECORDED], pr }).map(({ id, head, data }) => ({ id, head, verdict: data?.verdict ?? null, card_body: data?.card_body ?? null })),
     bodiesAdmittedBySourceForAPr: source => source,
