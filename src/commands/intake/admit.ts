@@ -32,7 +32,7 @@ import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isCo
 import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
-import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
+import { absentDepends, admittedRecord, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
 import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSharedNotes } from './settle-touches.js'
@@ -276,11 +276,10 @@ function unmergedKnown(references: readonly string[], parked: ReadonlySet<number
   })
 }
 
-function droppedDepends(references: readonly string[], cards: BusCardStates | undefined): number[] {
-  return references.flatMap((reference) => {
-    const id = CARD_REFERENCE.exec(reference)?.[1]
-    return id !== undefined && cards?.get(id) === DROPPED_CARD ? [Number(id)] : []
-  })
+function neverMergingDepends(cardId: number, depends: readonly number[], recorded: RecordedIntake | null, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string | null {
+  const dropped = depends.filter(id => cards?.get(String(id)) === DROPPED_CARD)
+  const absent = absentDepends(newlyBound(depends, recorded), cards, admissions)
+  return dropped.length > 0 ? dependsOnDropped(cardId, dropped) : absent.length > 0 ? dependsOnAbsent(`#${cardId}`, absent) : null
 }
 
 function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
@@ -663,9 +662,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const unreachable = unreachableCreatesRefusal(options.dir, card.id, checked.touches, checked.creates)
   if (unreachable !== null)
     return { status: 'refused', why: unreachable }
-  const dropped = droppedDepends(checked.depends, cards)
-  if (dropped.length > 0)
-    return { status: 'refused', why: dependsOnDropped(card.id, dropped) }
+  const neverMerging = neverMergingDepends(card.id, ids(checked.depends), recorded, cards, options.admissions)
+  if (neverMerging !== null)
+    return { status: 'refused', why: neverMerging }
   const cycle = waitCycle(card.id, newlyBound(ids(checked.depends), recorded), options.cardWaits)
   if (cycle !== null)
     return { status: 'refused', why: cycle }

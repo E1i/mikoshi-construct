@@ -1,5 +1,4 @@
 import type { BusEvent } from '../../core/db.js'
-import type { CardLife } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,7 +7,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
-import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { BOARD_ALARM, CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ladderBusAt } from '../../core/journal.js'
 import { RED_CI } from '../../core/order/turn.js'
@@ -16,7 +15,8 @@ import { linkRefusalOn } from '../../core/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
 import { fallRecorder } from '../../ladder/supervise.js'
-import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
+import { laneOverlapRecorder } from '../../nodes/launch/lane-assign.js'
+import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
@@ -87,6 +87,21 @@ function opened(cardId: number, pr: number): BusEvent {
 
 function admitted(cardId: number): BusEvent {
   return event('card.admitted', { actor: 'reducer', cardId, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [] } })
+}
+
+function dependent(cardId: number, parent: number): BusEvent {
+  return event('card.admitted', { actor: 'reducer', cardId, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [parent] } })
+}
+
+function launchPass(db: ReturnType<typeof openBus>): void {
+  reduce(db, 'pending', busProjections())
+  launchCandidates(LAUNCH_BUS, db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, db, '2026-10-09T12:00:00.000Z', 'worker:launch:s1'))
+}
+
+function dependencyAlarms(db: ReturnType<typeof openBus>): { card: unknown, reason: string, detail: string }[] {
+  return (db.prepare('SELECT card_id, payload FROM events WHERE type = ? ORDER BY id').all(BOARD_ALARM) as { card_id: number, payload: string }[])
+    .map(row => ({ card: row.card_id, ...JSON.parse(row.payload) as { reason: string, detail: string } }))
+    .filter(alarm => alarm.reason.startsWith('dependency_'))
 }
 
 function started(cardId: number): BusEvent {
@@ -900,10 +915,11 @@ describe('the reducer of the owner_waits projection', () => {
 
   it('every producer of an owner wait names an owner action the reducer accepts', () => {
     const redRelease = event(RELEASE_RUN, { payload: { run_id: 41, sha: MAIN, conclusion: 'failure', failed_step: 'publish', verdict: RED_RELEASE, steps: [] } })
-    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
+    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), dependent(2449, 2450), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
     const ts = '2026-10-09T12:00:00.000Z'
     const released = [...openReleaseWaits(RELEASE_WAIT_BUS, db, ts), ...openRedMainWaits(RELEASE_WAIT_BUS, db, ts)].map(line => line.slice(0, line.indexOf(':')))
-    waitOnDroppedDependencies(LAUNCH_BUS, db, [{ cardId: 2449, depends: [2450] } as CardLife], { ts, actor: 'worker:launch:s1' })
+    launchPass(db)
+    expect(dependencyAlarms(db)).toEqual([expect.objectContaining({ card: 2449, reason: 'dependency_dropped' })])
     const opened = [
       ...released,
       openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
@@ -918,6 +934,25 @@ describe('the reducer of the owner_waits projection', () => {
     expect(waits(db).filter(wait => wait.card_id === 2449)).toEqual([])
     expect(rejections(db).map(row => String((row.payload as { reason?: string }).reason)).filter(reason => reason.includes('names no owner action'))).toEqual([])
     expect(opened.filter(id => !waits(db).some(wait => wait.id === id))).toEqual([])
+    db.close()
+  })
+})
+
+describe('the launch pass over a queued card whose parent never merges', () => {
+  it('a queued card whose parent has no body in the bus raises one dependency_absent alarm that names both', () => {
+    const db = busWith(dependent(2449, 2450))
+    launchPass(db)
+    launchPass(db)
+
+    expect(dependencyAlarms(db)).toEqual([{ card: 2449, reason: 'dependency_absent', detail: expect.stringMatching(/#2449 depends on #2450, .*amend --card 2449 --depends -#2450/) }])
+    db.close()
+  })
+
+  it('a parent the bus admitted, merged or observed merged is not absent', () => {
+    const db = busWith(admitted(2450), dependent(2449, 2450), observed(900, 2452), closed(900, true), dependent(2451, 2452))
+    launchPass(db)
+
+    expect(dependencyAlarms(db)).toEqual([])
     db.close()
   })
 })

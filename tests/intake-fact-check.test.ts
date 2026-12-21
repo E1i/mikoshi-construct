@@ -156,20 +156,28 @@ describe('intake fact check', () => {
     expect(third).not.toContain('corrected:')
   })
 
-  it('removes a merged depends, keeps one the bus holds and marks unclear one only a parking holds and an unknown one', () => {
-    const root = scratch()
-    put(root, 'parking/78.md', '')
-    const dir = repository(['src/a.ts'])
-    const { result, parking } = intake([card({ depends: ['#7', '#13', '#78', '#900'], blocks: ['#7'] })], { root, dir, cardStates: () => new Map([['7', 'merged'], ['13', 'parked']]), taken: '12' })
+  it('removes a merged depends and keeps one the bus holds', () => {
+    const { result, parking } = intake([card({ depends: ['#7', '#13'], blocks: ['#7'] })], { dir: repository(['src/a.ts']), cardStates: () => new Map([['7', 'merged'], ['13', 'parked']]) })
     const text = written(result, parking, 14)
     const output = printed(result)
     expect(output).toContain('corrected: depends — #7 → (removed) — already merged')
     expect(output).toContain('corrected: blocks — #7 → (removed) — already merged')
-    expect(output).not.toMatch(/corrected: depends — #(13|78|900)/)
-    expect(text).toContain('unclear: depends — \'#900\' is neither a parked card, done nor merged in the journal')
-    expect(text).toContain('unclear: depends — \'#78\' is neither a parked card, done nor merged in the journal')
-    expect(text).not.toContain('unclear: depends — \'#13\'')
-    expect(text).toMatch(/^card: #14 \S+ \[.*\] · depends #13, #78, #900 · blocks —$/m)
+    expect(output).not.toContain('corrected: depends — #13')
+    expect(text).not.toContain('unclear: depends')
+    expect(text).toMatch(/^card: #14 \S+ \[.*\] · depends #13 · blocks —$/m)
+  })
+
+  it('refuses a depends only a parking holds and an unknown one, and marks the same names unclear under blocks', () => {
+    const root = scratch()
+    put(root, 'parking/78.md', '')
+    const dir = repository(['src/a.ts'])
+    const cardStates = () => new Map([['13', 'parked']])
+    const { result } = intake([card({ depends: ['#13', '#78', '#900'] })], { root, dir, cardStates })
+    expect(result).toMatchObject({ status: 'refused', refusal: 'invalid', detail: [expect.stringContaining('check-card depends on #78, #900, which the bus holds no card for')] })
+    const blocking = intake([card({ blocks: ['#78', '#900'] })], { root, dir, cardStates })
+    const text = written(blocking.result, blocking.parking, 14)
+    expect(text).toContain('unclear: blocks — \'#78\'')
+    expect(text).toContain('unclear: blocks — \'#900\'')
   })
 
   it('marks a missing touch unclear when no single path is named like it, and accepts one listed under creates', () => {
