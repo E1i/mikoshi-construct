@@ -16,14 +16,15 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
+import { riskOf } from '../../../src/card/risk.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
-import { BOARD_ALARM, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, SESSION_STALLED, TASK_LEASED, TASK_SUPERSEDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SESSION_STALLED, TASK_LEASED, TASK_SUPERSEDED } from '../../core/events.js'
 import { busNameOfDb, MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
-import { cardDecisionCommand } from '../../policy/shards.js'
+import { cardDecisionCommand, ownerDecisionAsked } from '../../policy/shards.js'
 import { clientTranscript } from '../../ports/client/claude/adapter.js'
 import { gitRefusalIn } from '../../ports/git.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
@@ -683,13 +684,15 @@ export class LaunchDuty {
     const asks = widen.length === 0 ? `${ended} and asks: ${questions.join('; ')}` : `${ended} and asks to widen its touches to ${widen.join(', ')}: ${questions.join('; ')}`
     const named = dropped.length === 0 ? asks : `${asks}; ${NOT_A_REPOSITORY_PATH}: ${dropped.join(', ')}`
     const detail = refusal === null ? named : `${named}; ${refusal}`
+    const toTheOwner = questions.filter(each => !windowQuestions.some(window => window.question === each)).join('; ')
+    const owners = ownerDecisionAsked(toTheOwner, widen.filter(file => toTheOwner.includes(file)), file => riskOf(file).level === 'R1') !== null
     return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
-      const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { reason: QUESTION_AGENT, code: widen.length === 0 ? OPEN_QUESTION : OUTSIDE_TOUCHES, blocker: questions.join('; '), paths: [...widen], detail, widen: [...widen], ...(dropped.length === 0 ? {} : { dropped: [...dropped] }), ...(reported === null ? {} : { stop_reason: reported }), ...(windowQuestions.length === 0 ? {} : { window: [...windowQuestions] }) }, legacy: false })
+      const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { reason: owners ? QUESTION_OWNER : QUESTION_AGENT, code: widen.length === 0 ? OPEN_QUESTION : OUTSIDE_TOUCHES, blocker: questions.join('; '), paths: [...widen], detail, widen: [...widen], ...(dropped.length === 0 ? {} : { dropped: [...dropped] }), ...(reported === null ? {} : { stop_reason: reported }), ...(windowQuestions.length === 0 ? {} : { window: [...windowQuestions] }) }, legacy: false })
       const task = launchTaskOfCard(this.bus, this.db, start.card_id)
       if (recorded && task?.state === this.bus.COMPLETED)
         this.supersedeTheStoppedLaunch(ts, start.card_id, task)
-      if (recorded && widen.length === 0)
+      if (recorded && (owners || widen.length === 0))
         this.openQuestionWaits(ts, start, card, asked)
       return recorded
     })
