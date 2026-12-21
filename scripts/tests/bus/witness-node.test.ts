@@ -344,7 +344,7 @@ describe('the witness node', () => {
   it('a witness command that ends within its budget is not timed out and keeps its exit status', async () => {
     const result = await realTimedShell('echo out; exit 3', tmpdir(), 5_000)
 
-    expect(result).toEqual({ status: 3, output: 'out\n', timedOut: false })
+    expect(result).toEqual({ status: 3, output: 'out\n', signal: null, timedOut: false })
   })
 
   it('a witness command over the output buffer reads as timed out, with no status', async () => {

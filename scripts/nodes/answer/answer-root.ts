@@ -15,6 +15,7 @@ import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusDir, defaultBusPath } from '../../core/bus-path.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
 import { headOf } from '../../core/pr-readings.js'
@@ -150,7 +151,7 @@ export class AnswerNode extends Node<AnswerStep> {
 
 export function answerNodeOf(run: AnswerRun, bus: DatabaseSync, mode: DetectionMode): AnswerNode {
   const db = composeBus(bus)
-  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing, pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus })
+  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing?.(ask => void ANSWER_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })), pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus })
 }
 
 export async function runAnswerWorker(argv: string[], run: AnswerRun): Promise<number> {
@@ -179,7 +180,7 @@ async function main(): Promise<number> {
     session: randomUUID(),
     pause: sleep,
     isolation: realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }),
-    publishing: treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env),
+    publishing: waits => treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env, waits),
   })
 }
 
