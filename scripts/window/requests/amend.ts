@@ -94,7 +94,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const lane = context.cards.bodyLineOf(cardId)?.lane ?? null
   const stop = context.openOwnerStop(cardId)
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: latestAdmissionOf(context), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

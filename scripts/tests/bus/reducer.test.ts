@@ -948,6 +948,14 @@ describe('the launch pass over a queued card whose parent never merges', () => {
     db.close()
   })
 
+  it('a parent admitted only in the legacy journal is not absent', () => {
+    const db = busWith({ ...admitted(2450), legacy: true }, dependent(2449, 2450))
+    launchPass(db)
+
+    expect(dependencyAlarms(db)).toEqual([])
+    db.close()
+  })
+
   it('a parent the bus admitted, merged or observed merged is not absent', () => {
     const db = busWith(admitted(2450), dependent(2449, 2450), observed(900, 2452), closed(900, true), dependent(2451, 2452))
     launchPass(db)

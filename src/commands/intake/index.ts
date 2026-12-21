@@ -95,7 +95,7 @@ export interface RecordedIntake { card: string, bodySha: unknown, ts: unknown, c
 
 export interface EverAdmitted { id: number, card: string, text: string, archived: string | null }
 
-export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[] }
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[] }
 
 export interface IntakeWait {
   kind: WaitKind
@@ -409,7 +409,7 @@ export function absentDepends(depends: readonly number[], cards: BusCardStates |
   const unheld = cards === undefined ? [] : depends.filter(id => !cards.has(String(id)))
   if (unheld.length === 0)
     return []
-  const archived = new Set((admissions?.everAdmitted?.() ?? []).flatMap(card => card.archived === null ? [] : [card.id]))
+  const archived = new Set(admissions?.archivedCards?.() ?? [])
   return unheld.filter(id => !archived.has(id))
 }
 
