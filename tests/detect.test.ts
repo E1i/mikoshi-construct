@@ -89,6 +89,25 @@ describe('detect', () => {
     expect(detect(empty).layout).toBe('single')
   })
 
+  it('names the web signs of each workspace package and none for a package without them', () => {
+    const dir = scratch()
+    const write = (pkg: string, manifest: string): void => {
+      mkdirSync(path.join(dir, pkg), { recursive: true })
+      writeFileSync(path.join(dir, pkg, 'package.json'), manifest)
+    }
+    write('apps/api', JSON.stringify({ name: 'api', dependencies: { express: '^5.0.0' }, devDependencies: { vitest: '^4.0.0' } }))
+    write('apps/broken', '{')
+    write('apps/site', '{}')
+    writeFileSync(path.join(dir, 'apps/site/index.html'), '')
+    write('apps/web', JSON.stringify({ name: 'web', dependencies: { vue: '^3.0.0' }, devDependencies: { vite: '^8.0.0' } }))
+    expect(detect(dir).workspacePackages).toEqual([
+      { dir: 'apps/api', name: 'api', webSigns: [] },
+      { dir: 'apps/broken', name: 'broken', webSigns: [] },
+      { dir: 'apps/site', name: 'site', webSigns: ['index.html'] },
+      { dir: 'apps/web', name: 'web', webSigns: ['vite', 'vue'] },
+    ])
+  })
+
   it('does not recognize a directory with unrelated files', () => {
     const dir = scratch()
     writeFileSync(path.join(dir, 'notes.txt'), 'hello')
