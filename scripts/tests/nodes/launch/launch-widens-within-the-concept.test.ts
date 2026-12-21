@@ -25,6 +25,8 @@ const OWNER_IMPORTER = 'scripts/nodes/review/review-owned.ts'
 const GUARDED_IMPORTER = '.claude/hooks/review-hook.ts'
 const UNRELATED = 'scripts/nodes/merge/merge-worker.ts'
 const CREATED = 'scripts/nodes/review/review-created.ts'
+const STANDALONE = 'scripts/nodes/review/review-standalone.ts'
+const OTHER_JSON = 'contract/other.json'
 const REGISTRY = ['declarations/modules/node-review.json', 'scripts/contract/factory/modules.ts']
 const OWNER_MERGES_FILE = 'architecture/owner-merges.md'
 
@@ -41,6 +43,7 @@ const EDITS: Record<string, (version: number) => string> = {
   [OWNER_IMPORTER]: version => importing('./review-worker.js', version),
   [GUARDED_IMPORTER]: version => importing('../../scripts/nodes/review/review-worker.js', version),
   [UNRELATED]: version => `export const merged = ${version}\n`,
+  [OTHER_JSON]: version => `{ "other": ${version} }\n`,
   [REGISTRY[0]!]: version => `{ "version": ${version} }\n`,
   [REGISTRY[1]!]: version => `export const MODULE_GRAPH = ${version}\n`,
   [OWNER_MERGES_FILE]: () => `# Owner-merged kinds (data)\n\n| kind | paths (globs) | what it covers |\n|---|---|---|\n| review | \`${OWNER_IMPORTER}\` | an owner path |\n`,
@@ -179,8 +182,21 @@ describe('launch holds the concept verdict the answer node holds', () => {
     expectStopped(launched(at(2, [TOUCH, ...REGISTRY])), REGISTRY)
   })
 
-  it('a created module opens the registry row alone, not another file', () => {
-    expectStopped(launched({ ...at(2, [UNRELATED]), ...CREATED_MODULE }, [CREATED]), [UNRELATED])
+  it('launch still stops on a registry row when the file the card creates is on the base already', () => {
+    expectStopped(launched(at(2, [UNRELATED, ...REGISTRY]), [UNRELATED]), REGISTRY)
+  })
+
+  it('a created file that imports only a node builtin and has no importer opens the registry row', () => {
+    expectWidened(launched({ ...at(2, REGISTRY), [STANDALONE]: 'import path from \'node:path\'\n\nexport const separator = path.sep\n' }, [STANDALONE]), REGISTRY)
+  })
+
+  it('a created file that is only imported and imports nothing opens the registry row', () => {
+    const imported = { [TOUCH]: 'import { made } from \'./review-standalone.js\'\n\nexport const ran = made\n', [STANDALONE]: 'export const made = 1\n' }
+    expectWidened(launched({ ...at(2, REGISTRY), ...imported }, [STANDALONE]), REGISTRY)
+  })
+
+  it('a created module opens the registry row alone, not another file or another json', () => {
+    expectStopped(launched({ ...at(2, [UNRELATED, OTHER_JSON]), ...CREATED_MODULE }, [CREATED]), [OTHER_JSON, UNRELATED])
   })
 
   it('launch still stops on an owner path and on a path no touch links to', () => {

@@ -255,6 +255,11 @@ export interface ConceptWidening {
 
 export type Importers = ReadonlyMap<string, readonly string[]>
 
+export interface ConceptTree {
+  importers: () => Importers
+  added: () => ReadonlySet<string>
+}
+
 export const CONCEPT_RULES: ConceptRules = {
   reaches: (file, concept) => pathsOutside(concept.touches, concept.creates, [file]).length === 0,
   neverFollows: (file, concept) => isRegisteredDerived(file) || neverFollows(file, { touches: [...concept.touches], added: new Set(), compositionRecords: [] }),
@@ -275,9 +280,9 @@ function importsATouch(file: string, concept: CardConcept, rules: ConceptRules, 
   return [...importers].some(([target, files]) => rules.reaches(target, concept) && files.includes(file))
 }
 
-function holdsACreatedModule(concept: CardConcept, rules: ConceptRules, importers: Importers): boolean {
-  const createdOnly = { ...concept, touches: [] }
-  return [...importers].some(([target, files]) => [target, ...files].some(file => rules.reaches(file, createdOnly)))
+function addsACreatedFile(concept: CardConcept, tree: ConceptTree): boolean {
+  const added = tree.added()
+  return createdPaths(concept.creates).some(file => added.has(file))
 }
 
 function guarded(file: string, concept: CardConcept, rules: ConceptRules): boolean {
@@ -288,15 +293,15 @@ function underATestRoot(file: string, rules: ConceptRules): boolean {
   return rules.testRoots.some(root => file.startsWith(`${root}/`))
 }
 
-function linkedToTheConcept(file: string, concept: CardConcept, rules: ConceptRules, importers: Importers): boolean {
-  return underATestRoot(file, rules) || TEST_KEYED_RECORDS.has(file) || importsATouch(file, concept, rules, importers) || (isModuleRegistry(file) && holdsACreatedModule(concept, rules, importers))
+function linkedToTheConcept(file: string, concept: CardConcept, rules: ConceptRules, importers: Importers, tree: ConceptTree): boolean {
+  return underATestRoot(file, rules) || TEST_KEYED_RECORDS.has(file) || importsATouch(file, concept, rules, importers) || (isModuleRegistry(file) && addsACreatedFile(concept, tree))
 }
 
-export function conceptWidening(outside: readonly string[], concept: CardConcept, rules: ConceptRules, importers: () => Importers): ConceptWidening {
+export function conceptWidening(outside: readonly string[], concept: CardConcept, rules: ConceptRules, tree: ConceptTree): ConceptWidening {
   if (outside.length === 0)
     return { widened: [], outside: [] }
-  const known = importers()
-  const within = (file: string): boolean => !guarded(file, concept, rules) && linkedToTheConcept(file, concept, rules, known)
+  const importers = tree.importers()
+  const within = (file: string): boolean => !guarded(file, concept, rules) && linkedToTheConcept(file, concept, rules, importers, tree)
   return { widened: outside.filter(within), outside: outside.filter(file => !within(file)) }
 }
 
@@ -316,6 +321,10 @@ function listedOrNone(list: () => string): string[] {
 export function addedSinceBase(git: TreePrPorts['git'], worktree: string, files: readonly string[]): Set<string> {
   const atBase = new Set(listedOrNone(() => git(worktree, ['ls-tree', '-r', '--name-only', PR_BASE])))
   return new Set(atBase.size === 0 ? [] : files.filter(file => !atBase.has(file)))
+}
+
+export function worktreeAdded(git: TreePrPorts['git'], worktree: string): Set<string> {
+  return addedSinceBase(git, worktree, worktreeFiles(git, worktree))
 }
 
 function recordAtBase(git: TreePrPorts['git'], worktree: string, file: string): CompositionRecord[] {
@@ -406,11 +415,11 @@ export function ownerHeardOn(ports: Pick<TreePrPorts, 'allowances' | 'closedWait
   return { allowances: ports.allowances?.(cardId) ?? [], closedWaitTexts: ports.closedWaitTexts?.(cardId) ?? [] }
 }
 
-function launchConcept(git: TreePrPorts['git'], worktree: string, card: TreeCard, added: ReadonlySet<string>): CardConcept {
+function launchConcept(git: TreePrPorts['git'], worktree: string, card: TreeCard): CardConcept {
   const ownerPaths = ownerGlobsOfMain(git, worktree)
   return {
     touches: card.touches,
-    creates: createdPaths(card.creates ?? []).filter(file => added.has(file)),
+    creates: card.creates ?? [],
     ownerPath: file => ownerPaths.some(glob => matchGlob(glob, file)),
   }
 }
@@ -421,7 +430,7 @@ function changedOutsideTouches(git: TreePrPorts['git'], worktree: string, files:
   const added = new Set(files.filter(file => file.status === 'A').map(file => file.path))
   const compositionRecords = derived.rest.length === 0 ? [] : compositionRecordsAtBase(git, worktree)
   const touched = touchesFollowed(derived.rest, { touches: card.touches, added, compositionRecords }, worktreeCoverage(git, worktree))
-  const concept = conceptWidening(touched.outside, launchConcept(git, worktree, card, added), CONCEPT_RULES, () => worktreeImporters(git, worktree))
+  const concept = conceptWidening(touched.outside, launchConcept(git, worktree, card), CONCEPT_RULES, { importers: () => worktreeImporters(git, worktree), added: () => added })
   return { followed: inOrderOf(outside, touched.followed, derived.followed, derived.grown.map(each => each.file)), widened: concept.widened, outside: concept.outside, refused: derived.refused, grown: derived.grown }
 }
 
