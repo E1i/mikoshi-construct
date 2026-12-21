@@ -111,9 +111,11 @@ describe('generated:update is the one command for every derived file', () => {
     expect(refused.status).toBe(1)
     expect(refused.stdout).toBe('')
     expect(refused.stderr).toContain('orphan (planted/orphan.json) is neither rebuilt')
-    const printed = printedFor([planted('orphan', null)], { orphan: 'a reason' })
+    const rows = [planted('orphan', null), planted('placed', ['some:render'])]
+    const printed = printedFor(rows, { orphan: 'a reason' })
     expect(printed.status).toBe(0)
-    expect(printed.stdout).toContain(RATCHET_FILE.path)
+    expect(printed.stdout).toBe(renderUpdate(updateSteps(rows)))
+    expect(printed.stdout).toContain('planted/placed.json')
   }, SLOW)
 
   it('the launcher readers see the script behind the command, so it is built and its exit code is recorded', () => {
