@@ -229,6 +229,7 @@ and the journal, `<worktree>` for a Ghost's worktree.
 | `pnpm owner:answer` | answers one open owner wait, by its id or by its card, through the bus's own wait-close and decisions:add requests when the owner runs it by hand; past the round limit it writes continue-fixes for the PR head; "stop: <reason>" for a card goes through owner.stop instead; its own tests are its gate | `pnpm owner:answer` |
 | `pnpm owner:session` | a read-only print, run by hand without the window, of what the live session of a card does now, its last actions from the transcript with their times and its long gaps, or with --coverage the round measurements by size and contour; not a verdict on a change; scripts/tests/owner/session-view.test.ts is its gate | `pnpm owner:session #<card>`, `pnpm owner:session --coverage` |
 | `pnpm board:bench` | a by-hand measure of the board build, plans full and cards, on a temporary copy of bus.snapshot.db; --against compares the p95 of an earlier run, and scripts/tests/cli/board-bench.test.ts is its gate | `pnpm board:bench` |
+| `pnpm generated:update` | a writer: runs the rebuild of every row of declarations/generated/ once, declarations:update first and the ratchet last, and stops at the first failure, naming its files; a row it leaves out has its reason in scripts/core/generated-files.ts; scripts/tests/core/generated-update.test.ts is its gate | `pnpm generated:update` |
 
 `ghosts:hash`:
 
