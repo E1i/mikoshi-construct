@@ -15,6 +15,9 @@ export const DROPPED_WITNESS = 'dropped-witness'
 export const WITNESS_MOVED = 'witness-moved'
 export const AGENT_QUESTION = 'agent-question'
 export const RATCHET_GROWTH = 'ratchet-growth'
+export const CARD_RECUT = 'card-recut'
+export const OWNER_KEPT_DECISION = 'owner-kept-decision'
+export const OWNER_PATH = 'owner-path'
 export const OWNER_DECIDES = 'owner'
 export const WINDOW_DECIDES = 'window'
 
@@ -37,6 +40,9 @@ const NEGATES = /\b(?:not|never|no|nor|cannot)\b|n't\b/i
 const WITNESS_ID = /\bW\d+\b/g
 const WITNESS_WORD = /\bwitness(?:es)?\b/gi
 const ASKS_ON_RATCHET_GROWTH = /contract\/ratchet\.json|\bratchet[- ]growth\b|\bgr[eo]w(?:s|n|ing)?\s+(?:the\s+|a\s+)?(?:ratchet|boundary)\b|\b(?:ratchet|boundary)\s+(?:row\s+)?(?:\S+\s+)?gr[eo]w(?:s|n|ing)?\b/i
+const THE_CARD = String.raw`(?:(?:the|this|a)\s+)?(?:card|task|#\d+)\b`
+const RECUTS_THE_CARD = new RegExp(String.raw`\bre-?cut(?:s|ting)?\b|\bsplit(?:s|ting)?\s+(?:up\s+)?${THE_CARD}|${THE_CARD}[^.?!;]+\bbe\s+split\b`, 'i')
+const LEFT_TO_THE_OWNER = /\bowner\s+(?:has\s+)?(?:kept|keeps|reserved|reserves)\b|\b(?:kept|reserved)\s+(?:by|for)\s+the\s+owner\b|\bowner\s+(?:must|has\s+to|needs\s+to|should)\s+(?:decide|take|choose|approve)\b|\b(?:is|stays|remains)\s+the\s+owner['’]s\b|\bfor\s+the\s+owner\s+to\s+(?:decide|take|choose|approve)\b/i
 
 function namesOneWitness(sentence: string): boolean {
   const ids = new Set(sentence.match(WITNESS_ID) ?? [])
@@ -49,6 +55,10 @@ function sentencesOf(question: string): string[] {
 
 function movesAWitness(sentence: string): boolean {
   return !DROPS_A_WITNESS.test(sentence) && (MOVES_THE_WITNESS.test(sentence) || THE_WITNESS_IS_MOVED.test(sentence)) && !NEGATES.test(sentence) && namesOneWitness(sentence)
+}
+
+function saysPlainly(words: RegExp, question: string): boolean {
+  return sentencesOf(question).some(sentence => words.test(sentence) && !NEGATES.test(sentence))
 }
 
 export function witnessDropped(question: string): boolean {
@@ -143,6 +153,17 @@ export function ownersUnderAnyShard(question: string): string | null {
 
 export function ownersOfAStop(question: string): string | null {
   return reservedBy(OWNERS_OF_A_STOP, question)
+}
+
+export function ownerDecisionAsked(question: string, paths: readonly string[], ownsPath: (path: string) => boolean): string | null {
+  const kind = ownersOfAStop(question)
+  if (kind !== null)
+    return kind
+  if (saysPlainly(RECUTS_THE_CARD, question))
+    return CARD_RECUT
+  if (saysPlainly(LEFT_TO_THE_OWNER, question))
+    return OWNER_KEPT_DECISION
+  return paths.some(ownsPath) ? OWNER_PATH : null
 }
 
 export function stopKindOf(question: string): string {

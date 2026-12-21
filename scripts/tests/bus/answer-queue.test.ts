@@ -1241,7 +1241,7 @@ describe('the answer executor', () => {
     bench.close()
   })
 
-  it('a session question about touches stops the card as question.agent, and only R1, an owner path or a reserved item outside an active delegation goes to question.owner', async () => {
+  it('a session question about touches stops the card as question.agent, and only R1, an owner path or a reserved item goes to question.owner, delegated or not', async () => {
     const bench = answerBench()
     const ownerPath = 'the finding asks for a change to contract/factory-permissions.json'
     const reserved = (cardId: number): string => `card #${cardId} reserved by the owner: may the answer go on?`
@@ -1283,16 +1283,16 @@ describe('the answer executor', () => {
       1122: 'question.owner',
       1123: 'question.owner',
       1124: 'question.owner',
-      1125: 'question.agent',
+      1125: 'question.owner',
       1126: 'question.owner',
-      1127: 'question.agent',
+      1127: 'question.owner',
       1128: 'question.owner',
     })
-    expect(ownerInbox(bench.db).map(line => line.card_id)).toEqual([1121, 1122, 1123, 1124, 1126, 1128])
+    expect(ownerInbox(bench.db).map(line => line.card_id)).toEqual([1121, 1122, 1123, 1124, 1125, 1126, 1127, 1128])
     expect(bench.tools.published).toEqual([])
     bench.tick()
     const asked = (bench.db.prepare(`SELECT card_id FROM tasks WHERE queue = 'answer' AND state = 'queued' ORDER BY card_id`).all() as { card_id: number }[]).map(row => row.card_id)
-    expect(asked).toEqual([1120, 1125, 1127])
+    expect(asked).toEqual([1120])
     bench.close()
   }, NINE_ANSWER_ROUNDS_MS)
 

@@ -4,21 +4,23 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { DERIVED_REFUSAL_MARK, RATCHET_ONLY_FALLS, ratchetRefusal, ratchetRowRoute, ratchetRowsAskedToGrow, refusalRepeatedLine, refusedAgain } from '../../nodes/answer/derived-refusal.js'
 import { recordDecision } from '../../policy/decisions/index.js'
+import { CARD_RECUT, cardDecisionCommand, OWNER_KEPT_DECISION, OWNER_PATH, ownerDecisionAsked, STOP_KINDS } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 
 const CARD = 1879
 const CARD_SESSION = 'card-session-1879'
@@ -105,6 +107,74 @@ function openedWaits(card: Card): string[] {
 const GROWTH_WORDS = ['grow', 'grows', 'growing', 'grown', 'growth', 'raise', 'raises', 'raising', 'bump', 'bumps', 'increase', 'increases', 'lift', 'рост', 'поднять']
 const GROWTH_ARROWS = ['→', '->', '=>', '⟶']
 const ROW_PREFIXES = ['boundary', 'law-gaps', 'lines-scope', 'lines', 'overlaps']
+
+const RECUT_ASKS = ['the card needs a re-cut', 'may I recut it?', 'the owner cuts: re-cutting is due', 'split the card in two?', 'splitting this task is the way', 'may I split up card 7?', 'split #3035 by layer', 'should the card be split?', 'may #3035 now be split?']
+const KEPT_ASKS = ['the owner kept this choice', 'the owner has kept it', 'the owner keeps it', 'the owner reserved it', 'the owner reserves it', 'it is kept by the owner', 'it is reserved for the owner', 'the owner must decide', 'the owner has to take it', 'the owner needs to choose', 'the owner should approve', 'it is the owner\'s', 'it stays the owner’s', 'it remains the owner\'s', 'this is for the owner to decide', 'for the owner to take', 'for the owner to choose', 'for the owner to approve']
+const PLAIN_ASKS = [PLAIN_QUESTION, 'may I split the test file?', 'the owner merges it later', 'the card is long. The file may be split']
+const NO_PATH_IS_OWNED = (): boolean => false
+
+function closedWaitOf(card: Card): string {
+  const wait = openOwnerWait(card.made.db, card.made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'may the card go on?', command: cardDecisionCommand(CARD), card: CARD })
+  appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}:1`, payload: { id: wait, answer: 'go on', request: 1 }, legacy: false })
+  card.made.tick()
+  return wait
+}
+
+describe('a question that names an owner decision', () => {
+  it.each(['may the card be re-cut in two?', 'which reading holds? The owner kept this decision.'])('an answer question that asks for a re-cut or names a decision the owner kept opens an owner wait on its first occurrence: %s', async (question) => {
+    const card = startedCard()
+    card.stopOnTheAgent(PLAIN_QUESTION)
+
+    expect(await card.asks(question)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: question })
+
+    expect(openedWaits(card)).toEqual([expect.stringContaining(question)])
+    expect(card.nextAnswer()).toBeNull()
+    expect(card.sessions()).toBe(1)
+  })
+
+  it('a second question on the same closed wait opens an owner wait and is not denied again', async () => {
+    const card = startedCard()
+    const question = `allow ${closedWaitOf(card)}?`
+    card.stopOnTheAgent(PLAIN_QUESTION)
+    expect(await card.asks(question)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+
+    expect(await card.asks(question)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: question })
+
+    expect(openedWaits(card)).toHaveLength(2)
+    expect(eventsOf(card.made.db, POLICY_DENIED)).toHaveLength(1)
+  })
+
+  it('a question on another closed wait is denied once of its own', async () => {
+    const card = startedCard()
+    const first = closedWaitOf(card)
+    const second = closedWaitOf(card)
+    card.stopOnTheAgent(PLAIN_QUESTION)
+    await card.asks(`allow ${first}?`)
+
+    expect(await card.asks(`allow ${first} and ${second}?`)).toMatchObject({ kind: 'denied', denial: { reason: 'closed_wait' } })
+  })
+
+  it('each phrase names its reason, and neither a negated sentence nor a plain question does', () => {
+    for (const question of RECUT_ASKS)
+      expect(ownerDecisionAsked(question, [], NO_PATH_IS_OWNED), question).toBe(CARD_RECUT)
+    for (const question of KEPT_ASKS)
+      expect(ownerDecisionAsked(question, [], NO_PATH_IS_OWNED), question).toBe(OWNER_KEPT_DECISION)
+    for (const question of [...PLAIN_ASKS, 'the card needs no re-cut', 'the owner has not kept it, though the owner must decide nothing: it is never the owner\'s'])
+      expect(ownerDecisionAsked(question, [], NO_PATH_IS_OWNED), question).toBeNull()
+    expect(ownerDecisionAsked('this is not hard. The card needs a re-cut.', [], NO_PATH_IS_OWNED)).toBe(CARD_RECUT)
+  })
+
+  it('a kind the owner decides comes first, and a path counts only when the owner has it', () => {
+    expect(ownerDecisionAsked('re-cut the card or edit architecture/owner-merges.md?', [], NO_PATH_IS_OWNED)).toBe('owner-merges')
+    expect(ownerDecisionAsked(PLAIN_QUESTION, ['a.ts', 'b.ts'], file => file === 'b.ts')).toBe(OWNER_PATH)
+    expect(ownerDecisionAsked(PLAIN_QUESTION, ['a.ts'], file => file === 'b.ts')).toBeNull()
+  })
+
+  it('the new reasons are no stop kinds, so what the window may close is unchanged', () => {
+    for (const reason of [CARD_RECUT, OWNER_KEPT_DECISION, OWNER_PATH])
+      expect(Object.keys(STOP_KINDS)).not.toContain(reason)
+  })
+})
 
 describe('the derived ratchet refusal, member by member', () => {
   it('a ratchet question a decision bound to the card already answered runs the round without the refusal', async () => {
