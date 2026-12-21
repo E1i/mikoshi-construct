@@ -54,6 +54,10 @@ const NEVER_RAN = 'the session never ran this command'
 
 export const READING_DEFECT = 'the session worked and the smoke found no transcript of it to read: a defect of the smoke\'s reading, the step\'s outcome is unknown'
 
+const MISSING_TOOL_EXIT = 127
+
+const GIT_REFUSAL = /^(?:error|fatal):.*/m
+
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
 const SCP_REMOTE = /^[^@/]+@([^:/]+):/
@@ -174,10 +178,39 @@ function firstLine(output: string): string {
   return output.split('\n').map(line => line.trim()).find(line => line.length > 0) ?? 'no output'
 }
 
+function gitRefusalOf(output: string): string | null {
+  return GIT_REFUSAL.exec(output)?.[0].trim() ?? null
+}
+
 function outcomeOf(record: StepRecord): string {
   if (record.exit !== null)
     return `exited ${record.exit}`
-  return record.output.startsWith(READING_DEFECT) ? 'was not read' : 'did not run'
+  if (record.output.startsWith(READING_DEFECT))
+    return 'was not read'
+  return gitRefusalOf(record.output) === null ? 'did not run' : 'was refused by git'
+}
+
+function environmentCauseOf(record: StepRecord): string | null {
+  if (record.exit === MISSING_TOOL_EXIT)
+    return `tool missing (exit ${MISSING_TOOL_EXIT})`
+  if (record.exit !== null)
+    return null
+  if (record.output.startsWith(NEVER_RAN))
+    return 'never ran'
+  return record.output.startsWith(READING_DEFECT) ? 'record not read' : null
+}
+
+function environmentRedOf(failed: readonly StepRecord[]): string | null {
+  const capabilitiesByCause = new Map<string, Set<SmokeCapability>>()
+  for (const record of failed) {
+    const cause = environmentCauseOf(record)
+    if (cause === null)
+      return null
+    capabilitiesByCause.set(cause, (capabilitiesByCause.get(cause) ?? new Set()).add(record.capability))
+  }
+  if (capabilitiesByCause.size === 0)
+    return null
+  return `environment: ${[...capabilitiesByCause].map(([cause, capabilities]) => `${[...capabilities].join(', ')} ${cause}`).join('; ')}`
 }
 
 function failedRecords(records: readonly StepRecord[]): StepRecord[] {
@@ -192,7 +225,7 @@ export function smokeVerdict(records: StepRecord[]): SmokeVerdict {
     passed: false,
     lines: [
       `consumer smoke red: ${failed.length} of ${records.length} steps failed; each line names the role and the capability to fix.`,
-      ...failed.map(record => `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${firstLine(record.output)} (${record.command})`),
+      ...failed.map(record => `  ${record.role}: ${record.capability} ${outcomeOf(record)} — ${gitRefusalOf(record.output) ?? firstLine(record.output)} (${record.command})`),
     ],
   }
 }
@@ -212,11 +245,18 @@ export function runSmoke(head: string, plan: SmokeStep[], session: RoleSession):
   return { head, records, verdict: smokeVerdict(records) }
 }
 
+function statusOf(state: SmokeStatus['state'], description: string): SmokeStatus {
+  return { state, context: SMOKE_STATUS_CONTEXT, description: description.slice(0, STATUS_DESCRIPTION_LIMIT) }
+}
+
 export function smokeStatus(run: SmokeRun): SmokeStatus {
-  const failed = failedRecords(run.records).map(record => `${record.role} ${record.capability}`)
-  const passed = failed.length === 0 && run.records.length > 0
-  const description = passed ? `${run.records.length} steps green in ${SMOKE_ROLES.join(', ')}` : `red: ${failed.join(', ') || 'no step ran'}`
-  return { state: passed ? 'success' : 'failure', context: SMOKE_STATUS_CONTEXT, description: description.slice(0, STATUS_DESCRIPTION_LIMIT) }
+  const failed = failedRecords(run.records)
+  if (failed.length === 0 && run.records.length > 0)
+    return statusOf('success', `${run.records.length} steps green in ${SMOKE_ROLES.join(', ')}`)
+  const environmentRed = environmentRedOf(failed)
+  if (environmentRed !== null)
+    return statusOf('error', environmentRed)
+  return statusOf('failure', `red: ${failed.map(record => `${record.role} ${record.capability}`).join(', ') || 'no step ran'}`)
 }
 
 interface ToolCall {
@@ -277,7 +317,7 @@ const EXIT_CODE = /Exit code (\d+)/
 
 function exitOf(result: ToolResult): number | null {
   if (!result.isError)
-    return 0
+    return gitRefusalOf(result.text) === null ? 0 : null
   const code = EXIT_CODE.exec(result.text)?.[1]
   return code === undefined ? null : Number(code)
 }
@@ -682,7 +722,7 @@ export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmok
 
 export function smokeErrorStatus(error: unknown): SmokeStatus {
   const why = error instanceof Error ? error.message : String(error)
-  return { state: 'error', context: SMOKE_STATUS_CONTEXT, description: `the smoke did not finish: ${why}`.slice(0, STATUS_DESCRIPTION_LIMIT) }
+  return statusOf('error', `the smoke did not finish: ${why}`)
 }
 
 export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS, port: GhPort = PROCESS_GH_PORT): ConsumerSmokeResult {
