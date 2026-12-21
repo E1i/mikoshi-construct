@@ -78,6 +78,7 @@ export const BOARD_TABS_LORE = {
   boardCardHeld: (reason: string) => `held: ${reason}`,
   boardCardBlockedBy: (cards: string[]) => `blocked by ${cards.join(', ')}`,
   boardCardWaitsOn: (reason: string) => `waits: ${reason}`,
+  boardCardBehind: (card: string, reason: string) => `waits behind ${card}: ${reason}`,
   boardCardNoBlocker: 'no blocker recorded',
   boardDaemonsHead: { title: 'DAEMONS', installed: (count: number) => `INSTALLED \u00B7 ${count}`, loaded: (count: number) => `${count} LOADED` },
   boardDaemonState: (loaded: boolean) => loaded ? 'LOADED' : 'SLEEPING',
