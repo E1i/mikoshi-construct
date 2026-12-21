@@ -3,6 +3,7 @@ import type { Priority } from '../../../src/card/parking.js'
 import type { BusAfterFailure } from '../../core/bus-contract.js'
 import type { NOT_MINE } from '../../core/card-automaton.js'
 import type { StoredEvent } from '../../core/stored-event.js'
+import type { LauncherWaits } from '../../ports/bin-launcher.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { AnswerTask } from './answer-candidates.js'
@@ -80,8 +81,8 @@ export interface AnswerNodeParts {
   windowDecision?: AnswerParts['windowDecision']
 }
 
-export function treePublishing(treePr: string, launchDir: string, env: NodeJS.ProcessEnv): TreePublishing {
-  const publish = treePrPublisher(treePr, launchDir, env)
+export function treePublishing(treePr: string, launchDir: string, env: NodeJS.ProcessEnv, waits: LauncherWaits): TreePublishing {
+  const publish = treePrPublisher(treePr, launchDir, env, waits)
   return {
     committed: card => treeHoldsACommit(card.worktree, `origin/${MAIN_BRANCH}`),
     publish: (card, cardId) => {
@@ -126,7 +127,7 @@ export interface AnswerRun {
   session: string
   pause: (ms: number) => Promise<unknown>
   isolation: IsolationReader
-  publishing?: TreePublishing
+  publishing?: (waits: LauncherWaits) => TreePublishing
   pushPolicy?: AnswerParts['pushPolicy']
   liveSession: AnswerParts['liveSession']
 }

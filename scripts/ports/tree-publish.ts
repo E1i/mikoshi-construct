@@ -1,3 +1,4 @@
+import type { LauncherWaits, StepEnd } from './bin-launcher.js'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
@@ -6,7 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { busDirOf, machineBusPath } from '../core/bus-path.js'
 import { messageOf } from '../core/errors.js'
 import { FACTORY_RUNTIME, reportPath, treeReportPath } from '../core/factory-paths.js'
+import { repeatedAfterAKill, shellWord } from './bin-launcher.js'
 import { processGit } from './git.js'
+
+export { shellWord } from './bin-launcher.js'
 
 export const TECHNOLOGY_WORDS = ['https', 'shell'] as const
 
@@ -25,10 +29,6 @@ export const HTTPS_ORIGIN_ENV: Record<string, string> = {
   GIT_CONFIG_VALUE_2: '',
   GIT_CONFIG_KEY_3: 'credential.https://github.com.helper',
   GIT_CONFIG_VALUE_3: '!gh auth git-credential',
-}
-
-export function shellWord(text: string): string {
-  return `'${text.replaceAll('\'', `'\\''`)}'`
 }
 
 export function treePrCommand(repo: string): string {
@@ -63,10 +63,26 @@ export function savedReportOf(launchDir: string, cardId: number): string {
   return reportPath(launchDir, String(cardId))
 }
 
-export function treePrPublisher(treePr: string, launchDir: string, env: NodeJS.ProcessEnv): (worktree: string, cardId: number) => void {
+interface TreePrEnd extends StepEnd { error: unknown }
+
+function treePrEnd(command: string, env: NodeJS.ProcessEnv): TreePrEnd {
+  try {
+    execFileSync('sh', ['-c', command], { env: { ...env, ...HTTPS_ORIGIN_ENV }, stdio: 'ignore' })
+    return { status: 0, signal: null, error: null }
+  }
+  catch (error) {
+    const { status = null, signal = null } = error as Partial<StepEnd>
+    return { status, signal, error }
+  }
+}
+
+export function treePrPublisher(treePr: string, launchDir: string, env: NodeJS.ProcessEnv, waits: LauncherWaits): (worktree: string, cardId: number) => void {
   return (worktree, cardId) => {
+    const command = `${treePr} ${cardId} ${shellWord(worktree)} ${shellWord(savedReportOf(launchDir, cardId))}`
     try {
-      execFileSync('sh', ['-c', `${treePr} ${cardId} ${shellWord(worktree)} ${shellWord(savedReportOf(launchDir, cardId))}`], { env: { ...env, ...HTTPS_ORIGIN_ENV }, stdio: 'ignore' })
+      const { error } = repeatedAfterAKill(treePr, process.cwd(), cardId, () => treePrEnd(command, env), waits)
+      if (error !== null)
+        throw error
     }
     catch (error) {
       console.error(`${PREFIX}card #${cardId}: tree-pr failed in ${worktree}, no pull request opened: ${messageOf(error)}`)

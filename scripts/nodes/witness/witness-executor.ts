@@ -5,6 +5,7 @@ import type { ServeRecord } from '../../../src/presets/index.js'
 import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { VERIFICATION_WORDS } from '../../core/verification.js'
 import type { WitnessSubject, WitnessVerdict } from '../../policy/policy.js'
+import type { KilledLauncher, LauncherAsk } from '../../ports/bin-launcher.js'
 import type { BaseRun, ReplacementField, Witness } from '../../ports/witnesses.js'
 import type { GitAsync, ShellResult } from '../../ports/worktree.js'
 import type { QueuedWitness } from './witness-candidates.js'
@@ -14,9 +15,11 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { GREEN, RED, UNCHECKED, witnessSubjectOf } from '../../policy/policy.js'
+import { launcherWait, repairedLauncher } from '../../ports/bin-launcher.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
@@ -134,6 +137,7 @@ export interface WitnessBus extends WitnessEventReads {
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, outcome: BusEventDraft[]) => void
   failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, failure: BusFailure, silentMs: number) => BusAfterFailure
   isStaleLease: (error: unknown) => boolean
+  openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: LauncherAsk) => string
   baseOfKey: (key: string) => string | undefined
   instanceOf: (env: NodeJS.ProcessEnv) => WitnessInstance
   recordChildStarted: (db: DatabaseSync, ts: string, actor: string, child: WitnessChildStart) => boolean
@@ -530,6 +534,18 @@ export class WitnessExecutor {
     }
   }
 
+  private launcherKilledAgain(lease: Lease, launcher: KilledLauncher, status: number | null): void {
+    const ask = launcherWait(launcher, status, lease.cardId, 'passing')
+    if (ask === null)
+      return
+    try {
+      this.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), lease.actor, { ...ask, lift: ask.lift })
+    }
+    catch (error) {
+      this.parts.log(`${lease.taskKey}: the owner wait for the launcher ${launcher.file} was not opened: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
   private budgeted(deadline: number, last: { result: ShellResult | null }, head: string, lease: Lease): (command: string, cwd: string) => Promise<ShellResult> {
     const leftOf = (command: string): number => {
       const left = deadline - this.parts.clock().getTime()
@@ -551,7 +567,10 @@ export class WitnessExecutor {
     }
     const run = async (command: string, cwd: string): Promise<ShellResult> => {
       const first = await runOnce(command, cwd)
+      const launcher = repairedLauncher(command, cwd, first.status)
       const result = killed(first) ? await runOnce(command, cwd) : first
+      if (launcher !== null)
+        this.launcherKilledAgain(lease, launcher, result.status)
       if (killed(result))
         throw new WitnessKilledByTheHost(command, result)
       last.result = result

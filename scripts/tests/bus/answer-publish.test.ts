@@ -32,6 +32,7 @@ const CARD = 1495
 const OPENED_PR = 9495
 const SESSION = 'answer-session-1'
 
+function noWaits(): void {}
 const benches: MergeBench[] = []
 const roots: string[] = []
 
@@ -226,7 +227,7 @@ describe('the tree publishing the answer worker wires', () => {
     writeFileSync(saved, 'the saved report')
     const treePr = recordingTreePr(root)
 
-    treePublishing(treePr.command, launchDir, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
+    treePublishing(treePr.command, launchDir, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
 
     expect(readFileSync(treePr.calls, 'utf8')).toBe(`${CARD} ${worktree} ${saved} the saved report\n`)
   })
@@ -241,14 +242,14 @@ describe('the tree publishing the answer worker wires', () => {
     writeFileSync(reportPath(launchDir, String(CARD)), 'the saved report')
     const treePr = recordingTreePr(root)
 
-    treePublishing(treePr.command, launchDir, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
+    treePublishing(treePr.command, launchDir, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
 
     expect(readFileSync(treePr.calls, 'utf8')).toContain('the answer report')
   })
 
   it('counts commits ahead of origin/main, not of the base the session started on', () => {
     const repo = repositoryWithACommitAhead()
-    const { committed } = treePublishing('true', tempDir(), process.env)
+    const { committed } = treePublishing('true', tempDir(), process.env, noWaits)
     const card = { session: SESSION, worktree: repo, branch: 'main' }
 
     expect(committed(card)).toBe(false)
@@ -257,7 +258,7 @@ describe('the tree publishing the answer worker wires', () => {
   })
 
   it('a tree whose commits cannot be counted is not published', () => {
-    const { committed } = treePublishing('true', tempDir(), process.env)
+    const { committed } = treePublishing('true', tempDir(), process.env, noWaits)
 
     expect(committed({ session: SESSION, worktree: path.join(tempDir(), 'not-a-repository'), branch: 'main' })).toBe(false)
   })
@@ -268,7 +269,7 @@ describe('the tree publishing the answer worker wires', () => {
     mkdirSync(worktree)
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    expect(() => treePublishing('false', root, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)).not.toThrow()
+    expect(() => treePublishing('false', root, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)).not.toThrow()
     expect(log).toHaveBeenCalledWith(expect.stringContaining(`card #${CARD}: tree-pr failed`))
     log.mockRestore()
   })

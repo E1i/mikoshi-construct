@@ -73,6 +73,7 @@ import type { observedHeadsOnTheBus, RoundReads } from '../../policy/round-limit
 import type { runShard, ShardDeps, ShardRequest } from '../../policy/shard.js'
 import type * as shardRules from '../../policy/shards.js'
 import type { ShardReads } from '../../policy/shards.js'
+import type { LauncherWaits } from '../../ports/bin-launcher.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type * as ghReadings from '../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../ports/gh.js'
@@ -4603,9 +4604,10 @@ export interface FakeAnswerRunWiring {
 }
 
 export function answerNodeOfOnFakeStore({ node, compose, silentMs, promptsDirOf, allowances, windowDecision }: FakeAnswerRunWiring, env: NodeJS.ProcessEnv): (run: AnswerRun, bus: DatabaseSync, mode: DetectionMode) => AnswerNodeOnFakeStore {
-  return ({ busPath, pause: _pause, ...run }, bus, mode) => {
+  return ({ busPath, pause: _pause, publishing, ...run }, bus, mode) => {
     const db = compose(bus)
-    return new AnswerNodeOnFakeStore(node, { ...run, silentMs, db, clock: () => new Date(), mode, env, prompts: promptsDirOf(busPath), allowances: allowances(db), windowDecision })
+    const waits: LauncherWaits = ask => void openBusWaitOnFakeStore(node.rejection)(db, closedWaitsIn(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })
+    return new AnswerNodeOnFakeStore(node, { ...run, publishing: publishing?.(waits), silentMs, db, clock: () => new Date(), mode, env, prompts: promptsDirOf(busPath), allowances: allowances(db), windowDecision })
   }
 }
 

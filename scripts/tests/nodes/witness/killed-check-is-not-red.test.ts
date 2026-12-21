@@ -1,7 +1,7 @@
 import type { TimedShell, TimedShellResult } from '../../../nodes/witness/witness-executor.js'
 import type { TreeTask } from '../../../ports/witnesses.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { witnessesOf } from '../../../../src/card/witness-fields.js'
-import { CARD_ADMITTED, CHILD_ENDED, PR_OBSERVED, WITNESS_RECORDED } from '../../../core/events.js'
+import { CARD_ADMITTED, CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, WITNESS_RECORDED } from '../../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { WITNESS_NODE } from '../../../nodes/node-rows.js'
@@ -83,12 +83,12 @@ function trees(): Trees {
 
 interface World extends Trees { db: DatabaseSync }
 
-function world(): World {
+function world(command = COMMAND): World {
   const made = trees()
   const store = new BusFakeStore(new DatabaseSync(path.join(made.root, 'bus.db')), Rejection)
   const { db } = store
   dbs.push(db)
-  const body = `Add the file.\n\nwitnesses: ${JSON.stringify([{ id: 'W1', run: COMMAND, test: null, head: 'pass', base: 'fail', proves: 'the file is there' }])}`
+  const body = `Add the file.\n\nwitnesses: ${JSON.stringify([{ id: 'W1', run: command, test: null, head: 'pass', base: 'fail', proves: 'the file is there' }])}`
   const text = parkingFileText({ card: `#${CARD} killed [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/killed', touches: [DONE_FILE], continue: 'stop', who: 'shift', body })
   store.append({ ts: '2026-12-21T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
   store.append({ ts: '2026-12-21T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head: made.head, dedupeKey: `${PR_OBSERVED}:${PR}:${made.head}`, payload: { card_id: CARD, base: 'main', head: made.head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
@@ -144,6 +144,41 @@ describe('a check the host kills is not a red one', () => {
       expect(recorded[0]!.detail).toBe(`the host killed the witness command twice (${named}), so it has no verdict: ${COMMAND}`)
       expect(twice.headRuns()).toBe(2)
     }
+  })
+
+  function launcherKilledOnTheHead(kills: number): { shell: TimedShell, inodes: number[] } {
+    const inodes: number[] = []
+    return {
+      inodes,
+      shell: async (_command, cwd) => {
+        if (!existsSync(path.join(cwd, DONE_FILE)))
+          return { status: 1, output: '', signal: null, timedOut: false }
+        const launcher = path.join(cwd, 'node_modules', '.bin', 'tool')
+        if (!existsSync(launcher)) {
+          mkdirSync(path.dirname(launcher), { recursive: true })
+          writeFileSync(launcher, '#!/bin/sh\n', { mode: 0o755 })
+        }
+        inodes.push(statSync(launcher).ino)
+        return inodes.length <= kills ? KILLED_TOOL : { status: 0, output: '', signal: null, timedOut: false }
+      },
+    }
+  }
+
+  it('the second run of a killed run comes after its launcher is recreated', async () => {
+    const w = world('pnpm exec tool')
+    const once = launcherKilledOnTheHead(1)
+    await witnessRun(w, once.shell)
+    expect(payloadsOf(w, WITNESS_RECORDED).map(payload => payload.verdict)).toEqual([GREEN])
+    expect(once.inodes).toHaveLength(2)
+    expect(new Set(once.inodes).size).toBe(2)
+    expect(payloadsOf(w, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('a witness whose launcher is killed again after the repair is unchecked and opens one owner wait', async () => {
+    const w = world('pnpm exec tool')
+    await witnessRun(w, launcherKilledOnTheHead(2).shell)
+    expect(payloadsOf(w, WITNESS_RECORDED).map(payload => payload.verdict)).toEqual([UNCHECKED])
+    expect(payloadsOf(w, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'command', card: CARD, command: 'pnpm exec tool --version', text: expect.stringMatching(/node_modules\/\.bin\/tool \(exit 137\); .* 137 again$/) })])
   })
 
   it('a witness that exits non-zero by itself is red after one run', async () => {
