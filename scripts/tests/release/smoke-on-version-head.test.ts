@@ -1,5 +1,5 @@
 import type * as ChildProcesses from 'node:child_process'
-import type { VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
+import type { VersionHeadReads, VersionSmokeAlarm, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { SmokeState } from '../../release/version-pr-guard.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
-import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, PACKED_CHECKOUT_FLAG, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, smokeArgs, smokeCommand, smokeSettingOf, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
+import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghFailedJobsRerun, ghSmokeStatusPost, OPEN_PULLS_PATH, PACKED_CHECKOUT_FLAG, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, smokeArgs, smokeCommand, smokeSettingOf, statusesPath, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
+import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { sha } from '../bus/github-fake.js'
@@ -53,8 +54,10 @@ const REBUILT_HEAD = sha('e')
 const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
 const SMOKE_VARIABLES = { CONSTRUCT_SMOKE_SCRATCH_REPO: 'env/scratch', CONSTRUCT_SMOKE_REMOTE: 'https://example.com/env.git', CONSTRUCT_SMOKE_BROWSER_LAB: '/env/browser-lab.js', CONSTRUCT_SMOKE_URL: 'https://example.com/env' }
 
+const NOTHING_ON_THE_HEAD: VersionHeadReads = { statusesOf: () => [], runsOf: () => ({ workflow_runs: [] }) }
+
 function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, rerun: () => {}, now: Date.now })
 }
 
 describe('the duty reads the smoke setting from smoke.json in the machine directory', () => {
@@ -80,7 +83,7 @@ describe('the duty reads the smoke setting from smoke.json in the machine direct
     const duty = dutyOver(() => dir)
 
     expect(duty.onHead(VERSION_HEAD, () => [])).toEqual({ kind: 'unset', head: VERSION_HEAD, file, absent: false, missing: ['remote'] })
-    const [alarm] = versionSmokeAlarms(duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], () => [])
+    const [alarm] = versionSmokeAlarms(duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], NOTHING_ON_THE_HEAD)
     expect(alarm!.detail).toContain(`${file} lacks remote`)
     expect(alarm!.detail).not.toContain('missing or is not a JSON object')
   })
@@ -90,7 +93,7 @@ describe('the duty reads the smoke setting from smoke.json in the machine direct
     const second = machineDirWith(null)
     let dir = first
     const duty = dutyOver(() => dir)
-    const causeOn = (head: string): string => versionSmokeAlarms(duty, [{ pr: VERSION_PR, head }], () => [])[0]!.cause
+    const causeOn = (head: string): string => versionSmokeAlarms(duty, [{ pr: VERSION_PR, head }], NOTHING_ON_THE_HEAD)[0]!.cause
 
     const absentInFirst = causeOn(VERSION_HEAD)
     expect(causeOn(REBUILT_HEAD)).toBe(absentInFirst)
@@ -109,8 +112,8 @@ describe('the duty reads the smoke setting from smoke.json in the machine direct
       throw new Error('ENOENT')
     }
 
-    const unread = versionSmokeAlarms(dutyOver(() => set), heads, () => ({ message: 'Not Found' })).map(alarm => alarm.cause)
-    const notStarted = versionSmokeAlarms(dutyOver(() => set, failingStart), heads, () => []).map(alarm => alarm.cause)
+    const unread = versionSmokeAlarms(dutyOver(() => set), heads, { ...NOTHING_ON_THE_HEAD, statusesOf: () => ({ message: 'Not Found' }) }).map(alarm => alarm.cause)
+    const notStarted = versionSmokeAlarms(dutyOver(() => set, failingStart), heads, NOTHING_ON_THE_HEAD).map(alarm => alarm.cause)
 
     expect(new Set(unread).size).toBe(2)
     expect(new Set(notStarted).size).toBe(2)
@@ -218,5 +221,198 @@ describe('the duty and the smoke speak of one status and one script', () => {
     expect(gh.calls[0]!.options.cwd).toBe('/repo')
     const refused = new InMemoryGh(() => ({ status: 1, stdout: '', stderr: 'HTTP 403' }))
     expect(() => ghSmokeStatusPost('/repo', refused.port({ attempts: 1 }))(VERSION_HEAD, 'error', 'why')).toThrow(/was not posted/)
+  })
+})
+
+const SMOKE_POSTED_AT = '2026-12-21T12:07:36Z'
+const BEFORE_THE_SMOKE = '2026-12-21T12:02:59Z'
+const JUST_BEFORE_THE_SMOKE = '2026-12-21T12:07:35Z'
+const AFTER_THE_SMOKE = '2026-12-21T12:07:37Z'
+const CI_RUN = 700
+
+interface HeadStatus {
+  context: string
+  state: string
+  description: string
+  created_at: string
+  updated_at: string
+}
+
+interface HeadRun {
+  id: number
+  name: string
+  status: string
+  conclusion: string | null
+  run_attempt: number
+  run_started_at: string
+}
+
+function ciRun(over: Partial<HeadRun> = {}): HeadRun {
+  return { id: CI_RUN, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 1, run_started_at: BEFORE_THE_SMOKE, ...over }
+}
+
+class VersionHeadOnGitHub {
+  statuses: HeadStatus[] = []
+  runs: unknown = []
+  runsAnswer = 200
+  rerunRefusal: string | null = null
+  readonly starts: string[] = []
+  readonly reruns: number[] = []
+  readonly reads: string[] = []
+
+  private readonly watched = new VersionHeadWatch(new VersionSmoke({
+    setting: () => ({ kind: 'set', setting: SETTING }),
+    post: (_head, state, description) => this.posts(state, description),
+    start: (head) => {
+      this.starts.push(head)
+    },
+    rerun: (run) => {
+      this.reruns.push(run)
+      if (this.rerunRefusal !== null)
+        throw new Error(this.rerunRefusal)
+    },
+    now: () => Date.parse(SMOKE_POSTED_AT),
+  }), endpoint => this.answer(endpoint), () => Date.parse(SMOKE_POSTED_AT))
+
+  posts(state: string, description = 'a verdict', context = CONSUMER_SMOKE_CONTEXT): void {
+    this.statuses.unshift({ context, state, description, created_at: SMOKE_POSTED_AT, updated_at: SMOKE_POSTED_AT })
+  }
+
+  tick(): VersionSmokeAlarm[] {
+    return this.watched.watch()
+  }
+
+  private answer(endpoint: string): { status: number, headers: Record<string, string>, body: unknown } {
+    this.reads.push(endpoint)
+    const answers: Record<string, { status: number, body: unknown }> = {
+      [OPEN_PULLS_PATH]: { status: 200, body: [{ number: VERSION_PR, head: { sha: VERSION_HEAD, ref: 'changeset-release/main' } }] },
+      [statusesPath(REPOSITORY_OF_THE_CHECKOUT, VERSION_HEAD)]: { status: 200, body: this.statuses },
+      [runsOnHeadEndpoint(VERSION_HEAD)]: { status: this.runsAnswer, body: { workflow_runs: this.runs } },
+    }
+    return { headers: {}, ...(answers[endpoint] ?? { status: 404, body: null }) }
+  }
+}
+
+describe('an environment red of the smoke is rerun on the same head', () => {
+  it('an error status starts the smoke again on the same head until three errors stand on it', () => {
+    const gitHub = new VersionHeadOnGitHub()
+    for (const errors of [1, 2]) {
+      gitHub.posts('error', `environment: git push never ran, ${errors}`)
+      gitHub.posts('error', 'another context', 'review')
+      expect(gitHub.tick(), `${errors} errors`).toEqual([])
+      expect(gitHub.starts, `${errors} errors`).toHaveLength(errors)
+      gitHub.tick()
+      expect(gitHub.starts, 'a running smoke is not started beside itself').toHaveLength(errors)
+    }
+    gitHub.posts('error', 'environment: browser tool missing (exit 127)')
+
+    const first = gitHub.tick()
+    const second = gitHub.tick()
+
+    expect(gitHub.starts).toEqual([VERSION_HEAD, VERSION_HEAD])
+    expect(first).toEqual([{ pr: VERSION_PR, head: VERSION_HEAD, kind: 'exhausted', cause: `${VERSION_HEAD}:exhausted`, detail: expect.stringContaining('3 error statuses stand on it, so it is not started again; the last says: environment: browser tool missing (exit 127)') }])
+    expect(second).toEqual(first)
+  })
+
+  it('a failure status is final for its head', () => {
+    const gitHub = new VersionHeadOnGitHub()
+    gitHub.posts('error')
+    gitHub.posts('failure')
+    gitHub.runs = [ciRun()]
+
+    expect(gitHub.tick()).toEqual([])
+
+    expect(gitHub.starts).toEqual([])
+    expect(gitHub.reruns).toEqual([])
+    expect(gitHub.reads).not.toContain(runsOnHeadEndpoint(VERSION_HEAD))
+  })
+})
+
+describe('ci rereads the smoke until the smoke is final', () => {
+  function afterTheGreenSmoke(...runs: Partial<HeadRun>[]): VersionHeadOnGitHub {
+    const gitHub = new VersionHeadOnGitHub()
+    gitHub.posts('success')
+    gitHub.runs = runs.map(ciRun)
+    return gitHub
+  }
+
+  it('a green smoke reruns the failed first attempt of CI on its head once', () => {
+    const gitHub = afterTheGreenSmoke({})
+    expect(gitHub.tick()).toEqual([])
+    expect(gitHub.reruns).toEqual([CI_RUN])
+
+    gitHub.runs = [ciRun({ run_attempt: 2, status: 'in_progress', conclusion: null, run_started_at: AFTER_THE_SMOKE })]
+    gitHub.tick()
+    gitHub.runs = [ciRun({ run_attempt: 2, run_started_at: AFTER_THE_SMOKE })]
+    gitHub.tick()
+
+    expect(gitHub.reruns).toEqual([CI_RUN])
+    expect(gitHub.starts).toEqual([])
+  })
+
+  it('a failed second attempt of CI that started before the smoke was final is rerun too', () => {
+    const gitHub = afterTheGreenSmoke({ run_attempt: 2, run_started_at: JUST_BEFORE_THE_SMOKE })
+    gitHub.tick()
+    expect(gitHub.reruns).toEqual([CI_RUN])
+  })
+
+  it('a failed CI attempt that started after the green smoke is not rerun', () => {
+    for (const startedAt of [SMOKE_POSTED_AT, AFTER_THE_SMOKE, 'no moment']) {
+      const gitHub = afterTheGreenSmoke({ run_started_at: startedAt })
+      expect(gitHub.tick(), startedAt).toEqual([])
+      expect(gitHub.reruns, startedAt).toEqual([])
+    }
+  })
+
+  it('a run still in progress is read again on the next tick and rerun once it has failed', () => {
+    const gitHub = afterTheGreenSmoke({ status: 'in_progress' })
+    gitHub.tick()
+    expect(gitHub.reruns).toEqual([])
+    gitHub.runs = [ciRun()]
+    gitHub.tick()
+    expect(gitHub.reruns).toEqual([CI_RUN])
+  })
+
+  it.each<[string, Partial<HeadRun>[], number[]]>([
+    ['a green run of CI', [{ conclusion: 'success' }], []],
+    ['a failed run of another workflow', [{ name: 'Security' }], []],
+    ['no run at all', [], []],
+    ['a failed run under a newer green run of CI', [{}, { id: CI_RUN + 1, conclusion: 'success' }], []],
+    ['two failed runs of CI', [{}, { id: CI_RUN + 1 }], [CI_RUN + 1]],
+    ['a failed run of CI under a newer run of another workflow', [{ id: CI_RUN + 1, name: 'Security', conclusion: 'success' }, {}], [CI_RUN]],
+  ])('beside a green smoke only the newest run of CI is rerun, and only when it failed: %s', (_name, runs, reruns) => {
+    const gitHub = afterTheGreenSmoke(...runs)
+    expect(gitHub.tick()).toEqual([])
+    expect(gitHub.reruns).toEqual(reruns)
+  })
+
+  it('a green smoke that names no moment reruns nothing', () => {
+    const gitHub = afterTheGreenSmoke({})
+    gitHub.statuses[0]!.created_at = ''
+    expect(gitHub.tick()).toEqual([])
+    expect(gitHub.reruns).toEqual([])
+  })
+
+  it('a refused rerun, runs that cannot be read and runs that are no list each raise an alarm naming why', () => {
+    const refused = afterTheGreenSmoke({})
+    refused.rerunRefusal = 'GitHub answered 403'
+    expect(refused.tick()).toEqual([{ pr: VERSION_PR, head: VERSION_HEAD, kind: 'ci_not_rerun', cause: `${VERSION_HEAD}:ci_not_rerun`, detail: `CI on ${VERSION_HEAD}, the head of version pull request #${VERSION_PR}, was not made to read the green consumer smoke again: GitHub answered 403` }])
+
+    const unread = afterTheGreenSmoke({})
+    unread.runsAnswer = 502
+    expect(unread.tick()).toMatchObject([{ kind: 'ci_not_rerun', detail: expect.stringContaining('GitHub answered 502') }])
+
+    const odd = afterTheGreenSmoke()
+    odd.runs = null
+    expect(odd.tick()).toMatchObject([{ kind: 'ci_not_rerun', detail: expect.stringContaining('the runs came back as no list') }])
+  })
+
+  it('the rerun is posted through gh in the checkout, and an answer other than 201 throws', () => {
+    const accepted = new InMemoryGh(() => 'HTTP/2.0 201 Created\n\n{}')
+    ghFailedJobsRerun('/repo', accepted.port())(CI_RUN)
+    expect(accepted.calls.map(({ args, options }) => ({ args, cwd: options.cwd }))).toEqual([{ args: ['api', '--include', '--method', 'POST', rerunFailedJobsEndpoint(CI_RUN)], cwd: '/repo' }])
+
+    const refused = new InMemoryGh(() => 'HTTP/2.0 403 Forbidden\n\n{}')
+    expect(() => ghFailedJobsRerun('/repo', refused.port())(CI_RUN)).toThrow(`GitHub answered 403 to the rerun of the failed jobs of run ${CI_RUN}`)
   })
 })
