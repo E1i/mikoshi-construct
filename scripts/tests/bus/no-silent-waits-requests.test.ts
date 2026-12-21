@@ -213,6 +213,94 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     w.db.close()
   })
 
+  it('a window request that throws is refused with its error and the next request is executed', () => {
+    const w = amendWorld()
+    const thrown = 'the tree lookup broke'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw new Error(thrown)
+      },
+    }
+    const ts = NOW.toISOString()
+    const throwing = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', { kind: 'tree.cut', card: CARD })
+    const next = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', requestOf(['hold', '--card', String(CARD), '--reason', HOLD_REASON])!)
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+    const answers = w.db.prepare(`SELECT type, json_extract(payload, '$.request') AS request, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) ORDER BY id`).all(REQUEST_DONE, REQUEST_REFUSED) as { type: string, request: number, detail: string }[]
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: throwing, detail: thrown }, expect.objectContaining({ kind: 'done', request: next })])
+    expect(answers).toEqual([{ type: REQUEST_REFUSED, request: throwing, detail: thrown }, expect.objectContaining({ type: REQUEST_DONE, request: next })])
+    w.db.close()
+  })
+
+  it('a window request that throws a value that is not an Error is refused with that value as its detail', () => {
+    const w = amendWorld()
+    const thrown = 'a bare string thrown'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw thrown
+      },
+    }
+    const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'window-1', { kind: 'tree.cut', card: CARD })
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: id, detail: thrown }])
+    w.db.close()
+  })
+
+  it('a window request that throws a SQLite error that is not a lock is refused and the next request is executed', () => {
+    const w = amendWorld()
+    const thrown = 'UNIQUE constraint failed: events.dedupe_key'
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        throw Object.assign(new Error(thrown), { code: 'ERR_SQLITE_ERROR', errcode: 2067, errstr: 'constraint failed' })
+      },
+    }
+    const ts = NOW.toISOString()
+    const throwing = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', { kind: 'tree.cut', card: CARD })
+    const next = requestFromWindow(WINDOW_REQUEST_BUS, w.db, ts, 'window-1', requestOf(['hold', '--card', String(CARD), '--reason', HOLD_REASON])!)
+
+    const outcomes = new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+
+    expect(outcomes).toEqual([{ kind: 'refused', request: throwing, detail: thrown }, expect.objectContaining({ kind: 'done', request: next })])
+    w.db.close()
+  })
+
+  it.each([
+    ['SQLITE_BUSY', 5],
+    ['SQLITE_BUSY_RECOVERY', 261],
+    ['SQLITE_BUSY_SNAPSHOT', 517],
+  ])('a window request that meets a locked bus (%s) stays pending and runs on the next pass', (_name, errcode) => {
+    const w = amendWorld()
+    let locked = true
+    const tools: RequestTools = {
+      ...UNUSED_REQUEST_TOOLS,
+      treeOf: () => {
+        if (locked)
+          throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR', errcode, errstr: 'database is locked' })
+        return 'unused-tree'
+      },
+    }
+    const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'window-1', { kind: 'tree.cut', card: CARD })
+    const requests = (): WindowRequests => new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never)
+    const answers = (): unknown[] => w.db.prepare(`SELECT type FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).all(REQUEST_DONE, REQUEST_REFUSED, id)
+
+    expect(() => requests().run()).toThrow('database is locked')
+    expect(answers()).toEqual([])
+
+    locked = false
+    const [outcome] = requests().run()
+
+    expect(outcome).toMatchObject({ request: id })
+    expect(outcome!.detail).toContain('unused-tree')
+    expect(answers()).toHaveLength(1)
+    w.db.close()
+  })
+
   it('an amend that adds the directory of the refused path as a /** entry requeues its answer', () => {
     const w = amendWorld()
     stoppedOutsideTouches(w)
