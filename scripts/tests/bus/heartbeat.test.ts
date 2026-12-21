@@ -1,5 +1,6 @@
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
-import type { HeldLease } from '../../supervisor/heartbeat-process.js'
+import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { Heartbeat, HeldLease, LastHeartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { SessionGauges } from '../../window/eddies-measure.js'
 import type { Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
@@ -13,26 +14,49 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_EXPIRED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardFields } from '../../intake/card-contract.js'
-import { AnswerNode } from '../../nodes/answer/answer-root.js'
-import { CloseNode } from '../../nodes/close/close-root.js'
-import { MergeNode } from '../../nodes/merge/merge-root.js'
-import { busReviewPulse, ReviewNode } from '../../nodes/review/review-root.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
 import { recordReviewSessionBegan, reviewSession, reviewSessionGauges } from '../../nodes/review/reviewer.js'
-import { UpdateNode } from '../../nodes/update/update-root.js'
 import { measuredSpent } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { boardReadsOfTheBus, cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
-import { busSessionPulse, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeat, lastProcessBeats, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeat, recordProcessHeartbeat, runHeartbeat, STEP_VARIABLE } from '../../supervisor/heartbeat-process.js'
+import { busSessionPulseOn, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeatOn, lastProcessBeatsOn, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, STEP_VARIABLE, stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
-import { busOnFakeStore, LEASE_MS, RENEW_MS } from './bus-fake.js'
+import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
 
 const { expireLeases, leaseWhileFree, openBus, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(HEARTBEAT_BUS, db) })
+const busReviewPulse = reviewPulseOnFakeStore(HEARTBEAT_BUS, { pulseOn: busSessionPulseOn, lineOf: reviewBeatLine })
+
+function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {
+  return lastHeartbeatOn(HEARTBEAT_BUS, db, card)
+}
+
+function lastProcessBeats(db: DatabaseSync): ReturnType<typeof lastProcessBeatsOn> {
+  return lastProcessBeatsOn(HEARTBEAT_BUS, db)
+}
+
+function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
+  recordHeartbeatOn(HEARTBEAT_BUS, db, ts, beat, measure)
+}
+
+function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string, capacity?: { queue: string, slots: number }): boolean {
+  return recordProcessHeartbeatOn(HEARTBEAT_BUS, db, ts, name, capacity)
+}
+
+function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
+  return busSessionPulseOn(HEARTBEAT_BUS, busPath, clock, measure)
+}
+
+function runHeartbeat(client: ClientAdapter, env: NodeJS.ProcessEnv, session: string | undefined, busPath: string, now: () => Date, home?: string, root?: string): number {
+  return runHeartbeatOn(HEARTBEAT_BUS, client, env, session, busPath, now, home, root)
+}
 
 const LOCK_STATEMENT = /^(?:BEGIN|COMMIT|ROLLBACK)(?! TO)/
 

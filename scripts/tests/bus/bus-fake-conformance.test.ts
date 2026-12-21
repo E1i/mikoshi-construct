@@ -7,16 +7,20 @@ import type { NodeDeclaration } from '../../core/node.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
+import type { LadderSteps } from '../../ladder/ladder-starter.js'
+import type { AnswerRun } from '../../nodes/answer/answer-worker.js'
 import type { FreedArtifact } from '../../nodes/close/artifact-lifetimes.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { CardStarter, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
+import type { ShiftCardStarter, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { RestartRun, RestartStep, RestartWorkerParts } from '../../nodes/restart/restart-worker.js'
 import type { RolePort } from '../../nodes/restart/role.js'
 import type { ReviewRun, WorkerParts } from '../../nodes/review/review-worker.js'
 import type { Review, ReviewedTree, TreeState, TreeTools } from '../../nodes/review/reviewer.js'
+import type { RunningProcess } from '../../supervisor/bg.js'
+import type { HeartbeatBus } from '../../supervisor/heartbeat.js'
 import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
@@ -27,34 +31,44 @@ import { DatabaseSync } from 'node:sqlite'
 import { runMain } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readBodyCard, registerCardFunctions } from '../../../src/card/grammar.js'
+import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { createMain } from '../../../src/command-tree.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
 import { BOARD_PAGE_BUS as REAL_BOARD } from '../../cli/board-page/board-bus.js'
 import { busIntakePorts, runBusIntake } from '../../cli/intake-root.js'
+import { USAGE as MEASURES_USAGE, runMeasures } from '../../cli/measures-root.js'
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
+import { measureLines, measures as measuresOn } from '../../conveyor/measures.js'
 import { archivedInState } from '../../core/archive.js'
-import { archivePathOf, busWorktreeHome, defaultBusPath } from '../../core/bus-path.js'
+import { archivePathOf, BUS_DB_VARIABLE, busDirOf, busWorktreeHome, defaultBusPath, machineBusPath } from '../../core/bus-path.js'
 import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { admittedCardVersion } from '../../core/card-bodies.js'
-import { CARD_DECISIONS_HEADING, withCardDecisions } from '../../core/card-decisions.js'
+import { NOT_MINE, notMine } from '../../core/card-automaton.js'
+import { admittedCardVersion, bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { CARD_DECISIONS_HEADING, reviewsTheCardDecisionReopens, withCardDecisions, withDecidedContinuations } from '../../core/card-decisions.js'
 import * as cardHold from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, GHOST_LINE, LEASES_DRAINING, MERGE_DONE, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, GHOST_LINE, LEASES_DRAINING, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, PROCESS_JUDGED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
+import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import * as leaseModule from '../../core/lease.js'
 import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet, MachineSessions } from '../../core/machine-sessions.js'
 import { DERIVE_EVERY_TICKS, eventsIn, ForeignVersion, NODE_CURSORS, nodeProcess, NodeRefused, UNDERSTOOD_NOW } from '../../core/node.js'
-import { exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
+import { eddiesJournalPath, exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
-import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
+import * as prReadings from '../../core/pr-readings.js'
+import { headOf, ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
 import { setStepStatuses, STATUS_CURSOR } from '../../core/pr-status.js'
 import { PROJECTION_TYPES } from '../../core/projection-types.js'
 import * as queueModule from '../../core/queue.js'
@@ -65,51 +79,71 @@ import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
 import * as intakeModule from '../../intake/bus-intake.js'
-import { briefPathOf, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { approvalSha256, canonicalImplementText } from '../../ladder/approval.js'
+import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import { reviewOf } from '../../ladder/verdict.js'
+import { answerCandidates, answerSource } from '../../nodes/answer/answer-candidates.js'
+import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { AnswerNode, answerNodeOf } from '../../nodes/answer/answer-root.js'
+import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { alarmOverBudget, HOME_OVER_BUDGET, recordFreedArtifacts } from '../../nodes/close/artifact-lifetimes.js'
 import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
 import { CloseNode } from '../../nodes/close/close-root.js'
 import { closeScopeOf } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
-import { builtHandoff, sessionWrittenPart } from '../../nodes/launch/continuation.js'
+import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, sessionWrittenPart } from '../../nodes/launch/continuation.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { admissionIn, busAdmission, handoffBuilder, handoffLadderSteps, LaunchNode, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportSince, runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
-import { gitChangedPaths, spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, LaunchNode, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
+import { gitChangedPaths, SessionTaking, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { REPOSITORY_OF_THE_CHECKOUT, statusesPath, VERSION_SMOKE_DUTY, VersionHeadWatch, VersionSmoke } from '../../nodes/merge/version-smoke.js'
 import { driftLine } from '../../nodes/merge/weights-drift.js'
-import { CLOSE_NODE, MERGE_NODE, REVIEW_NODE } from '../../nodes/node-rows.js'
+import { ANSWER_NODE, CLOSE_NODE, LAUNCH_NODE, MERGE_NODE, REVIEW_NODE } from '../../nodes/node-rows.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-root.js'
 import * as roleModule from '../../nodes/restart/role.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { recordLeftovers, ReviewExecutor } from '../../nodes/review/review-executor.js'
-import { ReviewWorker, runReview, sessionsUnderLiveLeases, sparingLiveLeases, startReviewWorkers } from '../../nodes/review/review-root.js'
+import { busReviewPulse, ReviewNode, ReviewWorker, runReview, sessionsUnderLiveLeases, sparingLiveLeases, startReviewWorkers } from '../../nodes/review/review-root.js'
 import * as reviewWorkerModule from '../../nodes/review/review-worker.js'
 import { ReviewFailed } from '../../nodes/review/reviewer.js'
+import { updateCandidates, updateSource } from '../../nodes/update/update-candidates.js'
+import { UpdateNode } from '../../nodes/update/update-root.js'
+import { witnessSource } from '../../nodes/witness/witness-candidates.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
+import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { clientLastSteps } from '../../ports/client/claude/adapter.js'
+import { carryTranscript, clientLastSteps, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
+import { fixedThermal } from '../../ports/host-thermal.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
 import { readyForSession } from '../../ports/prepare-tree.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
-import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
+import { HTTPS_ORIGIN_ENV, launchDirOf } from '../../ports/tree-publish.js'
 import { cardTree, WORKTREE_HOME_VARIABLE, worktreeHome } from '../../ports/worktree-home.js'
-import { builtEntryOf } from '../../supervisor/bg.js'
+import { builtEntryOf, BUS_FLAG } from '../../supervisor/bg.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
-import { ANSWER_BUS, busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, CLOSE_BUS, composeBus, LAUNCH_BUS, nodeSupply, openComposedBus, recordOwnStart, REVIEW_BUS, ROLE_BUS, RULE_READS, SESSION_BUS, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus, workerIdentity } from '../../supervisor/composition.js'
-import { closeCandidates } from '../../supervisor/derive-queues.js'
-import { busSessionPulseOn, heartbeatEnv, lastProcessBeatsOn, ownStart, recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { ANSWER_BUS, busContract, busProjections, cardAutomaton, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, CLOSE_BUS, composeBus, gateRunSpoolPlaces, LAUNCH_BUS, namedQueueSources, nodeCandidates, nodeSupply, openComposedBus, queuePass, queueSources, recordOwnStart, REVIEW_BUS, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus, workerIdentity } from '../../supervisor/composition.js'
+import { causeGoneSource, closeCandidates, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
+import { unendedStarts } from '../../supervisor/expected-time.js'
+import { busSessionPulseOn, heartbeatEnv, lastHeartbeatOn, lastProcessBeatsOn, ownStart, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../../supervisor/heartbeat.js'
 import { eventsNotifier } from '../../supervisor/reducer-loop.js'
+import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
+import { busShadowProblems, startReviewWorker } from '../../supervisor/review-bg.js'
+import { holdRunLockOn } from '../../supervisor/run-process.js'
+import { holdRunLock } from '../../supervisor/run.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { busMerged, busOpenQuestion } from '../../window/handoff-write-root.js'
@@ -128,9 +162,10 @@ import { claudeClient } from '../client/claude-client.js'
 import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
 import * as fakeModule from './bus-fake.js'
 import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
-import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { benchOverlaps, cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
-import { RULES as FAKE_RULES } from './merge-detection.js'
+import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
+import { benchOverlaps, cardBusOnTheFake, cardTransitionsOnTheFake, cardVerified, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES, RULES as FAKE_RULES } from './merge-detection.js'
+import { UPDATE as FAKE_UPDATE } from './update-detection.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -1931,6 +1966,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
   })
 
   const REFUSED_CARD = 8
+  const LATER_CARD = 9
   const NODE_RUNS = DERIVE_EVERY_TICKS + 1
   const STEP_LINE_START = '[bus:launch] launch:'
 
@@ -1942,7 +1978,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
     return run => node.run({ ...run, supply: nodeSupply() })
   }
   const FAKE_NODE: BuiltNode = (parts) => {
-    const node = new fakeModule.LaunchNodeOnFakeStore({ rejection: Rejection, bus: FAKE_LAUNCH, duty: LaunchDuty }, parts)
+    const node = new fakeModule.LaunchNodeOnFakeStore({ rejection: Rejection, bus: FAKE_LAUNCH, duty: LaunchDuty, declared: LAUNCH_NODE }, parts)
     return run => node.run({ ...run, supply: FAKE_SUPPLY })
   }
 
@@ -1972,14 +2008,19 @@ describe('the node, review, answerer and report parts of the fake answer as the 
       },
       stop: () => {},
     }
-    for (const [cardId, lane] of [[CARD, 'lane-a'], [REFUSED_CARD, 'lane-b']] as const)
+    const admitted = (cardId: number, lane: string): void => {
       appendEvent(bench.db, event({ ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${cardId}`, cardId, payload: { lane, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` } }))
-    reduce(bench.db, 'pending', busProjections())
+      reduce(bench.db, 'pending', busProjections())
+    }
+    admitted(CARD, 'lane-a')
+    admitted(REFUSED_CARD, 'lane-b')
     const run = built({ silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => true, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...over })
     for (let pass = 0; pass < NODE_RUNS; pass += 1) {
       const controller = new AbortController()
       await run({ pause: async () => controller.abort(), signal: controller.signal })
       bench.clock.advance(TICK_MS)
+      if (pass === 0)
+        admitted(LATER_CARD, 'lane-c')
     }
     const launched = {
       started,
@@ -2003,6 +2044,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
     expect(await launchedBy(FAKE_NODE, over)).toEqual(real)
     expect(real.beats).toHaveLength(1)
     expect(real.events).toContainEqual(expect.objectContaining({ type: NODE_DETECTED, card_id: CARD }))
+    expect(real.events).toContainEqual(expect.objectContaining({ type: NODE_DETECTED, card_id: LATER_CARD, data: expect.objectContaining({ via: 'event' }) as unknown }))
   })
 
   const { Node: RealNode, runNode } = LAUNCH_BUS
@@ -3450,6 +3492,22 @@ describe('the tree, report, admission, status and supervisor parts of the fake a
     expect(prompts).toEqual([expect.stringContaining('D-5: do it so'), expect.not.stringContaining(CARD_DECISIONS_HEADING)])
   })
 
+  it('the starter carries the transcript of an ended session into the next tree once, as the real one does', () => {
+    const session = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d'
+    const [ended, next] = ['/trees/mc-7', '/trees/mc-8']
+    const carriedBy = (portsOf: (home: string, env: NodeJS.ProcessEnv) => StarterPorts): unknown => {
+      const home = scratch()
+      const { carry } = portsOf(home, { CLAUDE_CONFIG_DIR: home })
+      const absent = carry!(session, ended, next)
+      written(transcriptFile(home, ended, session)!, 'the ended conversation\n')
+      const answers = [absent, carry!(session, ended, next), carry!(session, ended, next)]
+      return { answers, text: readTreeFile(transcriptFile(home, next, session)!)?.content ?? null }
+    }
+    const real = carriedBy((home, env) => realStarterPorts(claudeClient, home, env, '', () => 'u'))
+    expect(carriedBy((_home, env) => fakeModule.starterPortsOnFakeStore({ client: claudeClient, carry: (...asked) => carryTranscript(env, ...asked) }))).toEqual(real)
+    expect(real).toEqual({ answers: [false, true, false], text: 'the ended conversation\n' })
+  })
+
   it('the admission in force is read from the bus as the real one reads it', () => {
     const file = path.join(scratch(), 'bus.db')
     const cards = [CARD, OTHER_CARD, NO_CARD]
@@ -3571,5 +3629,436 @@ describe('the tree, report, admission, status and supervisor parts of the fake a
     })
     db.close()
     expect(answers.at(-1)).toEqual([[3, 3], [1, 2, 0], [true, false, false, false], ['database is locked', nodeProcess('review'), { on: ['owner-answer'] }]])
+  })
+})
+
+describe('the wiring the tests of root names group 11 build on the fake answers as the roots do', () => {
+  const CARD = 7
+  const START = { cardId: CARD, ts: at(5) }
+  const START_MS = Date.parse(NOW)
+  const roots: string[] = []
+  const benches: ReturnType<typeof mergeBench>[] = []
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(NOW))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    for (const made of benches.splice(0))
+      made.close()
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true })
+  })
+
+  function scratch(): string {
+    const root = mkdtempSync(path.join(tmpdir(), 'bus-fake-roots-'))
+    roots.push(root)
+    return root
+  }
+
+  function written(file: string, text: string, ts: string = at(10)): string {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+    utimesSync(file, new Date(ts), new Date(ts))
+    return file
+  }
+
+  function benchOfEveryNode(): ReturnType<typeof mergeBench> {
+    const bench = mergeBench()
+    benches.push(bench)
+    const ts = (): string => bench.clock.now().toISOString()
+    const admitted = (cardId: number): boolean => {
+      const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/${cardId}.ts\ncontinue: stop\nwho: shift\n\nMove it.\n`
+      return appendEvent(bench.db, event({ ts: ts(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${cardId}`, cardId, payload: { lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) } }))
+    }
+    const said = (type: string, cardId: number, payload: Record<string, unknown>): boolean => appendEvent(bench.db, event({ ts: ts(), type, actor: 'worker:fixture:roots', dedupeKey: `${type}:${cardId}`, cardId, payload }))
+    for (const cardId of [1, 2, 3, 4, 5, 141, 142, 143, 144])
+      admitted(cardId)
+    for (const cardId of [2, 3, 141, 142, 143, 144])
+      said(CARD_STARTED, cardId, { session: `s-${cardId}`, worktree: `/trees/${cardId}`, branch: `feat/card-${cardId}`, ...(cardId === 2 ? {} : { pid: 4242 }) })
+    said(CARD_STOPPED, 3, { reason: QUESTION_OWNER, detail: 'may it?' })
+    openBusWait(bench.db, [], ts(), 'worker:fixture:roots', { need: 'decision', text: 'may it?', card: 3 })
+    said(CARD_DEFERRED, 4, { reason: 'later' })
+    said(CARD_STOPPED, 5, { reason: 'question.agent', detail: 'an agent asks' })
+    bench.gitHub.open({ number: 41, head: sha('a'), body: cardBody(41), ref: 'feat/card-141' })
+    bench.gitHub.open({ number: 42, head: sha('b'), body: cardBody(42), ref: 'feat/card-142', required: 'failure', failed: ['lint'] })
+    bench.gitHub.open({ number: 43, head: sha('c'), body: cardBody(43), ref: 'feat/card-143' })
+    bench.gitHub.open({ number: 44, head: sha('d'), body: cardBody(44), ref: 'feat/card-144' })
+    bench.tick()
+    bench.gitHub.close(43, true)
+    bench.tick()
+    cardVerified(bench.db, ts(), 143, 43)
+    cardVerified(bench.db, ts(), 144, 44)
+    const review = reviewCandidates(bench.db, ts(), FAKE_RULES).find(each => each.cardId === 144)! as QueuedTask
+    const reviewer = 'worker:review:roots'
+    queueModule.queueTask(bench.db, ts(), review)
+    const lease = leaseModule.leaseQueued(bench.db, ts(), keyOf(review), reviewer)!
+    leaseModule.completeTask(bench.db, CARDS, ts(), lease, [event({ ts: ts(), type: REVIEW_RECORDED, actor: reviewer, dedupeKey: `${REVIEW_RECORDED}:144`, cardId: 144, pr: 44, head: lease.head, payload: { head: lease.head, verdict: 'pass', card_body: windowRequestBus().cardBodyShaOfCard(bench.db, 144), reviewer_session: 'roots', findings: [] } })])
+    bench.gitHub.open({ ...bench.gitHub.pulls.get(44)!, review: 'success' })
+    bench.tick()
+    admitted(6)
+    reduce(bench.db, 'pending', busProjections())
+    return bench
+  }
+
+  const FAKE_SOURCES = fakeModule.namedQueueSourcesOnFake({
+    noCardTree: noCardTreeSource(FAKE_QUEUES, prReadings),
+    witness: witnessSource({ bus: fakeModule.witnessBusOnFakeStore(Rejection, FAKE_CONTRACT, FAKE_RULES), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }),
+    merge: mergeSource({ rules: FAKE_RULES, laterShards: fakeModule.FAKE_LATER_SHARDS }),
+    downgradeParked: downgradeParkedSource(FAKE_QUEUES, prReadings),
+    dueAgain: dueAgainSource(FAKE_QUEUES, prReadings, (db, ts) => [...mergeCandidates(db, ts, FAKE_RULES), ...updateCandidates(db, ts, FAKE_UPDATE)]),
+    update: updateSource(FAKE_UPDATE),
+    causeGone: causeGoneSource(FAKE_QUEUES, prReadings, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidates(db, ts, FAKE_RULES), FAKE_QUEUES.keyOf, key => FAKE_UPDATE.bus.taskRow(db, key))),
+    stopNoLongerHolds: stopNoLongerHoldsSource(FAKE_QUEUES, prReadings, stop => `(${fakeModule.FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`, cardBusOnTheFake),
+    settle: settleSource(FAKE_QUEUES, prReadings, cardBusOnTheFake),
+    restart: restartSource(prReadings, FAKE_RULES),
+    answer: answerSource(fakeModule.answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: FAKE_RULES, continued: withDecidedContinuations, pullsOfCard: prsOfCard, windowWho: WINDOW_WHO })),
+    launch: launchSource(FAKE_LAUNCH),
+  })
+
+  it('the automaton, the queue sources and the cards each node selects are those of the composition', () => {
+    expect(fakeModule.CARD_AUTOMATON_ON_FAKE).toEqual(cardAutomaton())
+    const shapeOf = (named: readonly { node: string, source: object }[]): unknown => named.map(({ node, source }) => ({ node, queue: (source as { queue?: string }).queue ?? null, duties: Object.keys(source).sort() }))
+    expect(shapeOf(FAKE_SOURCES)).toEqual(shapeOf(namedQueueSources()))
+    const named = namedQueueSources()
+    const nodeOfEach = (sources: readonly object[]): { node: string, source: object }[] => sources.map((source, index) => ({ node: named[index]!.node, source }))
+    expect(shapeOf(nodeOfEach(queuePass().sources))).toEqual(shapeOf(named))
+    expect(shapeOf(nodeOfEach(queueSources()))).toEqual(shapeOf(named))
+
+    const bench = benchOfEveryNode()
+    const holderReads = fakeModule.leaseHolderReadsOnFakeStore(Rejection)
+    const fake = fakeModule.nodeCandidatesOnFakeStore(Rejection, {
+      review: (db, ts) => reviewCandidates(db, ts, FAKE_RULES),
+      merge: (db, ts) => mergeCandidates(db, ts, FAKE_RULES),
+      close: (db, ts) => closeCandidates(db, ts, FAKE_RULES),
+      unendedStarts: db => unendedStarts(holderReads, db),
+    })(FAKE_SOURCES)
+    composeBus(bench.db)
+    const ts = bench.clock.now().toISOString()
+    const selected = (nodes: ReturnType<typeof nodeCandidates>): unknown => nodes.map(({ node, selects }) => ({ node, cards: [...selects(bench.db, ts)].sort((a, b) => Number(a) - Number(b)) }))
+    const real = selected(nodeCandidates()) as { node: string, cards: number[] }[]
+    expect(selected(fake)).toEqual(real)
+    const cardsOf = (node: string): number[] => [...new Set(real.filter(each => each.node === node).flatMap(each => each.cards))]
+    expect(Object.fromEntries(['launch', 'review', 'merge', 'close', 'answer', 'supervisor', 'owner'].map(node => [node, cardsOf(node)]))).toEqual({
+      launch: [6],
+      review: [141, 144],
+      merge: [144],
+      close: [143],
+      answer: [5, 142],
+      supervisor: [2],
+      owner: [3, 4],
+    })
+  })
+
+  it('the spool places, the review launch and the generation field are those of the roots', () => {
+    const fakePlaces = fakeModule.gateRunSpoolPlacesOnFake(worktreeHome, GATE_RUN_SPOOL)
+    const asked: readonly [NodeJS.ProcessEnv, string, string][] = [[{}, '/b/bus.db', '/code/repo'], [{ [WORKTREE_HOME_VARIABLE]: '/homes/trees' }, '/b/bus.db', '/code/repo']]
+    expect(asked.map(each => fakePlaces(...each))).toEqual(asked.map(each => gateRunSpoolPlaces(...each)))
+    const preflight = (): string[] => []
+    expect(fakeModule.fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)).toEqual(reviewLaunch(preflight))
+    expect([undefined, '', 'g1'].map(fakeModule.generationFieldOnFake)).toEqual([undefined, '', 'g1'].map(queueModule.generationField))
+  })
+
+  it('the measures are taken, printed and refused as the real command does', () => {
+    const root = scratch()
+    const [file, other] = [path.join(root, 'bus.db'), path.join(root, 'other.db')]
+    for (const [index, name] of [file, other].entries()) {
+      const db = openBus(name)
+      for (let minute = 1; minute <= 3 + index; minute += 1)
+        appendEvent(db, event({ ts: at(minute), type: UPDATE_DONE, dedupeKey: `updated ${minute}`, actor: 'worker:update:s1', cardId: CARD, pr: 41, head: HEAD, payload: { pr: 41, from: HEAD, to: OTHER_HEAD } }))
+      db.close()
+    }
+    const window = ['--from', NOW, '--to', at(60)]
+    const asked: readonly string[][] = [[], ['--from', NOW], window, [...window, '--json'], [...window, '--bus', other, '--json']]
+    const taken = (run: typeof runMeasures): unknown[] => asked.map((args) => {
+      const lines: string[] = []
+      return { code: run(args, file, line => lines.push(line)), lines }
+    })
+    const real = taken(runMeasures)
+    expect(taken(fakeModule.measuresOnFakeStore(Rejection, { measures: measuresOn, measureLines, openReadOnly: FAKE_CONTRACT.openReadOnly }).runMeasures)).toEqual(real)
+    expect(fakeModule.FAKE_MEASURES_USAGE).toBe(MEASURES_USAGE)
+    expect(real.slice(0, 2)).toEqual([{ code: 2, lines: [MEASURES_USAGE] }, { code: 2, lines: [MEASURES_USAGE] }])
+    expect(real[3]).not.toEqual(real[4])
+  })
+
+  it('the heartbeat bus records, renews and reads the beats, and the review says them, as the real one does', () => {
+    const review = onPr('review', CARD, 40)
+    const beaten = (bus: HeartbeatBus, reviewPulse: typeof busReviewPulse): unknown => {
+      const file = path.join(scratch(), 'bus.db')
+      const db = bus.openBus(file)
+      queueModule.queueTask(db, NOW, review)
+      const lease = leaseModule.leaseQueued(db, at(1), keyOf(review), 'worker:review:w1')!
+      const beat = { card: CARD, pr: 40, head: HEAD, step: 'review', session: 's1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }
+      recordHeartbeatOn(bus, db, at(2), { ...beat, lease: null }, () => ({}))
+      recordHeartbeatOn(bus, db, at(3), beat, () => ({}))
+      recordProcessHeartbeatOn(bus, db, at(3), 'bus:run')
+      appendEvent(db, event({ ts: at(4), type: PROCESS_JUDGED, actor: 'policy', dedupeKey: 'judged', payload: { process: 'bus:run', last_beat: at(3) } }))
+      const said: string[] = []
+      reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1')
+      const answer = {
+        said,
+        last: [CARD, 404].map(card => lastHeartbeatOn(bus, db, card)),
+        beats: lastProcessBeatsOn(bus, db),
+        silent: stillSilent(bus, db),
+        tasks: db.prepare('SELECT task_key, lease_gen, lease_until FROM tasks').all(),
+        events: storedEvents(db),
+      }
+      db.close()
+      return answer
+    }
+    const fakeBus = fakeModule.heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+    const real = beaten(SESSION_BUS, busReviewPulse)
+    expect(beaten(fakeBus, fakeModule.reviewPulseOnFakeStore(fakeBus, { pulseOn: busSessionPulseOn, lineOf: reviewWorkerModule.reviewBeatLine }) as typeof busReviewPulse)).toEqual(real)
+    expect(real).toMatchObject({ said: [expect.any(String)], last: [expect.objectContaining({ session: 's1' }), null], silent: [{ process: 'bus:run', lastBeat: at(3) }] })
+  })
+
+  it('a node renews its leases by a timer exactly where the real one does', () => {
+    const renews = (nodes: readonly { prototype: object }[]): boolean[] => nodes.map(node => (node.prototype as { renewsByTimer: () => boolean }).renewsByTimer())
+    const real = renews([AnswerNode, MergeNode, UpdateNode, CloseNode, ReviewNode, LaunchNode])
+    expect(renews([fakeModule.AnswerNodeOnFakeStore, fakeModule.MergeNodeOnFakeStore, fakeModule.UpdateNodeOnFakeStore, fakeModule.CloseNodeOnFakeStore, fakeModule.ReviewNodeOnFakeStore, fakeModule.LaunchNodeOnFakeStore])).toEqual(real)
+    expect(real).toEqual([true, true, true, true, false, true])
+  })
+
+  it('the run lock is taken, refused and put to the owner as the real one is', () => {
+    const fakeBus = fakeModule.runLockBusOnFakeStore(DatabaseSync, Rejection, fakeModule.eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal: () => false })
+    const NOBODY = 2 ** 30
+    const unreadable = (): never => {
+      throw new Error('spawnSync ps EPERM')
+    }
+    const locked = (hold: typeof holdRunLock): unknown => {
+      const root = scratch()
+      const file = path.join(root, 'bus.db')
+      const db = openBus(file)
+      const serving = (): RunningProcess[] => [{ pid: NOBODY, args: `node /x/dist/scripts/supervisor/run.js ${BUS_FLAG} ${file}`, bus: file }]
+      const answers = [
+        hold(file, () => [], NOBODY, START_MS),
+        hold(file, serving, 4302, START_MS),
+        hold(file, unreadable, 4303, START_MS),
+        hold(file, unreadable, 4303, START_MS),
+        hold(file, () => [], 4304, START_MS),
+      ]
+      const result = { answers, events: storedEvents(db) }
+      db.close()
+      return JSON.parse(JSON.stringify(result).replaceAll(root, 'ROOT')) as unknown
+    }
+    const real = locked(holdRunLock)
+    expect(locked((...asked) => holdRunLockOn(fakeBus, ...asked))).toEqual(real)
+    expect(real).toMatchObject({ answers: [{ exitCode: 0 }, { exitCode: 1 }, { exitCode: 1, stderr: [expect.stringContaining('owner wait Q1')] }, { exitCode: 1 }, { exitCode: 0 }], events: [{ type: OWNER_WAIT_OPENED }] })
+  })
+
+  it('the review worker is refused over a running one and over a shadow with problems as the real start refuses it', () => {
+    const holders = fakeModule.leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+    const supervisor = fakeModule.supervisorDbOnFakeStore(DatabaseSync, Rejection, fakeModule.eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }))
+    const projections = projectionsOnTheFake()
+    const reported = { ...projections, report: fakeModule.reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections }) }
+    const launch = reviewLaunch(() => [])
+    const fakeBus = reviewBgBusOf(supervisor, holders, fakeModule.REVIEW_INSTANCE_FILE, launch.markers, db => shadowReading(db, reported, reviewWorkerModule.REVIEW_READS).problems)
+    const refusedBy = (start: typeof startReviewWorker, problemsOf: typeof busShadowProblems): unknown => {
+      const root = scratch()
+      const [file, absent] = [path.join(root, 'bus.db'), path.join(root, 'absent.db')]
+      const db = openComposedBus(file)
+      ADMISSION_AND_TASK.forEach(each => appendEvent(db, each))
+      reduce(db, 'pending', busProjections())
+      db.prepare('UPDATE prs SET head = ?').run(OTHER_HEAD)
+      db.close()
+      const problems = [absent, file].map(problemsOf)
+      const env = { [BUS_DB_VARIABLE]: file }
+      const running = [{ pid: 4401, args: `node ${launch.markers[0]}`, bus: file }]
+      const starts = [
+        start(launch, busDirOf(file), env, () => running),
+        start({ ...launch, preflight: () => problemsOf(absent) }, busDirOf(file), env, () => []),
+      ]
+      return JSON.parse(JSON.stringify({ problems, starts }).replaceAll(root, 'ROOT')) as unknown
+    }
+    const real = refusedBy(startReviewWorker, busShadowProblems)
+    expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus, file))).toEqual(real)
+    expect(real).toMatchObject({ problems: [[expect.stringContaining('there is no bus.db')], [expect.any(String)]], starts: [{ exitCode: 1 }, { exitCode: 1 }] })
+  })
+
+  it('the answer node a run builds detects as the one the real run builds', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const cards = cardTransitionsOnTheFake()
+    const parts = fakeModule.answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: FAKE_RULES, continued: withDecidedContinuations, pullsOfCard: prsOfCard, windowWho: WINDOW_WHO })
+    const fakeNodeOf = fakeModule.answerNodeOfOnFakeStore({
+      node: {
+        rejection: Rejection,
+        supply: fakeModule.nodeSupplyOnFakeStore(cards, pullRequests),
+        declared: ANSWER_NODE,
+        scopeOf: answerScopeOf,
+        candidates: (db, ts) => answerCandidates(db, ts, parts),
+        executor: AnswerExecutor,
+        cards,
+        contract: FAKE_CONTRACT,
+        notMine: (db, cardId) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+        headOf,
+        bodyNotFoldedYet,
+        sourceOf: answerSourceOf,
+        leaseOrder: answerLeaseOrderAmong,
+        lineOf: answerStepLine,
+        reasons: { notMine: NOT_MINE, staleHead: STALE_ANSWER_HEAD, verdictNotRecorded: VERDICT_NOT_RECORDED, amendNotFolded: AMEND_NOT_FOLDED },
+      },
+      compose: db => db,
+      silentMs: SILENT_MS,
+      promptsDirOf,
+      allowances: db => cardId => cardAllowancesIn(new BusDecisions(db), cardId),
+      windowDecision: windowDecisionOfTheCard,
+    }, process.env)
+    const run = { busPath: path.join(scratch(), 'bus.db'), answerer: {}, ownerMerges: () => '', cardText: () => null, session: 'w1', pause: async () => {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), liveSession: () => null } as unknown as AnswerRun
+    const detected = async (turn: (db: DatabaseSync, pause: () => Promise<void>, signal: AbortSignal) => { state: () => object, ran: Promise<void> }): Promise<unknown> => {
+      const bench = benchOfEveryNode()
+      const controller = new AbortController()
+      const { state, ran } = turn(composeBus(bench.db), async () => controller.abort(), controller.signal)
+      await ran
+      return { state: state(), events: events(bench.db, { types: [NODE_DETECTED, NODE_EQUIVALENCE], legacy: EITHER_JOURNAL }) }
+    }
+    const real = await detected((db, pause, signal) => {
+      const node = answerNodeOf(run, db, 'shadow')
+      return { state: () => node.getState(), ran: node.run({ pause, signal, supply: nodeSupply() }) }
+    })
+    expect(await detected((db, pause, signal) => {
+      const node = fakeNodeOf(run, db, 'shadow')
+      return { state: () => node.getState(), ran: node.run({ pause, signal }) }
+    })).toEqual(real)
+    expect(real).toMatchObject({ state: { kind: 'answer', mode: 'shadow', actor: 'worker:answer:w1' }, events: expect.arrayContaining([expect.objectContaining({ type: NODE_DETECTED, card_id: 5 })]) as unknown })
+  })
+
+  const REPORTS: fakeModule.FakeLaunchReports = { reportPath, treeFile: readTreeFile }
+  const FAKE_RESULTS = fakeModule.sessionResultsOnFake({ ...REPORTS, refusal: continuationRefusal, commitsAhead: (worktree, base) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]), eddiesJournalPath, evidence: eddiesEvidence })
+  const REAL_RESULTS: fakeModule.SessionResultsOnFake = { eddiesWarned, handoffWrittenSince, hasCommitsAhead, reportResultLine, reportWrittenSince }
+  const HANDOFF = `#${CARD} a-card\nresult: handed off\n${HANDOFF_FIELDS.map(field => `${field.label}: ${field.id === 'queue' ? `#${CARD}` : `the ${field.id} of the card`}`).join('\n')}\nboundary: eddies warn\n`
+
+  it('what a session left behind is read from its reports, its journal and its tree as the real readers read it', () => {
+    const saved = (dir: string): string => reportPath(dir, String(CARD))
+    const laid: readonly [string, (dir: string) => unknown, { report: boolean, handoff: boolean, line: string | null }][] = [
+      ['nothing', () => null, { report: false, handoff: false, line: null }],
+      ['a plain report', dir => written(saved(dir), 'result: done\nno PR\n'), { report: true, handoff: false, line: 'result: done' }],
+      ['a report with no result', dir => written(saved(dir), 'no PR\n'), { report: true, handoff: false, line: null }],
+      ['an old handoff', dir => written(saved(dir), HANDOFF, NOW), { report: false, handoff: false, line: null }],
+      ['a handoff', dir => written(saved(dir), HANDOFF), { report: true, handoff: true, line: 'result: handed off' }],
+      ['a brief alone', dir => written(path.join(dir, `report-${CARD}-brief.md`), 'result: brief'), { report: true, handoff: false, line: null }],
+      ['an old handoff beside a new brief', dir => [written(saved(dir), HANDOFF, NOW), written(path.join(dir, `report-${CARD}-brief.md`), 'brief')], { report: true, handoff: false, line: 'result: handed off' }],
+    ]
+    for (const [name, lay, answered] of laid) {
+      const dir = scratch()
+      lay(dir)
+      const read = (results: fakeModule.SessionResultsOnFake): unknown => ({ report: results.reportWrittenSince(dir, START), handoff: results.handoffWrittenSince(dir)(START), line: results.reportResultLine(dir)(START) })
+      expect([read(REAL_RESULTS), read(FAKE_RESULTS)], name).toEqual([answered, answered])
+    }
+
+    const tree = path.join(scratch(), 'tree')
+    mkdirSync(tree)
+    const git = (...args: string[]): string => execFileSync('git', ['-C', tree, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+    git('init', '-q')
+    git('commit', '-q', '--allow-empty', '-m', 'base')
+    const base = git('rev-parse', 'HEAD')
+    const card: StartedCard = { session: 's1', worktree: tree, branch: 'b', base, pid: 1, pgid: 1, contour: 'cheap' }
+    const readTree = (results: fakeModule.SessionResultsOnFake): boolean[] => [card, { ...card, session: 's2' }, { ...card, worktree: path.join(tree, 'gone') }].flatMap(each => [results.hasCommitsAhead(each), results.eddiesWarned(each)])
+    const both = (): boolean[][] => [REAL_RESULTS, FAKE_RESULTS].map(readTree)
+    expect(both()).toEqual(Array.from({ length: 2 }).fill([false, false, false, false, true, false]))
+    git('commit', '-q', '--allow-empty', '-m', 'work')
+    written(eddiesJournalPath(tree), `${JSON.stringify({ event: 'budget-warn', session_id: 's1' })}\n`)
+    expect(both()).toEqual(Array.from({ length: 2 }).fill([true, true, true, false, true, false]))
+  })
+
+  const CARD_LINE = `#${CARD} a-card [implement/construct/M/ladder/auto] · depends — · blocks —`
+
+  function shiftTaskOf(body: string): ShiftTask {
+    const parsed = readBodyCard(CARD_LINE)
+    if (parsed.kind !== 'card')
+      throw new Error(parsed.reason)
+    return { file: '', number: String(CARD), id: String(CARD), card: parsed.card, branch: 'feat/a-card', touches: ['scripts/a.ts'], body, continue: 'stop' }
+  }
+
+  it('a continued session is handed the card text and the launch places are named as the real ones do', () => {
+    const parked = parkingFileText({ card: CARD_LINE, branch: 'feat/a-card', touches: ['scripts/a.ts'], continue: 'auto', who: 'shift', body: 'Do the amended text.' })
+    const tasks = [shiftTaskOf(`${CONTINUE_PROMPT} and go on`), shiftTaskOf('Do the card.')]
+    const bodies: readonly ((id: number) => string | null)[] = [() => parked, () => null, () => 'not a card file']
+    const continued = bodies.map(bodyOf => tasks.map(each => continuedOnCardText(each, bodyOf)))
+    expect(bodies.map(bodyOf => tasks.map(fakeModule.continuedOnCardTextOnFake({ continuePrompt: CONTINUE_PROMPT, parse: parseParkingFile }, bodyOf)))).toEqual(continued)
+    expect(fakeModule.FAKE_CARD_TEXT_HEADING).toBe(CARD_TEXT_HEADING)
+    expect(continued[0]!.map(each => each.body.includes(`${CARD_TEXT_HEADING}\n\nDo the amended text.`))).toEqual([true, false])
+
+    const fakePlaces = fakeModule.launchPlacesOnFake({ launchDirOf, machineBusPath, treePr: repo => publishedTreePr(repo, null) })
+    const asked: readonly [string, string, string?][] = [['/home/x', '/repo'], ['/home/x', '/repo', '/home/x/.construct/o--r/bus.db']]
+    expect(asked.map(each => fakePlaces(...each))).toEqual(asked.map(([home, repo, busPath]) => launchPlaces(home, repo, busPath, null)))
+  })
+
+  it('the ladder steps of a card and their bodies are those of the real ladder', () => {
+    const root = scratch()
+    const [handoff, repo, busPath] = [path.join(root, 'handoff'), path.join(root, 'repo'), path.join(root, 'bus.db')]
+    const env = { [WORKTREE_HOME_VARIABLE]: path.join(root, 'trees') }
+    openBus(busPath).close()
+    const fakeSteps = fakeModule.handoffLadderStepsOnFakeStore({ briefPathOf, tasksFilePathOf, tasksFileText, read: file => readTreeFile(file)?.content ?? null, write: (file, text) => void written(file, text), ghostLinesText: FAKE_CONTRACT.ghostLinesText, exists: existsSync, step: ladderStep, briefBody, reviewBody, reviewOf })(handoff, repo, env, busPath)
+    const realSteps = handoffLadderSteps(handoff, repo, env, busPath)
+    const shiftTask = shiftTaskOf('Do the card.')
+    const read = (steps: LadderSteps): unknown => ({ step: steps.stepOf(shiftTask), tree: steps.tree(shiftTask), brief: steps.brief(shiftTask), bodies: (['brief', 'review'] as const).map(step => steps.body(shiftTask, step as Parameters<LadderSteps['body']>[1])) })
+    const both = (): unknown => {
+      const real = read(realSteps)
+      expect(read(fakeSteps)).toEqual(real)
+      return (real as { step: unknown }).step
+    }
+    const before = both()
+    const brief = `/implement ${CARD} a-card\nthe approved body\n`
+    written(briefPathOf(handoff, shiftTask.card), brief)
+    const drafted = both()
+    recordGhostLine(ghostJournalAt(busPath, FAKE_CONTRACT, FAKE_CONTRACT.ghostLinesText), 'test', { event: 'approval', by: 'morse', card: CARD, sha256: approvalSha256(canonicalImplementText(brief)!) })
+    const approved = both()
+    expect(before).not.toEqual(approved)
+    expect(drafted).not.toEqual(approved)
+  })
+
+  it('the launch run wraps the starter for taking and its builder hands the node the parts the real one does', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const taken = { start: () => null, continueFrom: () => null } as unknown as ShiftCardStarter
+    const run = { busPath: path.join(scratch(), 'bus.db'), session: 'w1', pause: async () => {}, isolation: (() => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })) as LaunchNodeParts['isolation'], launchDir: '/launch' }
+    expect(fakeModule.shiftLaunchRunOnFake(taken, run)).toEqual(shiftLaunchRun(taken, run as Parameters<typeof shiftLaunchRun>[1]))
+    const fakeTaking = fakeModule.takingPartsOnFake(SessionTaking)
+    const wrappedBy = (parts: typeof fakeTaking, asked: fakeModule.FakeTakingRun): unknown => {
+      const { starter, continuer } = parts(asked, () => null)
+      return { wrapped: starter instanceof SessionTaking, one: starter === (continuer as unknown), own: starter === asked.starter, continued: continuer === undefined }
+    }
+    const runs: readonly fakeModule.FakeTakingRun[] = [{ starter: taken }, { starter: taken, continuer: taken }, { starter: taken, continuer: taken, taking: taken }]
+    const wrapped = runs.map(each => wrappedBy(takingParts as typeof fakeTaking, each))
+    expect(runs.map(each => wrappedBy(fakeTaking, each))).toEqual(wrapped)
+    expect(wrapped).toEqual([{ wrapped: false, one: false, own: true, continued: true }, { wrapped: false, one: true, own: true, continued: false }, { wrapped: true, one: true, own: false, continued: false }])
+
+    const over = { silentMs: SILENT_MS, env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), thermal: fixedThermal('nominal') }
+    const startedThrough = async (build: (shift: ShiftCardStarter, machine: MachineSessions) => { builder: { built: () => unknown }, turn: (db: DatabaseSync, pause: () => Promise<void>, signal: AbortSignal) => Promise<unknown> }): Promise<unknown> => {
+      const bench = mergeBench()
+      benches.push(bench)
+      const cards: number[] = []
+      const shift = { start: ({ cardId }: { cardId: number }) => {
+        cards.push(cardId)
+        return { kind: 'started', card: { session: `s-${cardId}`, worktree: `/trees/mc-${cardId}`, branch: `feat/card-${cardId}`, base: HEAD, pid: 4242, pgid: 4242 } }
+      }, stop: () => {} } as unknown as ShiftCardStarter
+      appendEvent(bench.db, event({ ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${CARD}`, cardId: CARD, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}` } }))
+      reduce(bench.db, 'pending', busProjections())
+      const { builder, turn } = build(shift, new MachineSessions(scratch(), () => false, 16))
+      const before = builder.built()
+      const controller = new AbortController()
+      const node = await turn(bench.db, async () => controller.abort(), controller.signal)
+      return { cards, before, built: builder.built() === node, types: events(bench.db, { legacy: EITHER_JOURNAL }).map(row => [row.type, row.actor]) }
+    }
+    const real = await startedThrough((shift, machine) => {
+      const builder = launchNodeBuilder(shiftLaunchRun(shift, run as Parameters<typeof shiftLaunchRun>[1]), { ...over, machine })
+      return { builder, turn: async (db, pause, signal) => {
+        const node = builder.build(db, 'live')
+        await node.run({ pause, signal, supply: nodeSupply() })
+        return node
+      } }
+    })
+    const fakeBuilderOf = fakeModule.launchNodeBuilderOnFakeStore({ wiring: { rejection: Rejection, bus: FAKE_LAUNCH, duty: LaunchDuty, declared: LAUNCH_NODE }, taking: SessionTaking, silentMs: SILENT_MS, partsOf: () => ({}) })
+    expect(await startedThrough((shift, machine) => {
+      const builder = fakeBuilderOf(fakeModule.shiftLaunchRunOnFake(shift, run), { ...over, machine })
+      return { builder, turn: async (db, pause, signal) => {
+        const node = builder.build(db, 'live')
+        await node.run({ pause, signal, supply: fakeModule.nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests) })
+        return node
+      } }
+    })).toEqual(real)
+    expect(real).toMatchObject({ cards: [CARD], before: undefined, built: true })
   })
 })

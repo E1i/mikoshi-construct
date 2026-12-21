@@ -8,18 +8,34 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_WORKTREE_HOME, worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { GATE_RUN_SPOOL, gateRunEvent } from '../../ci/gate-runs.js'
 import { GATE_RUN } from '../../core/events.js'
+import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
-import { NetWatch } from '../../ports/netwatch.js'
+import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busPrFolds, gateRunSpoolPlaces, NETWATCH_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
-import { BusTick, PREFIX, TICK_STEPS, tickLines } from '../../supervisor/run.js'
-import { busOnFakeStore, busWorktreeHomeOf } from '../bus/bus-fake.js'
+import { BusTickOn, PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
+import { busOnFakeStore, busWorktreeHomeOf, eventsStampOnFakeStore, gateRunSpoolPlacesOnFake, netWatchBusOnFakeStore, registerFakeQueueFunctions, supervisorDbOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { cardBusOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
 import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_BUS = supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }))
+const gateRunSpoolPlaces = gateRunSpoolPlacesOnFake(worktreeHome, GATE_RUN_SPOOL)
+const TICK_BUS = {
+  supervisor: SUPERVISOR_BUS,
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake }),
+  pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
+}
 
 const TS = '2026-11-18T00:00:00.000Z'
 const RUN: GateRun = { source: 'prepush', mode: 'layered', reason: 'touched layers', seconds: 42, round: null, card: 2011, moduleFiles: false, tests: 3 }
@@ -62,8 +78,8 @@ function tickOver(root: string): { db: DatabaseSync, tick: () => string[] } {
   buses.push(db)
   const clock = new Clock()
   const spool = new GateRunSpool(SUPERVISOR_BUS, db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
-  const busTick = new BusTick(db, { folds: [busPrFolds()], incremental: [] }, new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
-  return { db, tick: () => tickLines(busTick.run()!) }
+  const busTick = new BusTickOn(TICK_BUS, db, projectionsOnTheFake(), new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
+  return { db, tick: () => tickLinesOn(TICK_BUS, busTick.run()!) }
 }
 
 function gateRuns(db: DatabaseSync): { dedupe_key: string, card_id: number | null, payload: string }[] {
