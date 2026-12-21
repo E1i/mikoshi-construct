@@ -134,6 +134,53 @@ describe('a red smoke names what to fix', () => {
   })
 })
 
+describe('a red of the environment or of the reader is told apart from a red of the candidate', () => {
+  const statusWith = (outcome: (step: SmokeStep) => Outcome | null): ReturnType<typeof smokeStatus> => smokeStatus(runSmoke(HEAD, smokePlan(SETTING), new StubSession(step => outcome(step) ?? { exit: 0, output: 'ok' })))
+  const missingTool: Outcome = { exit: 127, output: 'Exit code 127\nzsh: command not found: codex' }
+
+  it('a missing tool posts error and names the capability, not failure', () => {
+    expect(statusWith(step => step.capability === 'codex-exec' ? missingTool : null)).toEqual({ state: 'error', context: SMOKE_STATUS_CONTEXT, description: 'environment: codex-exec tool missing (exit 127)' })
+  })
+
+  it('a step that never ran and a record that was not read post error, each capability beside its cause', () => {
+    const status = statusWith((step) => {
+      if (step.role === 'review' && step.capability !== 'codex-exec')
+        return { exit: null, output: 'the session never ran this command — the session exited 1: no credit' }
+      return step.role === 'window' && step.capability === 'gh-read' ? { exit: null, output: `${READING_DEFECT} — the session ended saying: ok` } : null
+    })
+
+    expect(status).toEqual({ state: 'error', context: SMOKE_STATUS_CONTEXT, description: 'environment: browser-lab, gh-read, git-commit never ran; gh-read record not read' })
+  })
+
+  it('one capability that ran and failed beside a missing tool still posts failure', () => {
+    const missing = (step: SmokeStep): Outcome | null => step.capability === 'codex-exec' ? missingTool : null
+    const status = statusWith(step => step.capability === 'git-push' ? { exit: 1, output: 'Exit code 1\nrejected' } : missing(step))
+
+    expect(status.state).toBe('failure')
+    expect(status.description).toContain('launch git-push')
+    expect(statusWith(missing).state).toBe('error')
+  })
+
+  it('a step the client denied is a red of the candidate, not of the environment', () => {
+    expect(statusWith(step => step.role === 'answer' && step.capability === 'git-commit' ? { exit: null, output: 'Permission to use Bash has been denied' } : null).state).toBe('failure')
+  })
+
+  it('a git push that printed a fatal line is failed even when the call reported no error', () => {
+    for (const refusal of ['error: could not lock config file .git/config: Operation not permitted', 'fatal: unable to access the remote']) {
+      const session: RoleSession = {
+        run: (_, steps) => recordsOfTranscript(steps, steps.flatMap((step, index) => [bashUse(`t${index}`, step.command), bashResult(`t${index}`, step.capability === 'git-push' ? `To github.com:o/scratch.git\n${refusal}\ndone` : 'no fatal: or error: at the start of this line')]).join('\n')),
+      }
+
+      const run = runSmoke(HEAD, smokePlan(SETTING), session)
+
+      expect(recordIn(run, CARD_SESSION_ROLE, 'git-push')).toMatchObject({ exit: null })
+      expect(run.records.filter(record => record.exit !== 0)).toHaveLength(1)
+      expect(run.verdict.lines[1]).toContain(`launch: git-push was refused by git — ${refusal} (git push`)
+      expect(smokeStatus(run)).toEqual({ state: 'failure', context: SMOKE_STATUS_CONTEXT, description: 'red: launch git-push' })
+    }
+  })
+})
+
 describe('the card session commits and opens a pull request', () => {
   it('the consumer smoke card session makes a commit and opens a pull request in its card branch', () => {
     const session = new StubSession(step => ({ exit: 0, output: step.capability === 'pull-request' ? 'https://github.com/o/scratch/pull/7' : 'ok' }))
