@@ -7,6 +7,7 @@ import { admittedTouchesOf, isChangeWitness, unjudgedCommand, witnessFieldsOf } 
 import { pathsNamedBy } from '../../src/commands/intake/command-word.js'
 import { namedAbsentOutside, testRunnerOf } from '../../src/commands/test-runner.js'
 import { commandLine, GENERATED_FILES } from '../core/generated-files.js'
+import { killedByTheHost } from './host-fault.js'
 import { gitIn, lastLine, stageSketch, tailLines } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['grep', 'shell'] as const
@@ -315,7 +316,17 @@ function reportsFailedTest(output: string): boolean {
   return output.replace(ANSI, '').split('\n').some(line => TESTS_LINE.test(line) && FAILED_TESTS.test(line))
 }
 
+function wasKilled(result: ShellResult): boolean {
+  return killedByTheHost(result.status, null)
+}
+
+function killedRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
+  return wasKilled(result) ? `${label} "${witness.criterion}" did not run on ${where}: the host killed it (exit ${result.status}), which is neither red nor green; run it again` : null
+}
+
 function baseRedRefusal(witness: Witness, result: ShellResult, base: string): string | null {
+  if (wasKilled(result))
+    return killedRefusal('witness', witness, result, `the base ${base}`)
   if (result.status === null || NOT_RUN_STATUSES.includes(result.status))
     return `witness "${witness.criterion}" did not run on the base ${base} (exit ${result.status ?? 'none'}: ${lastLine(result.output)}); red for a missing command is not red for a reason`
   if (result.status === 0)
@@ -340,11 +351,13 @@ function outputTail(output: string): string {
 }
 
 function greenRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
-  return result.status === 0 ? null : `${label} "${witness.criterion}" exits ${result.status ?? 'without a status'} on ${where}: ${outputTail(result.output)}`
+  if (result.status === 0)
+    return null
+  return killedRefusal(label, witness, result, where) ?? `${label} "${witness.criterion}" exits ${result.status ?? 'without a status'} on ${where}: ${outputTail(result.output)}`
 }
 
 function headRefusal(label: string, witness: Witness, result: ShellResult, where: string): string | null {
-  if (NO_TEST_MATCHED.test(result.output))
+  if (!wasKilled(result) && NO_TEST_MATCHED.test(result.output))
     return `${label} "${witness.criterion}" matched no test on ${where} (${lastLine(result.output)}): a witness that runs no test proves nothing`
   if (result.status === 0 && isNegated(witness) && testTargetOf(witness.command) !== null && !reportsFailedTest(result.output))
     return `${label} "${witness.criterion}" exits 0 on ${where} only because its negated test run failed with no failing test (${lastLine(result.output)}): a crash or an environment error is not the failure it names`
@@ -456,7 +469,7 @@ function* treePhases(run: TreeContext, task: TreeTask): Generator<TreePhase, voi
     }))
     refuse('P7', yield* firstProblem(presentOnBase(declared), function* (witness) {
       const result = yield witness.command
-      const reason = result.status === 0 ? null : changeWitnessReason(tree, witness, added)
+      const reason = result.status === 0 || wasKilled(result) ? null : changeWitnessReason(tree, witness, added)
       if (reason === null)
         return greenRefusal('invariant', witness, result, `the clean base ${baseShort}`)
       redOverCreated.push(witness)
