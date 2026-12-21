@@ -123,7 +123,7 @@ import { witnessSource } from '../../nodes/witness/witness-candidates.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { clientLastSteps } from '../../ports/client/claude/adapter.js'
+import { carryTranscript, clientLastSteps, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
@@ -163,7 +163,7 @@ import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
 import * as fakeModule from './bus-fake.js'
 import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { benchOverlaps, cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { benchOverlaps, cardBusOnTheFake, cardTransitionsOnTheFake, cardVerified, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES, RULES as FAKE_RULES } from './merge-detection.js'
 import { UPDATE as FAKE_UPDATE } from './update-detection.js'
 
@@ -3492,6 +3492,22 @@ describe('the tree, report, admission, status and supervisor parts of the fake a
     expect(prompts).toEqual([expect.stringContaining('D-5: do it so'), expect.not.stringContaining(CARD_DECISIONS_HEADING)])
   })
 
+  it('the starter carries the transcript of an ended session into the next tree once, as the real one does', () => {
+    const session = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d'
+    const [ended, next] = ['/trees/mc-7', '/trees/mc-8']
+    const carriedBy = (portsOf: (home: string, env: NodeJS.ProcessEnv) => StarterPorts): unknown => {
+      const home = scratch()
+      const { carry } = portsOf(home, { CLAUDE_CONFIG_DIR: home })
+      const absent = carry!(session, ended, next)
+      written(transcriptFile(home, ended, session)!, 'the ended conversation\n')
+      const answers = [absent, carry!(session, ended, next), carry!(session, ended, next)]
+      return { answers, text: readTreeFile(transcriptFile(home, next, session)!)?.content ?? null }
+    }
+    const real = carriedBy((home, env) => realStarterPorts(claudeClient, home, env, '', () => 'u'))
+    expect(carriedBy((_home, env) => fakeModule.starterPortsOnFakeStore({ client: claudeClient, carry: (...asked) => carryTranscript(env, ...asked) }))).toEqual(real)
+    expect(real).toEqual({ answers: [false, true, false], text: 'the ended conversation\n' })
+  })
+
   it('the admission in force is read from the bus as the real one reads it', () => {
     const file = path.join(scratch(), 'bus.db')
     const cards = [CARD, OTHER_CARD, NO_CARD]
@@ -3659,17 +3675,29 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       return appendEvent(bench.db, event({ ts: ts(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${cardId}`, cardId, payload: { lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) } }))
     }
     const said = (type: string, cardId: number, payload: Record<string, unknown>): boolean => appendEvent(bench.db, event({ ts: ts(), type, actor: 'worker:fixture:roots', dedupeKey: `${type}:${cardId}`, cardId, payload }))
-    for (const cardId of [1, 2, 3, 4, 5, 141, 142])
+    for (const cardId of [1, 2, 3, 4, 5, 141, 142, 143, 144])
       admitted(cardId)
-    for (const cardId of [2, 3, 141, 142])
+    for (const cardId of [2, 3, 141, 142, 143, 144])
       said(CARD_STARTED, cardId, { session: `s-${cardId}`, worktree: `/trees/${cardId}`, branch: `feat/card-${cardId}`, ...(cardId === 2 ? {} : { pid: 4242 }) })
     said(CARD_STOPPED, 3, { reason: QUESTION_OWNER, detail: 'may it?' })
     openBusWait(bench.db, [], ts(), 'worker:fixture:roots', { need: 'decision', text: 'may it?', card: 3 })
     said(CARD_DEFERRED, 4, { reason: 'later' })
     said(CARD_STOPPED, 5, { reason: 'question.agent', detail: 'an agent asks' })
-    bench.gitHub.open({ number: 41, body: cardBody(41), ref: 'feat/card-141' })
-    bench.gitHub.open({ number: 42, body: cardBody(42), ref: 'feat/card-142', required: 'failure', failed: ['lint'] })
+    bench.gitHub.open({ number: 41, head: sha('a'), body: cardBody(41), ref: 'feat/card-141' })
+    bench.gitHub.open({ number: 42, head: sha('b'), body: cardBody(42), ref: 'feat/card-142', required: 'failure', failed: ['lint'] })
+    bench.gitHub.open({ number: 43, head: sha('c'), body: cardBody(43), ref: 'feat/card-143' })
+    bench.gitHub.open({ number: 44, head: sha('d'), body: cardBody(44), ref: 'feat/card-144' })
     bench.tick()
+    bench.gitHub.close(43, true)
+    bench.tick()
+    cardVerified(bench.db, ts(), 143, 43)
+    cardVerified(bench.db, ts(), 144, 44)
+    const review = reviewCandidates(bench.db, ts(), FAKE_RULES).find(each => each.cardId === 144)! as QueuedTask
+    const reviewer = 'worker:review:roots'
+    queueModule.queueTask(bench.db, ts(), review)
+    const lease = leaseModule.leaseQueued(bench.db, ts(), keyOf(review), reviewer)!
+    leaseModule.completeTask(bench.db, CARDS, ts(), lease, [event({ ts: ts(), type: REVIEW_RECORDED, actor: reviewer, dedupeKey: `${REVIEW_RECORDED}:144`, cardId: 144, pr: 44, head: lease.head, payload: { head: lease.head, verdict: 'pass', card_body: windowRequestBus().cardBodyShaOfCard(bench.db, 144), reviewer_session: 'roots', findings: [] } })])
+    bench.gitHub.open({ ...bench.gitHub.pulls.get(44)!, review: 'success' })
     bench.tick()
     admitted(6)
     reduce(bench.db, 'pending', busProjections())
@@ -3695,9 +3723,10 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
     expect(fakeModule.CARD_AUTOMATON_ON_FAKE).toEqual(cardAutomaton())
     const shapeOf = (named: readonly { node: string, source: object }[]): unknown => named.map(({ node, source }) => ({ node, queue: (source as { queue?: string }).queue ?? null, duties: Object.keys(source).sort() }))
     expect(shapeOf(FAKE_SOURCES)).toEqual(shapeOf(namedQueueSources()))
-    const queuesOf = (sources: readonly { queue?: string }[]): (string | null)[] => sources.map(source => source.queue ?? null)
-    expect(queuesOf(queuePass().sources)).toEqual(queuesOf(FAKE_SOURCES.map(named => named.source)))
-    expect(queuesOf(queueSources())).toEqual(queuesOf(FAKE_SOURCES.map(named => named.source)))
+    const named = namedQueueSources()
+    const nodeOfEach = (sources: readonly object[]): { node: string, source: object }[] => sources.map((source, index) => ({ node: named[index]!.node, source }))
+    expect(shapeOf(nodeOfEach(queuePass().sources))).toEqual(shapeOf(named))
+    expect(shapeOf(nodeOfEach(queueSources()))).toEqual(shapeOf(named))
 
     const bench = benchOfEveryNode()
     const holderReads = fakeModule.leaseHolderReadsOnFakeStore(Rejection)
@@ -3713,10 +3742,12 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
     const real = selected(nodeCandidates()) as { node: string, cards: number[] }[]
     expect(selected(fake)).toEqual(real)
     const cardsOf = (node: string): number[] => [...new Set(real.filter(each => each.node === node).flatMap(each => each.cards))]
-    expect(Object.fromEntries(['launch', 'review', 'answer', 'supervisor', 'owner'].map(node => [node, cardsOf(node)]))).toEqual({
+    expect(Object.fromEntries(['launch', 'review', 'merge', 'close', 'answer', 'supervisor', 'owner'].map(node => [node, cardsOf(node)]))).toEqual({
       launch: [6],
-      review: [141, 142],
-      answer: [5],
+      review: [141, 144],
+      merge: [144],
+      close: [143],
+      answer: [5, 142],
       supervisor: [2],
       owner: [3, 4],
     })
