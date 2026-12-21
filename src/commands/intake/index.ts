@@ -6,6 +6,7 @@ import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { PlanLink } from './check.js'
 import type { Confirmation } from './confirm.js'
+import type { DraftCard } from './draft.js'
 import type { CardsOfTheBus } from './numbers.js'
 import type { SlicedCard } from './slice.js'
 import { Buffer } from 'node:buffer'
@@ -14,11 +15,13 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../../../scripts/core/events.js'
+import { BUS_REQUEST_COMMAND } from '../../../scripts/core/owner-commands.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
-import { parseCard } from '../../card/grammar.js'
+import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
+import { isWitnessFieldLine } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
 import { checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
@@ -201,6 +204,7 @@ export interface IntakeOptions {
   events?: CardEventPort
   cardStates?: CardStatesPort
   cardHistory?: CardHistoryPort
+  admissions?: CardAdmissionsPort
 }
 
 type Refusal = 'admitWithDraft' | 'noDraft' | 'noTaken' | 'bothFromStdin' | 'unreadable' | 'invalid' | 'invalidTestPattern' | 'sharedCodeMask'
@@ -238,6 +242,38 @@ function parkedFiles(parking: string): string[] {
 
 function parkingsSharingNumbers(parking: string, root: string): string[] {
   return isWithin(root, parking) ? [...new Set([parking, ...parkingTree(root)])] : [parking]
+}
+
+interface AdmittedCard { id: number, state: string, line: string, body: string }
+
+const VISUAL_LINE_PREFIX = 'visual: '
+
+function bodyUnderTheHeader(text: string): string {
+  const lines = text.split('\n')
+  return lines.slice(lines.findIndex(line => line.trim() === '') + 1).join('\n').trim()
+}
+
+function admittedCards(cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): AdmittedCard[] {
+  if (admissions === undefined)
+    return []
+  return [...cards ?? []].flatMap(([card, state]) => {
+    const recorded = admissions(Number(card))
+    return recorded?.text === undefined ? [] : [{ id: Number(card), state, line: recorded.card, body: bodyUnderTheHeader(recorded.text) }]
+  })
+}
+
+function carriesTheTask(body: string, task: string): boolean {
+  const goal = task.trim()
+  if (!body.startsWith(`${goal}\n`))
+    return false
+  const next = body.slice(goal.length).split('\n').find(line => line.trim() !== '' && !line.startsWith(VISUAL_LINE_PREFIX))
+  return next !== undefined && (isWitnessFieldLine(next) || next.trim() === WITNESSES_HEADING)
+}
+
+function alreadyAdmitted(drafted: readonly Pick<DraftCard, 'name' | 'task'>[], admitted: readonly AdmittedCard[]): string[] {
+  return drafted.flatMap(card => admitted
+    .filter(known => known.line.startsWith(`#${known.id} ${card.name} `) && carriesTheTask(known.body, card.task))
+    .map(known => `${card.name}: already admitted as #${known.id} (${known.state}) with the same task text; edit that card with ${BUS_REQUEST_COMMAND} amend --card ${known.id}`))
 }
 
 export function runIntake(options: IntakeOptions): IntakeResult {
@@ -285,6 +321,10 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   if (taken.kind === 'refused')
     return refused('invalid', [taken.reason])
   const cards = options.cardStates?.()
+  const admittedBefore = admittedCards(cards, options.admissions)
+  const repeated = alreadyAdmitted(draft.cards, admittedBefore)
+  if (repeated.length > 0)
+    return refused('invalid', repeated)
   const parked = cards === undefined ? parkingsSharingNumbers(options.parking, options.parkingRoot ?? defaultParking()).flatMap(dir => parkedNumbers(parkedFiles(dir))) : []
   const outsideTheBus = [...taken.numbers, ...parked]
   const numbers = nextCardNumbers(cards, outsideTheBus, draft.cards.length)
@@ -309,13 +349,16 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const unlisted = unlistedMilestones(slice.cards, milestones)
   if (unlisted.length > 0)
     return refused('invalid', unlisted)
+  const cutBySlices = slice.cards.some(card => card.slices.length > 0)
+  const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
+  const repeatedSlices = cutBySlices ? alreadyAdmitted(cut, admittedBefore) : []
+  if (repeatedSlices.length > 0)
+    return refused('invalid', repeatedSlices)
   if (options.dryRun)
     return { status: 'dryRun', parking: options.parking, cards: slice.cards }
   const token = confirmationToken(slice.cards)
   if (!options.autoConfirm && awaitsConfirmation(slice.cards) && options.confirm !== token)
     return { status: 'awaiting', parking: options.parking, cards: slice.cards, token, stale: options.confirm !== undefined }
-  const cutBySlices = slice.cards.some(card => card.slices.length > 0)
-  const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
   const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)

@@ -1,10 +1,13 @@
 import type { GhResponse, GitHub, GitHubPut } from '../scripts/ports/github.js'
 import type { RequestTools } from '../scripts/window/window-requests.js'
+import type { IntakeOptions, IntakeResult } from '../src/commands/intake/index.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { runMain } from 'citty'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
 import { plans } from '../scripts/core/plan-readings.js'
@@ -15,11 +18,13 @@ import { cardContract } from '../scripts/intake/card-contract.js'
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
 import { BusDecisions } from '../scripts/policy/decisions/index.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, recutBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../scripts/window/window-requests.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
-import { admittedRecord, runIntake } from '../src/commands/intake/index.js'
+import { createMain } from '../src/command-tree.js'
+import { admittedRecord, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { nextCardNumbers } from '../src/commands/intake/numbers.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -237,6 +242,137 @@ describe('a card number comes from the factory it is admitted into', () => {
     expect(outcome).toMatchObject({ kind: 'recut', cards: [B_MAX, B_NEXT] })
     expect(cardsIn(b)).toEqual([B_MAX, B_NEXT])
     expect(cardsIn(a)).toEqual([A_MAX])
+  })
+})
+
+describe('a draft is admitted once', () => {
+  const FIRST = B_NEXT
+  const TASK = 'The card is admitted once.\n\nIts second paragraph belongs to the task.'
+  const CARD = { name: 'once-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: ['src/a.ts'], task: TASK, witnesses: ['`pnpm run quality` is green'] }
+  const FIELD_WITNESS = { id: 'W1', run: 'pnpm run quality', test: null, head: 'pass', base: 'fail', proves: 'the card' }
+
+  function eventCount(db: DatabaseSync): number {
+    return (db.prepare('SELECT COUNT(*) AS n FROM events').get() as { n: number }).n
+  }
+
+  function factory(): OneFactory {
+    const { root, parking, b } = twoFactoriesSideBySide()
+    return { root, parking, db: b }
+  }
+
+  function admitDraft({ root, parking, db }: OneFactory, cards: readonly Record<string, unknown>[], options: Partial<IntakeOptions> = {}): IntakeResult {
+    const draft = path.join(root, 'draft.json')
+    writeFileSync(draft, JSON.stringify({ cards }))
+    const ports = busIntakePorts(db, 'test')
+    const result = runIntake({ draft, taken: '-', readStdin: () => '1', parking, parkingRoot: parking, dir: root, dryRun: false, autoConfirm: true, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions, ...options })
+    reduce(db, 'pending', projectionsOnTheFake())
+    return result
+  }
+
+  function refusalNaming(name: string, id: number, state: string): string {
+    return `${name}: already admitted as #${id} (${state}) with the same task text; edit that card with pnpm bus:request amend --card ${id}`
+  }
+
+  function stateOf(db: DatabaseSync, id: number): string {
+    return heldCards(db).get(String(id))!
+  }
+
+  it.each([
+    ['text witnesses', CARD],
+    ['witness fields', { ...CARD, witnesses: [FIELD_WITNESS] }],
+    ['a runs line', { ...CARD, runs: ['tests/a.test.ts'] }],
+  ])('the same draft admitted twice is refused and names the card it already is: %s', (_, card) => {
+    const one = factory()
+    expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST }] })
+    const before = eventCount(one.db)
+
+    expect(admitDraft(one, [card])).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
+    expect(eventCount(one.db)).toBe(before)
+  })
+
+  it.each(['merged', 'closed', 'dropped'])('a card in state %s still refuses its draft', (state) => {
+    const one = factory()
+    admitDraft(one, [CARD])
+
+    expect(admitDraft(one, [CARD], { cardStates: () => new Map([[String(FIRST), state]]) })).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming(CARD.name, FIRST, state)] })
+  })
+
+  it('one repeated card refuses the whole draft and a new card beside it takes no number', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    const before = eventCount(one.db)
+
+    expect(admitDraft(one, [{ ...CARD, name: 'new-card', task: 'Something new.' }, CARD])).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
+    expect(eventCount(one.db)).toBe(before)
+  })
+
+  it.each([
+    ['the same name with another task', { ...CARD, task: 'Another change.' }],
+    ['the same name with only the first paragraph of the task', { ...CARD, task: 'The card is admitted once.' }],
+    ['the same name with a longer task', { ...CARD, task: `${TASK}\n\nAnd a third one.` }],
+    ['the same task under another name', { ...CARD, name: 'once-card-again' }],
+  ])('%s is a card of its own', (_, card) => {
+    const one = factory()
+    admitDraft(one, [CARD])
+
+    expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST + 1 }] })
+  })
+
+  it('the visual line intake writes under the task is not part of the task', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    const admissions = busIntakePorts(one.db, 'test').cardAdmissions
+    const withVisual = (id: number): ReturnType<typeof admissions> => {
+      const recorded = admissions(id)
+      return recorded?.text === undefined ? recorded : { ...recorded, text: recorded.text.replace(TASK, `${TASK}\n\nvisual: vue — local gate`) }
+    }
+
+    expect(admitDraft(one, [CARD], { admissions: withVisual })).toMatchObject({ status: 'refused', refusal: 'invalid' })
+  })
+
+  it('a draft the intake cut into slices is refused by the slices it became', () => {
+    const one = factory()
+    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts']
+    mkdirSync(path.join(one.root, 'scripts/core'), { recursive: true })
+    writeFileSync(path.join(one.root, touches[0]!), 'import { inboxOf } from \'./inbox.js\'\n')
+    writeFileSync(path.join(one.root, touches[1]!), '')
+    const card = { ...CARD, touches }
+    expect(admitDraft(one, [card])).toMatchObject({ status: 'written', cards: [{ id: FIRST }, { id: FIRST + 1 }] })
+    const before = eventCount(one.db)
+
+    expect(admitDraft(one, [card])).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming('once-card-slice-1', FIRST, stateOf(one.db, FIRST)), refusalNaming('once-card-slice-2', FIRST + 1, stateOf(one.db, FIRST + 1))] })
+    expect(eventCount(one.db)).toBe(before)
+  })
+
+  it('with no admissions port the check is skipped', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+
+    expect(admitDraft(one, [CARD], { admissions: undefined })).toMatchObject({ status: 'written', cards: [{ id: FIRST + 1 }] })
+  })
+
+  it('construct intake hands the admissions of the bus to the draft', async () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    const before = eventCount(one.db)
+    const taken = path.join(one.root, 'taken.txt')
+    writeFileSync(taken, '1')
+    const written: string[] = []
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk))
+      return true
+    })
+    const previousExit = process.exitCode
+    try {
+      await runMain(createMain(() => BOARD_PAGE_BUS.board, busIntakePorts(one.db, 'test')), { rawArgs: ['intake', '--plain', '--draft', path.join(one.root, 'draft.json'), '--taken', taken, '--parking', one.parking, '--dir', one.root, '--autoConfirm'] })
+      expect(process.exitCode).toBe(INTAKE_EXIT.refused)
+    }
+    finally {
+      write.mockRestore()
+      process.exitCode = previousExit
+    }
+    expect(written.join('')).toContain(refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST)))
+    expect(eventCount(one.db)).toBe(before)
   })
 })
 
