@@ -15,14 +15,17 @@ import { CARD_PATH_REASON, COVERING_REASON, layerMasksOf, runsOf } from '../../.
 import { admittedReachOf, COMPANION_TABLE, FOLLOWING_REASON, PACKAGE_MANIFEST, publishedRootsOf } from '../../../src/commands/intake/check.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { cardReadingOf } from '../../ci/card-runs.js'
+import { SANDBOX_FAILING_LIST } from '../../ci/sandbox-failing.js'
 import { parseCompositionModel } from '../../composition/model.js'
+import { repositoryRoot } from '../../core/built-entry.js'
+import { FACTORY_ROOT } from '../../core/factory-paths.js'
 import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy, twinOf } from '../../core/generated-files.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { growthToAsk } from '../../policy/derived-files.js'
 import { classify, MorseRefusal } from '../../policy/morse/rules.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../../policy/policy.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
-import { COMPOSITION_ROOT, derivedGrowthLine, derivedRefusalLine, derivedVerdictOf, followsTouches, isRegisteredDerived, neverFollows, OWNER_MERGES, pathsOutside, runsCover, TEST_ROOTS, withinTouches } from '../../policy/touch-scope.js'
+import { COMPOSITION_ROOT, createdPaths, DERIVED_REGISTRY, derivedGrowthLine, derivedRefusalLine, derivedVerdictOf, followsTouches, isRegisteredDerived, neverFollows, OWNER_MERGES, pathsOutside, runsCover, TEST_ROOTS } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
 import { changedFilesFrom } from '../../ports/diff.js'
 import { pnpmRerun, throughGitPort, treeReading } from '../../ports/git.js'
@@ -51,7 +54,7 @@ export interface Gap {
   paths: string[]
 }
 
-export type TreePr = { kind: 'pr', number: string, followed: string[] } | { kind: 'clean' } | { kind: 'kept' } | { kind: 'problem', why: string, gaps: Gap[] }
+export type TreePr = { kind: 'pr', number: string, followed: string[], widened?: string[] } | { kind: 'clean' } | { kind: 'kept' } | { kind: 'problem', why: string, gaps: Gap[] }
 
 export interface Refusal {
   code: string
@@ -104,6 +107,7 @@ export interface TreeCard {
   cardLine: string
   contour: Contour
   touches: string[]
+  creates?: readonly string[]
   runs: string[]
   namedPathReason: string | null
   fullReading?: string
@@ -111,7 +115,7 @@ export interface TreeCard {
   cardBody?: string
 }
 
-export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog): TreeCard {
+export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog, creates: readonly string[] = []): TreeCard {
   const { runs, fullReading } = cardReadingOf(task.touches, runsOf(task.body), layerMasksOf(task.body), catalog)
   return {
     branch: task.branch,
@@ -123,6 +127,7 @@ export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog): TreeCard {
     runs,
     namedPathReason: CARD_PATH_REASON.exec(task.body)?.[1]?.trim() ?? null,
     cardBody: task.body,
+    ...(creates.length === 0 ? {} : { creates }),
     ...(Number.isInteger(Number(task.id)) ? { cardId: Number(task.id) } : {}),
     ...(fullReading === undefined ? {} : { fullReading }),
   }
@@ -231,15 +236,73 @@ export function worktreeCoverage(git: TreePrPorts['git'], worktree: string): Tes
   return new TestCoverage(() => worktreeFiles(git, worktree), file => readOrNull(path.join(worktree, file)))
 }
 
-interface ConceptReach {
+export interface CardConcept {
   touches: readonly string[]
   creates: readonly string[]
+  ownerPath: (file: string) => boolean
 }
 
-export const CONCEPT_RULES = {
-  reaches: (file: string, concept: ConceptReach): boolean => pathsOutside(concept.touches, concept.creates, [file]).length === 0,
-  neverFollows: (file: string, concept: ConceptReach): boolean => isRegisteredDerived(file) || neverFollows(file, { touches: [...concept.touches], added: new Set(), compositionRecords: [] }),
+export interface ConceptRules {
+  reaches: (file: string, concept: CardConcept) => boolean
+  neverFollows: (file: string, concept: CardConcept) => boolean
+  testRoots: readonly string[]
+}
+
+export interface ConceptWidening {
+  widened: string[]
+  outside: string[]
+}
+
+export type Importers = ReadonlyMap<string, readonly string[]>
+
+export interface ConceptTree {
+  importers: () => Importers
+  added: () => ReadonlySet<string>
+}
+
+export const CONCEPT_RULES: ConceptRules = {
+  reaches: (file, concept) => pathsOutside(concept.touches, concept.creates, [file]).length === 0,
+  neverFollows: (file, concept) => isRegisteredDerived(file) || neverFollows(file, { touches: [...concept.touches], added: new Set(), compositionRecords: [] }),
   testRoots: TEST_ROOTS,
+}
+
+export const CONCEPT_WIDENING_REASON = 'within the card\'s concept, the way launch follows its touches (D-360, D-441 (1)), with no window shard and no owner wait: a direct importer of a touched file, a file under a test root, a test-keyed record or the module registry of a file the card creates'
+
+const TEST_KEYED_RECORDS: ReadonlySet<string> = new Set([path.relative(repositoryRoot(import.meta.dirname, '../../..'), SANDBOX_FAILING_LIST)])
+const MODULE_GRAPH_SOURCE = `${FACTORY_ROOT}/contract/factory/modules.ts`
+
+function isModuleRegistry(file: string): boolean {
+  const { moduleDeclarations, declarationSuffix } = DERIVED_REGISTRY
+  return file === MODULE_GRAPH_SOURCE || (path.posix.dirname(file) === moduleDeclarations && file.endsWith(declarationSuffix))
+}
+
+function importsATouch(file: string, concept: CardConcept, rules: ConceptRules, importers: Importers): boolean {
+  return [...importers].some(([target, files]) => rules.reaches(target, concept) && files.includes(file))
+}
+
+function addsACreatedFile(concept: CardConcept, tree: ConceptTree): boolean {
+  const added = tree.added()
+  return createdPaths(concept.creates).some(file => added.has(file))
+}
+
+function guarded(file: string, concept: CardConcept, rules: ConceptRules): boolean {
+  return concept.ownerPath(file) || rules.neverFollows(file, concept)
+}
+
+function underATestRoot(file: string, rules: ConceptRules): boolean {
+  return rules.testRoots.some(root => file.startsWith(`${root}/`))
+}
+
+function linkedToTheConcept(file: string, concept: CardConcept, rules: ConceptRules, importers: Importers, tree: ConceptTree): boolean {
+  return underATestRoot(file, rules) || TEST_KEYED_RECORDS.has(file) || importsATouch(file, concept, rules, importers) || (isModuleRegistry(file) && addsACreatedFile(concept, tree))
+}
+
+export function conceptWidening(outside: readonly string[], concept: CardConcept, rules: ConceptRules, tree: ConceptTree): ConceptWidening {
+  if (outside.length === 0)
+    return { widened: [], outside: [] }
+  const importers = tree.importers()
+  const within = (file: string): boolean => !guarded(file, concept, rules) && linkedToTheConcept(file, concept, rules, importers, tree)
+  return { widened: outside.filter(within), outside: outside.filter(file => !within(file)) }
 }
 
 export function worktreeImporters(git: TreePrPorts['git'], worktree: string): Map<string, string[]> {
@@ -258,6 +321,10 @@ function listedOrNone(list: () => string): string[] {
 export function addedSinceBase(git: TreePrPorts['git'], worktree: string, files: readonly string[]): Set<string> {
   const atBase = new Set(listedOrNone(() => git(worktree, ['ls-tree', '-r', '--name-only', PR_BASE])))
   return new Set(atBase.size === 0 ? [] : files.filter(file => !atBase.has(file)))
+}
+
+export function worktreeAdded(git: TreePrPorts['git'], worktree: string): Set<string> {
+  return addedSinceBase(git, worktree, worktreeFiles(git, worktree))
 }
 
 function recordAtBase(git: TreePrPorts['git'], worktree: string, file: string): CompositionRecord[] {
@@ -332,6 +399,7 @@ export function followedLine(followed: readonly string[]): string {
 }
 
 interface ChangedOutside extends TouchesFollowed {
+  widened: string[]
   refused: RefusedDerived[]
   grown: GrownDerived[]
 }
@@ -347,13 +415,23 @@ export function ownerHeardOn(ports: Pick<TreePrPorts, 'allowances' | 'closedWait
   return { allowances: ports.allowances?.(cardId) ?? [], closedWaitTexts: ports.closedWaitTexts?.(cardId) ?? [] }
 }
 
+function launchConcept(git: TreePrPorts['git'], worktree: string, card: TreeCard): CardConcept {
+  const ownerPaths = ownerGlobsOfMain(git, worktree)
+  return {
+    touches: card.touches,
+    creates: card.creates ?? [],
+    ownerPath: file => ownerPaths.some(glob => matchGlob(glob, file)),
+  }
+}
+
 function changedOutsideTouches(git: TreePrPorts['git'], worktree: string, files: readonly DiffEntry[], card: TreeCard, run: TreeRun, heard: OwnerHeard): ChangedOutside {
-  const outside = files.map(file => file.path).filter(file => !withinTouches(file, card.touches) && !runsCover(file, card.runs))
+  const outside = pathsOutside(card.touches, card.creates ?? [], files.map(file => file.path)).filter(file => !runsCover(file, card.runs))
   const derived = derivedSplit(git, worktree, outside, run, heard.allowances, heard.closedWaitTexts)
   const added = new Set(files.filter(file => file.status === 'A').map(file => file.path))
   const compositionRecords = derived.rest.length === 0 ? [] : compositionRecordsAtBase(git, worktree)
   const touched = touchesFollowed(derived.rest, { touches: card.touches, added, compositionRecords }, worktreeCoverage(git, worktree))
-  return { followed: inOrderOf(outside, touched.followed, derived.followed, derived.grown.map(each => each.file)), outside: touched.outside, refused: derived.refused, grown: derived.grown }
+  const concept = conceptWidening(touched.outside, launchConcept(git, worktree, card), CONCEPT_RULES, { importers: () => worktreeImporters(git, worktree), added: () => added })
+  return { followed: inOrderOf(outside, touched.followed, derived.followed, derived.grown.map(each => each.file)), widened: concept.widened, outside: concept.outside, refused: derived.refused, grown: derived.grown }
 }
 
 function derivedGaps(worktree: string, refused: readonly RefusedDerived[]): FormatGap[] {
@@ -396,7 +474,7 @@ function formatGaps(body: string, shifted: ShiftedPath, publishedRoots: readonly
   if (published !== undefined && !changeset)
     gaps.push({ reason: 'no-changeset', lacks: `the changeset its change to the published ${published} requires`, task: `add a .changeset/*.md file for the change to ${published}`, paths: [] })
   if (outsideTouches.length > 0)
-    gaps.push({ reason: 'outside-touches', lacks: `the card's touches for ${outsideTouches.join(', ')}, which it changes outside them (only a test that covers a touched file, a generated twin or the changeset of a touched file, a composition record or its document whose node the touches reach at the base, or one of the card's runs, may change outside the touches, and never a .claude, owner-merges, security or other R1 path)${fullReadingNote(fullReading)}`, task: '', paths: [...outsideTouches] })
+    gaps.push({ reason: 'outside-touches', lacks: `the card's touches for ${outsideTouches.join(', ')}, which it changes outside them (only a test that covers a touched file, a generated twin or the changeset of a touched file, a composition record or its document whose node the touches reach at the base, one of the card's runs, a direct importer of a touched file, a file under a test root, a test-keyed record or the module registry of a file the card creates, may change outside the touches, and never a .claude, owner-merges, security or other R1 path)${fullReadingNote(fullReading)}`, task: '', paths: [...outsideTouches] })
   return gaps
 }
 
@@ -646,7 +724,7 @@ export function treePr(ports: TreePrPorts, card: TreeCard, worktree: string, rep
     if (number === undefined)
       return { kind: 'problem', why: `gh pr create printed no pull request URL: ${firstLine(created)}`, gaps: faultGaps('no-pr-url') }
     openGrowthWait(ports, card, number, touched.grown)
-    return { kind: 'pr', number, followed: touched.followed }
+    return { kind: 'pr', number, followed: touched.followed, ...(touched.widened.length === 0 ? {} : { widened: touched.widened }) }
   }
   catch (error) {
     if (error instanceof TwinUnbuilt)
