@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
-import { BUS_DB_VARIABLE } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busVisualSources, geometryGreenOn, gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
-import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { REVIEW_BUS } from '../../supervisor/composition.js'
-import { BusFakeStore } from './bus-fake.js'
+import { BusFakeStore, cardTreeOf as cardTree, reviewExecutorBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT } from './merge-bench.js'
 
+const REVIEW_BUS = { ...reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), cardTree }
 const NO_CATALOG = () => EMPTY_CATALOG
 const roots: string[] = []
 

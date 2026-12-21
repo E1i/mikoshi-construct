@@ -1,5 +1,5 @@
 import type { ProcessRow } from '../../ports/process-table.js'
-import type { ProcessList } from '../../supervisor/bg.js'
+import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,22 +7,56 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import * as prs from '../../core/pr-readings.js'
+import { shadowReading } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
+import { REVIEW_READS } from '../../nodes/review/review-worker.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
 import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
-import { busProjections, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { processBeatsOn } from '../../supervisor/recorded-worker.js'
-import { busShadowProblems, startReviewWorker } from '../../supervisor/review-bg.js'
-import { BusTick } from '../../supervisor/run.js'
+import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reportBusOnFakeStore, REVIEW_INSTANCE_FILE, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
+import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+const { log: REVIEW_LOG, markers: REVIEW_WORKER_MARKERS, prefix: REVIEW_PREFIX, startLock: REVIEW_START_LOCK } = reviewLaunch(() => [])
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const PROJECTIONS = projectionsOnTheFake()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests: prs.all, projections: PROJECTIONS }) }
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+}
+const REVIEW_BG_BUS = reviewBgBusOf(TICK_BUS.supervisor, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, REPORTED_PROJECTIONS, REVIEW_READS).problems)
+
+function busShadowProblems(busPath: string): string[] {
+  return busShadowProblemsOn(REVIEW_BG_BUS, busPath)
+}
+
+function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
+  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes)
+}
+
+function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): void {
+  recordProcessHeartbeatOn(HEARTBEAT_BUS, db, ts, name)
+}
 
 const ARRIVAL_GUARD_MS = 25_000
 
@@ -328,7 +362,7 @@ describe('pnpm bus:review:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     const db = openBus(busPath)
     gitHub.open({ number: 966 })
-    new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
+    new BusTickOn(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
     db.close()
     gitHub.open({ number: 966, head: sha('c') })
     gitHub.failing = true

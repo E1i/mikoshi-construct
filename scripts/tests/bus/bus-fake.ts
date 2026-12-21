@@ -1,7 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { parseParkingFile } from '../../../src/card/parking.js'
+import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
+import type { CardAutomaton, NodeCandidates } from '../../ci/card-automaton.js'
 import type { BoardFormat, BoardRequest } from '../../cli/board-page.js'
 import type { BoardDecisions, BoardPageBus } from '../../cli/board-page/bus-port.js'
+import type { measureLines, measures, Measures, MeasuresBus, MeasureWindow } from '../../conveyor/measures.js'
 import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusHolderReading, BusLease, BusLeaseHolders, BusMayRequeue, BusOpenOwnerWait, BusOwnerAsk, BusProcessIdentity, BusProcessStartOf, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReadOnlyPort, BusRequeueRow, BusRetirement, BusReviewInput, BusReviewTaskRow, BusSupervisorDb, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
 import type { backfillPendingSliceParents, bodyNotFoldedYet, cardSessionsIn } from '../../core/card-bodies.js'
 import type { ContinuationReads } from '../../core/card-decisions.js'
@@ -18,18 +22,19 @@ import type * as busIntake from '../../intake/bus-intake.js'
 import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../intake/bus-intake.js'
 import type { BodyAdmission, TaskStartContract, TaskStartFlags } from '../../ladder/brief-finish.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
-import type { briefPathOf, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import type { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
+import type { reviewOf } from '../../ladder/verdict.js'
 import type { AnswerCandidateBus, AnswerParts } from '../../nodes/answer/answer-candidates.js'
 import type { AnswerExecutor, AnswerParts as AnswerExecutorParts } from '../../nodes/answer/answer-executor.js'
 import type { AnswerBus, AnswererBus, answerSourceOf } from '../../nodes/answer/answer-source.js'
-import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../nodes/answer/answer-worker.js'
+import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerRun, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../nodes/answer/answer-worker.js'
 import type { alarmOverBudget, recordFreedArtifacts } from '../../nodes/close/artifact-lifetimes.js'
 import type { CloseBus as CardCloseBus, cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
-import type { builtHandoff, sessionWrittenPart } from '../../nodes/launch/continuation.js'
-import type { LaunchBus, LaunchReads, StartedCard } from '../../nodes/launch/launch-executor.js'
-import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
+import type { builtHandoff, continuationRefusal, eddiesEvidence, sessionWrittenPart } from '../../nodes/launch/continuation.js'
+import type { CardStarter, LaunchBus, LaunchReads, StartedCard } from '../../nodes/launch/launch-executor.js'
+import type { NextCardOf, SessionContinuer, SessionTaking, ShiftCardStarter, StarterPlaces, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { LaunchDuty, LaunchNodeParts, LaunchStep, SessionStart } from '../../nodes/launch/launch-worker.js'
 import type { renderPrompt } from '../../nodes/launch/prompt.js'
 import type { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
@@ -51,7 +56,7 @@ import type { ReopenBus } from '../../nodes/review/pr-reopen.js'
 import type { RerunBus } from '../../nodes/review/pr-rerun.js'
 import type { recordLeftovers, ReviewExecutor, ReviewBus as ReviewExecutorBus, Step as ReviewStep } from '../../nodes/review/review-executor.js'
 import type * as reviewWorkerModule from '../../nodes/review/review-worker.js'
-import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, ReviewNodeParts, ReviewRun, stepLine as reviewStepLine, WorkerParts } from '../../nodes/review/review-worker.js'
+import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, reviewBeatLine, ReviewNodeParts, ReviewRun, stepLine as reviewStepLine, WorkerParts } from '../../nodes/review/review-worker.js'
 import type { ReviewFailed, TreeTools } from '../../nodes/review/reviewer.js'
 import type { UpdateBusReads } from '../../nodes/update/update-candidates.js'
 import type { ThresholdSet, UpdateExecutor, UpdateParts as UpdateExecutorParts } from '../../nodes/update/update-executor.js'
@@ -78,6 +83,7 @@ import type { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/ses
 import type { DetachedLaunch } from '../../supervisor/bg.js'
 import type { DeadEndBus, DeadEndEvents } from '../../supervisor/dead-ends.js'
 import type { QueueBus } from '../../supervisor/derive-queues.js'
+import type { SpoolPlaces } from '../../supervisor/gate-run-spool.js'
 import type { BeatsBus, busSessionPulseOn, HeartbeatBus, heartbeatEnv, lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import type { NotifierBus } from '../../supervisor/reducer-loop.js'
 import type { ReleaseWaitBus } from '../../supervisor/release-waits.js'
@@ -851,7 +857,7 @@ interface HeldByExecutors {
   prs: readonly number[]
 }
 
-interface HolderStart {
+export interface HolderStart {
   pid: number
   started: string
 }
@@ -1084,6 +1090,10 @@ function segmentsOfKey(queue: Queue, key: string): Partial<QueuedTask> {
 
 export function actionOfKey(queue: Queue, key: string): string | undefined {
   return segmentsOfKey(queue, key).action
+}
+
+export function generationFieldOnFake(generation: string | undefined): { generation?: string } {
+  return generation === undefined ? {} : { generation }
 }
 
 function generationOf(row: Pick<TaskRow, 'task_key' | 'queue' | 'card_id' | 'pr' | 'head'>): { generation?: string } {
@@ -2014,6 +2024,7 @@ export const FAKE_REVIEWS_OF_A_PR = `
 const OWNER_WAIT_OPENED: EventType = 'owner.wait.opened'
 const OWNER_WAIT_CLOSED: EventType = 'owner.wait.closed'
 const CARD_MOVED: EventType = 'card.moved'
+const CARD_DEFERRED: EventType = 'card.deferred'
 
 export interface FakeRecordedReview {
   id: number
@@ -3117,21 +3128,33 @@ function busWriteOn(openBus: (file: string) => DatabaseSync): (busPath: string) 
 type AnswererSide = Pick<AnswererBus, 'open' | 'machineOverloadedLine' | 'childLog'> & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }
 
 export function answererBusOnFakeStore<Bus extends AnswerBus>(Database: StoreDatabase, rejection: RejectionClass, bus: Bus): Omit<Bus, keyof AnswererSide> & AnswererSide {
-  const { openBus, appendEvent, ...tasks } = busOnFakeStore(Database, rejection)
+  const { openBus, appendEvent: _appendEvent, ...tasks } = busOnFakeStore(Database, rejection)
   const ChildLog = childLogOn(tasks)
-  const { inTransaction } = decisionRequestsOnFakeStore(rejection)
   return {
     ...bus,
     open: openBus,
     machineOverloadedLine,
     childLog: (busPath, identity, env) => new ChildLog(busWriteOn(openBus)(busPath), identity, undefined, env),
-    heartbeats: {
-      openBus,
-      appendEvent,
-      inTransaction,
-      storedByKey: (db, dedupeKey) => storedOf(new BusFakeStore(db, rejection).byKey(dedupeKey)!),
-      LEASE_FOLDS: { [SESSION_HEARTBEAT]: taskFoldsOnFakeStore(rejection)[SESSION_HEARTBEAT]! },
-    },
+    heartbeats: heartbeatBusOnFakeStore(Database, rejection),
+  }
+}
+
+export function heartbeatBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): HeartbeatBus {
+  const { openBus, appendEvent } = busOnFakeStore(Database, rejection)
+  const { inTransaction } = decisionRequestsOnFakeStore(rejection)
+  const { BY_CARD, lastPer, processBeats } = supervisorProcessBusOnFakeStore(Database, rejection, fakeReviewLaunch('', ''), notOnTheFake('the default bus')).supervisor.heartbeats
+  return {
+    BY_CARD,
+    lastPer,
+    processBeats,
+    openBus,
+    appendEvent,
+    inTransaction,
+    recordBeat: (db, beat) => new BusFakeStore(db, rejection).recordBeat(beat),
+    storedByKey: (db, dedupeKey) => storedOf(new BusFakeStore(db, rejection).byKey(dedupeKey)!),
+    busCardReads: cardJournalOnFakeStore(rejection),
+    events: (db, query) => new BusFakeStore(db, rejection).events(query) as ReturnType<HeartbeatBus['events']>,
+    LEASE_FOLDS: { [SESSION_HEARTBEAT]: taskFoldsOnFakeStore(rejection)[SESSION_HEARTBEAT]! },
   }
 }
 
@@ -3255,119 +3278,11 @@ export function nodeSupplyOnFakeStore(cards: BusCardTransitions, pullRequests: N
   return { cards, cadence: { checkMs: 5_000, tickMs: 60_000 }, slotsOf: slotsOnTheFake, pullRequests }
 }
 
-export interface FakeNodeRun {
-  pause: (ms: number) => Promise<unknown>
-  signal: AbortSignal
+export interface FakeNodeRun extends FakeNodeTurns {
   supply: NodeSupplyOnFakeStore
 }
 
-export interface FakeLaunchWiring {
-  rejection: RejectionClass
-  bus: LaunchBus
-  duty: typeof LaunchDuty
-}
-
-export class LaunchNodeOnFakeStore {
-  readonly actor: string
-  private readonly duty: LaunchDuty
-  private readonly store: BusFakeStore
-  private readonly tasks: TaskQueueFake
-  private supplied: NodeSupplyOnFakeStore | null = null
-  private ticksUntilDerive = 0
-
-  constructor({ rejection, bus, duty: Duty }: FakeLaunchWiring, private readonly parts: LaunchNodeParts) {
-    this.actor = `worker:launch:${parts.session}`
-    this.store = new BusFakeStore(parts.db, rejection)
-    this.tasks = new TaskQueueFake(this.store, {})
-    this.duty = new Duty({ ...bus, heartbeats: { busCardReads: cardJournalOnFakeStore(rejection) } }, {
-      actor: this.actor,
-      cards: () => this.supply.cards,
-      waitOn: (lease, reason, until) => {
-        this.tasks.waitTask(this.supply.cards, this.ts(), lease, { reason, until })
-        return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
-      },
-    }, parts)
-  }
-
-  stopOverdue(): number[] {
-    return this.duty.stopOverdue()
-  }
-
-  candidates(): ReturnType<LaunchDuty['candidates']> {
-    return this.duty.candidates()
-  }
-
-  async run({ pause, signal, supply }: FakeNodeRun): Promise<void> {
-    if (this.supplied === null)
-      this.tasks.recordWorkerStarted(this.ts(), this.actor, { pid: FAKE_NODE_PID, started: this.ts() })
-    this.supplied = supply
-    while (!signal.aborted) {
-      this.tick()
-      const steps = this.taken().map(lease => this.duty.handle(lease))
-      for (const line of steps.map(step => this.lineOf(step)).filter(each => each !== null))
-        console.log(`[${nodeProcess('launch')}] ${line}`)
-      await pause(steps.length === 0 ? supply.cadence.checkMs : supply.cadence.tickMs)
-    }
-  }
-
-  private get supply(): NodeSupplyOnFakeStore {
-    return this.supplied ?? notOnTheFake('a supply before the node runs')()
-  }
-
-  private ts(): string {
-    return this.parts.clock().toISOString()
-  }
-
-  private tick(): void {
-    const through = this.store.lastEventId()
-    const found = this.duty.candidates()
-    const derived = this.ticksUntilDerive === 0 ? this.duty.derivedCandidates().map(keyOf) : null
-    const process = nodeProcess('launch')
-    this.store.recordBeat({ process, type: PROCESS_HEARTBEAT, ts: this.ts(), payload: { process, queue: 'launch', slots: this.slots() } })
-    for (const task of found)
-      this.detected(task, through)
-    if (derived !== null)
-      this.compared(found.map(keyOf), derived, through)
-    this.ticksUntilDerive = derived === null ? this.ticksUntilDerive - 1 : DERIVE_EVERY_TICKS - 1
-  }
-
-  private detected(task: QueuedTask, through: number): void {
-    const key = keyOf(task)
-    const live = this.parts.mode === 'live'
-    const outcome = live ? { outcome: this.tasks.queueTaskWithin(this.ts(), task) ? 'queued' : 'already' } : {}
-    this.store.append({ ts: this.ts(), type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: null, head: null, dedupeKey: `${NODE_DETECTED}:launch:${key}${live ? '' : ':tick'}`, payload: { key, via: 'tick', event_id: through, ...outcome }, legacy: false })
-  }
-
-  private compared(found: readonly string[], derived: readonly string[], through: number): void {
-    const ts = this.ts()
-    const sides = { same: found.filter(key => derived.includes(key)), only_node: found.filter(key => !derived.includes(key)), only_derive: derived.filter(key => !found.includes(key)) }
-    this.store.append({ ts, type: NODE_EQUIVALENCE, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${NODE_EQUIVALENCE}:launch:${this.actor}:${through}:${ts}`, payload: { ...sides, event_id: through }, legacy: false })
-  }
-
-  private slots(): number {
-    return this.supply.slotsOf('launch', this.parts.env)
-  }
-
-  private taken(): Lease[] {
-    const leases: Lease[] = []
-    while (this.duty.executes() && leases.length < this.slots()) {
-      this.tasks.expireLeases(this.supply.cards, this.ts(), this.parts.silentMs)
-      const lease = this.tasks.leaseNext([], this.ts(), 'launch', this.actor, this.duty.leaseOrder())
-      if (lease === null)
-        break
-      leases.push(lease)
-    }
-    return leases
-  }
-
-  private lineOf(step: LaunchStep): string | null {
-    if (step.kind === 'waiting')
-      return `${step.taskKey}: waits until ${step.until} (${step.reason}); no failure counted`
-    if (step.kind !== 'denied')
-      return this.duty.stepLine(step)
-    return `${step.taskKey}: denied (${step.denial.kind}, ${step.denial.reason}): ${step.denial.detail}; the task is ${step.next}`
-  }
-}
+const UNSUPPLIED_CARDS = new Proxy({} as BusCardTransitions, { get: notOnTheFake('a card transition before the node runs') })
 
 type BoardReadings = Parameters<typeof boardBusBindingOf<string, string>>[0]
 type BoardReads = ReturnType<BoardReadings['busCardReads']>
@@ -3376,7 +3291,7 @@ type PanelRow = ReturnType<BoardReads['busPanelRow']>
 
 const PR_LIFECYCLE_ENDS: readonly string[] = [MERGE_DONE, CARD_RELEASED] satisfies readonly EventType[]
 const FAKE_BOARD_STALE_TICKS = 3
-const FAKE_BOARD_PERIOD_MS = 10_000
+export const FAKE_BOARD_PERIOD_MS = 10_000
 
 function beatsIn(db: DatabaseSync, type: string): { process: string, ts: string, data: EventData }[] {
   return (db.prepare(`SELECT process, ts, payload FROM ${HEARTBEATS} WHERE type = ?`).all(type) as { process: string, ts: string, payload: string }[]).map(({ process, ts, payload }) => ({ process, ts, data: dataOf(payload) ?? {} }))
@@ -3922,10 +3837,7 @@ export function deadEndEventsOnFakeStore(rejection: RejectionClass, db: Database
       const reason = store.events({ types: [CARD_STOPPED], card }).filter(event => (event.data?.reason ?? null) !== null).at(-1)?.data?.reason
       return typeof reason === 'string' ? reason : null
     },
-    cardsOfUnclosedOwnerWaits: () => {
-      const closed = new Set(store.events({ types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id))
-      return store.events({ types: [OWNER_WAIT_OPENED], withCard: true }).filter(opened => !closed.has(opened.data?.id)).map(opened => opened.card_id!)
-    },
+    cardsOfUnclosedOwnerWaits: () => unclosedOwnerWaitCardsIn(store),
     cardsNobodyHolds: (heldElsewhere, ignoredActor) => product.nobodyHolds(db, heldElsewhere, ignoredActor),
     latestTaskKey: (card) => {
       const key = store.events({ types: [TASK_ENQUEUED, TASK_REQUEUED], card, present: ['task_key'] }).at(-1)?.data?.task_key
@@ -4495,6 +4407,73 @@ export abstract class NodeOnFakeStore {
   }
 }
 
+export interface FakeLaunchWiring {
+  rejection: RejectionClass
+  bus: LaunchBus
+  duty: typeof LaunchDuty
+  declared?: FakeNodeDeclaration
+}
+
+export class LaunchNodeOnFakeStore extends NodeOnFakeStore {
+  private readonly duty: LaunchDuty
+  private readonly supplied: NodeSupplyOnFakeStore
+
+  constructor({ rejection, bus, duty: Duty, declared }: FakeLaunchWiring, parts: LaunchNodeParts) {
+    const { db, clock, session, mode, env, silentMs } = parts
+    const supplied = nodeSupplyOnFakeStore(UNSUPPLIED_CARDS)
+    super('launch', { rejection, supply: supplied, db, clock, session, mode, env, silentMs })
+    this.supplied = supplied
+    this.duty = new Duty({ ...bus, heartbeats: { busCardReads: cardJournalOnFakeStore(rejection) } }, {
+      actor: this.actor,
+      cards: () => supplied.cards,
+      waitOn: (lease, reason, until) => this.waitOn(lease as Lease, reason, until),
+    }, parts)
+    if (declared !== undefined)
+      this.declare(declared)
+  }
+
+  override async run({ supply, ...turns }: FakeNodeRun): Promise<void> {
+    Object.assign(this.supplied, supply)
+    await super.run(turns)
+  }
+
+  stopOverdue(): number[] {
+    return this.duty.stopOverdue()
+  }
+
+  expireUnstartedLeases(): string[] {
+    return this.duty.expireUnstartedLeases()
+  }
+
+  nextCard(ending: StartedCard, cardId: number): ReturnType<LaunchDuty['nextCard']> {
+    return this.duty.nextCard(ending, cardId)
+  }
+
+  candidates(): ReturnType<LaunchDuty['candidates']> {
+    return this.duty.candidates()
+  }
+
+  protected override executes(): boolean {
+    return this.duty.executes()
+  }
+
+  protected override leaseOrder(): ReturnType<LaunchDuty['leaseOrder']> {
+    return this.duty.leaseOrder()
+  }
+
+  protected override derivedCandidates(): ReturnType<LaunchDuty['derivedCandidates']> {
+    return this.duty.derivedCandidates()
+  }
+
+  protected handle(lease: Lease): LaunchStep {
+    return this.duty.handle(lease)
+  }
+
+  protected override stepLine(step: NodeStep): string | null {
+    return this.duty.stepLine(step as LaunchStep) ?? super.stepLine(step)
+  }
+}
+
 export interface FakeNodeWiring {
   rejection: RejectionClass
   supply: NodeSupplyOnFakeStore
@@ -4611,6 +4590,22 @@ export class AnswerNodeOnFakeStore extends QueueNodeOnFakeStore {
 
   private deniedOn(lease: Lease, denial: NotMineDenial | StaleHeadDenial): BusEventDraft {
     return { ts: this.ts(), type: POLICY_DENIED, actor: POLICY, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'answer', ...denial }, legacy: false }
+  }
+}
+
+export interface FakeAnswerRunWiring {
+  node: FakeAnswerNodeWiring
+  compose: (db: DatabaseSync) => DatabaseSync
+  silentMs: number
+  promptsDirOf: (busPath: string) => string
+  allowances: (db: DatabaseSync) => NonNullable<AnswerNodeParts['allowances']>
+  windowDecision: AnswerNodeParts['windowDecision']
+}
+
+export function answerNodeOfOnFakeStore({ node, compose, silentMs, promptsDirOf, allowances, windowDecision }: FakeAnswerRunWiring, env: NodeJS.ProcessEnv): (run: AnswerRun, bus: DatabaseSync, mode: DetectionMode) => AnswerNodeOnFakeStore {
+  return ({ busPath, pause: _pause, ...run }, bus, mode) => {
+    const db = compose(bus)
+    return new AnswerNodeOnFakeStore(node, { ...run, silentMs, db, clock: () => new Date(), mode, env, prompts: promptsDirOf(busPath), allowances: allowances(db), windowDecision })
   }
 }
 
@@ -4983,6 +4978,15 @@ export function runBusOnFakeStore(Database: StoreDatabase, rejection: RejectionC
   }
 }
 
+export function runLockBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: Pick<RunBus<FakeStoreProjections>, 'dirOf' | 'answersSignal'>): RunBus<FakeStoreProjections> {
+  const starting = notOnTheFake('a tick while it takes the run lock')
+  return {
+    ...runBusOnFakeStore(Database, rejection, stamp, { cards: starting, client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, windowRequests: starting }),
+    ...product,
+    ownerWait: (db, ts, text, command) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', text, command, lift: FAKE_OWNER_ANSWER_LIFT }),
+  }
+}
+
 export async function runNodeOnFakeStore(open: (file: string) => DatabaseSync, stamp: EventsStampOnFakeStore, busPath: string, build: (db: DatabaseSync) => Pick<NodeOnFakeStore, 'run'>, turns: FakeNodeTurns): Promise<number> {
   const db = open(busPath)
   try {
@@ -5032,6 +5036,145 @@ export interface FakeCloseParts {
   writtenBeforeHistoryEnds: (payload: Record<string, unknown>) => boolean
 }
 
+function cardTreeRootsOnFake(worktreeHome: FakeCloseParts['worktreeHome']): CardCloseBus['cardTreeRoots'] {
+  return (env, busPath, repo) => {
+    const perBus = busWorktreeHomeOf(busPath)
+    return { homes: [worktreeHome(env), worktreeHome({}), perBus, repo.slice(0, repo.lastIndexOf('/'))], perBus }
+  }
+}
+
+export function reviewPulseOnFakeStore(bus: HeartbeatBus, product: { pulseOn: typeof busSessionPulseOn, lineOf: typeof reviewBeatLine }): (busPath: string, clock: () => Date, say: (line: string) => void, measure: Parameters<typeof busSessionPulseOn>[3]) => (lease: BusLease, session: string) => void {
+  return (busPath, clock, say, measure) => {
+    const pulse = product.pulseOn(bus, busPath, clock, measure)
+    return (lease, session) => say(product.lineOf(lease as Lease, session, pulse(lease, session)))
+  }
+}
+
+export function gateRunSpoolPlacesOnFake(worktreeHome: FakeCloseParts['worktreeHome'], spool: string): (env: NodeJS.ProcessEnv, busPath: string, repo: string) => SpoolPlaces {
+  const rootsOf = cardTreeRootsOnFake(worktreeHome)
+  return (env, busPath, repo) => ({ homes: rootsOf(env, busPath, repo).homes, spool })
+}
+
+export interface FakeMeasuresProduct {
+  measures: typeof measures
+  measureLines: typeof measureLines
+  openReadOnly: BusContract['openReadOnly']
+}
+
+export const FAKE_MEASURES_USAGE = 'usage: conveyor:measures --from <ts> --to <ts> [--bus <bus.db>] [--json]'
+
+export interface MeasuresOnFakeStore {
+  measures: (db: DatabaseSync, window: MeasureWindow) => Measures
+  runMeasures: (args: readonly string[], busPath: string, write: (line: string) => void) => number
+}
+
+export function measuresOnFakeStore(rejection: RejectionClass, product: FakeMeasuresProduct): MeasuresOnFakeStore {
+  const bus = { slicesOf: slicesOnFakeStore(rejection), restartCut: RESTART_CUT } as unknown as MeasuresBus
+  const taken = (db: DatabaseSync, window: MeasureWindow): Measures => product.measures(bus, db, window)
+  return {
+    measures: taken,
+    runMeasures: (args, busPath, write) => {
+      const named = (flag: string): string | undefined => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined
+      const [from, to] = [named('--from'), named('--to')]
+      if (from === undefined || to === undefined) {
+        write(FAKE_MEASURES_USAGE)
+        return 2
+      }
+      const db = product.openReadOnly(named('--bus') ?? busPath)
+      try {
+        const read = taken(db, { from, to })
+        const lines = args.includes('--json') ? [JSON.stringify(read)] : product.measureLines(read)
+        lines.forEach(write)
+        return 0
+      }
+      finally {
+        db.close()
+      }
+    },
+  }
+}
+
+const FAKE_QUEUE_SOURCE_NODES = {
+  noCardTree: 'answer',
+  witness: 'witness',
+  merge: 'merge',
+  downgradeParked: 'answer',
+  dueAgain: 'merge',
+  update: 'update',
+  causeGone: 'review',
+  stopNoLongerHolds: 'answer',
+  settle: 'window',
+  restart: 'restart',
+  answer: 'answer',
+  launch: 'launch',
+} as const
+
+export type FakeQueueSources = Record<keyof typeof FAKE_QUEUE_SOURCE_NODES, BusQueueSource>
+
+export interface FakeNamedQueueSource {
+  node: string
+  source: BusQueueSource
+}
+
+export function namedQueueSourcesOnFake(sources: FakeQueueSources): FakeNamedQueueSource[] {
+  return Object.entries(FAKE_QUEUE_SOURCE_NODES).map(([name, node]) => ({ node, source: sources[name as keyof FakeQueueSources] }))
+}
+
+type FakeCandidatesOf = (db: DatabaseSync, ts: string) => readonly { cardId: number }[]
+
+export interface FakeNodeCandidatesProduct {
+  review: FakeCandidatesOf
+  merge: FakeCandidatesOf
+  close: FakeCandidatesOf
+  unendedStarts: (db: DatabaseSync) => readonly { card_id: number }[]
+}
+
+function cardsDeferredIn(store: BusFakeStore): number[] {
+  const moved = new Map(lastPerCardIn(store, { types: [CARD_MOVED], withCard: true }).map(event => [event.card_id, event.id]))
+  return lastPerCardIn(store, { types: [CARD_DEFERRED], withCard: true }).filter(event => (moved.get(event.card_id) ?? 0) < event.id).map(event => event.card_id!)
+}
+
+function unclosedOwnerWaitCardsIn(store: BusFakeStore): number[] {
+  const closed = new Set(store.events({ types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id))
+  return store.events({ types: [OWNER_WAIT_OPENED], withCard: true }).filter(opened => !closed.has(opened.data?.id)).map(opened => opened.card_id!)
+}
+
+export function nodeCandidatesOnFakeStore(rejection: RejectionClass, { review, merge, close, unendedStarts }: FakeNodeCandidatesProduct): (sources: readonly FakeNamedQueueSource[]) => NodeCandidates[] {
+  const cardsOf = (candidates: FakeCandidatesOf): NodeCandidates['selects'] => (db, ts) => candidates(db, ts).map(task => task.cardId)
+  return sources => [
+    ...sources.map(({ node, source }): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
+    { node: 'review', selects: cardsOf(review) },
+    { node: 'merge', selects: cardsOf(merge) },
+    { node: 'close', selects: cardsOf(close) },
+    { node: 'supervisor', selects: db => unendedStarts(db).map(start => start.card_id) },
+    { node: OWNER_ACTOR, selects: (db) => {
+      const store = new BusFakeStore(db, rejection)
+      return [...unclosedOwnerWaitCardsIn(store), ...cardsDeferredIn(store)]
+    } },
+  ]
+}
+
+const FAKE_CARD_CONDITIONS = [
+  ['queued', 'admitted'],
+  ['running', 'session launched'],
+  ['running', 'session started by hand'],
+  ['in_review', 'pull request open'],
+  ['in_review', 'ci red'],
+  ['changes', 'verdict changes'],
+  ['ready', 'verdict pass'],
+  ['merged', 'pull request merged'],
+  ['fallen', 'fell'],
+  ['deferred', 'deferred by the owner'],
+  ['stopped', 'stopped on an owner question'],
+  ['stopped', 'stopped on an agent question'],
+] as const
+
+export const CARD_AUTOMATON_ON_FAKE: CardAutomaton = {
+  states: ['queued', 'running', 'in_review', 'changes', 'ready', 'merged', 'closed', 'fallen', 'stopped', 'dropped', 'deferred'],
+  ends: ['closed', 'dropped'],
+  conditions: FAKE_CARD_CONDITIONS.map(([state, condition]) => ({ state, condition })),
+}
+
 export function closeBusOnFakeStore(rejection: RejectionClass, { contract, readOnlyPortAt, worktreeHome, writtenBeforeHistoryEnds }: FakeCloseParts): CardCloseBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const { legacyHistory } = launchReadsOnFakeStore(rejection, contract, writtenBeforeHistoryEnds)
@@ -5051,10 +5194,7 @@ export function closeBusOnFakeStore(rejection: RejectionClass, { contract, readO
     },
     leasedTasksOfCard: (db, card) => tasksOf(storeOf(db), { card, state: LEASED }) as unknown as ReturnType<CardCloseBus['leasedTasksOfCard']>,
     treeLeft: FAKE_TREE_LEFT,
-    cardTreeRoots: (env, busPath, repo) => {
-      const perBus = busWorktreeHomeOf(busPath)
-      return { homes: [worktreeHome(env), worktreeHome({}), perBus, repo.slice(0, repo.lastIndexOf('/'))], perBus }
-    },
+    cardTreeRoots: cardTreeRootsOnFake(worktreeHome),
     legacyHistory: db => legacyHistory(db).map(line => ({ ...line })),
     ghostLines: busPath => readOnlyPortAt(busPath)<Record<string, unknown>[]>([], db => storeOf(db).events({ types: [GHOST_LINE] }).map(line => line.data ?? {})),
     readOnlyPortAt,
@@ -5684,9 +5824,10 @@ export interface FakeStarterParts {
   session?: { repo: string, env: NodeJS.ProcessEnv, originEnv: Readonly<Record<string, string>>, sizeIn: typeof cardSizeIn, overlay: typeof cardSessionOverlay, sessionEnv: typeof sessionEnv, heartbeatEnv: typeof heartbeatEnv }
   spawn?: { prepare: TreePreparer, ready: typeof readyForSession, detached: StarterPorts['spawnDetached'] }
   cut?: { env: NodeJS.ProcessEnv, busPath: string, windowMarks: readonly string[], taskStart: (args: string[], env: NodeJS.ProcessEnv) => string }
+  carry?: StarterPorts['carry']
 }
 
-export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, report, session, spawn, cut }: FakeStarterParts): StarterPorts {
+export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, report, session, spawn, cut, carry }: FakeStarterParts): StarterPorts {
   return {
     client,
     read: bodyOf,
@@ -5722,6 +5863,7 @@ export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, r
     cardSessions: () => [],
     readTranscript: notOnTheFake('the transcript of a session'),
     treeFile: notOnTheFake('a file of a tree'),
+    ...(carry === undefined ? {} : { carry }),
   }
 }
 
@@ -5849,25 +5991,169 @@ export interface LadderHandoffOnFakeStore {
   repoLadderSteps: (repo: string, env: NodeJS.ProcessEnv, busPath: string, home: string) => Pick<LadderSteps, 'brief' | 'tasksFile'>
 }
 
+type FakeHandoffFiles = Omit<FakeLadderFiles, 'variable' | 'dirOf'>
+
+function handoffFilesOf(files: FakeHandoffFiles, handoffDir: string, repo: string): Pick<LadderSteps, 'brief' | 'tasksFile'> {
+  return {
+    brief: ({ card }) => files.briefPathOf(handoffDir, card),
+    tasksFile: ({ card }) => {
+      const file = files.tasksFilePathOf(handoffDir, card)
+      const text = files.tasksFileText(card, { repo, handoffDir, brief: files.briefPathOf(handoffDir, card) })
+      const saved = files.read(file)
+      if (saved !== null && saved !== text)
+        throw new Error(`${file} exists and holds another tasks file; nothing launched`)
+      if (saved === null)
+        files.write(file, text)
+      return file
+    },
+  }
+}
+
 export function ladderHandoffOnFakeStore(files: FakeLadderFiles): LadderHandoffOnFakeStore {
   return {
     repoHandoffEnv: (env, repo, home) => ({ ...env, [files.variable]: files.dirOf(env, home, repo) }),
-    repoLadderSteps: (repo, env, _busPath, home) => {
-      const handoffDir = files.dirOf(env, home, repo)
-      return {
-        brief: ({ card }) => files.briefPathOf(handoffDir, card),
-        tasksFile: ({ card }) => {
-          const file = files.tasksFilePathOf(handoffDir, card)
-          const text = files.tasksFileText(card, { repo, handoffDir, brief: files.briefPathOf(handoffDir, card) })
-          const saved = files.read(file)
-          if (saved !== null && saved !== text)
-            throw new Error(`${file} exists and holds another tasks file; nothing launched`)
-          if (saved === null)
-            files.write(file, text)
-          return file
-        },
+    repoLadderSteps: (repo, env, _busPath, home) => handoffFilesOf(files, files.dirOf(env, home, repo), repo),
+  }
+}
+
+export interface FakeLadderBodies extends FakeHandoffFiles {
+  ghostLinesText: (busPath: string) => string
+  exists: (tree: string) => boolean
+  step: typeof ladderStep
+  briefBody: typeof briefBody
+  reviewBody: typeof reviewBody
+  reviewOf: typeof reviewOf
+}
+
+export function handoffLadderStepsOnFakeStore(files: FakeLadderBodies): (handoffDir: string, repo: string, env: NodeJS.ProcessEnv, busPath: string) => LadderSteps {
+  return (handoffDir, repo, env, busPath) => ({
+    ...handoffFilesOf(files, handoffDir, repo),
+    tree: ladderTreeOnFakeStore(files.exists, env, busPath),
+    stepOf: ({ card }) => files.step({ journal: files.ghostLinesText(busPath), brief: files.read(files.briefPathOf(handoffDir, card)) }, card),
+    body: ({ card, touches }, step) => {
+      const brief = files.briefPathOf(handoffDir, card)
+      return step === 'brief' ? files.briefBody(card, brief) : files.reviewBody(card, brief, files.reviewOf(touches))
+    },
+  })
+}
+
+export interface FakeSessionResults extends FakeLaunchReports {
+  refusal: typeof continuationRefusal
+  commitsAhead: (worktree: string, base: string) => string
+  eddiesJournalPath: (worktree: string) => string
+  evidence: typeof eddiesEvidence
+}
+
+export interface SessionResultsOnFake {
+  hasCommitsAhead: (card: StartedCard) => boolean
+  reportWrittenSince: (launchDir: string, start: SessionStart) => boolean
+  handoffWrittenSince: (launchDir: string) => (start: SessionStart) => boolean
+  reportResultLine: (launchDir: string) => (start: SessionStart) => string | null
+  eddiesWarned: (card: StartedCard) => boolean
+}
+
+const RESULT_LINE = 'result: '
+
+export function sessionResultsOnFake(parts: FakeSessionResults): SessionResultsOnFake {
+  const reportOf = (launchDir: string, { cardId }: SessionStart): ReturnType<StarterPorts['treeFile']> => parts.treeFile(parts.reportPath(launchDir, String(cardId)))
+  return {
+    hasCommitsAhead: ({ worktree, base }) => {
+      try {
+        return Number(parts.commitsAhead(worktree, base)) > 0
+      }
+      catch {
+        return true
       }
     },
+    reportWrittenSince: (launchDir, start) => savedSince(parts, launchDir, start),
+    handoffWrittenSince: launchDir => (start) => {
+      const report = reportOf(launchDir, start)
+      return report !== null && report.mtimeMs >= Date.parse(start.ts) && parts.refusal(report.content) === null
+    },
+    reportResultLine: launchDir => (start) => {
+      const report = savedSince(parts, launchDir, start) ? reportOf(launchDir, start) : null
+      return report?.content.split('\n').find(line => line.startsWith(RESULT_LINE)) ?? null
+    },
+    eddiesWarned: ({ worktree, session }) => {
+      const journal = parts.treeFile(parts.eddiesJournalPath(worktree))
+      return journal !== null && parts.evidence(journal.content, session).warned
+    },
+  }
+}
+
+export const FAKE_CARD_TEXT_HEADING = 'The card text this session runs on:'
+
+export interface FakeCardText {
+  continuePrompt: string
+  parse: typeof parseParkingFile
+}
+
+export function continuedOnCardTextOnFake({ continuePrompt, parse }: FakeCardText, bodyOf: StarterPorts['read']): (task: ShiftTask) => ShiftTask {
+  return (task) => {
+    const text = task.body.startsWith(continuePrompt) ? bodyOf(task.card.id) : null
+    const parsed = text === null ? null : parse(`${task.card.id}.md`, text)
+    return parsed?.kind === 'parked' ? { ...task, body: `${task.body}\n\n${FAKE_CARD_TEXT_HEADING}\n\n${parsed.parked.task.body}` } : task
+  }
+}
+
+export interface FakeLaunchPlaces {
+  launchDirOf: (home: string, busPath: string) => string
+  machineBusPath: (home: string) => string
+  treePr: (repo: string) => string
+}
+
+export function launchPlacesOnFake({ launchDirOf, machineBusPath, treePr }: FakeLaunchPlaces): (home: string, repo: string, busPath?: string) => StarterPlaces {
+  return (home, repo, busPath = machineBusPath(home)) => ({ launchDir: launchDirOf(home, busPath), treePr: treePr(repo) })
+}
+
+export interface FakeTakingRun {
+  starter: CardStarter
+  continuer?: SessionContinuer
+  taking?: ShiftCardStarter
+}
+
+export interface FakeLaunchRun extends FakeTakingRun {
+  busPath: string
+  session: string
+  pause: (ms: number) => Promise<unknown>
+  isolation: LaunchNodeParts['isolation']
+  launchDir: string
+}
+
+export function shiftLaunchRunOnFake(starter: ShiftCardStarter, run: Omit<FakeLaunchRun, keyof FakeTakingRun>): FakeLaunchRun {
+  return { ...run, starter, continuer: starter, taking: starter }
+}
+
+export function takingPartsOnFake(Taking: typeof SessionTaking): (run: FakeTakingRun, nextCard: NextCardOf) => Pick<FakeTakingRun, 'starter' | 'continuer'> {
+  return ({ starter, continuer, taking }, nextCard) => {
+    const wrapped = taking === undefined ? null : new Taking(taking, nextCard)
+    return { starter: wrapped ?? starter, continuer: wrapped ?? continuer }
+  }
+}
+
+export interface FakeLaunchBuild {
+  wiring: FakeLaunchWiring
+  taking: typeof SessionTaking
+  silentMs: number
+  partsOf: (run: FakeLaunchRun) => Partial<LaunchNodeParts>
+}
+
+export interface LaunchNodeBuilderOnFakeStore {
+  build: (db: DatabaseSync, mode: DetectionMode) => LaunchNodeOnFakeStore
+  built: () => LaunchNodeOnFakeStore | undefined
+}
+
+export function launchNodeBuilderOnFakeStore({ wiring, taking, silentMs, partsOf }: FakeLaunchBuild): (run: FakeLaunchRun, over?: Partial<LaunchNodeParts>) => LaunchNodeBuilderOnFakeStore {
+  return (run, over = {}) => {
+    let node: LaunchNodeOnFakeStore | undefined
+    const { starter, continuer } = takingPartsOnFake(taking)(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
+    return {
+      build: (db, mode) => {
+        node = new LaunchNodeOnFakeStore(wiring, { silentMs, clock: () => new Date(), env: {}, session: run.session, isolation: run.isolation, ...partsOf(run), ...over, db, mode, starter, continuer })
+        return node
+      },
+      built: () => node,
+    }
   }
 }
 

@@ -1,8 +1,9 @@
 import type { InForceDecision } from '../../policy/decisions/index.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from '../../supervisor/bg.js'
-import type { BusCode, MainAdvance, SupervisingParts } from '../../supervisor/supervisor.js'
+import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
+import type { BusCode, Drain, MainAdvance, SupervisingParts } from '../../supervisor/supervisor-process.js'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -13,27 +14,83 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CHECK_MS } from '../../core/cadence.js'
 import { RUNNING_CARD } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_STARTED, PROCESS_JUDGED, RESTARTED, TASK_EXPIRED, WORKER_DOWN } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { RESTART_MISSED } from '../../core/inbox.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { GH_ATTEMPTS, GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { ghApi } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
 import { BUS_RUN_LAUNCH, launchName, PREFIX, runningInstance, startDetached } from '../../supervisor/bg.js'
 import { REDUCE_IN_PROCESS } from '../../supervisor/bus-heal.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { CARD_PROCESS, lastProcessBeats, measureCardSession, recordHeartbeat, recordProcessHeartbeat, stillSilent, WINDOW_PROCESS } from '../../supervisor/heartbeat-process.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
+import { DRAIN_LIMIT_MS } from '../../supervisor/generation-handover.js'
+import { CARD_PROCESS, lastProcessBeatsOn, measureCardSession, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent as stillSilentOn, WINDOW_PROCESS } from '../../supervisor/heartbeat.js'
 import { expectedRunning, JUDGE_ACTOR, JUDGED_HORIZON_MS, LivenessJudge, processName, RESTART_RETRY_MS, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from '../../supervisor/liveness-judge.js'
 import { LIVENESS_JUDGE, livenessSources, SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { backoffMs, baselineAdvance, busDrain, BusSupervisor, DRAIN_LIMIT_MS, entryOf, FAILURES_REPORTED, freeLeasesOf, KEEP_MAX_MS, lastMainAdvance, mainAdvancedSince, outsideGroup, recordRestartMissed, recordStarted, recordWorkerDown, RESTART_LIMIT_MS, restartSilent, restartSilentSupervisor, startingBaseline, superviseUntilReplaced, SUPERVISOR_LAUNCH, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { outsideGroup } from '../../supervisor/process-groups.js'
+import { baselineAdvance, busDrainOn, BusSupervisor, entryOf, lastMainAdvanceOn, mainAdvancedSinceOn, recordRestartMissedOn, recordStartedOn, RESTART_LIMIT_MS, startingBaselineOn, superviseUntilReplacedOn } from '../../supervisor/supervisor-process.js'
+import { backoffMs, FAILURES_REPORTED, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, SUPERVISOR_LAUNCH, WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import { busLaunches, switchWorker, wantedLaunches, workerLaunches } from '../../supervisor/workers.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, supervisorProcessBusOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from './merge-bench.js'
 
 const { StaleLease } = LAUNCH_BUS
-const { openDrain } = SUPERVISOR_BUS
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, reviewLaunch(() => []), () => '', cardTransitions)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_PROCESS_BUS.supervisor, heartbeats: HEARTBEAT_BUS }
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const { openDrain } = SUPERVISOR_PROCESS_BUS.supervisor
 const { appendEvent, completeTask, drainOpen, leaseNext, leaseWhileFree, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+
+function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
+  recordHeartbeatOn(HEARTBEAT_BUS, db, ts, beat, measure)
+}
+
+function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): boolean {
+  return recordProcessHeartbeatOn(HEARTBEAT_BUS, db, ts, name)
+}
+
+function lastProcessBeats(db: DatabaseSync): ReturnType<typeof lastProcessBeatsOn> {
+  return lastProcessBeatsOn(HEARTBEAT_BUS, db)
+}
+
+function stillSilent(db: DatabaseSync): ReturnType<typeof stillSilentOn> {
+  return stillSilentOn(HEARTBEAT_BUS, db)
+}
+
+function busDrain(db: DatabaseSync, ts: () => string): Drain {
+  return busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts)
+}
+
+function recordRestartMissed(db: DatabaseSync, ts: string, sha: string, waitedMs: number): void {
+  recordRestartMissedOn(SUPERVISOR_BUS, db, ts, sha, waitedMs)
+}
+
+function recordStarted(db: DatabaseSync, ts: string, code: BusCode, log: (line: string) => void): void {
+  recordStartedOn(SUPERVISOR_PROCESS_BUS, db, ts, code, log)
+}
+
+function startingBaseline(db: DatabaseSync, code: BusCode): number {
+  return startingBaselineOn(SUPERVISOR_BUS, db, code)
+}
+
+function lastMainAdvance(db: DatabaseSync): number {
+  return lastMainAdvanceOn(SUPERVISOR_BUS, db)
+}
+
+function mainAdvancedSince(db: DatabaseSync, afterId: number): MainAdvance[] {
+  return mainAdvancedSinceOn(SUPERVISOR_BUS, db, afterId)
+}
+
+async function superviseUntilReplaced(parts: SupervisingParts): Promise<void> {
+  return superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, parts)
+}
 
 const NOT_CLEAN = 'replay byte-diff: the projection differs from a replay of the events'
 const SHARED_FILE = 'scripts/core/db.ts'
