@@ -1445,6 +1445,7 @@
     "scripts/tests/ports/task-start-window.test.ts",
     "scripts/tests/ports/tool-scratch-outside-every-deny.test.ts",
     "scripts/tests/ports/tree-node-modules-read-only.test.ts",
+    "scripts/tests/ports/tree-with-foreign-modules.test.ts",
     "scripts/tests/ports/wide-vitest-guard.test.ts",
     "scripts/tests/privacy/fixtures/home-paths.md",
     "scripts/tests/privacy/fixtures/unlisted-domain.md",
