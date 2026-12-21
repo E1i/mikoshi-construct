@@ -1409,6 +1409,7 @@
     "scripts/tests/policy/decisions-seal.test.ts",
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",
     "scripts/tests/policy/merge-rights-live-path.test.ts",
+    "scripts/tests/policy/moved-line-is-not-a-new-command.test.ts",
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
     "scripts/tests/policy/placement-concepts.test.ts",
     "scripts/tests/policy/placement-growth.test.ts",
