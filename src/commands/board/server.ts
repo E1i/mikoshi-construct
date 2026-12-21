@@ -14,6 +14,7 @@ import { VERSION } from '../../version.js'
 export const TERMINAL_HOST = '127.0.0.1'
 export const OWNER_TOKEN_FILE = 'board-terminal.token'
 export const SHELL_PATH = '/shell'
+export const DROP_PATH = '/drop'
 export const SHELL_SOCKET_PREFIX = `${SHELL_PATH}/`
 export const BEARER = 'Bearer '
 export const TERMINAL_PROTOCOL = 'construct-terminal'
@@ -33,8 +34,17 @@ const TOKEN_BYTES = 32
 const OWNER_ONLY_FILE = 0o600
 const OWNER_ONLY_DIRECTORY = 0o700
 const ALIVE_WAIT_MS = 1_000
+const DROP_BODY_LIMIT = 16_384
 
-export const TERMINAL_STATUS = { admitted: 200, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, failed: 500, noShell: 501 }
+export const TERMINAL_STATUS = { admitted: 200, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, conflict: 409, failed: 500, noShell: 501 }
+
+export type CardDropping = { status: 'absent' } | { status: 'dropped' | 'asked', request: number } | { status: 'refused', reason: string }
+
+export interface CardDropPort {
+  drop: (repo: string | null, card: number, reason: string) => Promise<CardDropping>
+}
+
+export const NO_CARD_DROP: CardDropPort = { drop: async () => ({ status: 'absent' }) }
 
 export type ShellOpening = { status: 'absent' } | { status: 'opened', id: string, kept?: boolean }
 
@@ -92,6 +102,7 @@ export interface TerminalServerOptions {
   inSession: SessionMarks
   page?: PageFiles
   routes?: BoardRoutes
+  drops?: CardDropPort
   pingEveryMs?: number
   version?: string
 }
@@ -247,7 +258,52 @@ function stopAnswer(request: IncomingMessage, response: ServerResponse, stop: ()
   answer(response, TERMINAL_STATUS.admitted, { stopping: true })
 }
 
-export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks, standing: ServerStanding, page: PageFiles = NO_PAGE, routes: BoardRoutes = oneBoard(page)): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
+function bodyOf(request: IncomingMessage): Promise<string | null> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size <= DROP_BODY_LIMIT)
+        chunks.push(chunk)
+    })
+    request.on('end', () => resolve(size > DROP_BODY_LIMIT ? null : Buffer.concat(chunks).toString('utf8')))
+    request.on('error', reject)
+  })
+}
+
+interface DropAsked { card: number, reason: string }
+
+function dropAskedIn(body: string | null): DropAsked | null {
+  try {
+    const { card, reason } = JSON.parse(body ?? '') as { card?: unknown, reason?: unknown }
+    return typeof card === 'number' && Number.isSafeInteger(card) && card > 0 && typeof reason === 'string' && reason.trim() !== '' ? { card, reason: reason.trim() } : null
+  }
+  catch {
+    return null
+  }
+}
+
+async function dropAnswer(request: IncomingMessage, response: ServerResponse, repo: string | null, drops: CardDropPort): Promise<void> {
+  if (request.method !== 'POST')
+    return answer(response, TERMINAL_STATUS.methodNotAllowed, { refused: 'method' })
+  try {
+    const asked = dropAskedIn(await bodyOf(request))
+    if (asked === null)
+      return answer(response, TERMINAL_STATUS.badRequest, { refused: 'body', reason: 'a drop names a card number and a reason; nothing written' })
+    const dropping = await drops.drop(repo, asked.card, asked.reason)
+    if (dropping.status === 'absent')
+      return answer(response, TERMINAL_STATUS.noShell, { drop: 'absent' })
+    if (dropping.status === 'refused')
+      return answer(response, TERMINAL_STATUS.conflict, { refused: 'drop', reason: dropping.reason })
+    answer(response, TERMINAL_STATUS.admitted, { drop: dropping.status, request: dropping.request })
+  }
+  catch (error) {
+    answer(response, TERMINAL_STATUS.failed, { drop: 'failed', reason: (error as Error).message })
+  }
+}
+
+export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks, standing: ServerStanding, page: PageFiles = NO_PAGE, routes: BoardRoutes = oneBoard(page), drops: CardDropPort = NO_CARD_DROP): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   return async (request, response) => {
     request.resume()
     if (inSession(environmentOfHeaders(request.headers)))
@@ -267,6 +323,8 @@ export function terminalHandler(token: string, shell: ShellPort, inSession: Sess
       return answer(response, TERMINAL_STATUS.admitted, { alive: true, version: standing.version })
     if (request.url === STOP_PATH)
       return stopAnswer(request, response, standing.stop)
+    if (pathnameOf(request.url) === DROP_PATH)
+      return dropAnswer(request, response, repo, drops)
     if (pathnameOf(request.url) !== SHELL_PATH)
       return answer(response, TERMINAL_STATUS.notFound, { refused: 'path' })
     if (request.method !== 'POST')
@@ -368,7 +426,7 @@ export async function startTerminalServer(options: TerminalServerOptions): Promi
   const asked = new Promise<void>((resolve) => {
     stop = resolve
   })
-  const handler = terminalHandler(token, options.shell, options.inSession, { version: options.version ?? VERSION, stop }, options.page, routes)
+  const handler = terminalHandler(token, options.shell, options.inSession, { version: options.version ?? VERSION, stop }, options.page, routes, options.drops)
   const server = createServer((request, response) => void handler(request, response))
   const sockets = new WebSocketServer({ noServer: true, handleProtocols: chosenProtocol })
   server.on('upgrade', upgradeHandler(sockets, token, options.shell, options.inSession))

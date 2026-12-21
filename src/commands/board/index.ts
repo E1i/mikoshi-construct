@@ -12,7 +12,7 @@ import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
-import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
+import type { CardDropPort, Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -345,9 +345,9 @@ export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: N
   return new OwnerShells({ folder, platform, env, folderOf: repo => busFolderOf(home, repo) })
 }
 
-export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher): Promise<TerminalOpening> {
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher, drops?: CardDropPort): Promise<TerminalOpening> {
   const routes = page === undefined ? busRoutes(homedir(), currentBusId(env, homedir(), process.cwd())) : oneBoard(page)
-  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page, routes }, fetcher)
+  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page, routes, drops }, fetcher)
 }
 
 export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, browser: BrowserOpening, folder: string = process.cwd()): void {

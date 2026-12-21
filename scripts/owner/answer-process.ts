@@ -18,6 +18,7 @@ export const ANSWER_WORD = 'answer'
 const A_WAIT = /^Q\d+$/
 const A_CARD = /^#?(\d+)$/
 const STOP_WORD = /^stop:\s*(\S[\s\S]*)$/i
+const DROP_WORD = /^drop:\s*(\S[\s\S]*)$/i
 const TYPOGRAPHIC_QUOTES_AT_ENDS = /^[«»“”‘’\s]+|[«»“”‘’\s]+$/g
 const CONSENT_WORDS = ['да', 'ага', 'угу', 'можно', 'ок', 'окей', 'хорошо', 'разрешаю', 'разрешено', 'согласен', 'согласна', 'понижай', 'понижайте', 'давай', 'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'allow', 'allowed', 'approve', 'approved', 'go ahead', 'lgtm']
 const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')).join('|')})`
@@ -62,9 +63,28 @@ export function stopReasonOf(words: string): string | null {
   return said === null ? null : said[1]!.trim()
 }
 
+export function dropReasonOf(words: string): string | null {
+  const said = DROP_WORD.exec(words)
+  return said === null ? null : said[1]!.trim()
+}
+
+function cardMoveAsked(db: DatabaseSync, channel: string, now: Date, move: 'stop' | 'drop', card: number, reason: string, toWindow: WindowRequest): number {
+  sayToOwnerChannel(channel, ownerMoveCommand(move, card), now)
+  return toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: `owner.${move}`, card, reason, from: ANSWER_SOURCE })
+}
+
+export function ownerDropAsked(db: DatabaseSync, channel: string, now: Date, card: number, reason: string, toWindow: WindowRequest): number {
+  return cardMoveAsked(db, channel, now, 'drop', card, reason, toWindow)
+}
+
+function ownerDrop(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, card: number, reason: string, toWindow: WindowRequest): number {
+  const request = ownerDropAsked(db, channel, now, card, reason, toWindow)
+  out(`${PREFIX}window.request ${request} (owner.drop #${card}) written with the owner's word and the reason "${reason}"; bus:run drops the card on its next tick and its number stays taken, or refuses with why: a card that has ended is not dropped, and a card with a live session is stopped first`)
+  return 0
+}
+
 function ownerStop(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, card: number, reason: string, toWindow: WindowRequest): number {
-  sayToOwnerChannel(channel, ownerMoveCommand('stop', card), now)
-  const request = toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: 'owner.stop', card, reason, from: ANSWER_SOURCE })
+  const request = cardMoveAsked(db, channel, now, 'stop', card, reason, toWindow)
   out(`${PREFIX}window.request ${request} (owner.stop #${card}) written with the owner's word and the reason "${reason}"; bus:run ends the live session of the card and its process group on its next tick, keeps its tree with the uncommitted changes, and records the stop with this reason, or refuses with why`)
   return 0
 }
@@ -175,6 +195,9 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
   const stop = 'card' in target ? stopReasonOf(words) : null
   if (stop !== null && 'card' in target)
     return ownerStop(db, channel, now, out, target.card, stop, toWindow)
+  const drop = 'card' in target ? dropReasonOf(words) : null
+  if (drop !== null && 'card' in target)
+    return ownerDrop(db, channel, now, out, target.card, drop, toWindow)
   const refused = mergeWaitRefused(reads, target)
   if (refused !== null) {
     out(`${PREFIX}${refused}`)

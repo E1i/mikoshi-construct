@@ -12,6 +12,7 @@ import { execute as mode } from './mode.js'
 import { execute as numbersForeign } from './numbers-foreign.js'
 import { execute as orderMove } from './order-move.js'
 import { execute as ownerAnswer } from './owner-answer.js'
+import { execute as ownerDrop } from './owner-drop.js'
 import { execute as ownerLaunch } from './owner-launch.js'
 import { execute as ownerRequeue } from './owner-requeue.js'
 import { execute as ownerStop } from './owner-stop.js'
@@ -55,6 +56,7 @@ export const REQUEST_EXECUTORS: Readonly<Record<RequestKind, RequestExecutor>> =
   'owner.launch': ownerLaunch,
   'owner.takeover': ownerTakeover,
   'owner.requeue': ownerRequeue,
+  'owner.drop': ownerDrop,
 }
 
 export function requestFileOf(kind: RequestKind): string {

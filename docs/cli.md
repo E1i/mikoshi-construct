@@ -1198,9 +1198,16 @@ wait and the round count of the card's pull request, never from the words:
   it.
 - A request without the matching owner word in the channel is refused and moves nothing.
 
+Two words said to a card move it instead of answering a wait. `stop: <reason>` writes `owner.stop`, which
+ends the live session of the card and keeps its tree. `drop: <reason>` writes `owner.drop`, which drops the
+card for good, with or without an admitted body: it leaves the lanes, the backlog and the board, stays in
+the history, and its number is never given out again. A drop is refused for a card that has ended and for a
+card with a live session, which is stopped first.
+
 ```bash
 pnpm owner:answer Q336 "close it with D-524"
 pnpm owner:answer '#1743' "go on with the fixes"
+pnpm owner:answer '#1743' "drop: no longer needed"
 ```
 
 | Option | Default | What it does |
@@ -2091,6 +2098,12 @@ could use. Opened from disk, its terminal shows **open the live board** in place
 names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
 default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
 is answered `501` and the page names the install line.
+
+The dialog of a card that has not ended carries a drop control with a required reason, shown only on a page
+that holds the token. It posts to `POST /drop`, behind the same checks as `/shell`, which asks the bus of the
+repository the page shows for the same `owner.drop` as `construct-answer '#N' "drop: <reason>"`. The dialog
+shows the answer of the bus, a refusal with its reason included. A server bound to no bus answers `501` and
+writes nothing.
 
 With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
 tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,
