@@ -94,6 +94,11 @@ function mergedInBus(w: World, ...ids: string[]): void {
     w.cards.set(id, 'merged')
 }
 
+function queuedInBus(w: World, ...ids: string[]): void {
+  for (const id of ids)
+    w.cards.set(id, 'queued')
+}
+
 function recorded(card: string, fields: Partial<JournalledIntake> = {}): () => JournalledIntake {
   return () => ({ card, bodySha: undefined, confirmation: 'none', source: 'admit', ts: NOW.toISOString(), event: 1, ...fields })
 }
@@ -271,6 +276,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a corrected admission of a card whose parking file is there leaves the file as it was, the bus carrying the corrected text', () => {
     const w = world()
     const file = stalePark(w)
+    queuedInBus(w, '70')
     const written = readFileSync(file, 'utf8')
     expect(admitThroughBus(w, file, { autoConfirm: true }).status).toBe('admitted')
     mergedSeventy(w)
@@ -284,6 +290,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a corrected admission from the bus body writes no parking file and is carried by its card.admitted event and card_bodies alone', () => {
     const w = world()
     const file = stalePark(w)
+    queuedInBus(w, '70')
     expect(admitThroughBus(w, file, { autoConfirm: true }).status).toBe('admitted')
     mergedSeventy(w)
     rmSync(file)
@@ -374,6 +381,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a card whose depends are not merged is admitted carrying them, with a waiting on #N event beside its card.admitted', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const before = readFileSync(file, 'utf8')
 
@@ -390,6 +398,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
   it('a card waiting on an unmerged depends writes no card.waiting when no bus is wired, and an amend of an admitted card does not wait', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const admitted = admit(w, file, { events: undefined })
     expect(admitted).toMatchObject({ status: 'admitted', inBus: false })
@@ -403,6 +412,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     park(w, 80, CLEAN)
     park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
+    queuedInBus(w, '80')
     const file = park(w, 83, STALE_WAITING, 'scripts/board/run.ts')
     const before = readFileSync(file, 'utf8')
     mergedSeventy(w)
@@ -417,17 +427,32 @@ describe('construct intake --admit takes a card parked before the intake door', 
     expect(admit(w, file, { confirm: token })).toMatchObject({ status: 'admitted', card: { line: STALE_WAITING_ADMITTED } })
   })
 
-  it('a depends on a card that is neither parked, done nor merged is admitted with an unclear mark, not left waiting', () => {
+  it('a depends on a card the bus does not hold is refused by name, and with no bus wired it only gets an unclear mark', () => {
     const w = world()
     const file = park(w, 82, WAITING.replace('depends #80', 'depends #79'))
-    expect(admit(w, file)).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
+    const refused = admit(w, file)
+    expect(refused).toEqual({ status: 'refused', why: '#82 depends on #79, which the bus holds no card for, so it would wait for ever; admit #79 first, or take #79 out of its depends' })
+    expect(printed(refused).exit).toBe(INTAKE_EXIT.refused)
+    expect(admittedEvents(w)).toBe(0)
+
+    expect(admit(w, file, { cardStates: undefined })).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
     expect(latestText(w, file)).toContain('unclear: depends')
     expect(payloadsOf(w, 'card.waiting')).toEqual([])
+  })
+
+  it('an amend that adds a depends the bus does not hold is refused, and one that keeps an old one is admitted', () => {
+    const w = world()
+    const kept = WAITING.replace('depends #80', 'depends #79')
+    const file = park(w, 82, kept)
+    expect(admit(w, file, { admissions: recorded(WAITING.replace('depends #80', 'depends —'), { bodySha: 'an earlier body' }) })).toMatchObject({ status: 'refused', why: expect.stringContaining('#82 depends on #79') })
+    expect(admittedEvents(w)).toBe(0)
+    expect(admit(w, file, { events: undefined, admissions: recorded(kept, { bodySha: 'an earlier body' }) }).status).toBe('admitted')
   })
 
   it('a dry run of a first admission with an unmerged depends writes nothing', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const file = park(w, 82, WAITING)
     const before = readFileSync(file, 'utf8')
     const dry = admit(w, file, { dryRun: true })
@@ -491,6 +516,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     park(w, 80, CLEAN)
     park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
+    queuedInBus(w, '80')
     const file = park(w, 83, STALE_WAITING, 'scripts/board/run.ts')
     mergedSeventy(w)
     const dry = admit(w, file, { dryRun: true })
@@ -1173,6 +1199,7 @@ describe('construct intake --admit reports ok only once its card.admitted is in 
   it('a lost admission writes no card.waiting beside it', () => {
     const w = world()
     park(w, 80, CLEAN)
+    queuedInBus(w, '80')
     const written: string[] = []
     const result = admit(w, park(w, 82, WAITING), { events: event => written.push(event.type), autoConfirm: true })
     expect(result.status).toBe('refused')
@@ -1307,16 +1334,17 @@ describe('construct intake --admit across the folders of the parking', () => {
     parkIn(w, 'later', 43, '#43 other [implement/runner/S/cheap/owner] · depends — · blocks —')
     const line = '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks #43'
     const file = parkIn(w, 'notes', 58, line)
+    queuedInBus(w, '53')
     expect(admit(w, file)).toMatchObject({ status: 'admitted', card: { line, unclear: [] } })
     expect(payloadsOf(w, 'card.waiting')).toEqual([{ depends: [53], code: 'depends', detail: expect.stringContaining('the bus lifts it by') }])
     expect(latestText(w, file)).not.toContain('unclear:')
   })
 
-  it('a depends on a card parked under another parking root stays unclear', () => {
+  it('a depends on a card parked under another parking root stays unclear when no bus is wired', () => {
     const w = world()
     parkIn(w, 'later', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
     const file = parkIn(w, 'notes', 58, '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks —')
-    const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere') })
+    const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere'), cardStates: undefined })
     expect(result).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
     expect(latestText(w, file)).toContain('unclear: depends')
   })

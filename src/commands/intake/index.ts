@@ -4,7 +4,7 @@ import type { PastCard } from '../../card/complexity.js'
 import type { CardEvent } from '../../card/grammar.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
-import type { PlanLink } from './check.js'
+import type { CheckedCard, PlanLink } from './check.js'
 import type { Confirmation } from './confirm.js'
 import type { DraftCard } from './draft.js'
 import type { CardsOfTheBus } from './numbers.js'
@@ -25,7 +25,7 @@ import { visualLineOf } from '../../card/visual-only.js'
 import { isWitnessFieldLine } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
-import { checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
+import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
 import { parseDraft } from './draft.js'
 import { DirectoryFacts } from './facts.js'
@@ -95,7 +95,7 @@ export interface RecordedIntake { card: string, bodySha: unknown, ts: unknown, c
 
 export interface EverAdmitted { id: number, card: string, text: string, archived: string | null }
 
-export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[] }
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[] }
 
 export interface IntakeWait {
   kind: WaitKind
@@ -359,6 +359,9 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
     ...(published === undefined ? {} : { published }),
   })
+  const absent = absentInDraft(checked, numbers, cards, options.admissions)
+  if (absent.length > 0)
+    return refused('invalid', absent)
   const contourMap = readContourMap(options.contourMap ?? defaultContourMap())
   const masks = checked.flatMap(card => sharedCodeMaskRefusals(card.touches, createdPaths(card.creates), contourMap))
   if (masks.length > 0)
@@ -400,6 +403,31 @@ function unlistedMilestones(cards: readonly SlicedCard[], milestones: readonly s
 
 export function knownCards(parked: Iterable<number>, bus: BusCardStates | undefined): Set<number> {
   return new Set([...parked, ...admittedNumbers(bus)])
+}
+
+export function absentDepends(depends: readonly number[], cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): number[] {
+  const unheld = cards === undefined ? [] : depends.filter(id => !cards.has(String(id)))
+  if (unheld.length === 0)
+    return []
+  const archived = new Set(admissions?.archivedCards?.() ?? [])
+  return unheld.filter(id => !archived.has(id))
+}
+
+export function dependsOnAbsent(card: string, absent: readonly number[]): string {
+  const named = absent.map(id => `#${id}`).join(', ')
+  return `${card} depends on ${named}, which the bus holds no card for, so it would wait for ever; admit ${named} first, or take ${named} out of its depends`
+}
+
+function absentInDraft(checked: readonly CheckedCard[], numbers: readonly number[], cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string[] {
+  return checked.flatMap((card, at) => {
+    const outsideTheDraft = card.depends.flatMap((reference) => {
+      const id = CARD_REFERENCE.exec(reference)?.[1]
+      const drafted = numbers.some((number, other) => other !== at && number === Number(id))
+      return id === undefined || drafted ? [] : [Number(id)]
+    })
+    const absent = absentDepends(outsideTheDraft, cards, admissions)
+    return absent.length === 0 ? [] : [dependsOnAbsent(card.name, absent)]
+  })
 }
 
 function withPlan(record: CardEvent, link: PlanLink | undefined, item: string | undefined): CardEvent {

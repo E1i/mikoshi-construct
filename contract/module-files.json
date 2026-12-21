@@ -2137,6 +2137,7 @@
   "node-launch": [
     "scripts/ladder/ladder-starter.ts",
     "scripts/nodes/launch/body-amend.ts",
+    "scripts/nodes/launch/dependency-alarms.ts",
     "scripts/nodes/launch/fenced-session.ts",
     "scripts/nodes/launch/header.md",
     "scripts/nodes/launch/holders.ts",
