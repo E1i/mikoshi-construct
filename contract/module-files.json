@@ -1409,6 +1409,7 @@
     "scripts/tests/policy/decisions-seal.test.ts",
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",
     "scripts/tests/policy/merge-rights-live-path.test.ts",
+    "scripts/tests/policy/moved-line-is-not-a-new-command.test.ts",
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
     "scripts/tests/policy/placement-concepts.test.ts",
     "scripts/tests/policy/placement-growth.test.ts",
@@ -1445,6 +1446,7 @@
     "scripts/tests/ports/task-start-window.test.ts",
     "scripts/tests/ports/tool-scratch-outside-every-deny.test.ts",
     "scripts/tests/ports/tree-node-modules-read-only.test.ts",
+    "scripts/tests/ports/tree-with-foreign-modules.test.ts",
     "scripts/tests/ports/wide-vitest-guard.test.ts",
     "scripts/tests/privacy/fixtures/home-paths.md",
     "scripts/tests/privacy/fixtures/unlisted-domain.md",
@@ -3354,7 +3356,6 @@
     "templates/presets/node-backend/baseline/src/contracts/openapi.ts",
     "templates/presets/node-backend/baseline/tsconfig.build.json",
     "templates/presets/node-backend/sample/scripts/tests/lint/syntax-policy.test.ts",
-    "templates/presets/node-frontend/baseline/_claude/rules/css.md",
     "templates/presets/node-frontend/baseline/eslint.config.mjs",
     "templates/presets/node-frontend/baseline/package.json.eta",
     "templates/presets/node-frontend/baseline/tsconfig.json",
@@ -3387,7 +3388,8 @@
     "templates/stacks/http-contract/package.json.eta",
     "templates/stacks/http-contract/redocly.yaml.eta",
     "templates/stacks/http-contract/scripts/contracts/types.mjs.eta",
-    "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta"
+    "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta",
+    "templates/stacks/web-frontend/_claude/rules/css.md"
   ],
   "ui": [
     "src/ui/console.ts",

@@ -63,6 +63,7 @@ export interface Preset {
 const EXPRESS_APP = 'stacks/express-api/app'
 const EXPRESS_REPO = 'stacks/express-api/repo'
 const HTTP_CONTRACT = 'stacks/http-contract'
+const WEB_FRONTEND = 'stacks/web-frontend'
 const SERVE_READY_TIMEOUT_MS = 30_000
 const API_SERVE: ServeRecord = { command: 'pnpm dev', url: 'http://localhost:3000/', readyTimeoutMs: SERVE_READY_TIMEOUT_MS }
 const VITE_SERVE: ServeRecord = { command: 'pnpm dev', url: 'http://localhost:5173/', readyTimeoutMs: SERVE_READY_TIMEOUT_MS }
@@ -149,6 +150,7 @@ const PRESETS: Record<PresetId, Preset> = {
       'harness',
       { group: 'presets/node-frontend/sample', onlyWhenEmpty: true },
       'presets/node-frontend/baseline',
+      WEB_FRONTEND,
     ],
     contracts: false,
     available: true,
@@ -223,8 +225,9 @@ export function sampleGroups(preset: Preset): string[] {
   return sampleMounts(preset).map(group => (typeof group === 'string' ? group : group.group))
 }
 
-export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider): TemplateGroup[] {
-  return [...preset.groups, ...aiGroups(ai), ...reviewGroups(review)]
+export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false): TemplateGroup[] {
+  const detectedStacks = hasWebPackage && !preset.groups.includes(WEB_FRONTEND) ? [WEB_FRONTEND] : []
+  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review)]
 }
 
 export function aiGroups(target: AiTarget): string[] {
