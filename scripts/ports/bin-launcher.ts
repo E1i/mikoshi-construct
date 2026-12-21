@@ -1,5 +1,4 @@
-import type { BusOwnerAsk } from '../core/bus-contract.js'
-import type { WaitLift } from '../core/stored-event.js'
+import type { BusOwnerAsk, BusWaitLift } from '../core/bus-contract.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
@@ -31,7 +30,7 @@ export interface Launcher { tree: string, name: string, file: string }
 export interface KilledLauncher extends Launcher { recreated: boolean }
 export interface StepEnd { status: number | null, signal: string | null }
 export type TreeLife = 'lasting' | 'passing'
-export type LauncherAsk = BusOwnerAsk & { lift: WaitLift }
+export type LauncherAsk = BusOwnerAsk & { lift: BusWaitLift }
 export type LauncherWaits = (ask: LauncherAsk) => void
 
 export function shellWord(text: string): string {
