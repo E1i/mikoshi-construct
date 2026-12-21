@@ -99,7 +99,6 @@ interface Answered {
   request: number
   cardId: number
   wait: WaitToClose
-  stop: number | null
   answer: string
   asked: readonly string[] | null
 }
@@ -124,17 +123,29 @@ function downgradeAskedBy(context: RequestContext, id: string, cardId: number): 
   return asked === undefined ? null : asked.split(ASKED_SEPARATOR)
 }
 
+interface UnmovedAnswer {
+  id: string
+  request: number
+  cardId: number | null
+  pr: number | null
+  answer: string
+}
+
+function raiseDeadEnd(context: RequestContext, { id, request, cardId, pr, answer }: UnmovedAnswer, ground: string): string {
+  const detail = `the owner's answer to ${id} queues no action: "${answer}"; ${ground}; the window is the one to act on it`
+  context.port.appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId ?? id}:${request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
+  return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
+}
+
 function deadEndWithin(context: RequestContext, at: Answered): string {
   const { cardId } = at
-  if (at.wait.need === MERGE_NEED || at.stop !== null || context.routeOf(cardId, true) !== null)
+  if (at.wait.need === MERGE_NEED || context.routeOf(cardId, true) !== null)
     return ''
   if (context.liveTask(cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
   if (at.asked !== null)
     return `the owner's answer to ${at.id} is recorded on the witness downgrade of card #${cardId} it asked: the next intake --admit reads it, and the answer round the wait parked is queued again once it closes`
-  const detail = `the owner's answer to ${at.id} names no node action and card #${cardId} has no queued or leased task and no live session`
-  context.port.appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
-  return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
+  return raiseDeadEnd(context, { ...at, pr: at.wait.pr }, `card #${cardId} has no queued or leased task and no live session`)
 }
 
 function todaysAnswer(context: RequestContext, at: Answered): string {
@@ -251,7 +262,9 @@ function moveOf(context: RequestContext, at: Answered): Move | Binding {
   }
 }
 
-const CLOSE_ONLY: Move = { within: () => '', after: NOTHING_AFTER }
+function cardlessMove(context: RequestContext, unmoved: Omit<UnmovedAnswer, 'cardId'>): Move {
+  return { within: () => raiseDeadEnd(context, { ...unmoved, cardId: null }, 'the wait names no card'), after: NOTHING_AFTER }
+}
 
 function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
   try {
@@ -274,10 +287,10 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, stop, answer, asked: downgradeAskedBy(context, id, wait.card_id) }
+  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, answer, asked: downgradeAskedBy(context, id, wait.card_id) }
   if (at !== null && at.asked === null && ownerActionOf(answer) === 'widen')
     return widenOnOwnerWord(context, at, word)
-  const move = at === null ? CLOSE_ONLY : moveOf(context, at)
+  const move = at === null ? cardlessMove(context, { id, request, pr: wait.pr, answer }) : moveOf(context, at)
   if (!('within' in move))
     return left(`${id} stays open: ${move.line}`)
   const outcome = closedWith(context, request, id, answer, move)
