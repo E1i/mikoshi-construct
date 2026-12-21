@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PastCard } from '../../src/card/complexity.js'
 import type { CardEvent } from '../../src/card/grammar.js'
-import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
+import type { CardAdmissionsPort, CardEventPort, EverAdmitted, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { BusContract } from '../core/bus-contract.js'
 import type { CardReads } from '../core/card-reads.js'
@@ -10,7 +10,9 @@ import type { EventType, PayloadKey } from '../core/events.js'
 import { existsSync } from 'node:fs'
 import { pastCardOf } from '../../src/card/complexity.js'
 import { parseParkingFile } from '../../src/card/parking.js'
+import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
+import { archivePathOf } from '../core/bus-path.js'
 import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
@@ -30,6 +32,9 @@ export const RELEASE_FLAG = '--release'
 export const OPEN_A_RELEASE = pnpmCommand('bus:request', 'plan --op open')
 
 const HELD_WITHOUT_STATE = 'held'
+const ARCHIVED_WITHOUT_STATE = 'archived'
+const ARCHIVED_CARD_STATES = 'SELECT card_id, state FROM archived_cards'
+const FILE_OF_THE_BUS = `SELECT file FROM pragma_database_list WHERE name = 'main'`
 
 export interface IntakeSlice<K extends string> {
   id: number
@@ -92,14 +97,38 @@ export function busIntakeAdmissions(bus: IntakeBus, busPath: string): IntakeAdmi
   }
 }
 
+function latestAdmissions(bus: IntakeBus, db: DatabaseSync, archived: (card: number) => string | null): Map<number, EverAdmitted> {
+  return new Map(bus.events(db, { types: [CARD_ADMITTED] }).flatMap(({ card_id: id, data }) => {
+    const { card, text } = data ?? {}
+    return id !== null && typeof card === 'string' && typeof text === 'string' && data?.textSha === textSha(text) ? [[id, { id, card, text, archived: archived(id) }]] : []
+  }))
+}
+
+function archivedAdmissions(bus: IntakeBus, db: DatabaseSync): Map<number, EverAdmitted> {
+  const { file: busFile } = db.prepare(FILE_OF_THE_BUS).get() as { file: string }
+  const file = archivePathOf(busFile)
+  if (busFile === '' || !existsSync(file))
+    return new Map()
+  const archive = bus.openReadOnly(file)
+  try {
+    const states = new Map((archive.prepare(ARCHIVED_CARD_STATES).all() as { card_id: number, state: string }[]).map(row => [Number(row.card_id), row.state]))
+    return latestAdmissions(bus, archive, card => states.get(card) ?? ARCHIVED_WITHOUT_STATE)
+  }
+  finally {
+    archive.close()
+  }
+}
+
 export function busCardAdmissions(bus: IntakeBus, db: DatabaseSync): CardAdmissionsPort {
-  return (cardId) => {
+  const lookup = (cardId: number): RecordedIntake | null => {
     const admission = intakeAdmissions(bus, db).filter(entry => entry.task === String(cardId)).at(-1)
     if (admission === undefined)
       return null
     const text = admittedBodyText(bus, db, cardId)
     return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(query => bus.events(db, query), cardId))
   }
+  const everAdmitted = (): EverAdmitted[] => [...new Map([...archivedAdmissions(bus, db), ...latestAdmissions(bus, db, () => null)]).values()]
+  return Object.assign(lookup, { everAdmitted })
 }
 
 function planOpenedBefore(bus: SliceBus, db: DatabaseSync, release: string): boolean {

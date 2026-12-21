@@ -546,6 +546,7 @@ function intakeCommand(bus: Partial<BusPorts> | undefined) {
           events,
           cardStates,
           cardHistory,
+          admissions,
         })
         process.exitCode = printIntake(console, result)
       })
