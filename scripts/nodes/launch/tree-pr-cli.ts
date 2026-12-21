@@ -15,7 +15,7 @@ import { pnpmRerun, processGit } from '../../ports/git.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { cardAllowances, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { collectReport } from './report-collect.js'
-import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busTouchesFollowed, claudeResume, runTreePr } from './tree-pr-process.js'
+import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, claudeResume, runTreePr } from './tree-pr-process.js'
 
 const REAL_BUS: PrOpenedBus = { bus: LAUNCH_BUS, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
@@ -35,6 +35,7 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     card: busCardText(LAUNCH_BUS, REAL_BUS.busPath),
     opened: busPrOpened(REAL_BUS),
     followed: busTouchesFollowed(REAL_BUS),
+    widened: busScopeWidened(REAL_BUS, LAUNCH_BUS),
     stopped: busCardStopped(REAL_BUS),
     waited: busCardWaited(REAL_BUS),
     lastRefusal: busLastRefusal(LAUNCH_BUS, REAL_BUS.busPath),
