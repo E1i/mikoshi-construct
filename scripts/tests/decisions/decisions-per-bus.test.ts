@@ -1,4 +1,4 @@
-import type { ComposedTickOnTheFake } from '../bus/run-on-fake.js'
+import type { ComposedTick } from '../../supervisor/run.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,12 +15,12 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { composeBusTick } from '../../supervisor/run.js'
 import { startingMode, wantedLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
-import { composeBusTickOnTheFake as composeBusTick } from '../bus/run-on-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -33,7 +33,7 @@ const OTHER_REPO = 'E1i--other'
 interface Bus {
   path: string
   db: DatabaseSync
-  composed: ComposedTickOnTheFake
+  composed: ComposedTick
 }
 
 const roots: string[] = []

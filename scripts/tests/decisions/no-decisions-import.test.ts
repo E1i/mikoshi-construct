@@ -10,9 +10,9 @@ import { DECISION_RECORDED, DECISIONS_IMPORTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
+import { composeBusTick } from '../../supervisor/run.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
-import { composeBusTickOnTheFake as composeBusTick } from '../bus/run-on-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
