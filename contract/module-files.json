@@ -1475,6 +1475,7 @@
     "scripts/tests/release/version-rehearsal.test.ts",
     "scripts/tests/scratch/run-root.test.ts",
     "scripts/tests/scratch/run.test.ts",
+    "scripts/tests/scratch/session-env-cleared.test.ts",
     "scripts/tests/shift/brief-finish.test.ts",
     "scripts/tests/shift/continuation.test.ts",
     "scripts/tests/shift/day-archive.test.ts",
