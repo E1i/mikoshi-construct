@@ -339,6 +339,7 @@ describe('a shared-with note at admission', () => {
   it('admits a card with an unmerged depends that only shares a file with a live card, and does not return it as waiting', () => {
     const w = sharingWorld()
     parkIn(w, UNMERGED)
+    w.cards.set('81', 'queued')
     const result = admitIn(w, parkIn(w, SHARING_WAITING))
     expect(result.status).toBe('admitted')
     expect(w.admitted.at(-1)).toMatchObject({ confirmation: 'none', corrections: [expect.stringContaining(`shared with #95: ${SHARED_REASON}`)] })

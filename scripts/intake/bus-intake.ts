@@ -104,19 +104,27 @@ function latestAdmissions(bus: IntakeBus, db: DatabaseSync, archived: (card: num
   }))
 }
 
-function archivedAdmissions(bus: IntakeBus, db: DatabaseSync): Map<number, EverAdmitted> {
+function withTheArchive<T>(bus: IntakeBus, db: DatabaseSync, none: T, read: (archive: DatabaseSync, states: ReadonlyMap<number, string>) => T): T {
   const { file: busFile } = db.prepare(FILE_OF_THE_BUS).get() as { file: string }
   const file = archivePathOf(busFile)
   if (busFile === '' || !existsSync(file))
-    return new Map()
+    return none
   const archive = bus.openReadOnly(file)
   try {
     const states = new Map((archive.prepare(ARCHIVED_CARD_STATES).all() as { card_id: number, state: string }[]).map(row => [Number(row.card_id), row.state]))
-    return latestAdmissions(bus, archive, card => states.get(card) ?? ARCHIVED_WITHOUT_STATE)
+    return read(archive, states)
   }
   finally {
     archive.close()
   }
+}
+
+function archivedAdmissions(bus: IntakeBus, db: DatabaseSync): Map<number, EverAdmitted> {
+  return withTheArchive(bus, db, new Map(), (archive, states) => latestAdmissions(bus, archive, card => states.get(card) ?? ARCHIVED_WITHOUT_STATE))
+}
+
+function archivedCardIds(bus: IntakeBus, db: DatabaseSync): number[] {
+  return withTheArchive(bus, db, [], (_, states) => [...states.keys()])
 }
 
 export function busCardAdmissions(bus: IntakeBus, db: DatabaseSync): CardAdmissionsPort {
@@ -128,7 +136,7 @@ export function busCardAdmissions(bus: IntakeBus, db: DatabaseSync): CardAdmissi
     return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(query => bus.events(db, query), cardId))
   }
   const everAdmitted = (): EverAdmitted[] => [...new Map([...archivedAdmissions(bus, db), ...latestAdmissions(bus, db, () => null)]).values()]
-  return Object.assign(lookup, { everAdmitted })
+  return Object.assign(lookup, { everAdmitted, archivedCards: () => archivedCardIds(bus, db) })
 }
 
 function planOpenedBefore(bus: SliceBus, db: DatabaseSync, release: string): boolean {
