@@ -29,8 +29,8 @@ export interface ReplayReport {
   classifications: PathClassification[]
 }
 
-function replayedGroups(manifest: Manifest): TemplateGroup[] {
-  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none')
+function replayedGroups(manifest: Manifest, facts: Record<string, string>): TemplateGroup[] {
+  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none', facts.webPackages != null)
 }
 
 function varsRecordingMisses(manifest: Manifest, version: string, facts: Record<string, string>, missed: Set<string>): TemplateVars {
@@ -65,8 +65,7 @@ interface ReplayedTemplates {
   existingVariants: Record<string, string>
 }
 
-function producedByTemplates(manifest: Manifest, vars: TemplateVars, recorded: Record<string, string>): ReplayedTemplates {
-  const groups = replayedGroups(manifest)
+function producedByTemplates(manifest: Manifest, groups: TemplateGroup[], vars: TemplateVars, recorded: Record<string, string>): ReplayedTemplates {
   const plan = (emptyTarget: boolean): ReturnType<typeof planMaterialize> =>
     planMaterialize(NO_TREE_TO_PLAN_AGAINST, groups, vars, { emptyTarget, ai: manifest.ai })
 
@@ -132,7 +131,7 @@ export function replay(input: ReplayInput): ReplayReport {
   const missed = new Set<string>()
   const vars = varsRecordingMisses(input.manifest, input.version, input.facts, missed)
   const recorded = recordedShas(input.manifest)
-  const templates = producedByTemplates(input.manifest, vars, recorded)
+  const templates = producedByTemplates(input.manifest, replayedGroups(input.manifest, input.facts), vars, recorded)
   if (missed.size > 0)
     throw new Error(missingVariables(input.manifest, missed))
 

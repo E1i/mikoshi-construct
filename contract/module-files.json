@@ -3355,7 +3355,6 @@
     "templates/presets/node-backend/baseline/src/contracts/openapi.ts",
     "templates/presets/node-backend/baseline/tsconfig.build.json",
     "templates/presets/node-backend/sample/scripts/tests/lint/syntax-policy.test.ts",
-    "templates/presets/node-frontend/baseline/_claude/rules/css.md",
     "templates/presets/node-frontend/baseline/eslint.config.mjs",
     "templates/presets/node-frontend/baseline/package.json.eta",
     "templates/presets/node-frontend/baseline/tsconfig.json",
@@ -3388,7 +3387,8 @@
     "templates/stacks/http-contract/package.json.eta",
     "templates/stacks/http-contract/redocly.yaml.eta",
     "templates/stacks/http-contract/scripts/contracts/types.mjs.eta",
-    "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta"
+    "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta",
+    "templates/stacks/web-frontend/_claude/rules/css.md"
   ],
   "ui": [
     "src/ui/console.ts",

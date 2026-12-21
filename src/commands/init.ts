@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { QUALITY_COMMAND } from '../../scripts/core/owner-commands.js'
+import { factsTheRepositoryEstablishes } from '../detect/facts.js'
 import { DEFAULT_COMPOSITION_DIR, detect } from '../detect/index.js'
 import { buildManifest, DEFAULT_LANES, isLaneCount, readManifest, recordedShas, recordedVariants, writeManifest } from '../manifest.js'
 import { applyPlan } from '../materialize/apply.js'
@@ -353,7 +354,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     ...preset.vars(report, projectName, policy),
   }
 
-  const groups = groupsFor(preset, ai, review)
+  const groups = groupsFor(preset, ai, review, factsTheRepositoryEstablishes(root).webPackages != null)
   const plan = planMaterialize(root, groups, vars, {
     emptyTarget: report.layout === 'empty',
     ai,

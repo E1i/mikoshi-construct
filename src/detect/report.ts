@@ -19,6 +19,7 @@ export interface ExistingFiles {
 export interface WorkspacePackage {
   dir: string
   name: string
+  webSigns: string[]
 }
 
 export interface DetectReport {
