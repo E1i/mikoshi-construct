@@ -126,8 +126,8 @@ import { SILENT_MS } from './liveness-sites.js'
 import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
-import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
-import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
+import { namesNoticeOf, namesTermEndOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
+import { closeStandingWaits, UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
 export { CLOSE_BUS } from '../core/bus-adapter.js'
@@ -692,7 +692,7 @@ export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
 
 const BEFORE_ANY_SHARD_MS = 0
 
-export function shardTermTick(db: DatabaseSync): ShardTerm {
+export function shardTermTick(db: DatabaseSync, ended: () => string | null): ShardTerm {
   return new ShardTerm({
     noticeHours: SHARD_NOTICE_HOURS,
     renewal: shardRenewalCommand(WINDOW_SHARD_HOURS, FACTORY_MODES[1]),
@@ -702,7 +702,9 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
       return activeWindowShards(db, RULE_READS, new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
     },
     noticed: id => events(db, { types: SHARD_TERM_WAITS, actorPrefix: SHARD_TERM_ACTOR }).some(opened => namesNoticeOf(String(opened.data?.text ?? ''), id)),
-    ask: (wait, now, expiring) => inTransaction(db, () => {
+    termEnd: { ended, asked: since => events(db, { types: SHARD_TERM_WAITS, actorPrefix: SHARD_TERM_ACTOR }).some(opened => namesTermEndOf(String(opened.data?.text ?? ''), since)), ready: () => mergeCandidateRows(db, prs.all(db), prs.mergedCards(db)).length },
+    ask: (wait, now, expiring, closingOlder) => inTransaction(db, () => {
+      closeStandingWaits({ events, cards: cardReadsOfTheBus, closeOwnerWait }, db, now, SHARD_TERM_ACTOR, closingOlder)
       if (expiring !== null)
         appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, expiring, now))
       return openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', ...wait, lift: OWNER_ANSWER_LIFT })
@@ -792,7 +794,7 @@ export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Da
 
 const prefixed = (tick: { step: () => string[] }): { step: () => string[] } => ({ step: () => tick.step().map(line => `${PREFIX}${line}`) })
 
-export function orderAndShardTermTicks(db: DatabaseSync, root: string): { step: () => string[] } {
-  const ticks = [busOrderTick(db, root), shardTermTick(db), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(RELEASE_WAIT_BUS, db, () => new Date()))]
+export function orderAndShardTermTicks(db: DatabaseSync, root: string, endedTerm: () => string | null): { step: () => string[] } {
+  const ticks = [busOrderTick(db, root), shardTermTick(db, endedTerm), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(RELEASE_WAIT_BUS, db, () => new Date()))]
   return { step: () => ticks.flatMap(tick => tick.step()) }
 }

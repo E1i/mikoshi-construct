@@ -38,6 +38,8 @@ const OWNER_IMPORTER = 'scripts/ports/isolation.ts'
 const UNRELATED = 'scripts/core/unrelated.ts'
 const CREATED = 'scripts/nodes/answer/concept-made.ts'
 const CREATED_IMPORTER = 'scripts/nodes/answer/made-reader.ts'
+const CREATED_ON_THE_BRANCH = 'scripts/nodes/answer/standalone.ts'
+const REGISTRY = ['declarations/modules/node-answer.json', 'scripts/contract/factory/modules.ts']
 const Q211_SHAPE = [IMPORTER, FIXTURE, TEST_KEYED_RECORD]
 
 const REPOSITORY: Record<string, string> = {
@@ -87,7 +89,7 @@ function cardTree(home: string): string {
   return worktree
 }
 
-const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED], continue: 'auto', who: 'window', body: 'the answer card' })
+const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED, CREATED_ON_THE_BRANCH], continue: 'auto', who: 'window', body: 'the answer card' })
 
 interface Answering {
   outcome: AnswerOutcome
@@ -175,6 +177,21 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(outcome).toMatchObject({ kind: 'answered' })
     expect(published).toEqual([`feat/card-${CARD_ID}`])
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: [CREATED_IMPORTER], admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+  })
+
+  it('the registry row of a file the card creates widens once the change adds that file, whatever it imports', async () => {
+    const standalone = { [CREATED_ON_THE_BRANCH]: 'export const standalone = 1\n' }
+    const { outcome, made } = await answerLeaving(REGISTRY, true, undefined, () => standalone)
+
+    expect(outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: REGISTRY, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+  })
+
+  it('the registry row stops the answer when every file the card creates is absent or on the base already', async () => {
+    const { outcome, published } = await answerLeaving(REGISTRY, true)
+
+    expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
+    expect(published).toEqual([])
   })
 
   it('a push that hits a fresh-base conflict records no concept widening', async () => {
