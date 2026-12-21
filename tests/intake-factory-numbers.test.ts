@@ -24,6 +24,8 @@ import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore, intakePortsOnFakeS
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../scripts/window/window-requests.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
+import { textSha } from '../src/card/text-sha.js'
+import { visualLineOf } from '../src/card/visual-only.js'
 import { createMain } from '../src/command-tree.js'
 import { admittedRecord, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { nextCardNumbers } from '../src/commands/intake/numbers.js'
@@ -323,6 +325,42 @@ describe('a draft is admitted once', () => {
     expect(admitDraft(one, [CARD], { cardStates: () => new Map([[String(FIRST), 'held']]) })).toMatchObject({ detail: [refusalNaming(CARD.name, FIRST, 'merged')] })
   })
 
+  it('the archive is found on a Node whose database has no location()', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    archive(one.db, FIRST, 'merged')
+    Object.defineProperty(one.db, 'location', { value: undefined })
+
+    expect(admitDraft(one, [CARD])).toEqual({ status: 'refused', refusal: 'invalid', detail: [refusalNaming(CARD.name, FIRST, 'merged')] })
+  })
+
+  function admitAgain(db: DatabaseSync, task: string, recorded: Record<string, unknown> = {}): void {
+    const text = cardText(FIRST).replace('a-card', CARD.name).replace('Make the plan line right.', task)
+    const card = text.split('\n')[0]!.replace(/^card: /, '')
+    appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: 'card.admitted', cardId: FIRST, ts: NOW.toISOString(), dedupeKey: `again:${task}`, payload: { card, text, textSha: textSha(text), ...recorded } })
+    reduce(db, 'pending', projectionsOnTheFake())
+  }
+
+  it('a card admitted again after its archive is compared by its live body, not by the archived one', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    archive(one.db, FIRST, 'merged')
+    const amended = 'The task the card was admitted with again.'
+    admitAgain(one.db, amended)
+
+    expect(admitDraft(one, [{ ...CARD, task: amended }], { dryRun: true })).toMatchObject({ status: 'refused', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
+    expect(admitDraft(one, [CARD], { dryRun: true })).toMatchObject({ status: 'dryRun' })
+  })
+
+  it('an admission whose text is not the one its sha was taken from refuses no draft', () => {
+    const one = factory()
+    admitAgain(one.db, TASK, { textSha: textSha('another text') })
+    expect(admitDraft(one, [CARD], { dryRun: true })).toMatchObject({ status: 'dryRun' })
+
+    admitAgain(one.db, `${TASK}\n`)
+    expect(admitDraft(one, [CARD], { dryRun: true })).toMatchObject({ status: 'refused' })
+  })
+
   it('an archived foreign card does not move the row of the factory', () => {
     const one = busWithForeignRow(FOREIGN_ROW)
     recordForeign(one.db, FOREIGN_ROW)
@@ -434,6 +472,22 @@ describe('a draft is admitted once', () => {
       declare()
 
     expect(admitDraft(one, [card])).toMatchObject({ status: 'refused', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
+  })
+
+  it('a task that ends with a visual line written by hand is not the shorter task before it', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+
+    expect(admitDraft(one, [{ ...CARD, task: `${TASK}\n\nvisual: written by hand` }])).toMatchObject({ status: 'written', cards: [{ id: FIRST + 1 }] })
+  })
+
+  it('a draft that already carries the derived visual line is the card admitted without it', () => {
+    const one = factory()
+    admitDraft(one, [CARD])
+    const derived = visualLineOf({ name: 'vue', styles: ['look/**'], markup: [], logic: [] }, ['look/field.css'], ['`node scripts/construct/geometry-witness.mjs field`'])
+    expect(derived).not.toBeNull()
+
+    expect(admitDraft(one, [{ ...CARD, task: `${TASK}\n\n${derived}` }])).toMatchObject({ status: 'refused', detail: [refusalNaming(CARD.name, FIRST, stateOf(one.db, FIRST))] })
   })
 
   it('a draft the intake cut into slices is refused by the slices it became', () => {

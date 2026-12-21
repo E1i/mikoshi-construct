@@ -34,6 +34,7 @@ export const OPEN_A_RELEASE = pnpmCommand('bus:request', 'plan --op open')
 const HELD_WITHOUT_STATE = 'held'
 const ARCHIVED_WITHOUT_STATE = 'archived'
 const ARCHIVED_CARD_STATES = 'SELECT card_id, state FROM archived_cards'
+const FILE_OF_THE_BUS = `SELECT file FROM pragma_database_list WHERE name = 'main'`
 
 export interface IntakeSlice<K extends string> {
   id: number
@@ -104,9 +105,9 @@ function latestAdmissions(bus: IntakeBus, db: DatabaseSync, archived: (card: num
 }
 
 function archivedAdmissions(bus: IntakeBus, db: DatabaseSync): Map<number, EverAdmitted> {
-  const location = db.location()
-  const file = location === null ? null : archivePathOf(location)
-  if (file === null || !existsSync(file))
+  const { file: busFile } = db.prepare(FILE_OF_THE_BUS).get() as { file: string }
+  const file = archivePathOf(busFile)
+  if (busFile === '' || !existsSync(file))
     return new Map()
   const archive = bus.openReadOnly(file)
   try {
