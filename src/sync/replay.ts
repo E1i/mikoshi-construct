@@ -34,8 +34,8 @@ function replayedGroups(manifest: Manifest, facts: Record<string, string>): Temp
 }
 
 function varsRecordingMisses(manifest: Manifest, version: string, facts: Record<string, string>, missed: Set<string>): TemplateVars {
-  const asRecordedExceptTheRunningVersion: Record<string, string> = { ...manifest.vars, constructVersion: version }
-  return new Proxy(asRecordedExceptTheRunningVersion, {
+  const asRecordedExceptWhatThisRunEstablishes: Record<string, string> = { ...manifest.vars, constructVersion: version, webPackages: facts.webPackages ?? '' }
+  return new Proxy(asRecordedExceptWhatThisRunEstablishes, {
     get(target, key) {
       if (typeof key !== 'string')
         return Reflect.get(target, key)

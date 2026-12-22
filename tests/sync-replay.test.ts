@@ -167,6 +167,7 @@ describe('the replay renders with the variables the manifest recorded', () => {
 
 describe('the stack rules follow the packages the repository carries', () => {
   const CSS_RULE = '.claude/rules/css.md'
+  const ESLINT_CONFIG = 'eslint.config.mjs'
 
   function addPackage(root: string, dir: string, manifest: object): void {
     mkdirSync(path.join(root, dir), { recursive: true })
@@ -184,6 +185,36 @@ describe('the stack rules follow the packages the repository carries', () => {
 
     addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
     expect(at(replayedIn(dir), CSS_RULE)?.class).toBe('add')
+  })
+
+  it('a monorepo record without the web packages variable replays, and gets the frontend bans once a web package appears', async () => {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    const written = readManifest(dir)!
+    expect(written.vars).not.toHaveProperty('webPackages')
+    const replayOlder = (): ReturnType<typeof replay> => replay({ root: dir, manifest: written, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+
+    const before = replayOlder()
+    expect(at(before.classifications, ESLINT_CONFIG)?.class).toBe('keep')
+    expect(before.produced[ESLINT_CONFIG]).not.toContain('classList')
+
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    const after = replayOlder()
+    expect(at(after.classifications, ESLINT_CONFIG)?.class).toBe('update')
+    expect(after.produced[ESLINT_CONFIG]).toContain('const WEB_PACKAGES = \'apps/web\'.split')
+    expect(after.produced[ESLINT_CONFIG]).toContain('classList')
+  })
+
+  it('takes the web packages from the tree even when the record names others', async () => {
+    const dir = scratch()
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    const written = readManifest(dir)!
+    const namingOthers = { ...written, vars: { ...written.vars, webPackages: 'apps/web' } }
+
+    rmSync(path.join(dir, 'apps/web'), { recursive: true })
+    const { produced } = replay({ root: dir, manifest: namingOthers, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+    expect(produced[ESLINT_CONFIG]).not.toContain('WEB_PACKAGES')
   })
 
   it('init writes the rule into a monorepo that already has a web package, and the next replay keeps it', async () => {

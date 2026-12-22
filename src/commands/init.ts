@@ -338,7 +338,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const policy = preset.policy?.(report, projectName, recordedPolicy) ?? null
   const policyKeysAdded = preset.policy == null ? [] : keysGivenADefault(workspacePackagesFor(report, projectName), recordedPolicy)
 
-  const vars: TemplateVars = {
+  const { webPackages } = factsTheRepositoryEstablishes(root)
+
+  const recordedVars: TemplateVars = {
     projectName,
     scope: `@${projectName}`,
     nodeMajor: String(report.nodeMajor),
@@ -353,8 +355,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     constructVersion: VERSION,
     ...preset.vars(report, projectName, policy),
   }
+  const vars: TemplateVars = { ...recordedVars, webPackages: webPackages ?? '' }
 
-  const groups = groupsFor(preset, ai, review, factsTheRepositoryEstablishes(root).webPackages != null)
+  const groups = groupsFor(preset, ai, review, webPackages != null)
   const plan = planMaterialize(root, groups, vars, {
     emptyTarget: report.layout === 'empty',
     ai,
@@ -374,7 +377,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   if (previous != null) {
     const delta = recordDelta(previous, applied)
     ui.line(ui.theme.dim(`  ${ui.lore.recordCarriedOver(delta.carriedOver, delta.added)}`))
-    const changed = varsThisRunChanged(previous, vars)
+    const changed = varsThisRunChanged(previous, recordedVars)
     if (changed.length > 0)
       ui.line(ui.theme.dim(`  ${ui.lore.recordVarsChanged(changed)}`))
     if (policyKeysAdded.length > 0 && policy != null)
@@ -419,7 +422,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     else
       ui.glitch(ui.lore.initSettingsSkippedNoExclusion(command))
   }
-  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
+  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
   const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, root)

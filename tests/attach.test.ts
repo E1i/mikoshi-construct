@@ -91,6 +91,7 @@ const MONOREPO_VARS = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: VERSION,
+  webPackages: '',
 }
 
 describe('a0 control: init on the same fixture changes tracked files', () => {
