@@ -91,11 +91,11 @@ function ownerAllows(w: World, cardId: number): void {
   reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
-function asked(w: World, request: Record<string, unknown>, from: Date = NOW): { type: string, detail: string } {
-  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, from.toISOString(), 'test', { kind: 'amend', ...request })
+function asked(w: World, request: Record<string, unknown>, from: Date = NOW, requestBus = WINDOW_REQUEST_BUS): { type: string, detail: string } {
+  const id = requestFromWindow(requestBus, w.db, from.toISOString(), 'test', { kind: 'amend', ...request })
   const tools = { closeDropped: () => [] } as unknown as RequestTools
   const later = new Date(from.getTime() + id * 1000)
-  new WindowRequests(w.db, () => later, tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+  new WindowRequests(w.db, () => later, tools, requestBus, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', projectionsOnTheFake())
   const answer = w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
   return answer
@@ -156,6 +156,18 @@ describe('bus:request amend edits a card in the bus with no file', () => {
     expect(latest(w, 80).text).toContain('"id":"W3"')
     expect(latest(w, 80).text).toContain(real.split('\n')[0])
     w.db.close()
+  })
+
+  it('an added base fail witness that is green on the base refuses the request and admits nothing', () => {
+    const w = world()
+    admitted(w, 80)
+    const seen: unknown[] = []
+    const baseWitnesses = ((witnesses, repository) => {
+      seen.push(witnesses.map(({ card, field }) => `#${card} ${field.id}`), repository)
+      return 'W3 is green on the base'
+    }) satisfies typeof WINDOW_REQUEST_BUS.baseWitnesses
+    expect(asked(w, { card: 80, add_witness: [JSON.stringify(witness('W3'))] }, NOW, { ...WINDOW_REQUEST_BUS, baseWitnesses })).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining('W3 is green on the base') })
+    expect([seen, admissionCount(w, 80)]).toEqual([[['#80 W3'], w.repo], 1])
   })
 
   it('each field operation edits the body in the bus', () => {

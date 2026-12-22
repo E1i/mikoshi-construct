@@ -98,17 +98,17 @@ export interface EverAdmitted { id: number, card: string, text: string, archived
 
 export interface BaseWitness { card: number, field: WitnessField }
 
-export type BaseWitnessPort = (witnesses: readonly BaseWitness[]) => string | null
+export type BaseWitnessPort = (witnesses: readonly BaseWitness[], repository: string) => string | null
 
 export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[], baseWitnesses?: BaseWitnessPort }
 
-export function baseWitnessRefusal(cards: readonly Pick<SlicedCard, 'id' | 'text'>[], admissions: CardAdmissionsPort | undefined, recordedText = ''): string | null {
+export function baseWitnessRefusal(cards: readonly Pick<SlicedCard, 'id' | 'text'>[], admissions: CardAdmissionsPort | undefined, repository: string, recordedText = ''): string | null {
   const admitted = witnessFieldsOf(recordedText) ?? []
   const sameOnTheBase = (field: WitnessField): boolean => admitted.some(known => known.base === field.base && fieldCommand(known) === fieldCommand(field))
   const witnesses = cards.flatMap(card => (witnessFieldsOf(card.text) ?? [])
     .filter(field => field.base !== 'pass' && !sameOnTheBase(field))
     .map(field => ({ card: card.id, field })))
-  return witnesses.length === 0 ? null : admissions?.baseWitnesses?.(witnesses) ?? null
+  return witnesses.length === 0 ? null : admissions?.baseWitnesses?.(witnesses, repository) ?? null
 }
 
 export interface IntakeWait {
@@ -400,7 +400,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
-  const notRedOnTheBase = baseWitnessRefusal(parkedSlice.cards, options.admissions)
+  const notRedOnTheBase = baseWitnessRefusal(parkedSlice.cards, options.admissions, options.dir)
   if (notRedOnTheBase !== null)
     return refused('invalid', [notRedOnTheBase])
   const at = new Date()

@@ -701,7 +701,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     options.events?.(heldEvent(admitted, token, now()))
     return { status: 'awaiting', file: options.file, card: admitted, token, stale: options.confirm !== undefined }
   }
-  const notRedOnTheBase = baseWitnessRefusal([admitted], options.admissions, recorded?.text)
+  const notRedOnTheBase = baseWitnessRefusal([admitted], options.admissions, options.dir, recorded?.text)
   if (notRedOnTheBase !== null)
     return { status: 'refused', why: notRedOnTheBase }
   if (busBody === null && options.events === undefined && admitted.text !== text)

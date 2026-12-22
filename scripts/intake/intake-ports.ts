@@ -10,7 +10,7 @@ import { BusDecisions } from '../policy/decisions/index.js'
 import * as intake from './bus-intake.js'
 import { busHeldCards } from './bus-intake.js'
 
-export { baseWitnessesOn } from './base-witness.js'
+export { baseWitnessesOn, WINDOW_BASE_RUN } from './base-witness.js'
 
 export interface IntakeBusPorts extends Record<'cardStates', () => CardsOfTheBus> {
   cardEvents: CardEventPort

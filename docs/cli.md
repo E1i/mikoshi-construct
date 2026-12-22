@@ -2334,14 +2334,15 @@ witness by card and id, and the decision that lifts it says `разрешить 
 `<id>=<the witness field as JSON>`.
 
 **Red on the base is run.** Before a bus-wired run such as `pnpm intake` records a card, every witness
-field whose `base` is `fail` or `exit:N` runs on a throwaway tree of `origin/main`, in the environment of
-the witness node: `CI=true`, no colour, and no mark of the window or agent session that started the
+field whose `base` is `fail` or `exit:N` runs on a throwaway tree of `origin/main` of the repository
+`--dir` names, in the environment of the witness node: `CI=true`, no colour, and no mark of the window or agent session that started the
 intake. A draft, `--admit` and an `--amend` that changes the command or the `base` of a witness go the
 same way; a witness the card was already admitted with is not run again. A witness that exits `0` there
 refuses the admission, and the refusal names the witness and the fix: declare it `base: pass`, or name
 another test. A witness whose test file or test name is not on the base is red by absence and does not
-run. A missing `origin/main`, a failed install, a missing command, a filter that matches no test, or a
-run past 20 minutes is no verdict: the refusal says so. Every refusal admits nothing. `--dry-run`, a card
+run; in a test file that computes titles, such as one with `it.each`, a name not written there is run, and
+is red by absence once its filter selects no test. A missing `origin/main`, a failed install, a missing command, a filter that matches no test the
+base holds, or a run past 20 minutes is no verdict: the refusal says so. Every refusal admits nothing. `--dry-run`, a card
 held for confirmation, and a text `Witnesses:` list run nothing.
 
 **Numbers.** Card numbers are shared with pull requests and issues, so the cards take the next numbers
@@ -2496,7 +2497,9 @@ repeatable), `--owner-words <text>`, appended verbatim as `Owner, verbatim: "<te
 `--depends +#<N>,-#<N>`. The bus runs the checks of `--admit`, recomputes `risk:` and `runs:`, keeps the
 card in its lane and then runs the lane check; no file is written, and `--export` stays a read. A
 correction the checks would make waits for `--auto-confirm`; a refused edit or a witness downgrade
-admits nothing and is answered with `request.refused` and its reason.
+admits nothing and is answered with `request.refused` and its reason. A changed witness that is red on the
+base runs there first, as in `pnpm intake`, for at most 2 minutes; past that the refusal names
+`pnpm intake --amend`, which has 20.
 
 **Unclear is written down.** A missing `contour` becomes `ladder` and a missing `decision` of an
 `implement` card becomes `owner`, and each default is written into the card as an `unclear:` line under

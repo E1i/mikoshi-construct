@@ -93,6 +93,7 @@ const SHORT_FLAGS_WITH_INVERT = /\s-([A-UW-Z]*)v([A-Z]*)(?=\s|$)/gi
 const NO_TEST_MATCHED = /matched no test|No test files found/
 const FAILED_TESTS = /\b\d+ failed\b/
 const TESTS_LINE = /^\s*Tests\s/
+const ONLY_SKIPPED_TESTS = /^\s*Tests\s+\d+ skipped \(\d+\)\s*$/
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*m/g
 const REFUSAL_TAIL_LINES = 6
@@ -248,11 +249,16 @@ function stepAt(source: string, scan: Scan, at: number): number {
   return at + 1
 }
 
-export function declaredTestNames(source: string): string[] | null {
+function scanOf(source: string): Scan {
   const scan: Scan = { frames: [], names: [], dynamic: false }
   for (let at = 0; at < source.length;)
     at = stepAt(source, scan, at)
-  return scan.dynamic || scan.frames.length > 0 ? null : scan.names
+  return { ...scan, dynamic: scan.dynamic || scan.frames.length > 0 }
+}
+
+export function declaredTestNames(source: string): string[] | null {
+  const { dynamic, names } = scanOf(source)
+  return dynamic ? null : names
 }
 
 export interface UnselectedWitness {
@@ -296,26 +302,31 @@ function isNegated(witness: Pick<Witness, 'command'>): boolean {
   return NEGATION.test(witness.command.trim()) || unjudgedCommand(witness.command) !== witness.command
 }
 
-function holdsTheTest(source: string, name: string): boolean {
+export type TestOnBase = 'held' | 'absent' | 'computed'
+
+function namedTestIn(source: string, name: string): TestOnBase {
   const title = name.replace(ESCAPED_METACHARACTER, '$1')
-  return source.includes(name) || source.includes(title) || declaredTestNames(source)?.some(declared => declared.includes(title)) === true
+  const { dynamic, names } = scanOf(source)
+  if (source.includes(name) || source.includes(title) || names.some(declared => declared.includes(title)))
+    return 'held'
+  return dynamic ? 'computed' : 'absent'
 }
 
-export function absentFromBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): boolean {
-  if (isNegated(witness))
-    return false
-  const target = testTargetOf(witness.command)
+export function testOnBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): TestOnBase {
+  const target = isNegated(witness) ? null : testTargetOf(witness.command)
   if (target === null)
-    return false
+    return 'held'
   const source = readBase(target.file)
-  return source === null || (target.name !== null && !holdsTheTest(source, target.name))
+  if (source === null)
+    return 'absent'
+  return target.name === null ? 'held' : namedTestIn(source, target.name)
 }
 
 function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
-  return absentFromBase(witness, (relative) => {
+  return testOnBase(witness, (relative) => {
     const file = path.join(tree, relative)
     return existsSync(file) ? readFileSync(file, 'utf8') : null
-  })
+  }) !== 'held'
 }
 
 function addedOnHead(tree: string, base: string, head: string | null): string[] {
@@ -372,7 +383,7 @@ function baseRedRefusal(witness: Witness, result: ShellResult, base: string): st
   return null
 }
 
-function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
+export function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
   const running = result.status === 0 ? null : baseRedRefusal({ criterion: witness.criterion, command: onBase.command }, result, base)
   if (running !== null)
     return running
@@ -601,6 +612,11 @@ export function namedOutsideTheCard(tree: string, witness: Witness, scope: CardS
 
 function ranNoTests(command: string, output: string): boolean {
   return testRunnerOf(command)?.ranNoTests(output) === true
+}
+
+export function selectedNoTest(command: string, output: string): boolean {
+  const summary = output.replace(ANSI, '').split('\n').filter(line => TESTS_LINE.test(line))
+  return ranNoTests(command, output) || (summary.length > 0 && summary.every(line => ONLY_SKIPPED_TESTS.test(line)))
 }
 
 export interface BaseRun { command: string, output: string }

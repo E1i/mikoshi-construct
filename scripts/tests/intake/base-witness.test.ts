@@ -13,7 +13,7 @@ import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { baseWitnessEnv, baseWitnessesOn } from '../../intake/base-witness.js'
+import { baseWitnessEnv, baseWitnessesOn, WINDOW_BASE_RUN } from '../../intake/base-witness.js'
 import { signal } from '../../supervisor/signal-sent.js'
 
 const CARD = 80
@@ -71,7 +71,7 @@ function witness(run: string, over: Partial<WitnessField> = {}): WitnessField {
 }
 
 function admissionsOf(w: World, parts: Partial<BaseWitnessParts> = {}): CardAdmissionsPort {
-  return Object.assign((id: number) => w.journal.get(id) ?? null, { baseWitnesses: baseWitnessesOn({ stopGroup: signal, repository: w.repo, ...parts }) })
+  return Object.assign((id: number) => w.journal.get(id) ?? null, { baseWitnesses: baseWitnessesOn({ stopGroup: signal, ...parts }) })
 }
 
 function bodyOf(field: WitnessField): string {
@@ -117,7 +117,7 @@ describe('a base fail witness runs on the base before admission', () => {
     expect(baseWitnessEnv(window)).toEqual({ PATH: process.env.PATH, HOME: '/home/someone', NO_COLOR: '1', CI: 'true' })
     const seen = path.join(w.root, 'env')
     const field = witness(`env > ${seen}; exit 1`)
-    expect(admissionsOf(w, { env: () => baseWitnessEnv(window) }).baseWitnesses!([{ card: CARD, field }])).toBeNull()
+    expect(admissionsOf(w, { env: () => baseWitnessEnv(window) }).baseWitnesses!([{ card: CARD, field }], w.repo)).toBeNull()
     const lines = readFileSync(seen, 'utf8').split('\n')
     expect(lines).toEqual(expect.arrayContaining(['CI=true', 'NO_COLOR=1']))
     expect(lines.filter(line => /^(?:MIKO_|CLAUDE|ANTHROPIC_|CONSTRUCT_|FORCE_COLOR)/.test(line))).toEqual([])
@@ -154,27 +154,50 @@ describe('a base fail witness runs on the base before admission', () => {
   })
 
   it('a witness whose test the base does not hold is red by absence and does not run', () => {
-    const run = baseWitnessesOn({ stopGroup: signal, repository: world().repo, shell: NEVER })
-    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} tests/new.test.ts`, { test: 'anything' }) }])).toBeNull()
-    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'a test nobody wrote' }) }])).toBeNull()
+    const { repo } = world()
+    const run = baseWitnessesOn({ stopGroup: signal, shell: NEVER })
+    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} tests/new.test.ts`, { test: 'anything' }) }], repo)).toBeNull()
+    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'a test nobody wrote' }) }], repo)).toBeNull()
   })
 
   it.each([HELD_TITLE, `sums ${HELD_TITLE}`])('a test the base holds is run whatever its title carries: %s', (test) => {
-    const run = baseWitnessesOn({ stopGroup: signal, repository: world().repo })
-    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test }) }])).toContain('exits 0 on the base')
+    const run = baseWitnessesOn({ stopGroup: signal })
+    expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test }) }], world().repo)).toContain('exits 0 on the base')
+  })
+
+  it.each([`sums ${HELD_TITLE}`, 'case 1'])('a table in the test file hides no test the base holds: %s', (test) => {
+    const w = world({ ...BASE_FILES, [TEST_FILE]: `${BASE_FILES[TEST_FILE]}it.each([1])('case %i', () => {})\n` })
+    expect(whyOf(admit(w, witness(`${VITEST_STUB} ${TEST_FILE}`, { test })))).toContain('exits 0 on the base')
+    expect(w.journal.size).toBe(0)
+  })
+
+  it.each([
+    ['the filter reporter fails the run', 'echo "the name filter /new/ matched no test"; exit 1\n'],
+    ['every test is skipped', 'echo "      Tests  3 skipped (3)"; exit 0\n'],
+  ])('a new test beside a table is red by absence once its filter selects nothing on the base: %s', (_how, vitest) => {
+    const w = world({ ...BASE_FILES, vitest, [TEST_FILE]: `it.each([1])('case %i', () => {})\n` })
+    expect(admit(w, witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'a test nobody wrote' })).status).toBe('admitted')
+  })
+
+  it('a run stopped by its budget names the command with a longer one', () => {
+    const shell: BoundedShell = () => ({ status: null, output: '', timedOut: true })
+    const why = baseWitnessesOn({ ...WINDOW_BASE_RUN, stopGroup: signal, shell })([{ card: CARD, field: witness(RED) }], world().repo)
+    expect(why).toContain('did not finish within 2 min')
+    expect(why).toContain('pnpm intake --amend')
   })
 
   it('a filter that matches no test on the base is no verdict', () => {
     const w = world({ ...BASE_FILES, vitest: 'echo "No test files found, exiting with code 1"; exit 1\n' })
-    const why = baseWitnessesOn({ stopGroup: signal, repository: w.repo })([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test: HELD_TITLE }) }])
+    const why = baseWitnessesOn({ stopGroup: signal })([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test: HELD_TITLE }) }], w.repo)
     expect(why).toContain('matched no test on the base')
     expect(why).toContain('no verdict on the base')
   })
 
   it('a stated exit is held to the exit the base gives', () => {
-    const run = baseWitnessesOn({ stopGroup: signal, repository: world().repo })
-    expect(run([{ card: CARD, field: witness('bash three.sh', { base: 'exit:3' }) }])).toBeNull()
-    expect(run([{ card: CARD, field: witness('bash three.sh', { base: 'exit:4' }) }])).toContain('exits 3 on the base')
+    const { repo } = world()
+    const run = baseWitnessesOn({ stopGroup: signal })
+    expect(run([{ card: CARD, field: witness('bash three.sh', { base: 'exit:3' }) }], repo)).toBeNull()
+    expect(run([{ card: CARD, field: witness('bash three.sh', { base: 'exit:4' }) }], repo)).toContain('exits 3 on the base')
   })
 
   it('a command that is not there is no verdict and admits nothing', () => {
@@ -186,7 +209,7 @@ describe('a base fail witness runs on the base before admission', () => {
   it('a run past its budget is stopped with everything it started, and is no verdict', () => {
     const w = world()
     const pidFile = path.join(w.root, 'pid')
-    const why = baseWitnessesOn({ stopGroup: signal, repository: w.repo, budgetMs: 1500, env: () => ({ ...baseWitnessEnv(), PID_FILE: pidFile }) })([{ card: CARD, field: witness('bash slow.sh') }])
+    const why = baseWitnessesOn({ stopGroup: signal, budgetMs: 1500, env: () => ({ ...baseWitnessEnv(), PID_FILE: pidFile }) })([{ card: CARD, field: witness('bash slow.sh') }], w.repo)
     expect(why).toContain('did not finish within 1 min')
     expect(why).toContain('no verdict on the base')
     const pid = Number(readFileSync(pidFile, 'utf8'))
@@ -215,7 +238,7 @@ describe('a base fail witness runs on the base before admission', () => {
       ran.push(command)
       return { status: 1, output: '', timedOut: false }
     }
-    expect(baseWitnessesOn({ stopGroup: signal, repository: w.repo, shell })([{ card: 1, field: witness(RED) }, { card: 2, field: witness(RED) }])).toBeNull()
+    expect(baseWitnessesOn({ stopGroup: signal, shell })([{ card: 1, field: witness(RED) }, { card: 2, field: witness(RED) }], w.repo)).toBeNull()
     expect(ran).toEqual([RED])
     expect(existsSync(path.join(w.repo, 'red.sh'))).toBe(true)
   })
