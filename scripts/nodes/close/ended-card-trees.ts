@@ -12,7 +12,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../..
 import { portGit as git, processGit } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
-import { FREE_TREE_CAPACITY, FREE_TREES, PREFLIGHT_TREE, PREFLIGHT_TREES } from '../../ports/worktree.js'
+import { FREE_TREE_CAPACITY, FREE_TREES } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { CARD_TREES, CARD_TREES_BEFORE_THE_BUS, directoriesIn, DRY_RUN_TREES, ENDED_TREE_PATCHES, gib, isOffLimits, measured, PNPM_STORE, removedOrLeft, REVIEW_TREES, rootOfKind } from './artifact-lifetimes.js'
 import { parkedOrNull, treeMayBeReused } from './close-executor.js'
@@ -28,6 +28,8 @@ const BARE_TREE_NAME = /^(\d+)$/
 const DELETED_ONLY = /^[D ]{2} /
 export const TREE_HOLDS_WORK = 'tree_holds_work'
 const HELD_TREES = 'held'
+const PREFLIGHT_TREES = 'ghosts-preflight-'
+const PREFLIGHT_TREE = 'tree'
 const INSTALLED = 'node_modules'
 const GIT_POINTER = /^gitdir:(.+)$/m
 const LISTED_CHANGES = 5

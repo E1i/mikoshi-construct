@@ -18,7 +18,7 @@ import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../../nodes/c
 import { closeScopeOf } from '../../../nodes/close/close-worker.js'
 import { cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_HOLDS_WORK, TREE_POOL_CEILING } from '../../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../../nodes/node-rows.js'
-import { withWorktree } from '../../../ports/worktree.js'
+import { SetupTurns, withWorktree, withWorktreeAsync } from '../../../ports/worktree.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
@@ -342,10 +342,16 @@ describe('how the ceiling is kept', () => {
     expect(alarms().at(-1)).toEqual({ reason: CLOSE_BUS.treeLeft, path: busDir, detail: 'the pass over the tree pool failed: no list' })
   })
 
-  it('a preflight cuts its tree where the pool looks for it, and the live ceiling holds both limits', () => {
-    const cut = withWorktree(repo, 'HEAD', tree => path.relative(tmpdir(), tree))
-
-    expect(cut).toMatch(/^ghosts-preflight-[^/]+\/tree$/)
+  it('both preflights cut their tree where the pool looks for it, and the live ceiling holds both limits', async () => {
+    const kept = { ...gitWorktrees(repo), remove: () => {}, removeDirectory: () => {} }
+    const seenByThePool = async (tree: string): Promise<boolean> => {
+      aged(tree, 90)
+      const real = realpathSync(tree)
+      await closeNode({ trees: 0 }, NO_LIVE_SESSION, kept)()
+      return removals().includes(real)
+    }
+    expect(await withWorktreeAsync(repo, 'HEAD', seenByThePool, new SetupTurns())).toBe(true)
+    expect(withWorktree(repo, 'HEAD', tree => path.relative(tmpdir(), tree))).toMatch(/^ghosts-preflight-[^/]+\/tree$/)
     expect(TREE_POOL_CEILING).toEqual({ trees: 20, bytes: 16 * 1024 ** 3, everyMs: HOUR_MS })
   })
 })
