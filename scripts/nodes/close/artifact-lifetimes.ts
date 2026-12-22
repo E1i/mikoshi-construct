@@ -2,7 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusCloseContract } from '../../core/bus-contract.js'
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED } from '../../core/events.js'
+import { endsSinceTheLastRevive } from '../../core/card-automaton.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../../core/events.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 
 export type ArtifactBase = 'home' | 'bus'
@@ -121,7 +122,8 @@ export type ArtifactBus = Pick<BusCloseContract, 'appendEvent' | 'eventsOf'>
 
 function closedProbeReports(bus: ArtifactBus, db: DatabaseSync): Map<number, string> {
   const reports = new Map<number, string>()
-  for (const row of bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true })) {
+  const closes = bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true })
+  for (const row of endsSinceTheLastRevive(closes, bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true }))) {
     const report = row.data?.report
     if (typeof report === 'string' && report !== '' && row.card_id !== null)
       reports.set(row.card_id, report)
