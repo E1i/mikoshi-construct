@@ -175,6 +175,24 @@ describe('a base fail witness runs on the base before admission', () => {
     expect(baseWitnessesOn({ stopGroup: signal })([{ card: CARD, field }], repo)).toContain('exits 0 on the base')
   })
 
+  it('a double-quoted title with escaped quotes the base holds is run', () => {
+    const { repo } = world({ ...BASE_FILES, [TEST_FILE]: `it('the "owner" word', () => {})\n` })
+    const field = witness(`${VITEST_STUB} ${TEST_FILE} -t "the \\"owner\\" word"`)
+    expect(baseWitnessesOn({ stopGroup: signal })([{ card: CARD, field }], repo)).toContain('exits 0 on the base')
+  })
+
+  it('a new double-quoted title with escaped quotes is red by absence and does not run', () => {
+    const { repo } = world()
+    const field = witness(`${VITEST_STUB} ${TEST_FILE} -t "the \\"owner\\" word"`)
+    expect(baseWitnessesOn({ stopGroup: signal, shell: NEVER })([{ card: CARD, field }], repo)).toBeNull()
+  })
+
+  it('a new title with regex characters is red by absence and does not run', () => {
+    const { repo } = world()
+    const field = witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'keeps the sum (net)' })
+    expect(baseWitnessesOn({ stopGroup: signal, shell: NEVER })([{ card: CARD, field }], repo)).toBeNull()
+  })
+
   it.each([`'keeps.*total'`, `"keeps.*total"`, `'keeps the \\w+'`])('a pattern in the run of the witness is run and not read as a title: %s', (pattern) => {
     const w = world()
     expect(whyOf(admit(w, witness(`${VITEST_STUB} ${TEST_FILE} -t ${pattern}`)))).toContain('exits 0 on the base')
