@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
 import { CONCEPT_RULES, conceptWidening } from '../../../scripts/nodes/launch/tree-pr.js'
-import { importersOf } from '../../../src/card/covering-tests.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
 import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, retiredWideningOf, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
@@ -204,9 +203,8 @@ describe('intake settles the touches of today\'s question.agent stops before lau
     for (const [, fixture] of left) {
       const edited = fixture.launch!
       expect(settled(fixture).touches.filter(file => edited.includes(file))).toEqual([])
-      const importers = importersOf(Object.keys(fixture.tree), file => fixture.tree[file] ?? null)
       const concept = { touches: fixture.touches, creates: fixture.creates ?? [], ownerPath: () => false }
-      expect(conceptWidening(edited, concept, CONCEPT_RULES, { importers: () => importers, added: () => new Set() })).toEqual({ widened: edited, outside: [] })
+      expect(conceptWidening(edited, concept, CONCEPT_RULES)).toEqual({ widened: edited, outside: [] })
     }
   })
 })

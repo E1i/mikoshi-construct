@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { PREPUSH_COMMAND } from '../../../ci/prepush.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED, SCOPE_WIDENED } from '../../../core/events.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
@@ -30,9 +30,9 @@ const TYPECHECK = 'pnpm typecheck'
 const ROUND = sha('b')
 const GATE = [TYPECHECK, `${PREPUSH_COMMAND} --round ${ROUND}`]
 const TOUCHED = 'scripts/nodes/answer/answerer.ts'
-const OUTSIDE = 'board-page/ui-version.json'
+const OUTSIDE = 'scripts/nodes/close/close-executor.ts'
 
-const OUTSIDE_TOO = 'board-page/second.json'
+const OUTSIDE_TOO = 'scripts/release/version-pr-guard.ts'
 
 const BASH_WRITE = 24700
 const STALE_OUTSIDE = 24701
@@ -398,13 +398,13 @@ describe('an answer round leaves no probe file', () => {
     expect(eventsOf(probed.made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
-  it('a file the session created inside a path the card names still stops the round at the edit and stays in the tree', async () => {
+  it('a file the session created inside a path the card names is no probe: it stays in the tree and the round widens it by name', async () => {
     const named = await probeRoundOf(2537)
-    expect(named.aborted).toBe(true)
-    expect(named.messages).toEqual([])
+    expect(named.aborted).toBe(false)
+    expect(named.messages).toHaveLength(1)
     expect(existsSync(path.join(named.worktree, NAMED_PROBE))).toBe(true)
-    expect(named.outcome).toMatchObject({ kind: 'stopped' })
-    expect(JSON.stringify(named.outcome)).toContain(NAMED_PROBE)
-    expect(eventsOf(named.made.db, CARD_ANSWERED)).toEqual([])
+    expect(named.answered?.removedProbes).toBeUndefined()
+    expect(named.outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(named.made.db, SCOPE_WIDENED)).toMatchObject([{ paths: [NAMED_PROBE] }])
   })
 })

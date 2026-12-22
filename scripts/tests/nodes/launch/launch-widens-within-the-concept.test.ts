@@ -25,7 +25,6 @@ const OWNER_IMPORTER = 'scripts/nodes/review/review-owned.ts'
 const GUARDED_IMPORTER = '.claude/hooks/review-hook.ts'
 const UNRELATED = 'scripts/nodes/merge/merge-worker.ts'
 const CREATED = 'scripts/nodes/review/review-created.ts'
-const STANDALONE = 'scripts/nodes/review/review-standalone.ts'
 const OTHER_JSON = 'contract/other.json'
 const REGISTRY = ['declarations/modules/node-review.json', 'scripts/contract/factory/modules.ts']
 const OWNER_MERGES_FILE = 'architecture/owner-merges.md'
@@ -177,29 +176,16 @@ describe('launch holds the concept verdict the answer node holds', () => {
     expectWidened(launched({ ...at(2, REGISTRY), ...CREATED_MODULE }, [CREATED]), REGISTRY)
   })
 
-  it('launch still stops on a registry row when the card creates no file the change adds', () => {
-    expectStopped(launched(at(2, [TOUCH, ...REGISTRY]), [CREATED]), REGISTRY)
-    expectStopped(launched(at(2, [TOUCH, ...REGISTRY])), REGISTRY)
+  it('launch widens a registry row when the card creates no file the change adds', () => {
+    expectWidened(launched(at(2, [TOUCH, ...REGISTRY]), [CREATED]), REGISTRY)
+    expectWidened(launched(at(2, [TOUCH, ...REGISTRY])), REGISTRY)
   })
 
-  it('launch still stops on a registry row when the file the card creates is on the base already', () => {
-    expectStopped(launched(at(2, [UNRELATED, ...REGISTRY]), [UNRELATED]), REGISTRY)
+  it('launch widens a path no touch links to, code or data', () => {
+    expectWidened(launched(at(2, [TOUCH, UNRELATED, OTHER_JSON])), [OTHER_JSON, UNRELATED])
   })
 
-  it('a created file that imports only a node builtin and has no importer opens the registry row', () => {
-    expectWidened(launched({ ...at(2, REGISTRY), [STANDALONE]: 'import path from \'node:path\'\n\nexport const separator = path.sep\n' }, [STANDALONE]), REGISTRY)
-  })
-
-  it('a created file that is only imported and imports nothing opens the registry row', () => {
-    const imported = { [TOUCH]: 'import { made } from \'./review-standalone.js\'\n\nexport const ran = made\n', [STANDALONE]: 'export const made = 1\n' }
-    expectWidened(launched({ ...at(2, REGISTRY), ...imported }, [STANDALONE]), REGISTRY)
-  })
-
-  it('a created module opens the registry row alone, not another file or another json', () => {
-    expectStopped(launched({ ...at(2, [UNRELATED, OTHER_JSON]), ...CREATED_MODULE }, [CREATED]), [OTHER_JSON, UNRELATED])
-  })
-
-  it('launch still stops on an owner path and on a path no touch links to', () => {
-    expectStopped(launched(at(2, [TOUCH, IMPORTER, GUARDED_IMPORTER, OWNER_IMPORTER, UNRELATED])), [GUARDED_IMPORTER, UNRELATED, OWNER_IMPORTER])
+  it('launch still stops on an owner path and a .claude path, and names no path it would widen', () => {
+    expectStopped(launched(at(2, [TOUCH, IMPORTER, GUARDED_IMPORTER, OWNER_IMPORTER, UNRELATED])), [GUARDED_IMPORTER, OWNER_IMPORTER])
   })
 })

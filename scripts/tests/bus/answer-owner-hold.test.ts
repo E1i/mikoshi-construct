@@ -37,7 +37,7 @@ const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSyn
 const CARD = 905
 const PR_OF_THE_CARD = CARD - 100
 const TOUCHED = 'scripts/a.ts'
-const ANOTHER_CARDS_CHANGESET = '.changeset/p7creates.md'
+const RESERVED = '.changeset/config.json'
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -179,12 +179,12 @@ describe('the answer node and a card held for the owner', () => {
     expect(deniedReasons(card.made)).toEqual([])
   })
 
-  it('an answer commit with a path outside the card touches is refused', async () => {
+  it('an answer commit with a reserved path outside the card touches is refused', async () => {
     const card = stoppedCard()
 
-    const run = await answered(card, [TOUCHED, ANOTHER_CARDS_CHANGESET])
+    const run = await answered(card, [TOUCHED, RESERVED])
 
-    expect(run.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(ANOTHER_CARDS_CHANGESET) as unknown })
+    expect(run.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(RESERVED) as unknown })
     expect(run.spawned).toBe(1)
     expect(run.published).toEqual([])
   })
@@ -192,7 +192,7 @@ describe('the answer node and a card held for the owner', () => {
   it('a refused answer commit stops the card for the owner once, with the task completed and no retry', async () => {
     const card = stoppedCard()
 
-    const run = await answered(card, [ANOTHER_CARDS_CHANGESET])
+    const run = await answered(card, [RESERVED])
 
     expect(run.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER })
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ card: CARD, text: expect.stringContaining('stay uncommitted in the card tree') as unknown })])

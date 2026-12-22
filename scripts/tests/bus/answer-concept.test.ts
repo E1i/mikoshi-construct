@@ -187,11 +187,14 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: REGISTRY, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
   })
 
-  it('the registry row stops the answer when every file the card creates is absent or on the base already', async () => {
-    const { outcome, published } = await answerLeaving(REGISTRY, true)
+  it('the registry row and a file that imports no touch widen too, with or without a window shard', async () => {
+    for (const shard of [true, false]) {
+      const { outcome, published, made } = await answerLeaving([...REGISTRY, UNRELATED], shard)
 
-    expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
-    expect(published).toEqual([])
+      expect(outcome).toMatchObject({ kind: 'answered' })
+      expect(published).toEqual([`feat/card-${CARD_ID}`])
+      expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: [...REGISTRY, UNRELATED], admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+    }
   })
 
   it('a push that hits a fresh-base conflict records no concept widening', async () => {
@@ -201,8 +204,8 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([])
   })
 
-  it('under a window shard a .claude file, an owner path or a file that imports no touch still stops the answer', async () => {
-    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER, UNRELATED]) {
+  it('under a window shard a .claude file, an owner path or an R1 path still stops the answer', async () => {
+    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER]) {
       const { outcome, published, made } = await answerLeaving([...Q211_SHAPE, refused], true)
 
       expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
@@ -220,8 +223,8 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: Q211_SHAPE, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
   })
 
-  it('without a window shard a .claude file, an owner path or a file that imports no touch still stops the answer', async () => {
-    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER, UNRELATED]) {
+  it('without a window shard a .claude file, an owner path or an R1 path still stops the answer', async () => {
+    for (const refused of [CLAUDE_FILE, OWNER_IMPORTER, R1_IMPORTER]) {
       const { outcome, published } = await answerLeaving([IMPORTER, refused], false)
 
       expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
