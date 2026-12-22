@@ -210,6 +210,8 @@ describe('git under the account the owner chose', () => {
     'url.https://github.com/.insteadOf=ssh://git@github.com/',
   ]
   const RAN_UNDER = `the call ran under the chosen gh account ${CHOSEN}; ${POINTS_TO_THE_FLAG}`
+  const ANSWERS_ITS_PUSH_URL = `case " $* " in *" remote get-url "*) echo https://github.com/acme/shop.git; exit 0;; esac`
+  const REAL_GIT = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   const METHODS: Record<string, (args: string[], env?: NodeJS.ProcessEnv) => unknown> = {
     read: (args, env) => processGit.read(root, args, { env }),
     readOrNull: (args, env) => processGit.readOrNull(root, args, { env }),
@@ -234,7 +236,7 @@ describe('git under the account the owner chose', () => {
   }
 
   function gitSaying(stderr: string): void {
-    stub('git', `${recording('git')}\ncat >&2 <<'SAID'\n${stderr}\nSAID\nexit 128`)
+    stub('git', `${ANSWERS_ITS_PUSH_URL}\n${recording('git')}\ncat >&2 <<'SAID'\n${stderr}\nSAID\nexit 128`)
   }
 
   async function failureOf(call: () => unknown): Promise<Error & { stderr?: string }> {
@@ -249,7 +251,7 @@ describe('git under the account the owner chose', () => {
 
   beforeEach(() => {
     mkdirSync(at('bin'))
-    stub('git', `${recording('git')}\nprintf answered`)
+    stub('git', `${ANSWERS_ITS_PUSH_URL}\n${recording('git')}\nprintf answered`)
     stub('gh', `[ "$1 $2 $3 $4" = "auth token --user ${CHOSEN}" ] && echo ${TOKEN} && exit 0\nexit 1`)
     vi.stubEnv('PATH', `${at('bin')}:/usr/bin:/bin`)
     vi.stubEnv('GH_TOKEN', `token-of-${ACTIVE}`)
@@ -308,8 +310,54 @@ describe('git under the account the owner chose', () => {
     expect(processGit.succeeds(root, PUSH)).toBe(false)
   })
 
+  describe('on a machine whose git config decides the push URL', () => {
+    function machineWith(stored: string, config: string): void {
+      const plain = { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' }
+      execFileSync(REAL_GIT, ['init', '-q', root], { env: plain })
+      execFileSync(REAL_GIT, ['-C', root, 'remote', 'add', 'origin', stored], { env: plain })
+      writeFileSync(at('machine-gitconfig'), config)
+      vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1')
+      vi.stubEnv('GIT_CONFIG_GLOBAL', at('machine-gitconfig'))
+      stub('git', `case " $* " in *" remote get-url "*) exec '${REAL_GIT}' "$@";; esac\n${recording('git')}\nprintf answered`)
+    }
+
+    const HTTPS = 'https://github.com/acme/shop.git'
+    const OVER_SSH: Record<string, [stored: string, config: string, pushUrl: string]> = {
+      'insteadOf from https to ssh': [HTTPS, '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n', 'git@github.com:acme/shop.git'],
+      'pushInsteadOf from https to ssh': [HTTPS, '[url "git@github.com:"]\n\tpushInsteadOf = https://github.com/\n', 'git@github.com:acme/shop.git'],
+      'insteadOf to an ssh:// url': [HTTPS, '[url "ssh://git@github.com/"]\n\tinsteadOf = https://github.com/\n', 'ssh://git@github.com/acme/shop.git'],
+      'a shorthand': ['gh:acme/shop.git', '[url "git@github.com:"]\n\tinsteadOf = gh:\n', 'git@github.com:acme/shop.git'],
+      'a host alias of ssh config': ['git@github-work:acme/shop.git', '', 'git@github-work:acme/shop.git'],
+    }
+
+    it.each(Object.entries(OVER_SSH))('%s refuses the push before it runs and names the account and the flag', async (_, [stored, config, pushUrl]) => {
+      machineWith(stored, config)
+      for (const method of ['read', 'readBytes', 'readLater']) {
+        const refused = await failureOf(() => METHODS[method]!(PUSH))
+        expect(refused.message, method).toContain(`git push origin was not run: its push URL on this machine is ${pushUrl}`)
+        expect(refused.message, method).toContain(`the chosen gh account ${CHOSEN} that --gh-account names`)
+        expect(refused.message, method).not.toContain(TOKEN)
+      }
+      expect(processGit.readOrNull(root, PUSH)).toBeNull()
+      expect(processGit.succeeds(root, PUSH)).toBe(false)
+      expect(existsSync(at('git-args'))).toBe(false)
+    })
+
+    it.each([HTTPS, 'git@github.com:acme/shop.git', 'ssh://git@github.com/acme/shop.git', '/srv/shop.git'])('a remote stored as %s is pushed to when no rule leads to ssh', (stored) => {
+      machineWith(stored, '')
+      expect(processGit.read(root, PUSH)).toBe('answered')
+      expect(linesOf('git-args')).toEqual(['-C', root, ...ACCOUNT_SETTINGS, ...PUSH])
+    })
+
+    it('a push URL git cannot read refuses the push', async () => {
+      machineWith(HTTPS, '')
+      expect((await failureOf(() => processGit.read(root, ['push', 'gone', 'HEAD']))).message).toContain(RAN_UNDER)
+      expect(existsSync(at('git-args'))).toBe(false)
+    })
+  })
+
   it('a push killed at its timeout names the chosen account too', async () => {
-    stub('git', 'exec sleep 20')
+    stub('git', `${ANSWERS_ITS_PUSH_URL}\nexec sleep 20`)
     const failure = await failureOf(() => processGit.read(root, PUSH, { timeoutMs: 300 }))
     expect(failure).toBeInstanceOf(GitTimedOut)
     expect(failure.message).toContain(`did not answer within 0.3s and was killed; ${RAN_UNDER}`)

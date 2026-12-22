@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { promisify } from 'node:util'
 import { commandLine, REBUILD_COMMANDS } from '../core/generated-files.js'
-import { accountToken, chosenAccount, ranUnderAccount, recordedAccount } from './gh-account.js'
+import { accountToken, chosenAccount, GH_ACCOUNT_FLAG, ranUnderAccount, recordedAccount } from './gh-account.js'
 import { backoffDelay, HOST_BACKOFF, HOST_FAILURES, hostFaultInText, hostFaultOf, HostFaultPersists } from './host-fault.js'
 
 export const TECHNOLOGY_WORDS = ['exec', 'git', 'porcelain'] as const
@@ -51,9 +51,13 @@ export const GIT_NETWORK_TIMEOUT_MS = 300_000
 const NETWORK: ReadonlySet<string> = new Set(['fetch', 'push', 'pull', 'clone', 'ls-remote'])
 const KILL_SIGNAL: NodeJS.Signals = 'SIGKILL'
 
-function commandOf(args: readonly string[]): string | undefined {
+function wordsOf(args: readonly string[]): string[] {
   const at = args[0] === '-C' ? 2 : 0
-  return args.slice(at).find((arg, index, rest) => !arg.startsWith('-') && rest[index - 1] !== '-c')
+  return args.slice(at).filter((arg, index, rest) => !arg.startsWith('-') && rest[index - 1] !== '-c')
+}
+
+function commandOf(args: readonly string[]): string | undefined {
+  return wordsOf(args)[0]
 }
 
 function gitTimeoutOf(args: readonly string[], options: GitOptions = {}): number {
@@ -79,6 +83,8 @@ const CHOSEN_ACCOUNT_SETTINGS = [
   'url.https://github.com/.insteadOf=ssh://git@github.com/',
 ].flatMap(setting => ['-c', setting])
 
+const SSH_URL = /^(?:(?:git\+)?ssh(?:\+git)?:\/\/|[^/:]+:(?!\/\/))/i
+
 function invocationOf(tree: string, args: readonly string[], options: GitOptions = {}): GitInvocation {
   const timeoutMs = gitTimeoutOf(args, options)
   const account = NETWORK.has(commandOf(args) ?? '') ? recordedAccount(process.env) : null
@@ -87,12 +93,27 @@ function invocationOf(tree: string, args: readonly string[], options: GitOptions
   const held = accountToken(account)
   if (held.kind === 'failed')
     throw new Error(held.reason)
-  return {
+  const invocation: GitInvocation = {
     args: ['-C', tree, ...CHOSEN_ACCOUNT_SETTINGS, ...args],
     options: { ...options, env: { ...(options.env ?? process.env), GH_TOKEN: held.token } },
     timeoutMs,
     chosen: { account, token: held.token },
   }
+  if (commandOf(args) === 'push')
+    refuseSshPush(tree, wordsOf(args)[1] ?? 'origin', invocation, account)
+  return invocation
+}
+
+function refuseSshPush(tree: string, remote: string, { options, chosen }: GitInvocation, account: string): void {
+  const asked: GitInvocation = {
+    args: ['-C', tree, ...CHOSEN_ACCOUNT_SETTINGS, 'remote', 'get-url', '--push', '--all', remote],
+    options: { env: options.env },
+    timeoutMs: GIT_TIMEOUT_MS,
+    chosen,
+  }
+  const overSsh = execute(asked).split('\n').find(url => SSH_URL.test(url))
+  if (overSsh !== undefined)
+    throw new Error(`git push ${remote} was not run: its push URL on this machine is ${overSsh}, and SSH pushes under a key, not under ${chosenAccount(account)} that ${GH_ACCOUNT_FLAG} names; make the push URL https://, git config --show-origin --get-regexp '^(url|remote)\\.' shows what sets it`)
 }
 
 export class GitFailedUnderAccount extends Error {
@@ -148,9 +169,12 @@ function settings({ options, timeoutMs }: GitInvocation) {
   }
 }
 
-function run(tree: string, args: readonly string[], options?: GitOptions): string {
-  const invocation = invocationOf(tree, args, options)
+function execute(invocation: GitInvocation): string {
   return bounded(invocation, () => execFileSync('git', invocation.args, { ...settings(invocation), encoding: 'utf8' }))
+}
+
+function run(tree: string, args: readonly string[], options?: GitOptions): string {
+  return execute(invocationOf(tree, args, options))
 }
 
 export const processGit: GitRunner = {
