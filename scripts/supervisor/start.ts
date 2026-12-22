@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { busDirOf } from '../core/bus-path.js'
+import { asksForHelp } from '../core/consumer-commands.js'
 import { MODE_FLAG } from '../core/owner-commands.js'
 import { shadowReading } from '../core/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
@@ -34,6 +35,10 @@ const spawnChildProcess: ServerSpawner = (program, args, options) => {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
+  if (asksForHelp(argv)) {
+    console.log(USAGE)
+    return
+  }
   const known = ENTRY_FLAGS.includes(argv[0] ?? '')
   const login = known ? accountChoiceOf(argv) : null
   const command = known && login === null ? startCommandOf(argv) : null

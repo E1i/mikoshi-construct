@@ -303,6 +303,14 @@ describe('the keep-alive of the start command', () => {
     expect(run.stdout).toBe('')
   })
 
+  it.each([['--help'], ['-h'], [MIKO_FLAG, '--help']])('prints its usage and exits 0 when asked for help with %s %s, starting nothing', (...args) => {
+    const home = tempRoot('factory-home-')
+    const run = spawnSync(process.execPath, ['--import', 'tsx', START_ENTRY, ...args.filter(argument => argument !== undefined)], { cwd: REPOSITORY, env: { ...process.env, HOME: home }, encoding: 'utf8' })
+    expect(run.status, run.stderr).toBe(0)
+    expect(run.stdout.trim()).toBe(USAGE)
+    expect(existsSync(path.join(home, '.construct'))).toBe(false)
+  })
+
   it('gives two repositories of one name two agents', () => {
     expect(agentLabel('/a/shop')).not.toBe(agentLabel('/b/shop'))
   })
