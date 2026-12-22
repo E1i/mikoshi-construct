@@ -112,11 +112,11 @@ function lineOutsideTheChange(message: string, overloaded: boolean): string | nu
 
 function isGreen(file: string, outcomes: readonly TestOutcome[]): boolean {
   const own = outcomes.filter(outcome => outcome.file === file)
-  return own.some(outcome => outcome.state === 'passed') && own.every(outcome => outcome.state !== 'failed')
+  return own.length > 0 && own.every(outcome => outcome.state === 'passed')
 }
 
 export function outsideTheChange(failed: readonly string[], outcomes: readonly TestOutcome[], change: ChangeReach): OutsideReading {
-  if (!change.witnesses.every(witness => isGreen(witness, outcomes)))
+  if (change.witnesses.length === 0 || !change.witnesses.every(witness => isGreen(witness, outcomes)))
     return { outside: [], real: [...failed] }
   const outside: OutsideFailure[] = []
   const real: string[] = []

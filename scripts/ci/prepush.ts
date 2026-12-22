@@ -291,7 +291,7 @@ export interface Suite {
 
 export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests' | 'verdict'>
 
-export type CardScope = Pick<BranchCard, 'touches' | 'witnesses'>
+export type CardScope = Pick<BranchCard, 'touches' | 'witnesses' | 'witnessesUnread'>
 
 export interface CardOnMachine extends CardScope { overloaded: boolean }
 
@@ -304,7 +304,7 @@ export async function testStep(selection: Selection, suite: Suite, card: CardSco
     const started = Date.now()
     let ran: string[] | null = null
     const verdict = roundTests(run, () => suite.vitest(ran = sessionArgs(run, SANDBOX_FAILING)))
-    const onMachine = card === null ? null : { touches: card.touches, witnesses: card.witnesses, overloaded: verdict.kind === 'red' && (suite.overloaded?.() ?? false) }
+    const onMachine = card === null ? null : { touches: card.touches, witnesses: card.witnesses, witnessesUnread: card.witnessesUnread, overloaded: verdict.kind === 'red' && (suite.overloaded?.() ?? false) }
     const available = verdict.kind === 'red' ? await (suite.capabilities ?? probeCapabilities)() : EVERY_CAPABILITY
     const gate = prepushGate(changed, () => verdict, suite.liveness, available, onMachine)
     const seconds = Math.round((Date.now() - started) / 1000)
@@ -316,7 +316,7 @@ export async function testStep(selection: Selection, suite: Suite, card: CardSco
 }
 
 function outsideOfCard(changed: readonly string[], failed: readonly string[], outcomes: readonly TestOutcome[], card: CardOnMachine | null): OutsideReading {
-  if (card === null)
+  if (card === null || card.witnessesUnread === true)
     return { outside: [], real: [...failed] }
   const { touches, witnesses, overloaded } = card
   return outsideTheChange(failed, outcomes, { witnesses, overloaded, reaches: file => changed.includes(file) || withinTouches(file, touches) })

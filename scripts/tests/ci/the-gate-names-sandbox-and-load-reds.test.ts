@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { everyWitnessIsRead } from '../../ci/card-runs.js'
 import { OUTSIDE_LINE, prepush, prepushGate, processParts, testsVerdict } from '../../ci/prepush.js'
 import { CAPABILITIES } from '../../ci/sandbox-failing.js'
 import { lineCiJudges } from '../../ci/sandbox-refusals.js'
@@ -29,23 +30,24 @@ function noBus(): never {
   throw new Error('no bus here')
 }
 
-interface Ran { file: string, messages?: string[], state?: string }
+interface Ran { file: string, title?: string, messages?: string[], state?: string }
 
 function vitestRan(...ran: Ran[]): VitestRun {
   return {
     status: ran.some(test => test.messages !== undefined) ? 1 : 0,
     error: null,
-    report: { testResults: ran.map(({ file, messages, state = messages === undefined ? 'passed' : 'failed' }) => ({ name: path.join(REPO_ROOT, file), status: state, assertionResults: [{ ancestorTitles: [], title: 'holds', status: state, failureMessages: messages ?? [] }] })) },
+    report: { testResults: ran.map(({ file, title = 'holds', messages, state = messages === undefined ? 'passed' : 'failed' }) => ({ name: path.join(REPO_ROOT, file), status: state, assertionResults: [{ ancestorTitles: [], title, status: state, failureMessages: messages ?? [] }] })) },
   }
 }
 
 const GREEN_WITNESS: Ran = { file: WITNESS }
 const REFUSED: Ran = { file: REVIEWER, messages: [WORKTREE_REFUSED, WORKTREE_REFUSED] }
 const TIMEOUT: Ran = { file: MATRIX, messages: [TIMED_OUT] }
+const QUOTED_TIMEOUT = `Error: the child said: ${TIMEOUT_LINE}`
 
-interface Bench { ran: readonly Ran[], overloaded?: boolean, touches?: readonly string[], card?: boolean }
+interface Bench { ran: readonly Ran[], overloaded?: boolean, touches?: readonly string[], card?: boolean, witnesses?: string[], witnessesUnread?: boolean }
 
-async function gateOf({ ran, overloaded = false, touches = [PRINT, WITNESS], card = true }: Bench): Promise<{ code: number, output: string }> {
+async function gateOf({ ran, overloaded = false, touches = [PRINT, WITNESS], card = true, witnesses = [WITNESS], witnessesUnread }: Bench): Promise<{ code: number, output: string }> {
   const lines: string[] = []
   const git: Git = (args) => {
     if (args[0] === 'status')
@@ -55,7 +57,7 @@ async function gateOf({ ran, overloaded = false, touches = [PRINT, WITNESS], car
     return args[0] === 'rev-parse' ? HEAD : ''
   }
   const graph: Graph = new Map([[PRINT, []], ...[WITNESS, TOUCHED, REVIEWER, MATRIX].map((test): [string, string[]] => [test, [PRINT]])])
-  const own: BranchCard = { kind: 'card', card: 3062, touches, witnesses: [WITNESS], reading: { layers: [], paths: [], tests: [] } }
+  const own: BranchCard = { kind: 'card', card: 3062, touches, witnesses, witnessesUnread, reading: { layers: [], paths: [], tests: [] } }
   const parts: PrepushParts = {
     argv: ['--round', HEAD],
     git,
@@ -108,6 +110,12 @@ describe('the gate names the reds a sandbox refusal or an overloaded machine mak
       'a red witness': { ran: [{ file: WITNESS, messages: [TIMED_OUT] }, TIMEOUT], touches: [PRINT], failed: MATRIX },
       'a witness that did not run': { ran: [TIMEOUT], failed: MATRIX },
       'a skipped witness': { ran: [{ file: WITNESS, state: 'skipped' }, TIMEOUT], failed: MATRIX },
+      'a witness file with one passed and one failed test': { ran: [GREEN_WITNESS, { file: WITNESS, title: 'breaks', messages: [ASSERTION] }, TIMEOUT], failed: MATRIX },
+      'a green witness beside one that did not run': { ran: [GREEN_WITNESS, TIMEOUT], witnesses: [WITNESS, TOUCHED], failed: MATRIX },
+      'a green witness beside a red one': { ran: [GREEN_WITNESS, { file: TOUCHED, messages: [ASSERTION] }, TIMEOUT], witnesses: [WITNESS, TOUCHED], failed: MATRIX },
+      'a card with no witness the gate can read': { ran: [GREEN_WITNESS, REFUSED], witnesses: [], failed: REVIEWER },
+      'a green test witness beside one the gate cannot read': { ran: [GREEN_WITNESS, REFUSED], witnessesUnread: true, failed: REVIEWER },
+      'an error that only quotes a timeout': { ran: [GREEN_WITNESS, { file: MATRIX, messages: [QUOTED_TIMEOUT] }], failed: MATRIX },
       'a timeout with no load': { ran: [GREEN_WITNESS, TIMEOUT], overloaded: false, failed: MATRIX },
       'a refusal with no card': { ran: [GREEN_WITNESS, REFUSED], card: false, failed: REVIEWER },
     }
@@ -117,6 +125,16 @@ describe('the gate names the reds a sandbox refusal or an overloaded machine mak
       expect(output, name).toContain(`failed: ${failed} > holds`)
       expect(output, name).not.toContain(OUTSIDE_LINE)
     }
+  })
+
+  it('a witness is read only when it is a vitest run of test files', () => {
+    const line = (...runs: string[]): string => `Do it.\n\nwitnesses: ${JSON.stringify(runs.map((run, at) => ({ id: `W${at + 1}`, run, head: 'pass', base: 'fail', proves: 'the law' })))}`
+    const vitest = `pnpm exec vitest run ${WITNESS}`
+
+    for (const text of [line(vitest), line(vitest, `${vitest} ${TOUCHED}`), line(`${vitest} -t 'holds two words'`)])
+      expect(everyWitnessIsRead(text), text).toBe(true)
+    for (const text of [line('pnpm contract:check'), line(vitest, 'pnpm contract:check'), line(`${vitest} && pnpm contract:check`), line(`! ${vitest}`), 'witnesses: [not json', 'Do it.'])
+      expect(everyWitnessIsRead(text), text).toBe(false)
   })
 
   it('a red test file the change itself holds is not outside it, though the touches do not name it', () => {
