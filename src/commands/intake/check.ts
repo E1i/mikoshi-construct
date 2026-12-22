@@ -623,13 +623,13 @@ function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase
   return fullNames.some(name => new RegExp(pattern).test(name)) || newTestOfTheHead(pattern, redOnTheBase) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
 }
 
-export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts): string[] {
+export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts, onTheHead = false): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, !onTheHead && isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
-export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
-  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository)).map(reason => `${card.name}: ${reason}`))
+export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts, onTheHead = false): string[] {
+  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository, onTheHead)).map(reason => `${card.name}: ${reason}`))
 }
 
 export function deadAtIntake(card: DraftCard, witness: string, repository: RepositoryFacts): boolean {

@@ -407,14 +407,14 @@ function admittedDraft(file: string, text: string | undefined): DraftCard | null
   return parsed.kind === 'refused' ? null : draftOf(parsed.parked)
 }
 
-type FilterTreeOf = (card: DraftCard) => RepositoryFacts
+type FilterReasons = (card: DraftCard, witness: string) => string[]
 
-function deadAtWrite(card: DraftCard, witness: string, repository: RepositoryFacts, filterTreeOf: FilterTreeOf): boolean {
-  return deadAtIntake(card, witness, repository) || selectsNothingReasons(card, witness, filterTreeOf(card)).length > 0
+function deadAtWrite(card: DraftCard, witness: string, repository: RepositoryFacts, filterReasons: FilterReasons): boolean {
+  return deadAtIntake(card, witness, repository) || filterReasons(card, witness).length > 0
 }
 
-function withoutDead(downgrades: readonly string[], records: readonly RecordedWitnessVerdict[], admitted: DraftCard | null, repository: RepositoryFacts, filterTreeOf: FilterTreeOf): string[] {
-  return downgrades.filter(witness => !deadOnTheBase(witness, records) && !(admitted !== null && deadAtWrite(admitted, witness, repository, filterTreeOf)))
+function withoutDead(downgrades: readonly string[], records: readonly RecordedWitnessVerdict[], admitted: DraftCard | null, repository: RepositoryFacts, filterReasons: FilterReasons): string[] {
+  return downgrades.filter(witness => !deadOnTheBase(witness, records) && !(admitted !== null && deadAtWrite(admitted, witness, repository, filterReasons)))
 }
 
 function standingReplacementAllowed(decisions: DecisionsPort, cardId: number): boolean {
@@ -622,8 +622,8 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     return { status: 'invalidTestPattern', reasons: invalidPatterns }
   const repository = new DirectoryFacts(options.dir, process.env.PATH ?? '')
   const head = options.cardHead?.(card.id) ?? null
-  const filterTreeOf: FilterTreeOf = each => nameFilterTree(repository, head, createdPaths(each.creates))
-  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], filterTreeOf(draft))]
+  const filterTreeOf = (each: DraftCard): RepositoryFacts => nameFilterTree(repository, head, createdPaths(each.creates))
+  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], filterTreeOf(draft), head !== null)]
   if (nonPaths.length > 0)
     return { status: 'refused', why: nonPaths.join('; ') }
   const cards = options.cardStates?.()
@@ -698,7 +698,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, witnessesOf(admitted.text), scope) : unreplaced
   const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, witnessesOf(admitted.text)) : unrefined
   const untransferredDowngrades = unmoved.length > 0 && witnessTransferIsNoDowngrade(decisions) ? untransferred(unmoved, recorded?.text ?? '', openCardTextsBeside(card.id, cards, options.admissions).flatMap(other => witnessFieldsOf(other) ?? [])) : unmoved
-  const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository, filterTreeOf) : untransferredDowngrades
+  const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository, (each, witness) => selectsNothingReasons(each, witness, filterTreeOf(each), head !== null)) : untransferredDowngrades
   if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
     const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
     if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))

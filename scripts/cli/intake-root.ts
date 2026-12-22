@@ -13,10 +13,12 @@ import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 import { BUS_CONTRACT, LAUNCH_BUS_PARTS } from '../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, defaultBusPath, ForeignBusRefused } from '../core/bus-path.js'
+import { cardBodyText } from '../core/card-bodies.js'
 import { asksForHelp } from '../core/consumer-commands.js'
 import { unendedWindowShardRows } from '../core/events-query.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand } from '../core/owner-commands.js'
+import * as prs from '../core/pr-readings.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
 import * as intake from '../intake/bus-intake.js'
 import { OPEN_A_RELEASE, RELEASE_FLAG } from '../intake/bus-intake.js'
@@ -26,6 +28,7 @@ import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { cardHeadOf } from '../ports/witnesses.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
@@ -52,7 +55,7 @@ export function busIntakeAdmissions(busPath: string): IntakeAdmission[] {
 export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/intake-ports.js'
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { ...ports.busIntakePorts(db, session, release, declarationsRoot), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db) }
+  return { ...ports.busIntakePorts(db, session, release, declarationsRoot), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).findLast(row => row.state === 'open')?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {

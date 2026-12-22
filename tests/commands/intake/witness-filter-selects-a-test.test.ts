@@ -34,8 +34,8 @@ function testFile(...names: string[]): string {
 const BASE_FILE = testFile('keeps the old')
 const HEAD_FILE = testFile('keeps the old', 'makes the change')
 
-function field(test: string, file: string = FILE): WitnessField {
-  return { id: 'W1', run: `pnpm exec vitest run ${file}`, test, head: 'pass', base: 'fail', proves: 'the change is made' }
+function field(test: string, file: string = FILE, base: 'fail' | 'pass' = 'fail'): WitnessField {
+  return { id: 'W1', run: `pnpm exec vitest run ${file}`, test, head: 'pass', base, proves: 'the change is made' }
 }
 
 function cardText(witness: WitnessField, creates: readonly string[] = []): string {
@@ -134,9 +134,10 @@ describe('intake and amend refuse a witness filter that selects no test unless i
     expectRefusedNaming(admit(stale, cardText(field('makes the change')), { [FILE]: BASE_FILE }), stale, 'makes the change', FILE)
   })
 
-  it('an --admit of a card with no head resolves the filter against the base', () => {
+  it('an --admit of a card with no head resolves the filter against the base, where a red-on-the-base witness may name a test not written yet', () => {
     const w = world()
-    expectRefusedNaming(admit(w, cardText(field('makes the change')), null), w, 'makes the change', FILE)
+    expectRefusedNaming(admit(w, cardText(field('makes the change', FILE, 'pass')), null), w, 'makes the change', FILE)
+    expect(admit(world(), cardText(field('makes the change')), null)).toMatchObject({ status: 'admitted' })
     expect(admit(w, cardText(field('keeps the old')), null)).toMatchObject({ status: 'admitted' })
   })
 
@@ -149,7 +150,7 @@ describe('intake and amend refuse a witness filter that selects no test unless i
 
   it('a draft with no head reports a filter that selects nothing on the base as a dead witness', () => {
     const w = world()
-    const witness = witnessText(witnessFieldsOf(cardText(field('makes the change')))![0]!)
+    const witness = witnessText(witnessFieldsOf(cardText(field('makes the change', FILE, 'pass')))![0]!)
     const draft: DraftCard = { name: 'filter-selects', kind: 'implement', milestone: 'construct', size: 'S', touches: [TOUCH, FILE], depends: [], blocks: [], creates: [], task: 'Make the change.', witnesses: [witness], unclear: [] }
     const [checked] = checkDraft([draft], [CARD], { taken: new Set(), parked: new Set(), done: new Set(), merged: new Set(), repository: new DirectoryFacts(w.repo, process.env.PATH ?? '') })
     expect(checked!.unclear.filter(entry => entry.field === 'witnesses' && entry.reason.includes(`matches no test name in ${FILE}`))).toHaveLength(1)

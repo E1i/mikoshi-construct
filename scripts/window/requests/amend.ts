@@ -4,6 +4,7 @@ import type { ArchivedCardEvents, RequestContext, RequestExecutor, WindowRequest
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'
 import type { Executed, RequestPayload } from './request.js'
 import * as prs from '../../core/pr-readings.js'
+import { cardHeadOf } from '../../ports/witnesses.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
 import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGE_DONE, MERGED_CARD, PR_CLOSED, queueAgainOn, repositoryLanes, runAmend, STOPPED_CARD } from './reach.js'
 import { messageOf, text } from './request.js'
@@ -146,7 +147,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (unrevivable !== null)
     return { done: false, why: unrevivable }
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => prs.ofCard(db, card).findLast(row => row.state === 'open')?.head ?? null, body: card => cardBodyText(db, card) }) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

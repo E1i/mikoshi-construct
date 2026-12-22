@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { runOnTree, testTargetOf } from '../../ports/witnesses.js'
+import { cardHeadOf, runOnTree, testTargetOf } from '../../ports/witnesses.js'
 import { withWorktree } from '../../ports/worktree.js'
 
 const CREATED = 'tests/created.test.ts'
@@ -100,5 +100,45 @@ describe('a witness on a created file does not run until the head carries a test
     const outcome = witnessOn(KEPT, { [KEPT]: testFile('keeps the old', 'another') }, [CREATED])
     expect(outcome.refusals).toEqual([expect.stringMatching(/^P8: positive control "W1: the change is made" matched no test on the sketch/)])
     expect(outcome.log.filter(line => WAITS.test(line))).toEqual([])
+  })
+})
+
+describe('the head a card\'s witness filter is resolved against', () => {
+  const CARD = 7
+  const BRANCH = 'feat/the-card'
+  const BODY = `card: #7 the-card\nbranch: ${BRANCH}\n`
+
+  function cardRepo(): { repo: string, base: string } {
+    const root = mkdtempSync(path.join(tmpdir(), 'card-head-'))
+    roots.push(root)
+    const repo = path.join(root, 'repo')
+    execFileSync('git', ['init', '-q', repo])
+    const base = commit(repo, { [KEPT]: 'base' })
+    git(repo, 'update-ref', 'refs/remotes/origin/main', base)
+    git(repo, 'checkout', '-q', '-b', BRANCH)
+    return { repo, base }
+  }
+
+  it('is the pull request head first, then the published branch, then the local one', () => {
+    const { repo } = cardRepo()
+    const reads = { prHead: () => null, body: () => BODY }
+    const local = commit(repo, { [KEPT]: 'local' })
+    expect(cardHeadOf(repo, reads)(CARD)?.(KEPT)).toBe('local')
+    const published = commit(repo, { [KEPT]: 'published' })
+    git(repo, 'update-ref', `refs/remotes/origin/${BRANCH}`, published)
+    const pr = commit(repo, { [KEPT]: 'pr' })
+    git(repo, 'reset', '-q', '--hard', local)
+    expect(cardHeadOf(repo, reads)(CARD)?.(KEPT)).toBe('published')
+    expect(cardHeadOf(repo, { ...reads, prHead: () => pr })(CARD)?.(KEPT)).toBe('pr')
+    expect(cardHeadOf(repo, { ...reads, prHead: () => 'f'.repeat(40) })(CARD)?.(KEPT)).toBe('published')
+    expect(cardHeadOf(repo, reads)(CARD)?.(CREATED)).toBeNull()
+  })
+
+  it('is absent for a card with no body, no known branch, or nothing over main', () => {
+    const { repo, base } = cardRepo()
+    expect(cardHeadOf(repo, { prHead: () => base, body: () => BODY })(CARD)).toBeNull()
+    commit(repo, { [KEPT]: 'local' })
+    expect(cardHeadOf(repo, { prHead: () => null, body: () => null })(CARD)).toBeNull()
+    expect(cardHeadOf(repo, { prHead: () => null, body: () => 'branch: feat/unknown\n' })(CARD)).toBeNull()
   })
 })

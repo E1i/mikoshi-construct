@@ -1,4 +1,5 @@
 import type { Witness } from '../../src/card/witness-fields.js'
+import type { CardHeadPort } from '../../src/commands/intake/admit.js'
 import type { CardScope } from '../../src/commands/test-runner.js'
 import type { Shell, ShellResult } from './worktree.js'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -7,12 +8,35 @@ import { admittedTouchesOf, isChangeWitness, unjudgedCommand, witnessFieldsOf } 
 import { pathsNamedBy } from '../../src/commands/intake/command-word.js'
 import { namedAbsentOutside, testRunnerOf, withinScope } from '../../src/commands/test-runner.js'
 import { commandLine, GENERATED_FILES } from '../core/generated-files.js'
+import { processGit } from './git.js'
 import { killedByTheHost } from './host-fault.js'
 import { gitIn, lastLine, stageSketch, tailLines } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['grep', 'shell'] as const
 
 export type { Witness }
+
+const BRANCH_LINE = /^branch: (\S+)$/m
+const PUBLISHED_MAIN = 'origin/main'
+
+export interface CardHeadReads {
+  prHead: (cardId: number) => string | null
+  body: (cardId: number) => string | null
+}
+
+function carriesOwnWork(repository: string, ref: string): boolean {
+  return processGit.succeeds(repository, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
+    && !processGit.succeeds(repository, ['merge-base', '--is-ancestor', ref, PUBLISHED_MAIN])
+}
+
+export function cardHeadOf(repository: string, reads: CardHeadReads): CardHeadPort {
+  return (cardId) => {
+    const branch = BRANCH_LINE.exec(reads.body(cardId) ?? '')?.[1]
+    const refs = [reads.prHead(cardId), ...(branch === undefined ? [] : [`refs/remotes/origin/${branch}`, `refs/heads/${branch}`])]
+    const head = refs.find(ref => ref !== null && carriesOwnWork(repository, ref))
+    return head === undefined ? null : file => processGit.readOrNull(repository, ['show', `${head}:${file}`])
+  }
+}
 
 export type Refuse = (step: string, problem: string | null) => void
 export type Timer = <T>(name: string, run: () => T) => T
