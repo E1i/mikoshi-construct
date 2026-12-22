@@ -12,6 +12,7 @@ import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
+import type { HoldEvent } from './screens.js'
 import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
@@ -20,6 +21,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { busFolderOf } from '../../../scripts/core/bus-path.js'
 import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
+import { CARD_HELD, CARD_RELEASED } from '../../../scripts/core/events.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
 import { readOnlyBus } from '../cost/bus.js'
@@ -32,7 +34,7 @@ import { ladderItems, prItems } from './items.js'
 import { browserFor, openBrowser } from './opener.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
-import { screenLines } from './screens.js'
+import { ownerHolds, screenLines } from './screens.js'
 import { busRoutes, currentBusId, oneBoard, openOwnerTerminal } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
@@ -224,6 +226,14 @@ export function livenessBusOf(core: BoardBusCore): LivenessBus {
   return Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt: newestAtOf(core) })
 }
 
+function holdEventsOf(reads: BoardBusReads, type: EventType): HoldEvent[] {
+  return reads.events({ types: [type] }).map(row => ({ id: row.id, card: row.card_id, fields: row.data ?? {} }))
+}
+
+function ownerHoldsRead(reads: BoardBusReads, stoppedOutside?: ReadonlyMap<number, string>): Map<number, string> {
+  return ownerHolds(holdEventsOf(reads, CARD_HELD), holdEventsOf(reads, CARD_RELEASED), stoppedOutside)
+}
+
 export function boardBusOf(core: BoardBusCore): BoardPort {
   const cardReads = (db: BusDb): CardReads<OwnerWaitNeed> => cardReadsOf<OwnerWaitNeed>(db, core.busReads(db))
   return {
@@ -247,6 +257,7 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
     currentLane: core.currentLane,
     windowRoles: windowRoleRows,
     reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
+    ownerHolds: (db, stoppedOutside) => ownerHoldsRead(core.busReads(db), stoppedOutside),
     glance: db => busGlanceOf(db, core.eventsWhere),
   }
 }
@@ -320,7 +331,7 @@ function mergedLines(ui: Ui, view: BoardView): string[] {
 
 function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
   switch (bus.status) {
-    case 'read': return screenLines(bus.facts, ui.lore, all)
+    case 'read': return screenLines(bus.facts, ui.lore, all, bus.held)
     case 'absent': return [ui.lore.boardBusAbsent(bus.file)]
     case 'unreadable': return [ui.lore.boardBusUnreadable(bus.file, bus.reason)]
   }

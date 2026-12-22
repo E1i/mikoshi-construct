@@ -2353,6 +2353,7 @@
     "tests/board/slice-mark.test.ts",
     "tests/board/snapshot.test.ts",
     "tests/board/stale-shows-last-reduced.test.ts",
+    "tests/board/terminal-board-names-the-hold.test.ts",
     "tests/browser-lab-hands.test.ts",
     "tests/browser-lab-page-flags.test.ts",
     "tests/browser-lab-route.test.ts",
