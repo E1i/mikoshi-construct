@@ -6,7 +6,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../../core/bus-path.js'
 import { pnpmCommand, START_BIN } from '../../core/owner-commands.js'
-import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh.js'
+import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh-account.js'
 
 export const AGENT_COMMAND_PREFIX = '[bus:agent] '
 export const FACTORY_DIR_FLAG = 'factory-dir'
