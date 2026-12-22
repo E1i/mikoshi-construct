@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../core/built-entry.js'
 import { gapRows, LAW_CELLS } from '../nodes/laws.js'
 import { processGit } from '../ports/git.js'
+import { FACTORY_LAWS_KEY, factoryLawNumbers, factoryLawsGrowthCause } from './factory-laws.js'
 import { recordedFactory } from './factory/by-concept.js'
 import { graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
 import { findSites, overlapsSection } from './factory/overlaps.js'
@@ -167,7 +168,7 @@ export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, 
 }
 
 export function generateNumbers(root: string, threshold: number): RatchetNumbers {
-  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...partsUndeclaredNumbers(root), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
+  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...partsUndeclaredNumbers(root), ...factoryLawNumbers(root), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
 }
 
 function beyondMoved(moved: number, growth: number): string {
@@ -301,9 +302,14 @@ function gateGrowthCauses(root: string, recorded: RatchetNumbers, generated: Rat
   }
 }
 
+function growthCauses(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources): Map<string, string> {
+  const causes = gateGrowthCauses(root, recorded, generated, sources)
+  return (generated[FACTORY_LAWS_KEY] ?? 0) > (recorded[FACTORY_LAWS_KEY] ?? 0) ? causes.set(FACTORY_LAWS_KEY, factoryLawsGrowthCause(root)) : causes
+}
+
 export function checkRatchet(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): string[] {
   const moved = ownershipMoves(root, grownBoundaryRows(recorded, generated), sources)
-  return [...ratchetBreaks(recorded, generated, moved, gateGrowthCauses(root, recorded, generated, sources)), ...adapterSuiteBreaks(root, sources.headSpec ?? MODULE_GRAPH)]
+  return [...ratchetBreaks(recorded, generated, moved, growthCauses(root, recorded, generated, sources)), ...adapterSuiteBreaks(root, sources.headSpec ?? MODULE_GRAPH)]
 }
 
 export function readRatchet(root: string): RatchetNumbers {
