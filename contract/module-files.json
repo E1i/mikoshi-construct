@@ -1573,6 +1573,7 @@
     "scripts/tests/window/owner-move-writes-the-owner-word.test.ts",
     "scripts/tests/window/owner-moves-a-card.test.ts",
     "scripts/tests/window/rejected-start-opens-no-session.test.ts",
+    "scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts",
     "scripts/tests/window/tree-cut-session-ends.test.ts",
     "scripts/tests/window/turn-watch-needs-a-running-watch.test.ts",
     "scripts/tests/window/window-rolls-at-context.test.ts",

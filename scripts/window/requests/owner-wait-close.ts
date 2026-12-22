@@ -19,18 +19,18 @@ const PR_NO_LONGER_REWORKED: ReadonlySet<string | null> = new Set(['merged', 'cl
 const OPEN_PR = 'open'
 const DEAD_END_ALARM = 'dead_end'
 
-type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
+type OwnerAction = 'merge' | 'accept' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
 
-const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
+const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['accept', 'accept'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
 const DECISION_NEED = 'decision'
 const LEADING_WORD = /^\P{L}*(\p{L}+)/u
 
-function ownerActionOf(answer: string): OwnerAction {
+export function ownerActionOf(answer: string): OwnerAction {
   const word = LEADING_WORD.exec(answer)?.[1]?.toLowerCase()
   return word === undefined ? 'none' : ACTION_WORDS.get(word) ?? 'none'
 }
 
-interface Binding {
+export interface Binding {
   line: string
   decision: number | null
 }
@@ -89,12 +89,12 @@ function openHeadOf(context: RequestContext, pr: number | null): OpenHead | stri
   return { pr, head: observed.head, bodySha: observed.body_sha }
 }
 
-interface Move {
+export interface Move {
   within: () => string
   after: () => string
 }
 
-interface Answered {
+export interface Answered {
   id: string
   request: number
   cardId: number
@@ -160,7 +160,7 @@ function noActionMove(context: RequestContext, at: Answered, why: string): Move 
   return { within: () => [why, deadEndWithin(context, at)].filter(line => line !== '').join('; '), after: () => todaysAnswer(context, at) }
 }
 
-function mergeMove(context: RequestContext, at: Answered): Move | Binding {
+export function mergeMove(context: RequestContext, at: Answered): Move | Binding {
   const open = openHeadOf(context, at.wait.pr)
   if (typeof open === 'string')
     return noActionMove(context, at, `${open}, so no merge task is queued`)
@@ -176,6 +176,18 @@ function mergeMove(context: RequestContext, at: Answered): Move | Binding {
     },
     after: NOTHING_AFTER,
   }
+}
+
+function acceptedBody(context: RequestContext, at: Answered): string {
+  const amended = amend(context, at.request, { card: at.cardId, owner_words: at.answer, auto_confirm: true })
+  return amended.done ? `the card body carries the owner's words: ${amended.why}` : `the card body is not amended with the owner's words: ${amended.why}`
+}
+
+export function acceptMove(context: RequestContext, at: Answered): Move | Binding {
+  const move = mergeMove(context, at)
+  if (!('within' in move))
+    return move
+  return { within: move.within, after: () => [move.after(), acceptedBody(context, at)].filter(line => line !== '').join('; ') }
 }
 
 function reviewMove(context: RequestContext, at: Answered): Move {
@@ -251,6 +263,8 @@ function moveOf(context: RequestContext, at: Answered): Move | Binding {
   switch (ownerActionOf(at.answer)) {
     case 'merge':
       return mergeMove(context, at)
+    case 'accept':
+      return acceptMove(context, at)
     case 'review':
       return reviewMove(context, at)
     case 'launch':
@@ -266,7 +280,7 @@ function cardlessMove(context: RequestContext, unmoved: Omit<UnmovedAnswer, 'car
   return { within: () => raiseDeadEnd(context, { ...unmoved, cardId: null }, 'the wait names no card'), after: NOTHING_AFTER }
 }
 
-function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
+export function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
   try {
     return context.port.inTransaction(context.db, () => {
       if (!context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))
