@@ -32,7 +32,7 @@ const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set(['.modules.yaml'])
 
 const PACKAGE_STORE_RECORDS = ['.pnpm', ...PACKAGE_STORE_FILES]
 
-const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache'])
+const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.vitest-cache', '.cache'])
 
 export interface ShiftSettings {
   sandbox: typeof CARD_SESSION_SANDBOX & { excludedCommands?: string[], filesystem?: { allowWrite?: string[], denyWrite?: string[] }, network: { allowedDomains?: string[] } }
