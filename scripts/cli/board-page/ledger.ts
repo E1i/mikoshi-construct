@@ -1,5 +1,6 @@
 import type { Ledger, LedgerCard, LedgerEddies, LedgerSession, OverheadSplit } from '../../../src/commands/board/ledger-reading.js'
 import { SIZES } from '../../../src/card/grammar.js'
+import { median } from '../../../src/commands/cost/sample.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { compact, escaped } from './session-card.js'
 
@@ -176,8 +177,16 @@ function sizeOf(card: LedgerCard): string | null {
 interface SizeRow {
   size: string
   cards: number
-  factMs: number
   planMs: number | null
+  withoutWaitMs: number
+  factMs: number
+  workMs: number
+  waitMs: number
+  idleMs: number
+}
+
+function idleMsOf(card: LedgerCard): number {
+  return Math.max(0, card.factMs - card.workMs - card.waitMs)
 }
 
 function sizeRows(cards: readonly LedgerCard[]): SizeRow[] {
@@ -185,7 +194,17 @@ function sizeRows(cards: readonly LedgerCard[]): SizeRow[] {
     const sized = cards.filter(card => sizeOf(card) === size)
     if (sized.length === 0)
       return []
-    return [{ size, cards: sized.length, factMs: sum(sized.map(card => card.factMs)) / sized.length, planMs: sized[0]!.planMs }]
+    const medianOf = (ms: (card: LedgerCard) => number): number => median(sized.map(ms))
+    return [{
+      size,
+      cards: sized.length,
+      planMs: sized[0]!.planMs,
+      withoutWaitMs: medianOf(card => card.workMs + idleMsOf(card)),
+      factMs: medianOf(card => card.factMs),
+      workMs: medianOf(card => card.workMs),
+      waitMs: medianOf(card => card.waitMs),
+      idleMs: medianOf(idleMsOf),
+    }]
   })
 }
 
@@ -194,19 +213,28 @@ function signed(ms: number): string {
   return `${value > 0 ? '+' : value < 0 ? '-' : '±'}${Math.abs(value)}m`
 }
 
+function sizeParts(row: SizeRow): string {
+  return legend([
+    { colour: 'var(--wire)', text: WORDS.sizeParts.fact(clock(row.factMs)) },
+    { colour: 'var(--ok)', text: WORDS.sizeParts.work(clock(row.workMs)) },
+    { colour: 'var(--amber)', text: WORDS.sizeParts.ownerWait(clock(row.waitMs)) },
+    { colour: 'var(--dim)', text: WORDS.sizeParts.idle(clock(row.idleMs)) },
+  ])
+}
+
 function sizeRow(row: SizeRow): string {
   const size = `<span class="sz"><b>${row.size}</b> <span>${escaped(WORDS.sizeCount(row.cards))}</span></span>`
   if (row.planMs === null)
-    return `<div class="dv-row">${size}<span class="dv-track"></span><span class="v">${escaped(WORDS.noNormFact(`${minutes(row.factMs)}m`))}</span></div>`
-  const over = row.factMs > row.planMs
+    return `<div class="dv-row">${size}<span class="dv-track"></span><span class="v">${escaped(WORDS.noNormFact(`${minutes(row.withoutWaitMs)}m`))}</span></div>${sizeParts(row)}`
+  const over = row.withoutWaitMs > row.planMs
   const colour = over ? 'var(--signal)' : 'var(--ok)'
-  const width = Math.min(HALF_TRACK, Math.round(Math.abs(row.factMs - row.planMs) / row.planMs * HALF_TRACK))
+  const width = Math.min(HALF_TRACK, Math.round(Math.abs(row.withoutWaitMs - row.planMs) / row.planMs * HALF_TRACK))
   const bar = `<i style="${over ? 'inset-inline-start' : 'inset-inline-end'}:50%;inline-size:${width}%;--_b:${colour}"></i>`
-  return `<div class="dv-row">${size}<span class="dv-track">${bar}</span><span class="v"><b style="color:${colour}">${signed(row.factMs - row.planMs)}</b> (${minutes(row.factMs)}m / ${minutes(row.planMs)}m)</span></div>`
+  return `<div class="dv-row">${size}<span class="dv-track">${bar}</span><span class="v"><b style="color:${colour}">${signed(row.withoutWaitMs - row.planMs)}</b> (${minutes(row.withoutWaitMs)}m / ${minutes(row.planMs)}m)</span></div>${sizeParts(row)}`
 }
 
 function planNote(rows: readonly SizeRow[]): string {
-  const overruns = rows.flatMap(row => row.planMs === null || row.factMs <= row.planMs ? [] : [{ size: row.size, by: share(row.factMs - row.planMs, row.planMs) }])
+  const overruns = rows.flatMap(row => row.planMs === null || row.withoutWaitMs <= row.planMs ? [] : [{ size: row.size, by: share(row.withoutWaitMs - row.planMs, row.planMs) }])
   const main = overruns.reduce<{ size: string, by: number } | null>((top, row) => top === null || row.by > top.by ? row : top, null)
   if (main !== null)
     return `<span>${escaped(WORDS.overrun)} <b>${escaped(WORDS.overrunBy(main.size, main.by))}</b></span>`
