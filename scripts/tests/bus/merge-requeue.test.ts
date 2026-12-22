@@ -11,7 +11,7 @@ import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, SHARD_ISSUED, TASK_FAILED, UPDATE_DONE, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, REVIVE_SOURCE, SHARD_ISSUED, TASK_FAILED, UPDATE_DONE, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { anOpenPrOnTheHead, mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
@@ -539,6 +539,19 @@ describe('a witness candidate on main', () => {
     pullRequest(db, READS_PR, CARD, HEAD, 'closed')
 
     expect(witnessedOnMain(db)).toEqual([])
+  })
+
+  it('opens again for a closed card once it is revived and started, whatever was witnessed before', () => {
+    const db = bus()
+    mainRecorded(db)
+    startedOnMain(db, CARD)
+    recorded(db, WITNESS_RECORDED, { cardId: CARD, head: BASE, payload: { verdict: 'green', cardBody: CARD_BODY } })
+    recorded(db, CARD_CLOSED, { cardId: CARD })
+    recorded(db, CARD_ADMITTED, { cardId: CARD, payload: { card: `#${CARD}`, bodySha: CARD_BODY, source: REVIVE_SOURCE } })
+    expect(witnessedOnMain(db)).toEqual([])
+
+    recorded(db, CARD_STARTED, { cardId: CARD })
+    expect(witnessedOnMain(db)).toEqual([CARD])
   })
 
   it.each(['dropped', 'merged'])('does not open for a %s card', (state) => {

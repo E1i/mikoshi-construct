@@ -5,7 +5,7 @@ import type { CardAdmissionsPort } from './index.js'
 import type { SlicedCard } from './slice.js'
 import process from 'node:process'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
-import { cardLine, parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
+import { cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile, PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
@@ -28,6 +28,8 @@ export interface AmendFlags {
   ownerWords?: string
   depends?: string
   priority?: string
+  clearUnclear?: readonly string[]
+  revive?: boolean
 }
 
 export interface AmendOptions extends Omit<AdmitOptions, 'file' | 'body' | 'admissions'> {
@@ -49,6 +51,7 @@ const PROSE_WITNESS_ID = /^W([1-9]\d*)$/
 export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
 const ADD = '+'
 const REMOVE = '-'
+const UNCLEAR_REASON_SEPARATOR = ' — '
 const WITNESS_ITEM_PREFIX = '- '
 const WHO_VALUES: readonly string[] = [SHIFT_WHO, WINDOW_WHO]
 
@@ -231,6 +234,16 @@ function withDepends(lines: string[], change: string): string[] | string {
   return lines.map((entry, index) => (index === at ? `${CARD_HEADER}${cardLine({ ...parsed.card, depends })}${blocksTail(parsed.card.line)}` : entry))
 }
 
+function unclearFieldOf(line: string): string | null {
+  return line.startsWith(UNCLEAR_PREFIX) ? line.slice(UNCLEAR_PREFIX.length).split(UNCLEAR_REASON_SEPARATOR)[0]!.trim() : null
+}
+
+function withoutUnclear(lines: string[], field: string): string[] | string {
+  const named = field.trim()
+  const left = lines.filter(line => unclearFieldOf(line) !== named)
+  return left.length === lines.length ? `--clear-unclear ${field}: the card has no ${UNCLEAR_PREFIX.trim()} line that names this field` : left
+}
+
 export function admittedCardOf(text: string): Card | null {
   const lines = text.split('\n')
   const parsed = parseCard(lines[headerIndex(lines, CARD_HEADER)]?.slice(CARD_HEADER.length) ?? '')
@@ -277,6 +290,8 @@ function fieldEditsOf(flags: AmendFlags): Edit[] {
     edits.push(lines => withRemovedWitness(lines, named))
   if (flags.depends !== undefined)
     edits.push(lines => withDepends(lines, flags.depends!))
+  for (const field of flags.clearUnclear ?? [])
+    edits.push(lines => withoutUnclear(lines, field))
   return edits
 }
 
@@ -322,8 +337,8 @@ export function listFlagOf(rawArgs: readonly string[], flag: string, separator: 
 
 export function amendedText(text: string, flags: AmendFlags): Edited {
   const edits = editsOf(flags)
-  if (edits.length === 0)
-    return refused('an amend takes at least one of --touches, --creates, --note, --witness, --who, --add-witness, --remove-witness, --owner-words, --depends, --priority')
+  if (edits.length === 0 && flags.revive !== true)
+    return refused('an amend takes at least one of --touches, --creates, --note, --witness, --who, --add-witness, --remove-witness, --owner-words, --depends, --priority; bus:request amend also takes --clear-unclear and --revive')
   let lines = text.split('\n')
   for (const edit of edits) {
     const next = edit(lines)
@@ -347,7 +362,7 @@ function withoutStaleRuns(before: string, after: string, dir: string): string {
 }
 
 function namesPriorityAlone(flags: AmendFlags): boolean {
-  return flags.priority !== undefined && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0
+  return flags.priority !== undefined && flags.revive !== true && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0
 }
 
 function journalledEventOf(options: AmendOptions, id: number): unknown {
@@ -390,6 +405,6 @@ export function runAmend(options: AmendOptions, now: () => Date = () => new Date
   if (namesPriorityAlone(flags))
     return priorityAmend(options, id, edited.text, now)
   const body = flags.touches === undefined ? edited.text : withoutStaleRuns(exported.text, edited.text, admit.dir)
-  const result = runAdmit({ ...admit, file: admittedCardFile(id, admit.parkingRoot), body, writeRuns: flags.touches !== undefined, priorityEdited: flags.priority !== undefined, admissions }, now)
+  const result = runAdmit({ ...admit, file: admittedCardFile(id, admit.parkingRoot), body, writeRuns: flags.touches !== undefined, priorityEdited: flags.priority !== undefined, admissions, ...(flags.revive === true ? { source: 'revive' } : {}) }, now)
   return 'file' in result ? { ...result, file: `#${id}` } : result
 }

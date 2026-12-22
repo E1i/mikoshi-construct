@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_VERIFIED, REVIVE_SOURCE, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
@@ -71,6 +71,16 @@ async function witnessOnMain(w: World): Promise<void> {
   reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
+function revived(w: World, cardId: number): void {
+  appendEvent(w.db, { ts: TS, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:revive:${cardId}`, payload: { card: `#${cardId}`, lane: 'lane-1', source: REVIVE_SOURCE }, legacy: false })
+  reduce(w.db, 'pending', projectionsOnTheFake())
+  expect(cardState(w.db, cardId)).toBe('queued')
+}
+
+function unsatisfied(w: World, cardId: number): number[] {
+  return unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([cardId])
+}
+
 function cardState(db: DatabaseSync, cardId: number): string | undefined {
   return (db.prepare('SELECT state FROM cards WHERE card_id = ?').get(cardId) as { state: string } | undefined)?.state
 }
@@ -84,6 +94,29 @@ describe('a card whose goal is already on main', () => {
     expect(closed.map(row => ({ pr: row.pr, head: row.head, payload: JSON.parse(row.payload) as unknown }))).toEqual([{ pr: null, head: w.main, payload: { verification: 'run', witnessedOnMain: w.main } }])
     expect(cardState(w.db, CARD)).toBe('closed')
     expect(unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([CARD])).toEqual([])
+  })
+
+  it('a revive of a card its witnesses closed on main leaves it unsatisfied', async () => {
+    const w = world('done.txt')
+    await witnessOnMain(w)
+    revived(w, CARD)
+
+    expect(unsatisfied(w, CARD)).toEqual([CARD])
+  })
+
+  it('a revived card is closed again by its witnesses on a later main, and by nothing before that', async () => {
+    const w = world('done.txt')
+    await witnessOnMain(w)
+    revived(w, CARD)
+    appendEvent(w.db, { ts: TS, type: CARD_CLOSED, actor: 'worker:fixture:close', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:unwitnessed`, payload: { verification: 'run' }, legacy: false })
+    reduce(w.db, 'pending', projectionsOnTheFake())
+    expect(cardState(w.db, CARD)).toBe('queued')
+
+    git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'main moves')
+    const main = git(w.repo, 'rev-parse', 'HEAD')
+    await witnessOnMain({ ...w, main })
+    expect(w.db.prepare('SELECT head FROM events WHERE type = ? AND head IS NOT NULL ORDER BY id').all(CARD_CLOSED).map(row => row.head)).toEqual([w.main, main])
+    expect(cardState(w.db, CARD)).toBe('closed')
   })
 
   it('a card whose witness is red on main records the red and stays open', async () => {
@@ -105,5 +138,52 @@ describe('a probe closed by report', () => {
     reduce(w.db, 'pending', projectionsOnTheFake())
 
     expect(unsatisfiedDependencies(BUS_CONTRACT, w.db, dependencyReadings(LAUNCH_BUS, w.db))([PROBE, CARD])).toEqual([CARD])
+  })
+
+  it('is no satisfied dependency once it is revived, until a new report closes it', () => {
+    const w = world('done.txt')
+    const reported = (round: number): void => {
+      for (const type of [CARD_VERIFIED, CARD_CLOSED])
+        appendEvent(w.db, { ts: TS, type, actor: 'worker:task-close:by-hand', cardId: PROBE, pr: null, head: null, dedupeKey: `${type}:${PROBE}:${round}`, payload: { verification: 'run', report: `/reports/${round}.md` }, legacy: false })
+      reduce(w.db, 'pending', projectionsOnTheFake())
+    }
+    reported(1)
+    expect([cardState(w.db, PROBE), unsatisfied(w, PROBE)]).toEqual(['closed', []])
+
+    revived(w, PROBE)
+    expect(unsatisfied(w, PROBE)).toEqual([PROBE])
+
+    reported(2)
+    expect(unsatisfied(w, PROBE)).toEqual([])
+  })
+
+  it('is not closed by its report from before a revive, only by a newer one', () => {
+    const w = world('done.txt')
+    const recorded = (type: string, round: number, payload: Record<string, unknown>): void => {
+      appendEvent(w.db, { ts: TS, type, actor: 'worker:task-close:by-hand', cardId: PROBE, pr: null, head: null, dedupeKey: `${type}:${PROBE}:${round}`, payload, legacy: false })
+      reduce(w.db, 'pending', projectionsOnTheFake())
+    }
+    const report = (round: number): Record<string, unknown> => ({ verification: 'run', report: `/reports/${round}.md` })
+    recorded(CARD_ADMITTED, 1, { card: `#${PROBE}`, lane: 'lane-1' })
+    recorded(CARD_VERIFIED, 1, report(1))
+    recorded(CARD_DROPPED, 1, { lane: 'dropped', reason: 'superseded' })
+    revived(w, PROBE)
+
+    recorded(CARD_CLOSED, 1, report(1))
+    expect(cardState(w.db, PROBE)).toBe('queued')
+
+    recorded(CARD_VERIFIED, 2, report(2))
+    recorded(CARD_CLOSED, 2, report(2))
+    expect(cardState(w.db, PROBE)).toBe('closed')
+  })
+
+  it('is no longer satisfied by its journal report once it is revived', () => {
+    const w = world('done.txt')
+    const journal = (): Record<string, unknown>[] => [{ event: 'path', task: String(PROBE), verification: 'run', report: '/reports/1502.md' }]
+    const unsatisfiedByTheJournal = (): number[] => unsatisfiedDependencies(BUS_CONTRACT, w.db, { ...dependencyReadings(LAUNCH_BUS, w.db), journal })([PROBE])
+    expect(unsatisfiedByTheJournal()).toEqual([])
+
+    revived(w, PROBE)
+    expect(unsatisfiedByTheJournal()).toEqual([PROBE])
   })
 })

@@ -44,6 +44,19 @@ export function payloadOf(event: StoredEvent): Record<string, unknown> {
   return parsedObject(event.payload, OBJECTS_ONLY) ?? reject('payload is not a JSON object')
 }
 
+export interface ReviveNames {
+  admitted: string
+  reviveSource: string
+}
+
+function aReviveOf(names: ReviveNames, alias: string, card: string): string {
+  return `${alias}.legacy = 0 AND ${alias}.type = '${names.admitted}' AND ${alias}.card_id = ${card} AND json_extract(${alias}.payload, '$.source') = '${names.reviveSource}'`
+}
+
+export function afterTheLastRevive(names: ReviveNames, id: string, card: string, latestEventIdWhere: (alias: string, condition: string) => string): string {
+  return `${id} > coalesce(${latestEventIdWhere('revived', aReviveOf(names, 'revived', card))}, 0)`
+}
+
 export const QUEUE_ACTOR = 'policy'
 export const QUEUED = 'queued'
 export const WITHDRAWN = 'withdrawn'

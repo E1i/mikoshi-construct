@@ -143,6 +143,7 @@ export const OPEN_PLAN = 'open'
 export const CLOSED_PLAN = 'closed'
 export const OUTSIDE_TOUCHES = 'outside-touches'
 export const OPEN_QUESTION = 'open-question'
+export const REVIVE_SOURCE = 'revive'
 
 export const WAIT_LIFTERS = ['bus', 'owner', 'window'] as const
 
@@ -293,7 +294,7 @@ export const EVENT_PAYLOADS = {
   [TOUCHES_FOLLOWED]: ['paths', 'reason'],
   [UPDATE_DONE]: ['carried', 'clean', 'from', 'lease_gen', 'rebuilt', 'rules_version', 'task_key', 'to', 'tookMain', 'why'],
   [WINDOW_HEARTBEAT]: ['context', 'core', 'crawlers', 'error', 'mode', 'model', 'reason', 'root', 'session', 'skills', 'spent', 'subagents'],
-  [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'remove_witness', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
+  [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'clear_unclear', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'remove_witness', 'revive', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
   [REQUEST_DONE]: ['detail', 'kind', 'request'],
   [REQUEST_REFUSED]: ['detail', 'kind', 'owner', 'request'],
   [WINDOW_SUBAGENT_EVENT]: ['phase', 'role', 'session', 'step', 'task', 'tree'],

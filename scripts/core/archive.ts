@@ -6,7 +6,7 @@ import { archivePathOf } from './bus-path.js'
 import { DIRTY_ROWS, IN_ORDER_MARK } from './bus-readings.js'
 import { BUSY_TIMEOUT_MS, inTransaction } from './db.js'
 import { EITHER_JOURNAL, events, latestTs } from './events-query.js'
-import { DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from './events.js'
+import { CARD_ADMITTED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REVIVE_SOURCE } from './events.js'
 import { openDatabase } from './sqlite.js'
 import { ofCard as tasksOfCard } from './tasks-query.js'
 
@@ -363,9 +363,25 @@ export function archiveOfBus(db: DatabaseSync): string | null {
   return file === undefined || file === '' ? null : archivePathOf(file)
 }
 
+const LATEST_REVIVES = `
+  SELECT revived.card_id AS card, max(revived.ts) AS ts
+  FROM json_each(?) AS archived CROSS JOIN events AS revived ON revived.card_id = archived.value
+  WHERE +revived.type = '${CARD_ADMITTED}' AND revived.legacy = 0 AND json_extract(revived.payload, '$.source') = '${REVIVE_SOURCE}'
+  GROUP BY revived.card_id
+`
+
+function revivedSinceArchived(db: DatabaseSync, archived: ReadonlyMap<number, ArchivedCard>): ReadonlySet<number> {
+  const revives = db.prepare(LATEST_REVIVES).all(JSON.stringify([...archived.keys()])) as { card: number, ts: string }[]
+  return new Set(revives.filter(({ card, ts }) => ts >= archived.get(Number(card))!.archivedAt).map(({ card }) => Number(card)))
+}
+
 export function archivedInState(db: DatabaseSync, state?: typeof ARCHIVED_STATES[number]): number[] {
   const file = archiveOfBus(db)
-  return file === null ? [] : [...archivedCards(file).values()].filter(card => state === undefined || card.state === state).map(card => card.card)
+  const archived = file === null ? new Map<number, ArchivedCard>() : archivedCards(file)
+  if (archived.size === 0)
+    return []
+  const revived = revivedSinceArchived(db, archived)
+  return [...archived.values()].filter(card => (state === undefined || card.state === state) && !revived.has(card.card)).map(card => card.card)
 }
 
 export interface ArchivedBoardCard {
@@ -394,6 +410,22 @@ export function withArchivedCards<F extends { cards: readonly { id: number }[] }
 
 export function archivedEventsOf(archiveFile: string, card: number): EventRow[] {
   return readArchive(archiveFile, archive => events(archive, { card, legacy: EITHER_JOURNAL }), [])
+}
+
+export interface ArchivedCardRecord {
+  state: string
+  events: EventRow[]
+}
+
+export function archivedCardOf(db: DatabaseSync, cardId: number): ArchivedCardRecord | null {
+  const file = archiveOfBus(db)
+  const card = file === null ? undefined : archivedCards(file).get(cardId)
+  if (file === null || card === undefined)
+    return null
+  const own = archivedEventsOf(file, cardId)
+  const prs = new Set([card.pr, ...own.map(event => event.pr)].filter(pr => pr !== null))
+  const unnamed = readArchive(file, archive => [...prs].flatMap(pr => events(archive, { pr, legacy: EITHER_JOURNAL })).filter(event => event.card_id === null), [])
+  return { state: card.state, events: [...own, ...unnamed].sort((a, b) => a.id - b.id) }
 }
 
 export interface ArchiveParts {

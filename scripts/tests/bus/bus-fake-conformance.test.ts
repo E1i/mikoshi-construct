@@ -1150,6 +1150,8 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
       ['verified on a pull request', () => append(CARD_VERIFIED, 'verified 13 pr', { cardId: 13, pr: 50, payload: { report: 'r.md' } })],
       ['verified without a report', () => append(CARD_VERIFIED, 'verified 13', { cardId: 13, payload: {} })],
       ['closed by a report', () => append(CARD_VERIFIED, 'verified 13 report', { cardId: 13, payload: { report: 'r.md' } })],
+      ['revived after the report', () => append(CARD_ADMITTED, 'revived 13', { cardId: 13, payload: { source: 'revive' } })],
+      ['reported again after the revive', () => append(CARD_VERIFIED, 'verified 13 again', { cardId: 13, payload: { report: 'r2.md' } })],
       ['a new merge event of the journal before the bus', () => append('merge', 'live merge 14', { cardId: 14 })],
       ['a merge of the journal before the bus', () => append('merge', 'legacy merge 14', { cardId: 14, legacy: true })],
       ['a head seen after the merges', () => append(PR_OBSERVED, 'seen again', { pr: 40, head: OTHER_HEAD })],
@@ -3058,6 +3060,8 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'admitted', cardId: CARD, payload: { bodySha: BODY } })),
       db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'with no body', cardId: CARD, payload: { lane: 'lane-a' } })),
       () => archive.index(archivePathOf(file), [{ card: 3, state: 'merged', pr: 41 }, { card: 4, state: 'dropped', pr: null }], NOW),
+      db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'amended in the archive', cardId: 3, ts: at(1), payload: { source: 'amend' } })),
+      db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'revived from the archive', cardId: 4, ts: at(1), payload: { source: 'revive' } })),
     ]
     const read = (contract: Pick<typeof fake, 'cardBodyAdmissionOf' | 'legacyHistory' | 'archivedInState' | 'leased'>, db: DatabaseSync): unknown => [
       [CARD, 404].map(card => contract.cardBodyAdmissionOf(db, card)),
@@ -3073,7 +3077,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       return real
     })
     db.close()
-    expect(answers.at(-1)).toEqual([[{ bodySha: BODY, event: 'admitted' }, null], [expect.objectContaining({ task: '7' })], [[3, 4], [3], [4], []], 'leased'])
+    expect(answers.at(-1)).toEqual([[{ bodySha: BODY, event: 'admitted' }, null], [expect.objectContaining({ task: '7' })], [[3], [3], [], []], 'leased'])
     expect(fakeModule.TASK_START_FLAGS).toEqual(TASK_START_FLAGS)
   })
 
@@ -3675,7 +3679,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       return appendEvent(bench.db, event({ ts: ts(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:${cardId}`, cardId, payload: { lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) } }))
     }
     const said = (type: string, cardId: number, payload: Record<string, unknown>): boolean => appendEvent(bench.db, event({ ts: ts(), type, actor: 'worker:fixture:roots', dedupeKey: `${type}:${cardId}`, cardId, payload }))
-    for (const cardId of [1, 2, 3, 4, 5, 141, 142, 143, 144])
+    for (const cardId of [1, 2, 3, 4, 5, 141, 142, 143, 144, 145, 146])
       admitted(cardId)
     for (const cardId of [2, 3, 141, 142, 143, 144])
       said(CARD_STARTED, cardId, { session: `s-${cardId}`, worktree: `/trees/${cardId}`, branch: `feat/card-${cardId}`, ...(cardId === 2 ? {} : { pid: 4242 }) })
@@ -3683,14 +3687,21 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
     openBusWait(bench.db, [], ts(), 'worker:fixture:roots', { need: 'decision', text: 'may it?', card: 3 })
     said(CARD_DEFERRED, 4, { reason: 'later' })
     said(CARD_STOPPED, 5, { reason: 'question.agent', detail: 'an agent asks' })
+    for (const cardId of [145, 146])
+      said(CARD_CLOSED, cardId, { verification: 'run' })
+    appendEvent(bench.db, event({ ts: ts(), type: CARD_ADMITTED, actor: 'policy', dedupeKey: `${CARD_ADMITTED}:145:revive`, cardId: 145, payload: { card: '#145', lane: 'lane-145', source: 'revive' } }))
     bench.gitHub.open({ number: 41, head: sha('a'), body: cardBody(41), ref: 'feat/card-141' })
     bench.gitHub.open({ number: 42, head: sha('b'), body: cardBody(42), ref: 'feat/card-142', required: 'failure', failed: ['lint'] })
     bench.gitHub.open({ number: 43, head: sha('c'), body: cardBody(43), ref: 'feat/card-143' })
     bench.gitHub.open({ number: 44, head: sha('d'), body: cardBody(44), ref: 'feat/card-144' })
+    for (const pr of [45, 46])
+      bench.gitHub.open({ number: pr, head: sha('e'), body: cardBody(pr), ref: `feat/card-${pr + 100}` })
     bench.tick()
-    bench.gitHub.close(43, true)
+    for (const pr of [43, 45, 46])
+      bench.gitHub.close(pr, true)
     bench.tick()
-    cardVerified(bench.db, ts(), 143, 43)
+    for (const pr of [43, 45, 46])
+      cardVerified(bench.db, ts(), pr + 100, pr)
     cardVerified(bench.db, ts(), 144, 44)
     const review = reviewCandidates(bench.db, ts(), FAKE_RULES).find(each => each.cardId === 144)! as QueuedTask
     const reviewer = 'worker:review:roots'
@@ -3746,7 +3757,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       launch: [6],
       review: [141, 144],
       merge: [144],
-      close: [143],
+      close: [143, 145],
       answer: [5, 142],
       supervisor: [2],
       owner: [3, 4],

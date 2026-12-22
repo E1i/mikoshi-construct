@@ -11,7 +11,7 @@ import type { backfillPendingSliceParents, bodyNotFoldedYet, cardSessionsIn } fr
 import type { ContinuationReads } from '../../core/card-decisions.js'
 import type * as cardHold from '../../core/card-hold.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads, cardReadsOf, OwnerWaitRow } from '../../core/card-reads.js'
-import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../core/events.js'
+import type { EventType, REVIVE_SOURCE, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../core/events.js'
 import type { handoffDirOf } from '../../core/handoff-dir.js'
 import type { firstLiveVerdict, LiveVerdictBus, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import type { headOf } from '../../core/pr-readings.js'
@@ -961,6 +961,7 @@ const WITNESS_RECORDED: EventType = 'witness.recorded'
 const REVIEW_RECORDED: EventType = 'review.recorded'
 const MERGE_BEFORE_THE_BUS = 'merge'
 const BACKFILLED: typeof BACKFILL_SOURCE = 'backfill'
+const REVIVED: typeof REVIVE_SOURCE = 'revive'
 
 export const LEASE_MS = 30 * 60_000
 export const RENEW_MS = 10 * 60_000
@@ -1542,7 +1543,11 @@ class TaskQueueFake {
   private endedOnTheJournal(cardId: number): boolean {
     return this.mergesOf(cardId).length > 0
       || this.store.journal([MERGE_BEFORE_THE_BUS], cardId).some(event => event.legacy)
-      || this.store.journal([CARD_VERIFIED], cardId).some(event => !event.legacy && event.pr === null && (event.data.report ?? null) !== null)
+      || this.store.journal([CARD_VERIFIED], cardId).some(event => !event.legacy && event.pr === null && (event.data.report ?? null) !== null && event.id > this.lastReviveOf(cardId))
+  }
+
+  private lastReviveOf(cardId: number): number {
+    return this.store.journal([CARD_ADMITTED], cardId).filter(event => !event.legacy && event.data.source === REVIVED).at(-1)?.id ?? 0
   }
 
   private rows(condition: string, value: string): TaskRow[] {
@@ -2760,7 +2765,8 @@ export function queueBusOnFakeStore(rejection: RejectionClass, contract: BusCont
     mergeCandidateRows: (db, prs, mergedCards) => mergeRowsIn(storeOf(db), prs, mergedCards, true).map(row => withTheCardBody(db, row)),
     closeCandidateRows: (db, prs) => {
       const store = storeOf(db)
-      const closed = new Set(store.events({ types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).map(event => event.card_id))
+      const revives = store.events({ types: [CARD_ADMITTED] }).filter(event => event.data?.source === REVIVED)
+      const closed = new Set(store.events({ types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id)).map(event => event.card_id))
       const verified = store.events({ types: [CARD_VERIFIED], withCard: true, withPr: true })
       const rows = new Map(verified.map(event => [`${event.pr}:${event.card_id}`, { pr: event.pr!, card: event.card_id! }]))
       return [...rows.values()].sort((a, b) => a.pr - b.pr || a.card - b.card).flatMap(({ pr, card }) => {
@@ -3874,9 +3880,10 @@ export interface FakeWindowRequestParts<Contract extends BusContract> {
   contract: Contract & FileReadsOnFakeStore
   cardBusOf: (db: DatabaseSync) => ReturnType<WindowRequestBus['holdsOf']> & ReturnType<WindowRequestBus['cardsOf']>
   launch: WindowRequestBus['launch']
+  archivedCardOf?: WindowRequestBus['archivedCardOf']
 }
 
-export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch }: FakeWindowRequestParts<Contract>): WindowRequestBus {
+export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch, archivedCardOf = () => null }: FakeWindowRequestParts<Contract>): WindowRequestBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
   const { storedByKey, unanswered, inTransaction } = decisionRequestsOnFakeStore(rejection)
@@ -3894,6 +3901,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
     unanswered,
     inTransaction,
     cardIdsInEvents: db => cardIdsIn(storeOf(db)),
+    archivedCardOf,
     tasksOfCard: (db, card) => tasksOf(storeOf(db), { card }) as (StoredCardTask & NonNullable<ReturnType<WindowRequestBus['taskOf']>>)[],
     taskOf: (db, key) => (tasksOf(storeOf(db), {}).find(task => task.task_key === key) ?? null) as ReturnType<WindowRequestBus['taskOf']>,
     cardBodyShaOfCard: (db, cardId) => cardBodyIn(storeOf(db), cardId),
@@ -6347,8 +6355,32 @@ export class FakeArchiveStore {
       const archiveFile = archivePathOf(file)
       if (file === '' || !exists(archiveFile))
         return []
-      return this.within(archiveFile, archive => (archive.prepare(`SELECT card_id, state FROM ${FAKE_ARCHIVED_CARDS} ORDER BY card_id`).all() as { card_id: number, state: string }[]).filter(card => state === undefined || card.state === state).map(card => card.card_id))
+      const archived = this.within(archiveFile, archive => archive.prepare(`SELECT card_id, state, archived_at FROM ${FAKE_ARCHIVED_CARDS} ORDER BY card_id`).all() as { card_id: number, state: string, archived_at: string }[])
+      return archived.filter(card => (state === undefined || card.state === state) && !this.revivedSince(db, card.card_id, card.archived_at)).map(card => card.card_id)
     }
+  }
+
+  archivedCardOf(exists: (file: string) => boolean, archivePathOf: (busPath: string) => string): WindowRequestBus['archivedCardOf'] {
+    return (db, cardId) => {
+      const { file } = db.prepare(`SELECT file FROM pragma_database_list WHERE name = 'main'`).get() as { file: string }
+      const archiveFile = archivePathOf(file)
+      if (file === '' || !exists(archiveFile))
+        return null
+      return this.within(archiveFile, (archive) => {
+        const card = archive.prepare(`SELECT state, pr FROM ${FAKE_ARCHIVED_CARDS} WHERE card_id = ?`).get(cardId) as { state: string, pr: number | null } | undefined
+        if (card === undefined)
+          return null
+        const rows = archive.prepare('SELECT * FROM events ORDER BY id').all() as unknown as ArchivedEventRow[]
+        const prs = new Set([card.pr, ...rows.filter(row => row.card_id === cardId).map(row => row.pr)].filter(pr => pr !== null))
+        const own = rows.filter(row => row.card_id === cardId || (row.card_id === null && row.pr !== null && prs.has(row.pr)))
+        return { state: card.state, events: own.map(row => ({ ...row, ts: row.ts ?? '', legacy: row.legacy === 1, data: dataOf(row.payload) })) }
+      })
+    }
+  }
+
+  private revivedSince(db: DatabaseSync, card: number, archivedAt: string): boolean {
+    const admissions = db.prepare(`SELECT ts, payload FROM events WHERE type = ? AND legacy = 0 AND card_id = ?`).all(CARD_ADMITTED, card) as { ts: string, payload: string }[]
+    return admissions.some(row => row.ts >= archivedAt && dataOf(row.payload)?.source === REVIVED)
   }
 
   private within<T>(archiveFile: string, work: (archive: DatabaseSync) => T): T {

@@ -8,7 +8,7 @@ import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, PR_OPENED, QUESTION_AGENT, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -16,8 +16,9 @@ import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import * as intake from '../../intake/bus-intake.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { cardStandingsOnTheFake } from './run-on-fake.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({
@@ -26,11 +27,13 @@ const composeBus = composeBusOnFakeStore({
 })
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
-const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: { ...LAUNCH_BUS, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) } })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: { ...LAUNCH_BUS, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) }, archivedCardOf: ARCHIVE_STORE.archivedCardOf(existsSync, archivePathOf) })
 
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-05T09:00:00.000Z')
+const ARCHIVED_AT = new Date(NOW.getTime() + 48 * 60 * 60_000)
 const LANE = 'lane-3'
 const STALE_RISK = 'risk: R1 — stale'
 const TOUCH = 'src/board/run.ts'
@@ -87,10 +90,10 @@ function ownerAllows(w: World, cardId: number): void {
   reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
-function asked(w: World, request: Record<string, unknown>): { type: string, detail: string } {
-  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'test', { kind: 'amend', ...request })
+function asked(w: World, request: Record<string, unknown>, from: Date = NOW): { type: string, detail: string } {
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, from.toISOString(), 'test', { kind: 'amend', ...request })
   const tools = { closeDropped: () => [] } as unknown as RequestTools
-  const later = new Date(NOW.getTime() + id * 1000)
+  const later = new Date(from.getTime() + id * 1000)
   new WindowRequests(w.db, () => later, tools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', projectionsOnTheFake())
   const answer = w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
@@ -103,6 +106,27 @@ function latest(w: World, id: number): { text: string, lane: string | null, sour
 
 function admissionCount(w: World, id: number): number {
   return Number((w.db.prepare('SELECT count(*) AS n FROM events WHERE type = ? AND card_id = ?').get(CARD_ADMITTED, id) as { n: number }).n)
+}
+
+function recorded(w: World, type: string, payload: Record<string, unknown>, pr: number | null = null): void {
+  appendEvent(w.db, { ts: NOW.toISOString(), type, actor: 'policy', cardId: 80, pr, head: null, dedupeKey: `${type}:80:${pr}`, payload, legacy: false })
+  reduce(w.db, 'pending', projectionsOnTheFake())
+}
+
+function stateOf(w: World, id: number): string | null {
+  return cardBusOnTheFake(w.db).cardsWithAState().get(id) ?? null
+}
+
+function archived(w: World, state: string): void {
+  expect(stateOf(w, 80)).toBe(state)
+  expect(ARCHIVE_STORE.archiveClosedCards(w.db, archivePathOf(path.join(w.root, 'bus.db')), cardStandingsOnTheFake, ARCHIVED_AT.getTime())).toBe(1)
+  expect([stateOf(w, 80), admissionCount(w, 80)]).toEqual([null, 0])
+}
+
+function refusedRevive(w: World, why: string, from: Date = NOW): void {
+  const count = admissionCount(w, 80)
+  expect(asked(w, { card: 80, revive: true }, from)).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining(why) })
+  expect(admissionCount(w, 80)).toBe(count)
 }
 
 describe('bus:request amend edits a card in the bus with no file', () => {
@@ -249,6 +273,157 @@ describe('bus:request amend edits a card in the bus with no file', () => {
     expect(asked(w, { card: 80, priority: 'none' }).type).toBe(REQUEST_DONE)
     expect(latest(w, 80).text).not.toContain('priority:')
     expect(asked(w, { card: 80, priority: 'p9' }).type).toBe(REQUEST_REFUSED)
+    w.db.close()
+  })
+
+  it('an amend with --clear-unclear removes the answered unclear line and keeps the others', () => {
+    const w = world()
+    const answered = 'unclear: scope — which of the two files holds the tail'
+    const open = 'unclear: scope of the tail — who reads it'
+    admitted(w, 80, body(80).replace(STALE_RISK, `${answered}\n${open}\n\n${STALE_RISK}`))
+    expect(requestOf(['amend', '--card', '80', '--clear-unclear', 'scope', '--clear-unclear', 'scope of the tail'])).toEqual({ kind: 'amend', card: 80, clear_unclear: ['scope', 'scope of the tail'] })
+
+    expect(asked(w, { card: 80, clear_unclear: ['scope'] }).type).toBe(REQUEST_DONE)
+    expect(latest(w, 80).source).toBe('amend')
+    expect(latest(w, 80).text).not.toContain(answered)
+    expect(latest(w, 80).text).toContain(open)
+
+    const count = admissionCount(w, 80)
+    expect(asked(w, { card: 80, clear_unclear: ['scope'] })).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining('--clear-unclear scope: the card has no unclear: line that names this field') })
+    expect(admissionCount(w, 80)).toBe(count)
+    w.db.close()
+  })
+})
+
+describe('bus:request amend --revive puts an ended card back in the queue', () => {
+  it('an amend with --revive queues a dropped card again under its own number', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, CARD_DROPPED, { lane: 'dropped', reason: 'superseded' })
+    expect(asked(w, { card: 80, touches: `+${OTHER_TOUCH}` }).type).toBe(REQUEST_DONE)
+    expect(stateOf(w, 80)).toBe('dropped')
+    const { text } = latest(w, 80)
+
+    expect(requestOf(['amend', '--card', '80', '--revive'])).toEqual({ kind: 'amend', card: 80, revive: true })
+    expect(asked(w, { card: 80, revive: true })).toEqual({ type: REQUEST_DONE, detail: expect.stringContaining('#80 revived: queued again under its own number') })
+    expect(stateOf(w, 80)).toBe('queued')
+    expect(latest(w, 80)).toMatchObject({ text, source: 'revive' })
+    w.db.close()
+  })
+
+  it('a card stopped by a fault or closed on its report is revived, with a priority in the same request', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, CARD_STOPPED, { reason: 'fault', detail: 'past the restart limit' })
+    expect(asked(w, { card: 80, revive: true }).type).toBe(REQUEST_DONE)
+    expect(stateOf(w, 80)).toBe('queued')
+
+    recorded(w, CARD_VERIFIED, { report: 'report.md', verification: 'measurement' })
+    recorded(w, CARD_CLOSED, { verification: 'measurement', report: 'report.md' })
+    expect(stateOf(w, 80)).toBe('closed')
+    expect(asked(w, { card: 80, revive: true, priority: 'p0' }).type).toBe(REQUEST_DONE)
+    expect(stateOf(w, 80)).toBe('queued')
+    expect(latest(w, 80).source).toBe('revive')
+    expect(latest(w, 80).text).toContain('priority: p0\n')
+    w.db.close()
+  })
+
+  it('an amend with --revive on a merged card is refused and writes no admission', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, PR_OPENED, { pr: 9 }, 9)
+    recorded(w, PR_CLOSED, { merged: true }, 9)
+    recorded(w, MERGE_DONE, {}, 9)
+    expect(stateOf(w, 80)).toBe('merged')
+    refusedRevive(w, 'it is merged')
+
+    recorded(w, CARD_CLOSED, { verification: 'run' }, 9)
+    expect(stateOf(w, 80)).toBe('closed')
+    refusedRevive(w, 'its PR #9 is merged')
+    w.db.close()
+  })
+
+  it.each([
+    ['a merged PR of another card delivered', 'merged PR #9 delivered it', (w: World) => recorded(w, CARD_VERIFIED, { pr: 9, sharedBy: 'delivered request 1' }, 9)],
+    ['the journal records as merged', 'the journal holds its merge', (w: World) => {
+      appendEvent(w.db, { ts: NOW.toISOString(), type: 'merge', actor: 'journal', cardId: 80, pr: null, head: null, dedupeKey: 'merge:80', payload: {}, legacy: true })
+    }],
+  ])('a dropped card that %s is not revived', (_, why, deliver) => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, CARD_DROPPED, { lane: 'dropped', reason: 'superseded' })
+    deliver(w)
+    refusedRevive(w, why)
+    w.db.close()
+  })
+
+  it('a card that has not ended, or whose stop waits for the owner, is not revived', () => {
+    const w = world()
+    admitted(w, 80)
+    refusedRevive(w, 'it is queued, and --revive takes only a card that is stopped, closed, dropped')
+    recorded(w, CARD_STOPPED, { reason: 'question.owner', detail: 'which lane' })
+    refusedRevive(w, `waits for the owner's answer`)
+    expect(stateOf(w, 80)).toBe('stopped')
+    w.db.close()
+  })
+
+  it.each([
+    ['dropped', (w: World) => recorded(w, CARD_DROPPED, { lane: 'dropped', reason: 'superseded' })],
+    ['closed', (w: World) => {
+      recorded(w, CARD_VERIFIED, { report: 'report.md', verification: 'measurement' })
+      recorded(w, CARD_CLOSED, { verification: 'measurement', report: 'report.md' })
+    }],
+  ])('a %s card the archive took is revived with the body it had', (state, end) => {
+    const w = world()
+    admitted(w, 80)
+    const { text } = latest(w, 80)
+    end(w)
+    archived(w, state)
+
+    expect(asked(w, { card: 80, revive: true }, ARCHIVED_AT)).toEqual({ type: REQUEST_DONE, detail: expect.stringContaining('#80 revived: queued again under its own number') })
+    expect(stateOf(w, 80)).toBe('queued')
+    expect(latest(w, 80)).toMatchObject({ text, source: 'revive' })
+    expect(WINDOW_REQUEST_BUS.launch.archivedInState(w.db)).toEqual([])
+    w.db.close()
+  })
+
+  it('merged work the archive took is not revived, whether its card ended merged or closed', () => {
+    for (const [state, why] of [['merged', 'it is merged'], ['closed', 'its PR #9 is merged']] as const) {
+      const w = world()
+      admitted(w, 80)
+      recorded(w, PR_OPENED, { pr: 9 }, 9)
+      recorded(w, PR_CLOSED, { merged: true }, 9)
+      recorded(w, MERGE_DONE, {}, 9)
+      if (state === 'closed')
+        recorded(w, CARD_CLOSED, { verification: 'run' }, 9)
+      archived(w, state)
+      refusedRevive(w, why, ARCHIVED_AT)
+      w.db.close()
+    }
+  })
+
+  it('a merge the bus recorded itself refuses the revive when the archive holds no closed pull request', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, PR_OPENED, { pr: 9 }, 9)
+    recorded(w, MERGE_DONE, {}, 9)
+    recorded(w, CARD_CLOSED, { verification: 'run' }, 9)
+    archived(w, 'closed')
+    refusedRevive(w, 'its PR #9 is merged', ARCHIVED_AT)
+    w.db.close()
+  })
+
+  it('a revive of a card stopped on an agent question closes the decision wait of that stop', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, CARD_STOPPED, { reason: QUESTION_AGENT, detail: 'which lane' })
+    const wait = openOwnerWait(w.db, NOW.toISOString(), 'policy', { need: 'decision', text: 'card #80 is at a dead end', card: 80, pr: 9, lift: { on: ['decision', 'amend'] } })
+    reduce(w.db, 'pending', projectionsOnTheFake())
+    const open = (): string[] => cardBusOnTheFake(w.db).openOwnerWaits().map(each => each.id)
+    expect(open()).toEqual([wait])
+
+    expect(asked(w, { card: 80, revive: true }).type).toBe(REQUEST_DONE)
+    expect([stateOf(w, 80), open()]).toEqual(['queued', []])
     w.db.close()
   })
 })

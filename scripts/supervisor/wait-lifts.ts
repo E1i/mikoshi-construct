@@ -5,6 +5,7 @@ import type { CardReads } from '../core/card-reads.js'
 import type { WaitLift, WaitLiftKind } from '../core/stored-event.js'
 import type { AlarmClearBus } from './alarm-clears.js'
 import type { ShardOnTerm } from './shard-term.js'
+import { AMENDING_SOURCES } from '../core/card-automaton.js'
 import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, SHARD_ISSUED } from '../core/events.js'
 import { isWaitLift } from '../core/stored-event.js'
@@ -27,7 +28,6 @@ export interface WaitLiftBus extends AlarmClearBus {
 
 export const WAIT_LIFT_ACTOR = 'worker:supervisor:wait-lifts'
 
-const AMEND_ADMISSION = 'amend'
 const MERGE_NEED = 'merge'
 const AMEND_LIFT: WaitLift = { on: ['amend'] }
 export const MERGE_WAIT_LIFT: WaitLift = { on: ['pr-merged'] }
@@ -292,7 +292,7 @@ export class WaitLifts {
   private amended(wait: OpenedWait): string | null {
     if (wait.card === null)
       return null
-    const amend = this.bus.events(this.db, { types: [CARD_ADMITTED], card: wait.card, since: wait.event }).some(admitted => admitted.data?.source === AMEND_ADMISSION)
+    const amend = this.bus.events(this.db, { types: [CARD_ADMITTED], card: wait.card, since: wait.event }).some(admitted => AMENDING_SOURCES.has(admitted.data?.source))
     return amend ? `lifted: card #${wait.card} was amended` : null
   }
 

@@ -476,7 +476,8 @@ export class WitnessExecutor {
   }
 
   private closedOnMain(lease: Lease, main: string): BusEventDraft {
-    return { ts: this.ts(), type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: null, head: main, dedupeKey: `${CARD_CLOSED}:${lease.cardId}`, payload: { verification: VERIFIED_BY_RUNNING_WITNESSES, witnessedOnMain: main }, legacy: false }
+    const closedBefore = this.bus.latest(this.parts.db, { card: lease.cardId, types: [CARD_CLOSED] }) !== null
+    return { ts: this.ts(), type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: null, head: main, dedupeKey: `${CARD_CLOSED}:${closedBefore ? lease.taskKey : lease.cardId}`, payload: { verification: VERIFIED_BY_RUNNING_WITNESSES, witnessedOnMain: main }, legacy: false }
   }
 
   private unrun(lease: Lease, detail: string): WitnessOutcome {

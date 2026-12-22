@@ -1946,6 +1946,7 @@
         "pr",
         "priority",
         "reason",
+        "revive",
         "set",
         "supersedes",
         "task",

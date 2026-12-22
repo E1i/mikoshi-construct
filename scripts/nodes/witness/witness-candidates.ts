@@ -2,9 +2,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventRow, BusEventsQuery } from '../../core/bus-contract.js'
 import type { reviewCandidates, settleSource } from '../../supervisor/derive-queues.js'
 import { aCardInStates, cardBodiesWhere } from '../../core/card-reads.js'
-import { CARD_CLOSED, CARD_STARTED, POLICY_DENIED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, POLICY_DENIED, REVIVE_SOURCE, WITNESS_RECORDED } from '../../core/events.js'
 import { A_MAIN_RECORDED, anOpenPrOnTheHead, aPrOfCard, LATEST_MAIN_SHA, openPrsWhere } from '../../core/pr-readings.js'
-import { WITHDRAWN } from '../../core/stored-event.js'
+import { afterTheLastRevive, WITHDRAWN } from '../../core/stored-event.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 
 export type QueuedWitness = ReturnType<typeof reviewCandidates>[number]
@@ -64,13 +64,14 @@ function candidatesOnNoRecord(bus: WitnessReads): string {
 }
 
 function candidatesOnMain(bus: WitnessReads): string {
+  const sinceTheRevive = (alias: string): string => afterTheLastRevive({ admitted: CARD_ADMITTED, reviveSource: REVIVE_SOURCE }, `${alias}.id`, 'body.card_id', bus.latestEventIdWhere)
   return cardBodiesWhere(`NULL AS pr, body.card_id, ${LATEST_MAIN_SHA} AS head, ${bus.cardBodyShaOf('body.card_id')} AS card_body, NULL AS witness_base, body.text`, `${A_MAIN_RECORDED}
     AND ${bus.cardBodyShaOf('body.card_id')} IS NOT NULL
-    AND ${bus.anEventWhere('started', `started.type = '${CARD_STARTED}' AND started.legacy = 0 AND started.card_id = body.card_id`)}
+    AND ${bus.anEventWhere('started', `started.type = '${CARD_STARTED}' AND started.legacy = 0 AND started.card_id = body.card_id AND ${sinceTheRevive('started')}`)}
     AND NOT ${aPrOfCard('body.card_id')}
     AND NOT ${aCardInStates('body.card_id', ['closed', 'dropped', 'merged'])}
-    AND NOT ${bus.anEventWhere('closed', `closed.type = '${CARD_CLOSED}' AND closed.card_id = body.card_id`)}
-    AND NOT ${aWitnessRecordedOnTheCardBody(bus, 'body.card_id', 'recorded.pr IS NULL')}`)
+    AND NOT ${bus.anEventWhere('closed', `closed.type = '${CARD_CLOSED}' AND closed.card_id = body.card_id AND ${sinceTheRevive('closed')}`)}
+    AND NOT ${aWitnessRecordedOnTheCardBody(bus, 'body.card_id', `recorded.pr IS NULL AND ${sinceTheRevive('recorded')}`)}`)
 }
 
 function latestWitnessDenial(bus: WitnessReads): string {

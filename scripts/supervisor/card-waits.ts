@@ -4,7 +4,7 @@ import type { CardBus, CardBusEvent, CardBusEventsQuery, EitherJournal } from '.
 import type { Fold, StoredEvent } from '../core/stored-event.js'
 import { riskOf } from '../../src/card/risk.js'
 import { ownersAuthorityUnder, windowDecisionOf } from '../core/bus-contract.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
+import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { foldCardBody } from '../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
@@ -268,13 +268,11 @@ function closeAmendWaitsTheAdmissionAnswers(db: DatabaseSync, event: StoredEvent
     .run(`card #${event.card_id} amended`, event.id, event.card_id, AMEND_COMMAND.length, AMEND_COMMAND, event.id)
 }
 
-const AMEND_ADMISSION = 'amend'
-
 const SINCE_THE_FIRST_EVENT = 0
 
 function closeDecisionWaitsTheAmendAnswers(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
   const cardId = event.card_id
-  if (payloadOf(event).source !== AMEND_ADMISSION || cardId === null)
+  if (!AMENDING_SOURCES.has(payloadOf(event).source) || cardId === null)
     return
   if (parts.amendLeavesTheWidenOfTheWaitUncovered(db, cardId, SINCE_THE_FIRST_EVENT, event.id))
     return

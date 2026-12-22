@@ -6,13 +6,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BuildCursor } from '../../cli/board-page/sections.js'
 import { busJson, cursorReadsOf, printBoard } from '../../cli/board-root.js'
-import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCards, archivedEventsOf, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
+import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCardOf, archivedCards, archivedEventsOf, archivedInState, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openBusWait } from '../../core/db.js'
 import { events, lastEventId } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
 import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { openDatabase } from '../../core/sqlite.js'
@@ -223,6 +223,37 @@ describe('the live bus holds work in flight', () => {
     expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
     expect(droppedCards(LAUNCH_BUS, live.db).has(7001)).toBe(true)
     expect(boardCards(live.db).filter(card => card.id === 7001)).toEqual([expect.objectContaining({ id: 7001, stage: 'dropped' })])
+  })
+
+  it('an archived card is read with its state and events, and a revive after the archive takes it out of the archived states', () => {
+    const live = bench(1)
+    admit(live.db, 700)
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_DROPPED, actor: 'policy', cardId: 700, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:700`, payload: { lane: 'dropped', reason: 'superseded' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    expect(archivedCardOf(live.db, 700)).toBeNull()
+    archived(live)
+
+    const [merged] = archivedInState(live.db, 'merged').concat(archivedInState(live.db, 'closed'))
+    expect(archivedCardOf(live.db, merged!)?.events.filter(event => event.type === PR_CLOSED)).toMatchObject([{ data: { merged: true } }])
+    expect(archivedCardOf(live.db, 700)).toMatchObject({ state: 'dropped', events: [{ type: CARD_ADMITTED }, { type: CARD_DROPPED }] })
+    expect(archivedCardOf(live.db, 701)).toBeNull()
+    expect(archivedInState(live.db, 'dropped')).toEqual([700])
+
+    appendEvent(live.db, { ts: new Date(NOW_MS + 1).toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: 700, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:700:revive`, payload: { card: lineOf(700), lane: 'lane-1', depends: [], source: REVIVE_SOURCE }, legacy: false })
+    expect(archivedInState(live.db, 'dropped')).toEqual([])
+    expect(archivedInState(live.db)).toEqual([merged])
+  })
+
+  it('an archived card is read with the merge of its pull request, though that event names no card', () => {
+    const live = bench(1)
+    admit(live.db, 702)
+    appendEvent(live.db, prObserved(ENDED_AT, { pr: 7020, cardId: 702, base: 'main', head: hexSha(7021), branch: 'feat/702', mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
+    appendEvent(live.db, { ...prClosed(ENDED_AT, { pr: 7020, cardId: 702, merged: true, commit: hexSha(7020), mergedBy: 'bus', mergedAt: ENDED_AT }), cardId: null })
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_CLOSED, actor: 'worker:close:s1', cardId: 702, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:702`, payload: { verification: 'run' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    archived(live)
+
+    expect(archivedCardOf(live.db, 702)?.events.map(event => [event.type, event.card_id])).toEqual([[CARD_ADMITTED, 702], [PR_OBSERVED, 702], [PR_CLOSED, null], [CARD_CLOSED, 702]])
   })
 
   it('a new event updates the board and launch candidates without reading events before the cursor', () => {

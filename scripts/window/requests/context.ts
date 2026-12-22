@@ -72,6 +72,11 @@ export interface OpenOwnerStop {
   payload: string
 }
 
+export interface ArchivedCardEvents {
+  state: string
+  events: readonly CardBusEvent[]
+}
+
 export interface RequestBusReads extends RoundReads, Pick<ShardReads, 'unendedWindowShardRows'> {
   holdsOf: (db: DatabaseSync) => HoldBus
   cardsOf: (db: DatabaseSync) => CardReads
@@ -82,6 +87,7 @@ export interface RequestBusReads extends RoundReads, Pick<ShardReads, 'unendedWi
   storedByKey: (db: DatabaseSync, dedupeKey: string) => StoredEvent | undefined
   unanswered: (db: DatabaseSync, type: string, answer: { prefix: string, suffix: string }) => CardBusEvent[]
   cardIdsInEvents: (db: DatabaseSync) => number[]
+  archivedCardOf: (db: DatabaseSync, cardId: number) => ArchivedCardEvents | null
   tasksOfCard: (db: DatabaseSync, cardId: number) => RequestTask[]
   taskOf: (db: DatabaseSync, taskKey: string) => RequestTask | null
   cardBodyShaOfCard: (db: DatabaseSync, cardId: number) => string | null

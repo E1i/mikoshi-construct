@@ -34,7 +34,7 @@ export const READINGS_CATALOG = generatedPathOf(READINGS_ROW)
 
 const CONSTANT = /^[A-Z][A-Z0-9_]*$/
 
-const WRITTEN_BESIDE_THE_EVENTS = ['CARD_WAITS', 'CLOSED_PLAN', 'DEFERRED_TARGET', 'DROPPED_LANE', 'EVENT_PAYLOADS', 'JOURNAL_HISTORY_ENDS', 'OPEN_PLAN', 'OPEN_QUESTION', 'OUTSIDE_TOUCHES', 'TERMINAL_LANES', 'WAIT_LIFTERS']
+const WRITTEN_BESIDE_THE_EVENTS = ['CARD_WAITS', 'CLOSED_PLAN', 'DEFERRED_TARGET', 'DROPPED_LANE', 'EVENT_PAYLOADS', 'JOURNAL_HISTORY_ENDS', 'OPEN_PLAN', 'OPEN_QUESTION', 'OUTSIDE_TOUCHES', 'REVIVE_SOURCE', 'TERMINAL_LANES', 'WAIT_LIFTERS']
 
 function where(kind: string, key: string): string {
   return `${DECLARATIONS_FOLDER}/${kind}/${key}${DECLARATION_SUFFIX}`
@@ -105,6 +105,7 @@ const LANES_AND_WAITS = [
   'export const CLOSED_PLAN = \'closed\'',
   'export const OUTSIDE_TOUCHES = \'outside-touches\'',
   'export const OPEN_QUESTION = \'open-question\'',
+  'export const REVIVE_SOURCE = \'revive\'',
   '',
   'export const WAIT_LIFTERS = [\'bus\', \'owner\', \'window\'] as const',
   '',

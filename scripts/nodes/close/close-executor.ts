@@ -10,7 +10,7 @@ import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
 import { EITHER_JOURNAL } from '../../core/bus-contract.js'
-import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
+import { endsSinceTheLastRevive, NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
@@ -153,8 +153,10 @@ function reportsAReport(row: BusEventRow): boolean {
 
 function probeClosings(bus: Pick<CloseBus, 'eventsOf'>, db: DatabaseSync): BusEventRow[] {
   const closed = idsPerCard(bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true, legacy: EITHER_JOURNAL }))
-  const admitted = idsPerCard(bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true }).filter(row => row.data?.source !== BACKFILL_SOURCE))
-  return bus.eventsOf(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport).filter((verified) => {
+  const admissions = bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true })
+  const admitted = idsPerCard(admissions.filter(row => row.data?.source !== BACKFILL_SOURCE))
+  const reported = bus.eventsOf(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport)
+  return endsSinceTheLastRevive(reported, admissions).filter((verified) => {
     const readmitted = Math.max(0, ...(admitted.get(verified.card_id) ?? []).filter(id => id < verified.id))
     return !(closed.get(verified.card_id) ?? []).some(id => id > readmitted)
   })
@@ -170,9 +172,10 @@ function probeClosingOf(bus: CloseBus, db: DatabaseSync, cardId: number): ProbeC
 }
 
 function closedForThisLease(bus: CloseBus, db: DatabaseSync, lease: Lease): boolean {
-  if (!cardClosed(bus, db, lease.cardId))
-    return false
-  return lease.pr !== null || !probeClosingCardIds(bus, db).includes(lease.cardId)
+  if (lease.pr === null)
+    return cardClosed(bus, db, lease.cardId) && !probeClosingCardIds(bus, db).includes(lease.cardId)
+  const closes = bus.eventsOf(db, { types: [CARD_CLOSED], card: lease.cardId, legacy: EITHER_JOURNAL })
+  return endsSinceTheLastRevive(closes, bus.eventsOf(db, { types: [CARD_ADMITTED], card: lease.cardId })).length > 0
 }
 
 function closedEventKey(lease: Lease, closedOnceAlready: boolean): string {
