@@ -1,6 +1,5 @@
 import type { Witness } from '../../src/card/witness-fields.js'
-import type { CardHeadPort } from '../../src/commands/intake/admit.js'
-import type { CardScope } from '../../src/commands/test-runner.js'
+import type { CardHeadPort, CardScope } from '../../src/commands/test-runner.js'
 import type { Shell, ShellResult } from './worktree.js'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'

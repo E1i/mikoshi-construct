@@ -10,6 +10,10 @@ export interface TestRunner {
 
 export interface CardScope { touches: readonly string[], creates: readonly string[] }
 
+export type CardTreeReader = (file: string) => string | null
+
+export type CardHeadPort = (cardId: number) => CardTreeReader | null
+
 const VITEST = /\bvitest\b/
 const VITEST_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
 const VITEST_NO_TEST = /No test files found|matched no test/

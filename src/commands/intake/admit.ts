@@ -5,7 +5,7 @@ import type { ParkedTask } from '../../card/parking.js'
 import type { WitnessExpectation, WitnessField } from '../../card/witness-fields.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
-import type { CardScope } from '../test-runner.js'
+import type { CardHeadPort, CardScope, CardTreeReader } from '../test-runner.js'
 import type { CheckedCard } from './check.js'
 import type { Confirmation } from './confirm.js'
 import type { DraftCard } from './draft.js'
@@ -66,10 +66,6 @@ export interface AdmitOptions {
   priorityEdited?: boolean
   source?: AdmitSource
 }
-
-export type CardTreeReader = (file: string) => string | null
-
-export type CardHeadPort = (cardId: number) => CardTreeReader | null
 
 function nameFilterTree(base: DirectoryFacts, head: CardTreeReader | null, created: readonly string[]): RepositoryFacts & Pick<DirectoryFacts, 'read'> {
   const read = (relative: string): string | null => head === null ? base.read(relative) : head(relative)
