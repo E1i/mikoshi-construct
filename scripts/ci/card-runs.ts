@@ -5,6 +5,7 @@ import type { BusEvent } from '../ports/bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { layerMasksOf, runsOf } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
+import { witnessFieldsOf } from '../../src/card/witness-fields.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CARD_BODIES, cardBodyText, cardOfBranch } from '../core/card-bodies.js'
 import { messageOf } from '../core/errors.js'
@@ -171,10 +172,12 @@ export interface BusCatalog extends CheckCatalog {
   unreadable?: string
 }
 
-export type BranchCardRuns = { kind: 'no-card' } | { kind: 'unreadable', why: string } | { kind: 'card', card: number, touches: readonly string[], reading: CardLayers, witnesses: string[] }
+export type BranchCardRuns = { kind: 'no-card' } | { kind: 'unreadable', why: string } | { kind: 'card', card: number, touches: readonly string[], reading: CardLayers, witnesses: string[], witnessesUnread?: boolean }
 
 const WHITESPACE = /\s+/
 const WITNESSES_LINE = 'witnesses: ['
+const VITEST_RUN = /^pnpm (?:--silent )?exec vitest run\s+/
+const TEST_NAME_FLAG = /\s(?:-t|--testNamePattern)[=\s](?:'[^']*'|"[^"]*"|[^\s'"]+)(?=\s|$)/g
 
 function listOfJson(json: string): unknown {
   try {
@@ -193,6 +196,16 @@ function witnessRunsOf(text: string): string[] {
 
 export function witnessTestsOf(text: string): string[] {
   return sortedUnique(witnessRunsOf(text).flatMap(run => run.split(WHITESPACE).filter(isTest)))
+}
+
+function runsOnlyTests(run: string): boolean {
+  const files = run.trim().replaceAll(TEST_NAME_FLAG, '')
+  return VITEST_RUN.test(files) && files.replace(VITEST_RUN, '').split(WHITESPACE).every(isTest)
+}
+
+export function everyWitnessIsRead(text: string): boolean {
+  const fields = witnessFieldsOf(text)
+  return fields !== null && fields.every(field => runsOnlyTests(field.run))
 }
 
 export interface BranchTests {
@@ -222,7 +235,7 @@ export function branchCardRuns(branch: string, bus: BusReader, busPath: string =
     const source = row === null ? null : runsSourceOf(row)
     if (row === null || source === null)
       return { kind: 'no-card' }
-    return { kind: 'card', card: row.card_id, touches: source.touches, reading: sessionCardRunsOf(source, withBranchTests({ testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }, branchTests)), witnesses: witnessTestsOf(row.text) }
+    return { kind: 'card', card: row.card_id, touches: source.touches, reading: sessionCardRunsOf(source, withBranchTests({ testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }, branchTests)), witnesses: witnessTestsOf(row.text), ...(everyWitnessIsRead(row.text) ? {} : { witnessesUnread: true }) }
   }
   catch (error) {
     if (error instanceof LayerWithoutTests)
