@@ -408,7 +408,7 @@ function productBelowScripts(folder: string): readonly DrawnPart[] {
 }
 
 const LAYOUT_PARTS: readonly DrawnPart[] = [
-  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'generated-update.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
@@ -537,7 +537,7 @@ const BUS_PARTS: readonly DrawnPart[] = [
   { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
-const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'declared.ts', 'factory-bump.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
+const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'declared.ts', 'factory-bump.ts', 'factory-laws.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
 
 const CONTRACT_GENERATOR_PARTS: readonly DrawnPart[] = [
   { id: 'factory', owns: [tree('contract/factory'), factory('contract/factory.ts'), factory('nodes/laws.ts')], contract: OWNS_ARE_THE_CONTRACT },

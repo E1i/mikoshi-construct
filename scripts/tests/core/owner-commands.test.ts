@@ -64,13 +64,14 @@ describe('the owner of owner commands', () => {
     expect(admitCommandOf(1802, null)).toBe('pnpm intake --admit <parking>/1802.md')
   })
 
-  it('the four owner moves are commands of the owner-commands contract', () => {
-    expect(OWNER_MOVES).toEqual(['stop', 'launch', 'takeover', 'requeue'])
+  it('the owner moves are commands of the owner-commands contract', () => {
+    expect(OWNER_MOVES).toEqual(['stop', 'launch', 'takeover', 'requeue', 'drop'])
     expect(OWNER_MOVES.map(move => ownerMoveCommand(move, move === 'requeue' ? 'launch:1784' : 1828))).toEqual([
       'pnpm bus:request owner.stop --card 1828',
       'pnpm bus:request owner.launch --card 1828',
       'pnpm bus:request owner.takeover --card 1828',
       'pnpm bus:request owner.requeue --task launch:1784',
+      'pnpm bus:request owner.drop --card 1828',
     ])
     expect(OWNER_MOVE_REQUESTS.every(kind => isRequestKind(kind) && isOwnerMoveRequest(kind))).toBe(true)
     expect(OWNER_MOVE_REQUESTS.map(ownerMoveOf)).toEqual([...OWNER_MOVES])
@@ -79,7 +80,12 @@ describe('the owner of owner commands', () => {
       { kind: 'owner.launch', card: 1828 },
       { kind: 'owner.takeover', card: 1828 },
       { kind: 'owner.requeue', task_key: 'launch:1784' },
+      { kind: 'owner.drop', card: 1828 },
     ])
+    expect(ownerMoveRequestOf('owner.drop', ['owner.drop', '--card', '#1828', '--reason', 'not needed'])).toEqual({ kind: 'owner.drop', card: 1828, reason: 'not needed' })
+    expect(ownerMoveRequestOf('owner.drop', ['owner.drop', '--card', '1828', '--reason'])).toEqual({ kind: 'owner.drop', card: 1828 })
+    expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', '1828', '--reason', 'x'])).toEqual({ kind: 'owner.stop', card: 1828 })
+    expect(ownerMoveUsage()).toContain('owner.drop --card <N> --reason <why the card is dropped>')
     expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', '#1828'])).toEqual({ kind: 'owner.stop', card: 1828 })
     expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', 'none'])).toBeNull()
     expect(ownerMoveRequestOf('owner.requeue', ['owner.requeue'])).toBeNull()

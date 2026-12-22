@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { factoryLawNumbers } from '../../scripts/contract/factory-laws.js'
 import { bigFileNumbers, checkRatchet, generateNumbers, lawGapNumbers, overlapNumbers, PARTS_UNDECLARED_KEY, partsUndeclaredNumbers, ratchetBreaks, readRatchet, renderRatchet, thresholdOf } from '../../scripts/contract/ratchet.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
@@ -84,10 +85,11 @@ describe('the ratchet', () => {
   })
 
   it('the record holds the line scope: dropping the key is red, and the generated numbers carry it', () => {
-    const generated = generateNumbers(treeWithFile(1), 800)
+    const root = treeWithFile(1)
+    const generated = generateNumbers(root, 800)
     expect(generated[LINE_SCOPE_KEY]).toBe(1)
     expect(readRatchet(REPO_ROOT)[LINE_SCOPE_KEY]).toBe(1)
-    expect(ratchetBreaks({ threshold: 800, ...lawGapNumbers() }, generated)).toEqual([expect.stringContaining(`${LINE_SCOPE_KEY} grew from 0 to 1`)])
+    expect(ratchetBreaks({ threshold: 800, ...lawGapNumbers(), ...factoryLawNumbers(root) }, generated)).toEqual([expect.stringContaining(`${LINE_SCOPE_KEY} grew from 0 to 1`)])
   })
 
   it('a number below the baseline is red until the baseline is lowered', () => {

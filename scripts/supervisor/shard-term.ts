@@ -9,14 +9,21 @@ export interface ShardWait {
   command: string
 }
 
+export interface TermEndParts {
+  ended: () => string | null
+  asked: (ended: string) => boolean
+  ready: () => number
+}
+
 export interface ShardTermParts {
   noticeHours: number
   renewal: string
   active: (now: Date) => ShardOnTerm[]
   expired: (now: Date) => ShardOnTerm[]
   noticed: (id: string) => boolean
-  ask: (wait: ShardWait, now: Date, expiring: string | null) => string
+  ask: (wait: ShardWait, now: Date, expiring: string | null, closingOlder?: string) => string
   retire: (id: string, now: Date) => void
+  termEnd?: TermEndParts
 }
 
 export const SHARD_TERM_ACTOR = 'worker:supervisor:shard-term'
@@ -81,6 +88,30 @@ export function renewedShardAnswer(by: ShardOnTerm): string {
   return `lifted: the window shard ${by.id} (scope ${by.scope}) until ${by.until} renews it`
 }
 
+const MERGE_SCOPE = 'merge'
+const TERM_END_NAMED = /^merge off since (\S+), \d+ PRs ready, renew: /
+
+export function termEndText(ended: string, ready: number, renewal: string): string {
+  return `merge off since ${ended}, ${ready} PRs ready, renew: ${renewal}`
+}
+
+function termEndNamedIn(text: string): string | null {
+  return TERM_END_NAMED.exec(text)?.[1] ?? null
+}
+
+export function namesTermEndOf(text: string, ended: string): boolean {
+  return termEndNamedIn(text) === ended
+}
+
+export function supersededByTermEndAnswer(ended: string): string {
+  return `superseded: the mode term ended at ${ended} and one wait names the merge that is off since then`
+}
+
+export function renewalOfTermEnd(text: string, issuedSince: readonly ShardOnTerm[]): ShardOnTerm | null {
+  const ended = termEndNamedIn(text)
+  return ended === null ? null : issuedSince.find(shard => coversScope(shard.scope, MERGE_SCOPE) && Date.parse(shard.until) > Date.parse(ended)) ?? null
+}
+
 export class ShardTerm {
   private readonly reported = new Set<string>()
 
@@ -99,7 +130,24 @@ export class ShardTerm {
     return Date.parse(shard.until) - now.getTime() <= this.parts.noticeHours * HOUR_MS && !this.parts.noticed(shard.id)
   }
 
+  private termEnd(now: Date): string[] | null {
+    const { termEnd, renewal } = this.parts
+    const ended = termEnd?.ended() ?? null
+    if (termEnd === undefined || ended === null || termEnd.asked(ended))
+      return null
+    for (const shard of this.parts.expired(now))
+      this.parts.retire(shard.id, now)
+    const text = termEndText(ended, termEnd.ready(), renewal)
+    const wait = this.parts.ask({ text, command: renewal }, now, null, supersededByTermEndAnswer(ended))
+    this.reported.add(wait)
+    return [`${this.prefix}owner wait ${wait}: ${text}`]
+  }
+
   private sweep(now: Date): string[] {
+    return this.termEnd(now) ?? this.shardTerms(now)
+  }
+
+  private shardTerms(now: Date): string[] {
     const live = this.parts.active(now)
     const expired = this.parts.expired(now).map((shard) => {
       const successor = live.find(each => coversScope(each.scope, shard.scope))
