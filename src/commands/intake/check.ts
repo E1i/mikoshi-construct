@@ -20,7 +20,7 @@ import { detectEntryPoints, entryPointKindOf, importReach, isProductSource, pack
 import { declaredVisual } from '../../manifest.js'
 import { globToRegExp } from '../../model/glob.js'
 import { bashSyntaxProblem } from './bash-syntax.js'
-import { commandArguments, commandWord, HOME_REFERENCE, namesATest, pathsNamedBy, TEST_NAME_ARGUMENT } from './command-word.js'
+import { commandArguments, commandTestPatterns, commandWord, HOME_REFERENCE, isTestName, namesATest, pathsNamedBy, patternError } from './command-word.js'
 import { isWithin } from './parking-tree.js'
 
 export const DEFAULT_CONTOUR = 'cheap'
@@ -539,10 +539,6 @@ function witnessesUnclear(card: DraftCard, repository: RepositoryFacts): Unclear
   })
 }
 
-function commandTestPatterns(command: string): string[] {
-  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2]?.replace(/\\([\\"$`])/g, '$1') ?? match[3]!)
-}
-
 const TEST_CALL = /(?<![\w.$])(describe|suite|it|test)((?:\.\w+)*)\s*\(\s*/g
 const DYNAMIC_TEST_CALL = /\.(?:each|for)\b/
 const TEST_FILE_ARGUMENT = /\.(?:test|spec)\.[cm]?[jt]sx?$/
@@ -585,22 +581,6 @@ function declaredTestCalls(text: string): TestCall[] | null {
     return name === null || name.includes('${') ? null : { name: name.replace(/\\(.)/g, '$1'), suite: ['describe', 'suite'].includes(match[1]!), open, close: closingParen(text, open) }
   })
   return calls.every(call => call !== null && call.close !== -1) ? calls as TestCall[] : null
-}
-
-function patternError(pattern: string): string | null {
-  try {
-    return new RegExp(pattern, '') && null
-  }
-  catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
-
-const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
-
-function isTestName(pattern: string): boolean {
-  const literal = pattern.replace(/\\(.)/g, '$1').trim()
-  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
 }
 
 function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
