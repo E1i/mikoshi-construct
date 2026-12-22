@@ -617,6 +617,7 @@ export class WitnessExecutor {
         return unfitJudgement(outside.map(({ witness, file }) => `witness "${witness.criterion}" names ${file}, absent on the base ${base} and outside the card's touches, creates and diff: a file another card writes`), outside.map(({ witness }) => witness), witnesses, changed)
       const budgeted = this.budgeted(deadline, last, head, lease)
       const onBase: BaseRun[] = []
+      const onHead: BaseRun[] = []
       const ids = witnessIdsByCommand(witnesses)
       let phase = ''
       const shell = async (command: string, cwd: string): Promise<ShellResult> => {
@@ -627,6 +628,8 @@ export class WitnessExecutor {
         const result = await budgeted(command, cwd)
         if (phase === BASE_PHASE)
           onBase.push({ command, output: result.output })
+        if (phase === HEAD_STEP)
+          onHead.push({ command, output: result.output })
         return result
       }
       let red: string | null = null
@@ -649,6 +652,9 @@ export class WitnessExecutor {
       const empty = witnessesFindingNoTest(witnesses, onBase)
       if (empty.length > 0)
         return unfitJudgement(empty.map(witness => `witness "${witness.criterion}" ran no test on the base ${base}: a witness that finds zero tests cannot fail`), empty, witnesses, changed)
+      const notYetOnHead = red === null ? witnessesFindingNoTest(witnesses, onHead) : []
+      if (notYetOnHead.length > 0)
+        throw new WitnessCouldNotCheck(notYetOnHead.map(witness => `witness "${witness.criterion}" selects no test on ${head}: the head does not carry the test the card creates yet, so it is not green`).join('; '))
       return red === null ? { kind: 'green' } : { kind: 'red', detail: red }
     })
   }

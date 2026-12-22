@@ -9,6 +9,7 @@ const ARGUMENT_PREFIX = /^(?:[\w-]+=|\d*[<>]+&?|['"(])+/
 const TRAILING_QUOTES = /['")]+$/
 export const HOME_REFERENCE = /^~(?:\/|$)|\$\{?HOME\b/
 const CURRENT_DIRECTORY_PREFIX = /^\.\//
+const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
 
 export function commandWord(command: string): string | undefined {
   return command.trim().split(/\s+/).find(word => !ENV_ASSIGNMENT.test(word))
@@ -16,6 +17,24 @@ export function commandWord(command: string): string | undefined {
 
 export function namesATest(command: string): boolean {
   return command.match(TEST_NAME_ARGUMENT) !== null
+}
+
+export function commandTestPatterns(command: string): string[] {
+  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2]?.replace(/\\([\\"$`])/g, '$1') ?? match[3]!)
+}
+
+export function patternError(pattern: string): string | null {
+  try {
+    return new RegExp(pattern, '') && null
+  }
+  catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
+}
+
+export function isTestName(pattern: string): boolean {
+  const literal = pattern.replace(/\\(.)/g, '$1').trim()
+  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
 }
 
 export function commandArguments(command: string): string[] {
