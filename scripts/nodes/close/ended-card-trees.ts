@@ -3,16 +3,17 @@ import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { CloseBus } from './close-executor.js'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { EITHER_JOURNAL } from '../../core/bus-contract.js'
 import { busDirOf } from '../../core/bus-path.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
+import { CLOSED_CARD, DROPPED_CARD, endsSinceTheLastRevive, MERGED_CARD } from '../../core/card-automaton.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../../core/events.js'
 import { portGit as git, processGit } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { FREE_TREE_CAPACITY } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { ENDED_TREE_PATCHES, rootOfKind } from './artifact-lifetimes.js'
-import { cardClosed, parkedOrNull, treeMayBeReused } from './close-executor.js'
+import { parkedOrNull, treeMayBeReused } from './close-executor.js'
 
 export const DIRTY = 'dirty'
 export const UNSAVED = 'unsaved'
@@ -175,7 +176,12 @@ export class EndedCardTrees {
 
   private ended(cardId: number): boolean {
     const state = this.stateOf(cardId)
-    return state === CLOSED_CARD || state === MERGED_CARD || this.droppedAndUnheld(cardId) || cardClosed(this.bus, this.db, cardId)
+    return state === CLOSED_CARD || state === MERGED_CARD || this.droppedAndUnheld(cardId) || this.closedSinceTheLastRevive(cardId)
+  }
+
+  private closedSinceTheLastRevive(cardId: number): boolean {
+    const closes = this.bus.eventsOf(this.db, { types: [CARD_CLOSED], card: cardId, legacy: EITHER_JOURNAL })
+    return endsSinceTheLastRevive(closes, this.bus.eventsOf(this.db, { types: [CARD_ADMITTED], card: cardId })).length > 0
   }
 
   private droppedAndUnheld(cardId: number): boolean {
