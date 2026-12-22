@@ -58,6 +58,14 @@ const NOT_PUT_AS_A_QUESTION = [
   `the retry needs a decision between 30 and 60 seconds. The touches do not cover ${FREE}.`,
   `the touches do not cover ${FREE}; widen them. Tell me which of the two readers holds the admission.`,
   `may the touches widen to ${FREE}? Also pick the retry interval: 30 or 60 seconds.`,
+  `the touches do not cover ${FREE}; the retry in ${TOUCHED} contradicts the card's acceptance`,
+  `the touches do not cover ${FREE}; the acceptance in the card scope is wrong and needs the owner`,
+  `the touches do not cover ${FREE}; the witness W1 has to move to scripts/b.test.ts`,
+]
+const ASKED_WITH_ITS_REASON = [
+  `the touches do not cover ${FREE}. The fix cannot be done without it.`,
+  `may the touches widen to ${FREE}? The test imports it.`,
+  `may I edit ${FREE}, which is outside the touches?`,
 ]
 const HANDOFF = [`current card: #${CARD}`, `queue: #${CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: a question', 'continue when: now'].join('\n')
 const roots: string[] = []
@@ -437,6 +445,22 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     [`the test needs ${FREE}; widen them and merge #12 first`, false],
     [`the test needs ${FREE}; add it to the touches and merge #12 first`, false],
     [`the test needs ${FREE}`, false],
+    ...ASKED_WITH_ITS_REASON.map((question): [string, boolean] => [question, true]),
+    [`may I add ${FREE}?`, true],
+    [`the touches do not cover ${FREE} and ${SECOND_FREE}; may they be added?`, true],
+    [`the touches do not cover ${FREE} and ${SECOND_FREE}; may they be edited?`, true],
+    [`the touches do not cover ${FREE}, and the fix needs it`, true],
+    [`${FREE} is outside the touches. The witness W1 fails without it.`, true],
+    [`may the touches widen to ${FREE}, because the test imports it?`, true],
+    [`may I edit ${FREE}, which the test imports?`, true],
+    [`the touches do not cover ${FREE}, which is needed for the fix`, true],
+    [`the touches do not cover ${FREE}. It is imported by the test.`, true],
+    [`the touches do not cover ${FREE}, which the owner wants rewritten`, false],
+    [`the touches do not cover ${FREE}; the fix does not need it`, false],
+    [`the touches do not cover ${FREE}; the card is wrong and needs it`, false],
+    [`the touches do not cover ${FREE}, whose retry is wrong`, false],
+    [`the touches do not cover ${FREE}: the acceptance is wrong`, false],
+    [`the test imports ${FREE}. The fix cannot be done without it.`, false],
     [`may the touches widen to ${FREE} or ${TOUCHED}?`, true],
     [`may we widen the card to ${FREE}?`, true],
     [`may we widen #${CARD} to ${FREE}?`, true],
@@ -509,8 +533,8 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('an ordinary request to widen the card or its touches is widened, at both nodes', async () => {
-    for (const request of ['may the card be widened to it?', 'may they be widened?']) {
-      const question = `the touches do not cover ${FREE}; ${request}`
+    const requests = ['may the card be widened to it?', 'may they be widened?'].map(request => `the touches do not cover ${FREE}; ${request}`)
+    for (const question of [...requests, ...ASKED_WITH_ITS_REASON]) {
       const launched = await launchEndingOn(`question: ${question}`)
       expect(launched.starter.continued).toBe(1)
       expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([])
