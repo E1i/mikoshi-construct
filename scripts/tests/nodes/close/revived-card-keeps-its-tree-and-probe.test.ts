@@ -20,7 +20,7 @@ const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readO
 
 const CARD = 3057
 const PROBE_CARD = 3058
-const BRANCH = `feat/card-${CARD}`
+const RUNNING_CARD = 3059
 const NO_LIVE_SESSION: () => ProcessCwds = () => ({ kind: 'listed', cwds: [] })
 
 let root: string
@@ -31,6 +31,10 @@ let bench: MergeBench
 
 function git(cwd: string, args: string[]): string {
   return execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+function branchOf(cardId: number): string {
+  return `feat/card-${cardId}`
 }
 
 function at(): string {
@@ -46,23 +50,32 @@ function admitted(cardId: number, run: string, source?: string): void {
 }
 
 function started(cardId: number, run: string, tree: string): void {
-  appendEvent(bench.db, { ts: at(), type: CARD_STARTED, actor: 'worker:launch:earlier', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${cardId}:${run}`, payload: { session: `s-${cardId}-${run}`, worktree: tree, branch: BRANCH, base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
+  appendEvent(bench.db, { ts: at(), type: CARD_STARTED, actor: 'worker:launch:earlier', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${cardId}:${run}`, payload: { session: `s-${cardId}-${run}`, worktree: tree, branch: branchOf(cardId), base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
 }
 
-function closed(cardId: number, run: string, report?: string): void {
-  appendEvent(bench.db, { ts: at(), type: CARD_CLOSED, actor: 'worker:close:c-1', cardId, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${cardId}:${run}`, payload: { verification: 'run', ...(report === undefined ? {} : { report }) }, legacy: false })
+function closed(cardId: number, run: string, report?: string, legacy = false): void {
+  appendEvent(bench.db, { ts: at(), type: CARD_CLOSED, actor: 'worker:close:c-1', cardId, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${cardId}:${run}`, payload: { verification: 'run', ...(report === undefined ? {} : { report }) }, legacy })
+}
+
+function closedInTheLegacyJournal(cardId: number): void {
+  closed(cardId, 'legacy', undefined, true)
 }
 
 function revived(cardId: number): void {
   admitted(cardId, 'revive', REVIVE_SOURCE)
 }
 
-function treeOfACardClosedAndRevived(): string {
-  const made = path.join(busWorktreeHome(bus), String(CARD))
-  git(repo, ['worktree', 'add', '-q', '-b', BRANCH, made])
+function treeOfAStartedCard(cardId: number): string {
+  const made = path.join(busWorktreeHome(bus), String(cardId))
+  git(repo, ['worktree', 'add', '-q', '-b', branchOf(cardId), made])
   const tree = realpathSync(made)
-  admitted(CARD, 'first')
-  started(CARD, 'first', tree)
+  admitted(cardId, 'first')
+  started(cardId, 'first', tree)
+  return tree
+}
+
+function treeOfACardClosedAndRevived(): string {
+  const tree = treeOfAStartedCard(CARD)
   closed(CARD, 'first')
   revived(CARD)
   started(CARD, 'revived', tree)
@@ -147,5 +160,29 @@ describe('a close before the last revive does not end the card', () => {
     expect(existsSync(tree)).toBe(false)
     expect(existsSync(files.copy)).toBe(false)
     expect(readFileSync(files.report, 'utf8')).toBe('# report\n')
+  })
+})
+
+describe('only a close of the card itself ends it, in whichever journal it stands', () => {
+  it('the tree of a running card stays when another card is closed', () => {
+    const closedTree = treeOfAStartedCard(CARD)
+    const runningTree = treeOfAStartedCard(RUNNING_CARD)
+    closed(CARD, 'first')
+    settle()
+
+    sweepTrees()
+
+    expect(existsSync(closedTree)).toBe(false)
+    expect(existsSync(runningTree)).toBe(true)
+  })
+
+  it('the tree of a card whose only close stands in the legacy journal is freed', () => {
+    const tree = treeOfAStartedCard(CARD)
+    closedInTheLegacyJournal(CARD)
+    settle()
+
+    sweepTrees()
+
+    expect(existsSync(tree)).toBe(false)
   })
 })
