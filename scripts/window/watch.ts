@@ -1,3 +1,4 @@
+import type { OwnerMoveRequest } from '../core/owner-commands.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { OpenStore, WatchCursor } from './watch-store.js'
 import type { WindowPr } from './window-prs.js'
@@ -27,7 +28,9 @@ export const WAKING_BUS_EVENTS = [GHOST_LINE, STOP_EVENT, REVIEW_RECORDED, MERGE
 export const OWNER_ANSWER_TYPES = { waitOpened: OWNER_WAIT_OPENED, waitClosed: OWNER_WAIT_CLOSED, decided: DECISION_RECORDED, cardWaiting: CARD_WAITING, turns: [CARD_STARTED, CARD_CONTINUED, CARD_CLOSED, CARD_DROPPED], fieldsOf: payloadOf }
 const RELEASE_TYPES = { released: TASK_RELEASED, completed: TASK_COMPLETED, fieldsOf: payloadOf }
 export const RELEASE_LOOP_TYPES = [TASK_RELEASED, TASK_COMPLETED]
-export const QUIET_WAKING_EVENTS = [OWNER_WAIT_OPENED, BOARD_ALARM]
+export const QUIET_WAKING_EVENTS = [OWNER_WAIT_OPENED, OWNER_WAIT_CLOSED, BOARD_ALARM]
+const OWNER_MOVE_KINDS: ReadonlySet<unknown> = new Set(['owner.answer', 'owner.takeover', 'owner.launch', 'owner.requeue', 'owner.drop'] satisfies ('owner.answer' | OwnerMoveRequest)[])
+const REQUEST_OUTCOMES = [REQUEST_DONE, REQUEST_REFUSED]
 export const QUIET_HELD_CARD_EVENTS = [MERGE_DONE, CARD_STOPPED]
 export const HEAD_BOUND_EVENTS = [STOP_EVENT, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, CARD_STOPPED]
 export const FAILED_CI = 'red'
@@ -166,9 +169,9 @@ export interface Wake { through: number, lines: number, quiet: boolean, card?: n
 
 export interface Delivery { line: string | null, cursor: WatchCursor }
 
-type QuietDeps = Pick<WatchDeps, 'quiet' | 'windowHolds'>
+type QuietDeps = Pick<WatchDeps, 'quiet' | 'windowHolds' | 'ownRequest'>
 
-export function quietOn(deps: QuietDeps): boolean {
+export function quietOn(deps: Pick<WatchDeps, 'quiet'>): boolean {
   return deps.quiet?.() === true
 }
 
@@ -178,6 +181,8 @@ export function quietLets(deps: QuietDeps, quiet: boolean = quietOn(deps)): (eve
   return (event) => {
     if (QUIET_WAKING_EVENTS.includes(event.type))
       return true
+    if (REQUEST_OUTCOMES.includes(event.type))
+      return OWNER_MOVE_KINDS.has(payloadOf(event.payload).kind) && !answersOwnRequest(deps, event)
     const card = cardOfEvent(event)
     return QUIET_HELD_CARD_EVENTS.includes(event.type) && card !== null && deps.windowHolds?.(card) === true
   }
@@ -340,7 +345,7 @@ function witnessTurns(state: BusMemory, event: BusEvent): boolean {
   return STUCK_WITNESS.has(now) || (now === GREEN_WITNESS && STUCK_WITNESS.has(before))
 }
 
-function answersOwnRequest(state: BusMemory, event: BusEvent): boolean {
+function answersOwnRequest(state: Pick<BusMemory, 'ownRequest'>, event: BusEvent): boolean {
   const request = payloadOf(event.payload).request
   return Number.isSafeInteger(request) && state.ownRequest(request as number)
 }
@@ -376,7 +381,7 @@ export function wakesTheWindow(state: BusMemory, event: BusEvent): boolean {
   if (event.type === WITNESS_RECORDED)
     return witnessTurns(state, event)
   if (event.type === REQUEST_DONE)
-    return answersOwnRequest(state, event)
+    return answersOwnRequest(state, event) || quietLets(state, true)(event)
   if (event.type === POLICY_DENIED)
     return denialRunWakes(state, event)
   if (event.type === TASK_EXPIRED)

@@ -4,12 +4,11 @@ import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/bo
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
 import type { CheckCatalog } from '../ci/card-runs.js'
-import type { EventType } from '../core/events.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
 import type { BoardSnapshot, Handoff } from './board-page/bus-panel.js'
-import type { BoardDecisions, BoardPageBus, BoardSlice } from './board-page/bus-port.js'
+import type { BoardDecisions, BoardPageBus } from './board-page/bus-port.js'
 import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
@@ -32,7 +31,7 @@ import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
 import { catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
-import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
+import { CARD_STOPPED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusLineOf } from '../core/handoff-status.js'
 import { readLayerMap } from '../core/layer-map.js'
@@ -52,7 +51,7 @@ import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, puls
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
 import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_SCROLL, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
-import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
+import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { POPOVER_PLACEMENT_SCRIPT } from './board-page/popover-placement.js'
 import { queueTreeHtml } from './board-page/queue-tree.js'
@@ -592,8 +591,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
 }
 
 function ownerHoldsOf(bus: BoardPageBus, db: DatabaseSync): Map<number, string> {
-  const slice = (type: EventType, fields: readonly string[]): BoardSlice[] => bus.slices(db, {}, type, fields, 'all')
-  return ownerHolds(slice(CARD_HELD, ['reason', 'takeover']), slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsReadBy(bus.heldCardReads, db, slice(CARD_STOPPED, ['code', 'paths'])))
+  return bus.board.ownerHolds(db, outsideTouchesStopsReadBy(bus.heldCardReads, db, bus.slices(db, {}, CARD_STOPPED, ['code', 'paths'], 'all')))
 }
 
 export function writeBoardPage(file: string, html: string, files: BoardFiles = DISK_FILES): void {

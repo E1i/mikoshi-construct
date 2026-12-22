@@ -16,7 +16,7 @@ import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { busCardDecisions } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
-import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
+import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -26,7 +26,7 @@ import { clientInvocation, sessionEnv } from '../../ports/session.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
 import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
-import { followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
+import { CONCEPT_WIDENING_REASON, followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
 export const PREFIX = '[shift:tree-pr] '
 
@@ -61,6 +61,7 @@ export interface TreePrCliPorts extends TreePrPorts {
   card: (cardId: number) => string | null
   opened: (cardId: number, pr: number) => void
   followed?: (cardId: number, pr: number, paths: readonly string[]) => void
+  widened?: (cardId: number, pr: number, paths: readonly string[]) => void
   stopped: (cardId: number, why: string, code: string) => void
   waited: (cardId: number, wait: TreePrWait) => void
   lastRefusal: (cardId: number) => string | null
@@ -130,6 +131,15 @@ export function busPrOpened(shift: PrOpenedBus): TreePrCliPorts['opened'] {
 
 export function busTouchesFollowed(shift: PrOpenedBus): NonNullable<TreePrCliPorts['followed']> {
   return (cardId, pr, paths) => appendShiftEvent(shift, `${TOUCHES_FOLLOWED} of PR #${pr}`, () => ({ type: TOUCHES_FOLLOWED, cardId, pr, dedupeKey: `${TOUCHES_FOLLOWED}:${cardId}:${pr}`, payload: { paths: [...paths], reason: followedLine(paths) } }))
+}
+
+export function busScopeWidened(shift: PrOpenedBus, bus: Pick<TreePrBus, 'cardReads'>): NonNullable<TreePrCliPorts['widened']> {
+  return (cardId, pr, paths) => appendShiftEvent(shift, `${SCOPE_WIDENED} of PR #${pr}`, (db) => {
+    const admitted = cardContract(db, cardReadsOf(db, bus.cardReads(db)), cardId)
+    if (admitted === null)
+      throw new Error(`card #${cardId} has no admission to widen`)
+    return { type: SCOPE_WIDENED, cardId, pr, dedupeKey: `${SCOPE_WIDENED}:concept:${cardId}:${pr}`, payload: { paths: [...paths], admission: admitted.admissionEventId, detail: CONCEPT_WIDENING_REASON } }
+  })
 }
 
 export function busCardStopped(shift: PrOpenedBus): TreePrCliPorts['stopped'] {
@@ -284,7 +294,7 @@ export function runTreePr(argv: string[], ports: TreePrCliPorts, out: (line: str
   const parsed = parseParkingFile(`${cardId}.md`, text)
   if (parsed.kind === 'refused')
     return refuse(parsed.reason, 'card-unparsed')
-  return settleTree(cardId, shiftTreeCard(parsed.parked.task, ports.catalog?.() ?? EMPTY_CATALOG), { worktree, report }, ports, out)
+  return settleTree(cardId, shiftTreeCard(parsed.parked.task, ports.catalog?.() ?? EMPTY_CATALOG, parsed.parked.creates), { worktree, report }, ports, out)
 }
 
 interface TreePlaces {
@@ -319,6 +329,8 @@ function recordOpened(cardId: number, outcome: Extract<TreePr, { kind: 'pr' }>, 
   ports.opened(cardId, pr)
   if (outcome.followed.length > 0)
     ports.followed?.(cardId, pr, outcome.followed)
+  if (outcome.widened !== undefined)
+    ports.widened?.(cardId, pr, outcome.widened)
 }
 
 function settleTree(cardId: number, card: TreeCard, places: TreePlaces, ports: TreePrCliPorts, out: (line: string) => void): number {

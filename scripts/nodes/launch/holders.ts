@@ -13,6 +13,7 @@ export interface Holder<T extends Touching, P extends string = string> extends C
   depends: number[]
   task: T | null
   ownerHeld: boolean
+  waitsOn: ReadonlySet<number>
 }
 
 const UNCLEAR_LINE = /^unclear:[ \t]*(\S.*)$/m
@@ -30,12 +31,27 @@ export class HoldRule {
   }
 
   private yieldsTo<T extends Touching>(holder: Holder<T>, claimant: Claimant): boolean {
-    return holder.ownerHeld && this.rankOf(claimant.priority) < this.rankOf(holder.priority)
+    return holder.waitsOn.has(claimant.cardId) || (holder.ownerHeld && this.rankOf(claimant.priority) < this.rankOf(holder.priority))
   }
 }
 
-export function holderOf<T extends Touching, P extends string>(card: Omit<Holder<T, P>, 'task' | 'ownerHeld'>, task: T | null, ownerHeld: boolean): Holder<T, P> {
-  return { cardId: card.cardId, lane: card.lane, depends: card.depends, priority: card.priority, task, ownerHeld }
+const NOTHING_AWAITED: ReadonlySet<number> = new Set()
+
+export function holderOf<T extends Touching, P extends string>(card: Omit<Holder<T, P>, 'task' | 'ownerHeld' | 'waitsOn'>, task: T | null, ownerHeld: boolean, waitsOn: ReadonlySet<number> = NOTHING_AWAITED): Holder<T, P> {
+  return { cardId: card.cardId, lane: card.lane, depends: card.depends, priority: card.priority, task, ownerHeld, waitsOn }
+}
+
+export function dependsReach(cardId: number, cards: ReadonlyMap<number, { depends: readonly number[] }>): Set<number> {
+  const reached = new Set<number>()
+  const pending = [...(cards.get(cardId)?.depends ?? [])]
+  while (pending.length > 0) {
+    const next = pending.pop()!
+    if (reached.has(next))
+      continue
+    reached.add(next)
+    pending.push(...(cards.get(next)?.depends ?? []))
+  }
+  return reached
 }
 
 export function observedDiff(payload: Record<string, unknown>): string[] | null {

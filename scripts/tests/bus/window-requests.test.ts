@@ -735,7 +735,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       inReviewWithNoBody(made)
       admitBody(made, CARD, 'a card line', 'feat/card')
       const request = ask(made, { kind: 'drop', card: CARD, reason: REASON })
-      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped` }])
+      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped, or on the owner's word with construct-answer #${CARD} "drop: …"` }])
       expect(eventsOf(made.bench.db, CARD_DROPPED)).toEqual([])
       expect(stateOfCard(made)).toBe('in_review')
     })
@@ -1059,6 +1059,13 @@ describe('a hold withdraws every queued task of the card', () => {
     expect(made.requests().run()).toMatchObject([{ kind: 'done', request }])
     expect(tasksOfCard(made)).toEqual([{ queue: 'answer', state: 'withdrawn' }, { queue: 'launch', state: 'withdrawn' }])
     expect(made.bench.db.prepare(`SELECT card_id FROM tasks WHERE state = 'queued'`).all()).toEqual([{ card_id: CARD + 1 }])
+  })
+
+  it('a hold request with no reason is refused by the bus, so no board meets a hold that names none', () => {
+    const made = room()
+    const request = ask(made, { kind: 'hold', card: CARD, reason: '  ' })
+    expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: 'hold needs a card and the reason the owner holds it' }])
+    expect(eventsOf(made.bench.db, 'card.held')).toEqual([])
   })
 
   function holdAndRelease(made: Room): void {

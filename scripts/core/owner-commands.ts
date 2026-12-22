@@ -47,17 +47,18 @@ export const TSX_COMMAND = pnpmCommand('exec', 'tsx')
 
 export const PNPM_FORM_LABEL = 'pnpm form'
 
-export const OWNER_MOVES = ['stop', 'launch', 'takeover', 'requeue'] as const
+export const OWNER_MOVES = ['stop', 'launch', 'takeover', 'requeue', 'drop'] as const
 
 export type OwnerMove = typeof OWNER_MOVES[number]
 
-export const OWNER_MOVE_REQUESTS = ['owner.stop', 'owner.launch', 'owner.takeover', 'owner.requeue'] as const satisfies readonly `owner.${OwnerMove}`[]
+export const OWNER_MOVE_REQUESTS = ['owner.stop', 'owner.launch', 'owner.takeover', 'owner.requeue', 'owner.drop'] as const satisfies readonly `owner.${OwnerMove}`[]
 
 export type OwnerMoveRequest = typeof OWNER_MOVE_REQUESTS[number]
 
 const REQUEST_SCRIPT = 'bus:request'
 const CARD_FLAG = '--card'
 const TASK_FLAG = '--task'
+const REASON_FLAG = '--reason'
 
 export const BUS_REQUEST_COMMAND = pnpmCommand(REQUEST_SCRIPT)
 
@@ -78,19 +79,27 @@ export function ownerMoveCommand(move: OwnerMove, target: OwnerCommandArgument):
 }
 
 export function ownerMoveUsage(): string {
-  return OWNER_MOVES.map(move => `${OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]!} ${ownerMoveFlag(move)} <${move === 'requeue' ? 'task_key' : 'N'}>`).join(' | ')
+  return OWNER_MOVES.map(move => `${OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]!} ${ownerMoveFlag(move)} <${move === 'requeue' ? 'task_key' : 'N'}>${move === 'drop' ? ` ${REASON_FLAG} <why the card is dropped>` : ''}`).join(' | ')
+}
+
+function flagValueOf(argv: readonly string[], flag: string): string | null {
+  const at = argv.indexOf(flag)
+  const value = at === -1 ? undefined : argv[at + 1]
+  return value === undefined || value.startsWith('--') ? null : value
 }
 
 export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly string[]): Record<string, unknown> | null {
   const flag = ownerMoveFlag(ownerMoveOf(request))
-  const at = argv.indexOf(flag)
-  const target = at === -1 ? undefined : argv[at + 1]
-  if (target === undefined || target.startsWith('--'))
+  const target = flagValueOf(argv, flag)
+  if (target === null)
     return null
   if (flag === TASK_FLAG)
     return { kind: request, task_key: target }
   const card = Number(target.replace(/^#/, ''))
-  return Number.isInteger(card) && card > 0 ? { kind: request, card } : null
+  if (!Number.isInteger(card) || card <= 0)
+    return null
+  const reason = ownerMoveOf(request) === 'drop' ? flagValueOf(argv, REASON_FLAG) : null
+  return { kind: request, card, ...(reason === null ? {} : { reason }) }
 }
 
 const ANSWERED_BY_ID = /^Q\d+$/
@@ -132,6 +141,10 @@ const MOVE_CONFIRMED = ':'
 
 function moveConfirmation(move: OwnerMove): string {
   return `${move}${MOVE_CONFIRMED}`
+}
+
+export function ownerMoveAnswerLine(move: OwnerMove, card: number): string {
+  return answerBinCommand(`#${card}`, `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
 }
 
 export function ownerMoveReasonOf(move: OwnerMove, words: string): string | null {

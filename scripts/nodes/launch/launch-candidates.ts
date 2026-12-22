@@ -17,7 +17,7 @@ import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings,
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
@@ -27,7 +27,8 @@ import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { prOf } from '../../ports/identifier-shapes.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
-import { holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
+import { waitOnNeverMergingDependencies } from './dependency-alarms.js'
+import { dependsReach, holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
@@ -370,20 +371,6 @@ export function droppedCards(bus: LaunchReads, db: DatabaseSync): Set<number> {
   return new Set([...[...lastPerCard(slices, CARD_DROPPED)].filter(([cardId, drop]) => drop > (admitted.get(cardId) ?? 0)).map(([cardId]) => cardId), ...bus.archivedInState(db, 'dropped').filter(cardId => !admitted.has(cardId))])
 }
 
-export function droppedDependencyWaitText(cardId: number, dropped: number): string {
-  return `card #${cardId} depends on #${dropped}, which is dropped, so #${cardId} can never launch and every lane chain leaves it: amend its depends to the card that replaces #${dropped}, or drop #${cardId}`
-}
-
-export const DEPENDENCY_DROPPED = 'dependency_dropped'
-
-export function waitOnDroppedDependencies(bus: LaunchReads, db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
-  const dropped = droppedCards(bus, db)
-  for (const life of queued) {
-    for (const parent of life.depends.filter(each => dropped.has(each)))
-      bus.appendEvent(db, { ts: stamp.ts, type: BOARD_ALARM, actor: stamp.actor, cardId: life.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${DEPENDENCY_DROPPED}:${life.cardId}:${parent}`, payload: { reason: DEPENDENCY_DROPPED, detail: droppedDependencyWaitText(life.cardId, parent) }, legacy: false })
-  }
-}
-
 function withAssignedLanes(bus: LaunchReads, db: DatabaseSync, lives: Map<number, CardLife>): Map<number, CardLife> {
   for (const life of lives.values())
     life.lane = bus.currentLane(db, life.cardId) ?? life.lane
@@ -421,7 +408,7 @@ function holdsOf(bus: LaunchReads, db: DatabaseSync, lives: ReadonlyMap<number, 
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
     const { task, holdsLane } = pullRequestHold(life.task, openPrs.has(life.cardId), life.diff, sessionless)
-    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld)
+    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld, sessionless ? dependsReach(life.cardId, lives) : undefined)
     if (isStalled)
       holds.heldByStalls.set(life.lane!, [...(holds.heldByStalls.get(life.lane!) ?? []), holder])
     else if (life.lane !== null && holdsLane)
@@ -742,7 +729,7 @@ export function launchCandidates(bus: LaunchReads, db: DatabaseSync, treeLive: T
   const heldThisTick = new Map<number, StartableHold>()
   const open = [...lives.values()].filter(life => !noLongerCandidates.has(life.cardId))
   if ('stamp' in onOverlap)
-    waitOnDroppedDependencies(bus, db, open.filter(life => isQueued(life, settled)), onOverlap.stamp)
+    waitOnNeverMergingDependencies(bus, db, open.filter(life => isQueued(life, settled)), { dropped: droppedCards(bus, db), unsatisfied }, onOverlap.stamp)
   for (const life of START_PICK.firstToStart(open.sort(startOrder(open)))) {
     if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOn(holdsOfTheLaunch(bus, db), life.cardId) !== null)
       continue

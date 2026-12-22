@@ -27,6 +27,7 @@ export interface BoardBus extends BoardReads {
   currentLane: (db: BusDb, card: number) => string | null
   windowRoles: (db: BusDb) => WindowRole[]
   reviewVerdict: (db: BusDb, pr: number) => string | null
+  ownerHolds: (db: BusDb, stoppedOutside?: ReadonlyMap<number, string>) => Map<number, string>
   overhead?: (db: BusDb, now: Date) => OverheadReading
 }
 
@@ -214,7 +215,7 @@ export interface BusShadow {
 }
 
 export type BusReading
-  = | { status: 'read', file: string, facts: BusFacts, gateRuns?: GateRunRow[] }
+  = | { status: 'read', file: string, facts: BusFacts, held?: ReadonlyMap<number, string>, gateRuns?: GateRunRow[] }
     | { status: 'absent', file: string }
     | { status: 'unreadable', file: string, reason: string }
 
@@ -768,7 +769,7 @@ export function busReaderAt(file: string, clock: () => Date = () => new Date(), 
     try {
       return bus.readOnly(file, (db) => {
         const now = clock()
-        return { status: 'read', file, facts: boardFacts(bus, db, now, transcripts), ...gateRunFacts(boardEvents(bus, db).of(GATE_RUN), now) }
+        return { status: 'read', file, facts: boardFacts(bus, db, now, transcripts), held: bus.ownerHolds(db), ...gateRunFacts(boardEvents(bus, db).of(GATE_RUN), now) }
       })
     }
     catch (error) {

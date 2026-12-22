@@ -73,6 +73,7 @@ import type { observedHeadsOnTheBus, RoundReads } from '../../policy/round-limit
 import type { runShard, ShardDeps, ShardRequest } from '../../policy/shard.js'
 import type * as shardRules from '../../policy/shards.js'
 import type { ShardReads } from '../../policy/shards.js'
+import type { LauncherWaits } from '../../ports/bin-launcher.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type * as ghReadings from '../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../ports/gh.js'
@@ -88,10 +89,10 @@ import type { BeatsBus, busSessionPulseOn, HeartbeatBus, heartbeatEnv, lastProce
 import type { NotifierBus } from '../../supervisor/reducer-loop.js'
 import type { ReleaseWaitBus } from '../../supervisor/release-waits.js'
 import type { RunBus } from '../../supervisor/run-process.js'
-import type { namesNoticeOf, ShardTerm } from '../../supervisor/shard-term.js'
+import type { namesNoticeOf, namesTermEndOf, ShardTerm, TermEndParts } from '../../supervisor/shard-term.js'
 import type { StalledBus } from '../../supervisor/stalled-sessions.js'
 import type { SupervisorProcessBus } from '../../supervisor/supervisor-process.js'
-import type { MergeAsk, MergeReadingParts, MergeSeen, WaitLiftParts, WaitLifts } from '../../supervisor/wait-lifts.js'
+import type { closeStandingWaits, MergeAsk, MergeReadingParts, MergeSeen, WaitLiftParts, WaitLifts } from '../../supervisor/wait-lifts.js'
 import type { BoardReads as WindowBoardReads } from '../../window/board.js'
 import type { MergedReading, QuestionReading } from '../../window/handoff-write.js'
 import type { TurnWatchBus } from '../../window/turn-watch.js'
@@ -2037,6 +2038,7 @@ export function roundReadsOnFakeStore(rejection: RejectionClass): RoundReads & {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     all: (db, types, query) => storeOf(db).events({ ...query, types }),
+    ofCard: (db, card, query) => storeOf(db).events({ ...query, card }),
     ofPr: (db, pr, query) => storeOf(db).events({ ...query, pr }),
     reviewsOfPr: (db, pr) => storeOf(db).events({ types: [REVIEW_RECORDED], pr }).map(({ id, head, data }) => ({ id, head, verdict: data?.verdict ?? null, card_body: data?.card_body ?? null })),
     bodiesAdmittedBySourceForAPr: source => source,
@@ -3633,7 +3635,7 @@ function currentHeadIn(store: BusFakeStore, pr: number): string | null {
   return store.events({ types: [PR_OBSERVED], pr, withHead: true }).at(-1)?.head ?? null
 }
 
-type CardsOnTheBus = (db: DatabaseSync) => Pick<ReturnType<typeof cardReadsOf>, 'closedWaitIds' | 'openOwnerWaits' | 'cardsWithAState'>
+type CardsOnTheBus = (db: DatabaseSync) => Pick<ReturnType<typeof cardReadsOf>, 'closedWaitIds' | 'openOwnerWaits' | 'cardsWithAState' | 'openDecisionWaitsOfCard'>
 
 interface BoundDecision {
   decisionId: number
@@ -3669,6 +3671,7 @@ export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: Database
   return {
     bus: {
       events: (_db, query) => store.events(query),
+      appendEvent: (_db, event) => store.append(event as BusEvent),
       cards: product.cardsOf,
       closeOwnerWait: (_db, ...closing) => ownerWaitClosedOn(store, ...closing),
       currentHeadOf: (_db, pr) => currentHeadIn(store, pr),
@@ -3721,10 +3724,13 @@ export interface FakeShardTermProduct {
   noticeHours: number
   renewal: string
   prefix: string
+  termEnd?: Pick<TermEndParts, 'ended' | 'ready'> & { namesTermEndOf: typeof namesTermEndOf, closeStandingWaits: typeof closeStandingWaits }
 }
 
-export function shardTermTickOnFakeStore(rejection: RejectionClass, db: DatabaseSync, { term: Term, shards, actor, prefix, ...product }: FakeShardTermProduct): FakeTick {
+export function shardTermTickOnFakeStore(rejection: RejectionClass, db: DatabaseSync, { term: Term, shards, actor, prefix, termEnd, ...product }: FakeShardTermProduct): FakeTick {
   const store = new BusFakeStore(db, rejection)
+  const standing: Parameters<typeof closeStandingWaits>[0] = { events: (_db, query) => store.events(query), cards: () => ({ closedWaitIds: () => closedWaitsIn(db) }), closeOwnerWait: (_db, ...closing) => ownerWaitClosedOn(store, ...closing) }
+  const askedTexts = (): string[] => store.events({ types: [OWNER_WAIT_OPENED], actorPrefix: actor }).map(opened => String(opened.data?.text ?? ''))
   const reads = shardReadsOnFakeStore(rejection)
   const retire = (id: string, now: Date): void => void store.append(shards.windowShardEnded(SHARD_EXPIRED, actor, id, now))
   return new Term({
@@ -3735,8 +3741,10 @@ export function shardTermTickOnFakeStore(rejection: RejectionClass, db: Database
       const ended = new Set(shards.expiredWindowShards(db, reads, now, actor).map(each => each.payload.id))
       return shards.activeWindowShards(db, reads, new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
     },
-    noticed: id => store.events({ types: [OWNER_WAIT_OPENED], actorPrefix: actor }).some(opened => product.namesNoticeOf(String(opened.data?.text ?? ''), id)),
-    ask: (wait, now, expiring) => store.within(() => {
+    noticed: id => askedTexts().some(text => product.namesNoticeOf(text, id)),
+    ...(termEnd === undefined ? {} : { termEnd: { ended: termEnd.ended, ready: termEnd.ready, asked: since => askedTexts().some(text => termEnd.namesTermEndOf(text, since)) } }),
+    ask: (wait, now, expiring, closingOlder) => store.within(() => {
+      termEnd?.closeStandingWaits(standing, db, now, actor, closingOlder)
       if (expiring !== null)
         retire(expiring, now)
       return ownerWaitOpenedOn(store, closedWaitsIn(db), now.toISOString(), actor, { need: 'command', ...wait, lift: FAKE_OWNER_ANSWER_LIFT })
@@ -4603,9 +4611,10 @@ export interface FakeAnswerRunWiring {
 }
 
 export function answerNodeOfOnFakeStore({ node, compose, silentMs, promptsDirOf, allowances, windowDecision }: FakeAnswerRunWiring, env: NodeJS.ProcessEnv): (run: AnswerRun, bus: DatabaseSync, mode: DetectionMode) => AnswerNodeOnFakeStore {
-  return ({ busPath, pause: _pause, ...run }, bus, mode) => {
+  return ({ busPath, pause: _pause, publishing, ...run }, bus, mode) => {
     const db = compose(bus)
-    return new AnswerNodeOnFakeStore(node, { ...run, silentMs, db, clock: () => new Date(), mode, env, prompts: promptsDirOf(busPath), allowances: allowances(db), windowDecision })
+    const waits: LauncherWaits = ask => void openBusWaitOnFakeStore(node.rejection)(db, closedWaitsIn(db), new Date().toISOString(), `worker:answer:${run.session}`, { ...ask, lift: ask.lift })
+    return new AnswerNodeOnFakeStore(node, { ...run, publishing: publishing?.(waits), silentMs, db, clock: () => new Date(), mode, env, prompts: promptsDirOf(busPath), allowances: allowances(db), windowDecision })
   }
 }
 

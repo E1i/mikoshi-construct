@@ -828,7 +828,8 @@ This version changes the knowledge half of the contract:
 ## construct sync
 
 Replays today's templates for the preset `construct.json` recorded, with the variables it recorded,
-and classifies every path the construct owns against the tree as it is now. Without `--apply` it
+adds the frontend rules when the repository carries a web package, whatever the preset, and
+classifies every path the construct owns against the tree as it is now. Without `--apply` it
 prints the classification and writes nothing — not a file, not the manifest it read, so a person can
 look at what would happen before anything happens. With `--apply` it writes the paths the construct
 can prove it owns, and nothing else.
@@ -1197,9 +1198,16 @@ wait and the round count of the card's pull request, never from the words:
   it.
 - A request without the matching owner word in the channel is refused and moves nothing.
 
+Two words said to a card move it instead of answering a wait. `stop: <reason>` writes `owner.stop`, which
+ends the live session of the card and keeps its tree. `drop: <reason>` writes `owner.drop`, which drops the
+card for good, with or without an admitted body: it leaves the lanes, the backlog and the board, stays in
+the history, and its number is never given out again. A drop is refused for a card that has ended and for a
+card with a live session, which is stopped first.
+
 ```bash
 pnpm owner:answer Q336 "close it with D-524"
 pnpm owner:answer '#1743' "go on with the fixes"
+pnpm owner:answer '#1743' "drop: no longer needed"
 ```
 
 | Option | Default | What it does |

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -16,7 +16,7 @@ import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import * as intake from '../../intake/bus-intake.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -25,7 +25,8 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: { ...LAUNCH_BUS, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) } })
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -162,6 +163,26 @@ describe('bus:request amend edits a card in the bus with no file', () => {
       expect(asked(w, { card: 80, ...refused }).type).toBe(REQUEST_REFUSED)
     expect(asked(w, {}).type).toBe(REQUEST_REFUSED)
     expect(admissionCount(w, 80)).toBe(count)
+    w.db.close()
+  })
+
+  it.each(['merged', 'closed'])('an amend that adds a depends on a card archived as %s is done, and one the bus never held is refused by name', (state) => {
+    const w = world()
+    inLane(w, 80)
+    ARCHIVE_STORE.index(archivePathOf(path.join(w.root, 'bus.db')), [{ card: 5, state, pr: null }], NOW.toISOString())
+
+    expect(asked(w, { card: 80, depends: '+#6' })).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining('#80 depends on #6, which the bus holds no card for') })
+    expect(admissionCount(w, 80)).toBe(1)
+    expect(asked(w, { card: 80, depends: '+#5' })).toMatchObject({ type: REQUEST_DONE })
+    w.db.close()
+  })
+
+  it('a first admission accepts a depends on an archived card whose admission carries no text', () => {
+    const w = world()
+    ARCHIVE_STORE.index(archivePathOf(path.join(w.root, 'bus.db')), [{ card: 5, state: 'merged', pr: null }], NOW.toISOString())
+    expect(busCardAdmissions(w.db).everAdmitted?.()).toEqual([])
+    admitted(w, 80, body(80).replace('depends —', 'depends #5'))
+    expect(latest(w, 80).text).toContain('card: #80')
     w.db.close()
   })
 
