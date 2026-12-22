@@ -11,17 +11,21 @@ import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OPEN_QUESTION, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { isWaitLift, Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../../nodes/answer/duties/source.js'
+import { DEPENDENCY_DROPPED } from '../../nodes/launch/dependency-alarms.js'
+import { IDLE_SLOT } from '../../nodes/launch/lane-assign.js'
 import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { FOREIGN_DIVERGENCE } from '../../nodes/review/divergence-alarm.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
+import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM } from '../../supervisor/alarm-clears.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
@@ -227,6 +231,148 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     expect(downgrades).toHaveLength(1)
     const refused = db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all() as { reason: string }[]
     expect(refused).toContainEqual({ reason: expect.stringContaining(`the same reason is already open on card #${CARD} as ${downgrades[0]!.id}`) })
+  })
+})
+
+const ALARM_KEY = `${BOARD_ALARM}:a-cause:${CARD}`
+const PARENT_KEY = `${BOARD_ALARM}:${DEPENDENCY_DROPPED}:${CARD}:${DEPENDENCY}`
+
+interface RaisedAlarm {
+  key?: string
+  card?: number
+  pr?: number
+  head?: string
+  reason?: string
+  digest?: string
+}
+
+function alarmed(db: DatabaseSync, { key = ALARM_KEY, card, pr, head, reason = 'a-cause', digest }: RaisedAlarm): void {
+  appendEvent(db, { ts: OPENED_AT, type: BOARD_ALARM, actor: 'netwatch', cardId: card ?? null, pr: pr ?? null, head: head ?? null, dedupeKey: key, payload: { reason, detail: 'the cause', ...(digest === undefined ? {} : { digest }) }, legacy: false })
+}
+
+function clearingsOf(db: DatabaseSync): unknown[] {
+  return (db.prepare(`SELECT dedupe_key AS key, actor, payload FROM events WHERE type = '${BOARD_ALARM_CLEARED}' ORDER BY id`).all() as { key: string, actor: string, payload: string }[]).map(({ key, actor, payload }) => ({ key, actor, payload: JSON.parse(payload) as unknown }))
+}
+
+function happened(db: DatabaseSync, ...steps: readonly ((db: DatabaseSync) => void)[]): void {
+  for (const step of steps)
+    step(db)
+  reduce(db, 'pending', busProjections())
+}
+
+const cardMerged = (db: DatabaseSync): void => put(db, MERGE_DONE, { card: CARD, pr: PR, head: HEAD })
+const cardDropped = (db: DatabaseSync): void => put(db, CARD_DROPPED, { card: CARD, payload: { reason: 'not needed' } })
+const prClosed = (merged: boolean) => (db: DatabaseSync): void => put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged } })
+const cardStarted = (db: DatabaseSync): void => put(db, CARD_STARTED, { card: CARD, payload: { session: 's-1', worktree: '/trees/1', branch: 'feat/a', base: HEAD } })
+const headSeen = (head: string) => (db: DatabaseSync): void => observed(db, head)
+const amendedTo = (depends: readonly number[]) => (db: DatabaseSync): void => admitted(db, 'amend', depends)
+
+describe('an alarm is closed by the event that ends its cause', () => {
+  const ENDED: Record<string, { alarm: RaisedAlarm, end: (db: DatabaseSync) => void, line: string }> = {
+    'the card merges': { alarm: { card: CARD }, end: cardMerged, line: `card #${CARD} is merged` },
+    'the pull request of the card merges': { alarm: { card: CARD, digest: 'd1' }, end: prClosed(true), line: `card #${CARD} is merged` },
+    'the card is dropped': { alarm: { card: CARD }, end: cardDropped, line: `card #${CARD} is dropped` },
+    'the pull request merges': { alarm: { pr: PR }, end: prClosed(true), line: `pull request #${PR} merged` },
+    'the pull request closes': { alarm: { pr: PR, digest: 'd2' }, end: prClosed(false), line: `pull request #${PR} closed` },
+    'the head moves': { alarm: { card: CARD, pr: PR, head: HEAD }, end: headSeen(NEW_HEAD), line: `pull request #${PR} has a new head ${NEW_HEAD}` },
+    'the idle card starts': { alarm: { card: CARD, reason: IDLE_SLOT }, end: cardStarted, line: `card #${CARD} started` },
+    'the card no longer names its dropped parent': { alarm: { key: PARENT_KEY, card: CARD, reason: DEPENDENCY_DROPPED }, end: amendedTo([DEPENDENCY + 1]), line: `card #${CARD} no longer depends on #${DEPENDENCY}` },
+  }
+
+  it('an alarm is cleared once when its card merges, its pull request closes or its head moves', () => {
+    for (const [name, { alarm, end, line }] of Object.entries(ENDED)) {
+      const db = bus()
+      happened(db, each => admitted(each, null, [DEPENDENCY]), headSeen(HEAD), each => alarmed(each, alarm))
+      expect(swept(db), name).toEqual([])
+
+      happened(db, end)
+
+      expect(swept(db), name).toEqual([expect.stringMatching(new RegExp(`^alarm \\d+ cleared: ${line}$`))])
+      expect(swept(db), name).toEqual([])
+      const key = alarm.key ?? ALARM_KEY
+      expect(clearingsOf(db), name).toEqual([{ key: `${BOARD_ALARM_CLEARED}:${key}`, actor: WAIT_LIFT_ACTOR, payload: { reason: alarm.reason ?? 'a-cause', ...(alarm.digest === undefined ? {} : { digest: alarm.digest }), alarm: key } }])
+    }
+  })
+
+  const STANDING: Record<string, { alarm: RaisedAlarm, before?: (db: DatabaseSync) => void, after: readonly ((db: DatabaseSync) => void)[] }> = {
+    'the same head is observed again': { alarm: { card: CARD, pr: PR, head: HEAD }, after: [headSeen(HEAD)] },
+    'a pull request alarm without a head sees a new head': { alarm: { pr: PR }, after: [headSeen(NEW_HEAD)] },
+    'the bus has not observed the alarmed head yet': { alarm: { pr: PR, head: NEW_HEAD }, after: [] },
+    'the card of another cause starts': { alarm: { card: CARD }, after: [cardStarted] },
+    'the pull request closes and is observed again': { alarm: { pr: PR }, after: [prClosed(false), headSeen(HEAD)] },
+    'the pull request of a card alarm closes unmerged': { alarm: { card: CARD }, after: [prClosed(false)] },
+    'the card is dropped and admitted again': { alarm: { card: CARD }, after: [cardDropped, each => admitted(each, null)] },
+    'the amend keeps the dropped parent': { alarm: { key: PARENT_KEY, card: CARD, reason: DEPENDENCY_DROPPED }, after: [amendedTo([DEPENDENCY])] },
+    'the amend of another cause leaves the parent': { alarm: { key: PARENT_KEY, card: CARD }, after: [amendedTo([])] },
+    'the alarm names neither a card nor a pull request': { alarm: { head: HEAD }, after: [headSeen(NEW_HEAD), cardMerged] },
+    'the alarm is one its own writer clears': { alarm: { card: CARD, reason: FOREIGN_DIVERGENCE }, after: [cardMerged] },
+    'the card had ended before the alarm': { alarm: { card: CARD }, before: cardMerged, after: [prClosed(true)] },
+  }
+
+  it('an alarm whose cause still stands is not cleared', () => {
+    for (const [name, { alarm, before, after }] of Object.entries(STANDING)) {
+      const db = bus()
+      happened(db, each => admitted(each, null, [DEPENDENCY]), headSeen(HEAD), ...(before === undefined ? [] : [before]), each => alarmed(each, alarm), ...after)
+
+      expect(swept(db).filter(line => line.startsWith('alarm ')), name).toEqual([])
+      expect(clearingsOf(db), name).toEqual([])
+    }
+  })
+
+  it('an alarm on a card dropped before it and admitted again is cleared by the next end of the card', () => {
+    const db = bus()
+    happened(db, each => admitted(each, null), cardDropped, each => admitted(each, null), each => alarmed(each, { card: CARD }), cardDropped)
+    expect(swept(db)).toEqual([expect.stringMatching(new RegExp(`cleared: card #${CARD} is dropped$`))])
+  })
+
+  it('the reasons the sweep reads are the ones their raisers write', () => {
+    expect([IDLE_SLOT_ALARM, DEPENDENCY_DROPPED_ALARM, ALARMS_CLEARED_BY_THEIR_WRITER]).toEqual([IDLE_SLOT, DEPENDENCY_DROPPED, [FOREIGN_DIVERGENCE]])
+  })
+})
+
+describe('a stop on an open question leaves by the event that answers it', () => {
+  function stoppedOnAQuestion(db: DatabaseSync): void {
+    happened(db, each => admitted(each, null), cardStarted, each => put(each, CARD_STOPPED, { card: CARD, payload: { reason: QUESTION_AGENT, code: OPEN_QUESTION, detail: 'which path?' } }))
+  }
+
+  function queuedLaunches(db: DatabaseSync): string[] {
+    return (db.prepare(`SELECT task_key FROM tasks WHERE card_id = ? AND queue = 'launch' AND state = 'queued'`).all(CARD) as { task_key: string }[]).map(row => row.task_key)
+  }
+
+  it('a stop on a question is lifted by an amend of its card and queues the launch again', () => {
+    const db = bus()
+    stoppedOnAQuestion(db)
+    const id = opened(db, { on: ['decision', 'amend'] }, 'which path?')
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toEqual([])
+
+    admitted(db, 'amend')
+
+    expect(swept(db)).toEqual([`${id} #${CARD} lifted: card #${CARD} was amended`, expect.stringMatching(new RegExp(`^stop \\d+ #${CARD} lifted: card #${CARD} was amended; queued: launch$`))])
+    expect(stillOpen(db, id)).toBe(false)
+    expect(queuedLaunches(db)).toHaveLength(1)
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toHaveLength(1)
+  })
+
+  it('a stop on a question stays while a decision wait of its card is open and after an admission that is no amend', () => {
+    const db = bus()
+    stoppedOnAQuestion(db)
+    happened(db, each => admitted(each, null))
+    expect(swept(db)).toEqual([])
+
+    happened(db, each => admitted(each, 'amend'))
+    const id = opened(db, { on: ['owner-answer'] }, 'only the owner answers this')
+
+    expect(stillOpen(db, id)).toBe(true)
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toEqual([])
+  })
+
+  it('a stop of another code is not lifted by an amend', () => {
+    const db = bus()
+    happened(db, each => admitted(each, null), cardStarted, each => put(each, CARD_STOPPED, { card: CARD, payload: { reason: QUESTION_AGENT, detail: 'which path?' } }), each => admitted(each, 'amend'))
+    expect(swept(db)).toEqual([])
   })
 })
 

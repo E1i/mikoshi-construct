@@ -713,7 +713,7 @@ export function shardTermTick(db: DatabaseSync, ended: () => string | null): Sha
   }, () => new Date(), PREFIX)
 }
 
-export const WAIT_LIFT_BUS: WaitLiftBus = { events, cards: cardReadsOfTheBus, closeOwnerWait, currentHeadOf, headPassed, mergeOfPr, inTransaction, queueTask }
+export const WAIT_LIFT_BUS: WaitLiftBus = { events, appendEvent, cards: cardReadsOfTheBus, closeOwnerWait, currentHeadOf, headPassed, mergeOfPr, inTransaction, queueTask }
 
 export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
   return {
