@@ -22,6 +22,7 @@ const VARS: TemplateVars = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: '0.0.0-fixture',
+  webPackages: '',
 }
 
 function producedFor(presetId: PresetId, emptyTarget: boolean): string[] {

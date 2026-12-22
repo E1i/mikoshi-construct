@@ -33,6 +33,7 @@ const VARS: TemplateVars = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: '0.1.0',
+  webPackages: '',
 }
 
 function scratch(): string {
