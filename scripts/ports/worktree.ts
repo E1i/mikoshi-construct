@@ -29,6 +29,8 @@ const LINK_FROM_THE_SHARED_STORE = '--config.packageImportMethod=hardlink'
 const NEVER_INDEX_MARKER = '.metadata_never_index'
 
 export const FREE_TREE_CAPACITY = 8
+export const PREFLIGHT_TREES = 'ghosts-preflight-'
+export const PREFLIGHT_TREE = 'tree'
 
 export type GitRun = (cwd: string, args: string[]) => string
 
@@ -57,8 +59,8 @@ export function tailLines(output: string, count = TAIL_LINES): string {
 }
 
 export function withWorktree<T>(repo: string, base: string, run: (tree: string) => T): T {
-  const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-preflight-'))
-  const tree = path.join(dir, 'tree')
+  const dir = mkdtempSync(path.join(tmpdir(), PREFLIGHT_TREES))
+  const tree = path.join(dir, PREFLIGHT_TREE)
   gitIn(repo, ['worktree', 'add', '--detach', tree, base])
   try {
     return run(tree)
@@ -94,8 +96,8 @@ export class SetupTurns {
 }
 
 export async function withWorktreeAsync<T>(repo: string, base: string, run: (tree: string) => Promise<T>, turns: SetupTurns, git: GitAsync = gitInAsync): Promise<T> {
-  const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-preflight-'))
-  const tree = path.join(dir, 'tree')
+  const dir = mkdtempSync(path.join(tmpdir(), PREFLIGHT_TREES))
+  const tree = path.join(dir, PREFLIGHT_TREE)
   await turns.take(() => git(repo, ['worktree', 'add', '--detach', tree, base]))
   try {
     return await run(tree)
