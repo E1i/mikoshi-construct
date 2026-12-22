@@ -145,7 +145,7 @@ const FIRST_STEP: Record<SmokeCapability, (role: SmokeRole, setting: SmokeSettin
   'codex-exec': (role, setting) => setting.secondClient(role),
   'gh-read': (_, setting) => `gh repo view ${setting.ghRepo} --json name`,
   'git-commit': role => `git commit --allow-empty -m 'consumer smoke: ${role}'`,
-  'git-push': (role, setting) => `git push -u origin ${cardBranchOf(setting.head, setting.run, role)}`,
+  'git-push': (role, setting) => `git push origin ${cardBranchOf(setting.head, setting.run, role)}`,
   'pull-request': (role, setting) => `gh pr create --repo ${setting.ghRepo} --base ${baseBranchOf(setting.head, setting.run)} --head ${cardBranchOf(setting.head, setting.run, role)} --title 'consumer smoke ${shortHead(setting.head)} ${setting.run}' --body 'consumer smoke: the card session commits and opens a pull request'`,
 }
 

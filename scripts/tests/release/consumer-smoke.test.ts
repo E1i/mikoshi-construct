@@ -191,10 +191,16 @@ describe('the card session commits and opens a pull request', () => {
     expect(card.indexOf('git-commit')).toBeLessThan(card.indexOf('git-push'))
     expect(card.indexOf('git-push')).toBeLessThan(card.indexOf('pull-request'))
     const branch = cardBranchOf(HEAD, RUN, CARD_SESSION_ROLE)
-    expect(recordIn(run, CARD_SESSION_ROLE, 'git-push')).toMatchObject({ exit: 0, command: `git push -u origin ${branch}` })
+    expect(recordIn(run, CARD_SESSION_ROLE, 'git-push')).toMatchObject({ exit: 0, command: `git push origin ${branch}` })
     expect(recordIn(run, CARD_SESSION_ROLE, 'pull-request')).toMatchObject({ exit: 0, output: 'https://github.com/o/scratch/pull/7' })
     expect(recordIn(run, CARD_SESSION_ROLE, 'pull-request')?.command).toContain(`--base ${baseBranchOf(HEAD, RUN)} --head ${branch}`)
     expect(run.records.filter(entry => entry.role !== CARD_SESSION_ROLE && entry.capability === 'pull-request')).toEqual([])
+  })
+
+  it('the git-push command of the smoke plan carries no -u', () => {
+    const pushes = smokePlan(SETTING).filter(step => step.capability === 'git-push').map(step => step.command)
+
+    expect(pushes).toEqual([`git push origin ${cardBranchOf(HEAD, RUN, CARD_SESSION_ROLE)}`])
   })
 
   it('a card session whose commit is refused leaves the pull request red, naming the card role', () => {
