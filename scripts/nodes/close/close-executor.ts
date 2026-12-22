@@ -153,8 +153,10 @@ function reportsAReport(row: BusEventRow): boolean {
 
 function probeClosings(bus: Pick<CloseBus, 'eventsOf'>, db: DatabaseSync): BusEventRow[] {
   const closed = idsPerCard(bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true, legacy: EITHER_JOURNAL }))
-  const admitted = idsPerCard(bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true }).filter(row => row.data?.source !== BACKFILL_SOURCE))
-  return bus.eventsOf(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport).filter((verified) => {
+  const admissions = bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true })
+  const admitted = idsPerCard(admissions.filter(row => row.data?.source !== BACKFILL_SOURCE))
+  const reported = bus.eventsOf(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport)
+  return endsSinceTheLastRevive(reported, admissions).filter((verified) => {
     const readmitted = Math.max(0, ...(admitted.get(verified.card_id) ?? []).filter(id => id < verified.id))
     return !(closed.get(verified.card_id) ?? []).some(id => id > readmitted)
   })

@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, REVIVE_SOURCE, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, REVIVE_SOURCE, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
@@ -167,6 +167,24 @@ describe('the close queue', () => {
     expect(taskState(bench.db, close(994))).toMatchObject({ state: 'queued' })
     expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toHaveLength(2)
+    bench.close()
+  })
+
+  it('a card dropped after its report and revived is offered to close only on a report newer than the revive', () => {
+    const bench = closeBench()
+    const recorded = (type: string, label: string, payload: Record<string, unknown>): void => {
+      appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type, actor: 'worker:fixture:revive', cardId: 1095, pr: null, head: null, dedupeKey: `${type}:1095:${label}`, payload, legacy: false })
+    }
+    recorded(CARD_ADMITTED, 'first', { card: '#1095', lane: 'lane-1' })
+    recorded(CARD_VERIFIED, 'first', { report: 'first.md', verification: 'measurement' })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
+
+    recorded(CARD_DROPPED, 'first', { lane: 'dropped', reason: 'superseded' })
+    recorded(CARD_ADMITTED, 'revive', { card: '#1095', lane: 'lane-1', source: REVIVE_SOURCE })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([])
+
+    recorded(CARD_VERIFIED, 'second', { report: 'second.md', verification: 'measurement' })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
     bench.close()
   })
 

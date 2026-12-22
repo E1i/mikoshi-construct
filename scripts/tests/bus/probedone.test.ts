@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, REVIVE_SOURCE, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_VERIFIED, REVIVE_SOURCE, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
@@ -155,5 +155,35 @@ describe('a probe closed by report', () => {
 
     reported(2)
     expect(unsatisfied(w, PROBE)).toEqual([])
+  })
+
+  it('is not closed by its report from before a revive, only by a newer one', () => {
+    const w = world('done.txt')
+    const recorded = (type: string, round: number, payload: Record<string, unknown>): void => {
+      appendEvent(w.db, { ts: TS, type, actor: 'worker:task-close:by-hand', cardId: PROBE, pr: null, head: null, dedupeKey: `${type}:${PROBE}:${round}`, payload, legacy: false })
+      reduce(w.db, 'pending', projectionsOnTheFake())
+    }
+    const report = (round: number): Record<string, unknown> => ({ verification: 'run', report: `/reports/${round}.md` })
+    recorded(CARD_ADMITTED, 1, { card: `#${PROBE}`, lane: 'lane-1' })
+    recorded(CARD_VERIFIED, 1, report(1))
+    recorded(CARD_DROPPED, 1, { lane: 'dropped', reason: 'superseded' })
+    revived(w, PROBE)
+
+    recorded(CARD_CLOSED, 1, report(1))
+    expect(cardState(w.db, PROBE)).toBe('queued')
+
+    recorded(CARD_VERIFIED, 2, report(2))
+    recorded(CARD_CLOSED, 2, report(2))
+    expect(cardState(w.db, PROBE)).toBe('closed')
+  })
+
+  it('is no longer satisfied by its journal report once it is revived', () => {
+    const w = world('done.txt')
+    const journal = (): Record<string, unknown>[] => [{ event: 'path', task: String(PROBE), verification: 'run', report: '/reports/1502.md' }]
+    const unsatisfiedByTheJournal = (): number[] => unsatisfiedDependencies(BUS_CONTRACT, w.db, { ...dependencyReadings(LAUNCH_BUS, w.db), journal })([PROBE])
+    expect(unsatisfiedByTheJournal()).toEqual([])
+
+    revived(w, PROBE)
+    expect(unsatisfiedByTheJournal()).toEqual([PROBE])
   })
 })
