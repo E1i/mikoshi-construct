@@ -1,4 +1,4 @@
-import { answerBinCommand, MIKO_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
+import { answerBinCommand, commandFor, commandLine, MIKO_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
 
 export type OwnerCommandArgument = string | number
 
@@ -11,22 +11,18 @@ export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | n
   return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
 }
 
-function commandLine(program: string, head: string, args: readonly OwnerCommandArgument[]): string {
-  return [program, head, ...args.map(String)].join(' ')
-}
-
 export function pnpmCommand(script: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('pnpm', script, args)
+  return commandLine('pnpm', [script, ...args])
 }
 
 export const ADMIT_COMMAND = pnpmCommand('intake', '--admit')
 
 export function constructCommand(command: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('construct', command, args)
+  return commandLine('construct', [command, ...args])
 }
 
 export function npxConstructCommand(command: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('npx', 'mikoshi-construct', [command, ...args])
+  return commandLine('npx', ['mikoshi-construct', command, ...args])
 }
 
 export const QUALITY_COMMAND = pnpmCommand('run', 'quality')
@@ -168,11 +164,11 @@ function ownerMoveAnswerCommand(wait: OwnerWaitFacts, move: OwnerMove): string {
   return answerBinCommand(answeredTargetOf(wait), `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
 }
 
-export const START_BIN = 'construct-factory'
+export const START_BIN = commandFor('factory', 'installed')
 
 export const MODE_FLAG = '--mode'
 
-export const SAY_COMMAND = constructCommand('say')
+export const SAY_COMMAND = commandFor('say', 'installed')
 
 const OWNER_SAYS = `${SAY_COMMAND} `
 

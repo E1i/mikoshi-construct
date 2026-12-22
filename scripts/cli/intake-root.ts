@@ -13,6 +13,7 @@ import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 import { BUS_CONTRACT, LAUNCH_BUS_PARTS } from '../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, defaultBusPath, ForeignBusRefused } from '../core/bus-path.js'
+import { asksForHelp } from '../core/consumer-commands.js'
 import { unendedWindowShardRows } from '../core/events-query.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand } from '../core/owner-commands.js'
@@ -130,7 +131,16 @@ async function runLimit(argv: readonly string[]): Promise<void> {
   }
 }
 
+async function printHelp(argv: readonly string[]): Promise<void> {
+  const ownSubcommand = argv[0] === RUN_RECORD_SUBCOMMAND || argv[0] === LIMIT_SUBCOMMAND
+  await runMain(createMain(() => BOARD_BUS), { rawArgs: ownSubcommand ? [...argv] : [INTAKE_SUBCOMMAND, ...argv] })
+}
+
 export async function intakeMain(argv: readonly string[]): Promise<void> {
+  if (asksForHelp(argv)) {
+    await printHelp(argv)
+    return
+  }
   if (argv[0] === RUN_RECORD_SUBCOMMAND) {
     await runRunRecord(argv)
     return

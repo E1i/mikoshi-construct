@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
+import { commandFor, CONSUMER_COMMANDS } from '../scripts/core/consumer-commands.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
@@ -95,6 +97,8 @@ const ANSWER_WORDS = 'go on from the package'
 const ANSWER_BIN = 'construct-answer'
 const TARBALL_ROOT = 'package'
 const OWNER_ANSWER_REQUEST = `owner.answer ${ANSWERED_CARD}`
+const HELP_FLAG = '--help'
+const USAGE_TEXT = /\busage\b/i
 const MISSING_FILE = /ENOENT|ERR_MODULE_NOT_FOUND|Cannot find module/
 
 interface ConsumerRun {
@@ -443,6 +447,18 @@ describe('the packed tarball in an empty consumer', () => {
     expect(answer.status, `${answer.stdout}\n${answer.stderr}`).toBe(0)
     expect(answer.stdout).toContain(OWNER_ANSWER_REQUEST)
     expect(existsSync(env.CONSTRUCT_BUS_DB!)).toBe(true)
+  }, PACK_TIMEOUT_MS)
+
+  it('every registered command answers --help from the installed package', () => {
+    const { bin: bins } = JSON.parse(readFileSync(path.join(consumer.installed, 'package.json'), 'utf8')) as { bin: Record<string, string> }
+    const refused = CONSUMER_COMMANDS.flatMap(({ id, bin, args }) => {
+      const { CONSTRUCT_BUS_DB: _unnamedBus, ...env } = cleanEnv(consumer.root, `home-help-${id}`)
+      const run = spawnSync(process.execPath, [path.join(consumer.installed, bins[bin]!), ...args, HELP_FLAG], { cwd: consumer.directory, env, encoding: 'utf8', input: '' })
+      const answered = run.status === 0 && USAGE_TEXT.test(stripVTControlCharacters(run.stdout))
+      const touchedHome = existsSync(path.join(env.HOME!, '.construct'))
+      return answered && !touchedHome ? [] : [`${commandFor(id, 'installed')} ${HELP_FLAG} exited ${run.status}: ${run.stdout}${run.stderr}`]
+    })
+    expect(refused).toEqual([])
   }, PACK_TIMEOUT_MS)
 
   it('the packed tarball installed into an empty consumer rebuilds the catalog in the consumer repository or skips it with a reason, never runs git in the installed package', () => {
