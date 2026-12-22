@@ -119,7 +119,7 @@ const DAY_CHARS = 10
 const MIDNIGHT = 'T00:00:00.000Z'
 const SHAPE_ON_CARD_LINE = /\[([^\]]+)\]/
 const CI_RUNNING = 'pending'
-export const NORM_MS_BY_SIZE: ReadonlyMap<string, number> = new Map([['XS', 15 * MINUTE_MS], ['S', 30 * MINUTE_MS]])
+export const NORM_MS_BY_SIZE: ReadonlyMap<string, number> = new Map([['XS', 15 * MINUTE_MS], ['S', 30 * MINUTE_MS], ['M', 30 * MINUTE_MS], ['L', 60 * MINUTE_MS]])
 const SHAPE_SEPARATOR = '/'
 
 function positive(value: unknown): number {
@@ -201,11 +201,16 @@ function ownerWaitsMs(events: readonly OverheadEvent[], span: Span): number {
     if (WAIT_CLOSES.includes(event.type) && !closedAt.has(event.data?.id))
       closedAt.set(event.data?.id, timeOf(event))
   }
-  return events.filter(event => event.type === OWNER_WAIT_OPENED && !Number.isNaN(timeOf(event))).reduce((sum, opened) => {
+  let countedTo = span.startMs
+  let sum = 0
+  for (const opened of events.filter(event => event.type === OWNER_WAIT_OPENED && !Number.isNaN(timeOf(event)))) {
     const openedAt = timeOf(opened)
     const closed = closedAt.get(opened.data?.id)
-    return sum + clippedMs(openedAt, closed === undefined || closed < openedAt ? span.endMs : closed, span)
-  }, 0)
+    const endedAt = closed === undefined || closed < openedAt ? span.endMs : closed
+    sum += clippedMs(Math.max(openedAt, countedTo), endedAt, span)
+    countedTo = Math.max(countedTo, endedAt)
+  }
+  return sum
 }
 
 function ciMs(events: readonly OverheadEvent[], span: Span): number {
