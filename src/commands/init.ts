@@ -94,11 +94,11 @@ function choicesAlreadyRecorded(previous: Manifest | null): RecordedChoices {
 
 const CANCELLED = Symbol('cancelled')
 
-const RESTATED_BY_THE_RUNNING_BINARY = ['constructVersion']
+const NEVER_READ_BACK_FROM_THE_RECORD = ['constructVersion', 'webPackages']
 
 function varsThisRunChanged(previous: Manifest, vars: TemplateVars): { name: string, from: string, to: string }[] {
   return Object.entries(vars)
-    .filter(([name]) => !RESTATED_BY_THE_RUNNING_BINARY.includes(name))
+    .filter(([name]) => !NEVER_READ_BACK_FROM_THE_RECORD.includes(name))
     .flatMap(([name, to]) => {
       const from = previous.vars[name]
       return from == null || from === to ? [] : [{ name, from, to }]
@@ -338,6 +338,8 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const policy = preset.policy?.(report, projectName, recordedPolicy) ?? null
   const policyKeysAdded = preset.policy == null ? [] : keysGivenADefault(workspacePackagesFor(report, projectName), recordedPolicy)
 
+  const { webPackages } = factsTheRepositoryEstablishes(root)
+
   const vars: TemplateVars = {
     projectName,
     scope: `@${projectName}`,
@@ -351,10 +353,11 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     pnpmVersion: pinnedPnpm(report.pnpmVersion),
     reviewModel,
     constructVersion: VERSION,
+    webPackages: webPackages ?? '',
     ...preset.vars(report, projectName, policy),
   }
 
-  const groups = groupsFor(preset, ai, review, factsTheRepositoryEstablishes(root).webPackages != null)
+  const groups = groupsFor(preset, ai, review, webPackages != null)
   const plan = planMaterialize(root, groups, vars, {
     emptyTarget: report.layout === 'empty',
     ai,

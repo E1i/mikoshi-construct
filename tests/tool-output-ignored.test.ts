@@ -20,6 +20,7 @@ const VARS = {
   contractTypesOutput: 'src/contracts/openapi.ts',
   workspacePackages: '[]',
   allowedWorkspaceImports: '{}',
+  webPackages: '',
 }
 
 const consumers: string[] = []

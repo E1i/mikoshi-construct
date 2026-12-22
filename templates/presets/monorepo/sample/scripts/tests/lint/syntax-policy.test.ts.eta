@@ -18,6 +18,12 @@ const SAMPLES = {
   sharedStaticImport: 'import type { components } from \'{{scope}}/shared\'\n\nexport type Contract = components\n',
   sharedDynamicImport: 'export async function load(): Promise<unknown> {\n  return import(\'{{scope}}/shared\')\n}\n',
   sharedRequire: 'export const shared: unknown = require(\'{{scope}}/shared\')\n',
+{{#if webPackages}}
+  stateClass: 'document.body.classList.add(\'is-open\')\n',
+  stateClassAliased: 'export const names = document.body.classList\n',
+  inlineStyle: 'document.body.style.color = \'red\'\n',
+  inlineStyleProperty: 'document.body.style.setProperty(\'color\', \'red\')\n',
+{{/if}}
 } as const
 
 type SampleName = keyof typeof SAMPLES
@@ -79,6 +85,15 @@ const ROLES: Array<{ role: string, file: string, reported: SampleName[], exempt:
   },
 ]
 
+{{#if webPackages}}
+const WEB_PACKAGES = '{{webPackages}}'.split(',')
+const STYLING_FORMS: SampleName[] = ['stateClass', 'stateClassAliased', 'inlineStyle', 'inlineStyleProperty']
+
+function isInAWebPackage(file: string): boolean {
+  return WEB_PACKAGES.some(directory => file.startsWith(`${directory}/`))
+}
+
+{{/if}}
 const eslint = new ESLint({
   cwd: REPO_ROOT,
   ruleFilter: ({ ruleId }) => ruleId === 'no-restricted-syntax',
@@ -108,3 +123,21 @@ describe('syntax policy by file role', () => {
     })
   }
 })
+{{#if webPackages}}
+
+describe('styling policy of the web packages', () => {
+  for (const directory of WEB_PACKAGES) {
+    it(`reports state classes and inline styles in the source of ${directory}`, async () => {
+      for (const sample of STYLING_FORMS)
+        expect(await restrictionReports(`${directory}/src/main.ts`, sample), sample).not.toEqual([])
+    })
+  }
+
+  for (const { role, file } of ROLES) {
+    it(`${isInAWebPackage(file) ? 'reports' : 'does not report'} them in ${role}`, async () => {
+      for (const sample of STYLING_FORMS)
+        expect((await restrictionReports(file, sample)).length > 0, sample).toBe(isInAWebPackage(file))
+    })
+  }
+})
+{{/if}}
