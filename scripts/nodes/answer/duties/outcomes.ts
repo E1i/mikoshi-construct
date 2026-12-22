@@ -38,7 +38,6 @@ export type AnswerOutcome
 export interface Widened {
   event: BusEvent
   reason: string
-  paths: string[]
 }
 
 export interface OutcomeParts {

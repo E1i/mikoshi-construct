@@ -268,6 +268,8 @@ export const CONCEPT_RULES: ConceptRules = {
 
 export const CONCEPT_WIDENING_REASON = 'outside the touches, and neither R1, nor reserved to the owner, nor a registered derived file: the node adds such a path itself and goes on, with no window shard and no owner wait (law 1 of 0.52)'
 
+const NEW_FILE = /^[^/*#]+(?:\/[^/*#]+)*\/[^/*#]+\.[a-z]\w*$/i
+export const isNewFile = (worktree: string, file: string): boolean => NEW_FILE.test(file) && !file.split('/').includes('..') && existsSync(path.join(worktree, file.split('/')[0]!)) && !existsSync(path.join(worktree, file))
 export const NO_IMPORT_LINK = 'no import link to a touch: the tie is data, a source scan or none'
 
 const TEST_KEYED_RECORDS: ReadonlySet<string> = new Set([path.relative(repositoryRoot(import.meta.dirname, '../../..'), SANDBOX_FAILING_LIST)])

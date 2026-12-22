@@ -24,7 +24,7 @@ const LANES = 4
 const MACHINE_CORES = 16
 const ONE_SLOT_CORES = 1
 const HEAD = 'd'.repeat(40)
-const MISSED_PATH = 'scripts/z.ts'
+const MISSED_PATH = 'eslint.config.mjs'
 const HOT: HostThermal = { level: () => 'heavy' }
 const roots: string[] = []
 

@@ -9,7 +9,9 @@ import type { Holder } from './holders.js'
 import type { LaunchHost } from './host-gate.js'
 import type { CursorFoldOf, LaunchReads, LaunchSlices, QueuedLaunch } from './launch-executor.js'
 import type { OverlapHold } from './overlap.js'
-import { existsSync } from 'node:fs'
+import type { ConceptWidening } from './tree-pr.js'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import process from 'node:process'
 import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
@@ -17,12 +19,16 @@ import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings,
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
+import { asksOnlyAbout } from '../../policy/shards.js'
+import { matchGlob } from '../../policy/shredder/glob.js'
+import { OWNER_MERGES } from '../../policy/touch-scope.js'
+import { ownerGlobs } from '../../policy/widening.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { prOf } from '../../ports/identifier-shapes.js'
 import { isAlive } from '../../quality/lock.js'
@@ -34,6 +40,7 @@ import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
+import { CONCEPT_RULES, conceptWidening, isNewFile } from './tree-pr.js'
 
 export const FALLS_BEFORE_CUT = 2
 export const PLANNED_STALL_MINUTES = 15
@@ -85,13 +92,33 @@ export function reportedWindowQuestions(report: string | null): WindowQuestion[]
   return [...(report ?? '').matchAll(WINDOW_QUESTION_LINE)].map(line => ({ question: line[1]!.trim(), decision: line[2]! })).filter(asked => asked.question !== '')
 }
 
-function stopCodeOf(value: unknown): SessionStopCode | null {
-  return SESSION_STOP_CODES.find(code => code === value) ?? null
+const stopCodeOf = (value: unknown): SessionStopCode | null => SESSION_STOP_CODES.find(code => code === value) ?? null
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
+
+function ownerPathHere(): (file: string) => boolean {
+  try {
+    const globs = ownerGlobs(readFileSync(join(process.cwd(), OWNER_MERGES), 'utf8'))
+    return file => globs.some(glob => matchGlob(glob, file))
+  }
+  catch {
+    return () => true
+  }
 }
 
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
+export function ruledOnTheCard(bus: LaunchReads, db: DatabaseSync, cardId: number, outside: readonly string[]): ConceptWidening & { admission: number | null } {
+  const body = outside.length === 0 ? null : cardReadsOf(db, bus.cardReads(db)).admittedBodyOf(cardId)
+  if (body === null)
+    return { widened: [], outside: [...outside], admission: null }
+  return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: ownerPathHere() }, CONCEPT_RULES), admission: body.admission_event_id }
 }
+
+export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: number, worktree: string, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
+  const [existing, missing] = [ruledOnTheCard(bus, db, cardId, asked.widen), ruledOnTheCard(bus, db, cardId, asked.dropped)]
+  const isNew = (file: string): boolean => isNewFile(worktree, file)
+  return { widened: [...existing.widened, ...missing.widened.filter(isNew)], outside: [...existing.outside, ...missing.outside], dropped: missing.widened.filter(file => !isNew(file)), admission: existing.admission ?? missing.admission }
+}
+
+export const stillAsks = (question: string, { widened, outside }: ConceptWidening): boolean => outside.some(file => question.includes(file)) || !asksOnlyAbout([question], widened)
 
 function decidedOnTheCardSince(slices: LaunchSlices, cardId: number, stop: number): boolean {
   return slices.where({ from: stop + 1 }).slice(DECISION_RECORDED, ['scope']).some(decided => Array.isArray(decided.fields.scope) && decided.fields.scope.includes(cardId))
@@ -112,14 +139,16 @@ function questionStillOpen(bus: LaunchReads, db: DatabaseSync, slices: LaunchSli
 
 export function heldSessionStop(bus: LaunchReads, db: DatabaseSync, cardId: number): HeldSessionStop | null {
   const slices = bus.slicesOf(db)
-  const latest = slices.where({ card: cardId }).slice(CARD_STOPPED, ['code', 'paths'], 'last')[0]
+  const latest = slices.where({ card: cardId }).slice(CARD_STOPPED, ['code', 'paths', 'reason'], 'last')[0]
   const stopCode = stopCodeOf(latest?.fields.code)
   if (latest === undefined || stopCode === null)
     return null
   const named = strings(latest.fields.paths)
   if (stopCode === OUTSIDE_TOUCHES) {
     const uncovered = pathsStillOutsideOn(holdsOfTheLaunch(bus, db), cardId, latest.id, named)
-    return uncovered.length === 0 ? null : { code: stopCode, stop: latest.id, paths: uncovered }
+    const { outside } = ruledOnTheCard(bus, db, cardId, uncovered)
+    const ownersMatter = uncovered.length > 0 && latest.fields.reason === QUESTION_OWNER && questionStillOpen(bus, db, slices, cardId, latest.id)
+    return outside.length === 0 && !ownersMatter ? null : { code: stopCode, stop: latest.id, paths: outside.length === 0 ? uncovered : outside }
   }
   return questionStillOpen(bus, db, slices, cardId, latest.id) ? { code: stopCode, stop: latest.id, paths: named } : null
 }
@@ -183,18 +212,14 @@ export interface CardLife {
   diff: string[] | null
 }
 
-function closesUnmerged(row: LifeRow): boolean {
-  return row.type === PR_CLOSED && objectOrEmpty(row.payload).merged === false
-}
+const closesUnmerged = (row: LifeRow): boolean => row.type === PR_CLOSED && objectOrEmpty(row.payload).merged === false
 
 function endedByClosedPullRequest(life: CardLife): boolean {
   const closes = [...life.closedUnmergedByPr.values()]
   return closes.length > 0 && closes.every(Boolean)
 }
 
-function runs(life: CardLife): boolean {
-  return life.started && !life.closed && !endedByClosedPullRequest(life)
-}
+const runs = (life: CardLife): boolean => life.started && !life.closed && !endedByClosedPullRequest(life)
 
 function laneOf(payload: Record<string, unknown>): string | null {
   const lane = payload.lane ?? payload.axis
@@ -219,13 +244,8 @@ export function launchGenerationOf(bus: LaunchReads, db: DatabaseSync, cardId: n
   return admitted === undefined ? null : generationOf(admitted, admitted.data ?? {})
 }
 
-function contourOf(payload: Record<string, unknown>): Contour {
-  return payload.contour === 'ladder' ? 'ladder' : 'cheap'
-}
-
-function dependsOf(payload: Record<string, unknown>): number[] {
-  return Array.isArray(payload.depends) ? payload.depends.map(prOf).filter(each => each !== null) : []
-}
+const contourOf = (payload: Record<string, unknown>): Contour => payload.contour === 'ladder' ? 'ladder' : 'cheap'
+const dependsOf = (payload: Record<string, unknown>): number[] => Array.isArray(payload.depends) ? payload.depends.map(prOf).filter(each => each !== null) : []
 
 function admittedAtOf(bus: LaunchReads, db: DatabaseSync, row: LifeRow, payload: Record<string, unknown>): { at: number, legacyLine: boolean } {
   if (typeof payload.admission !== 'string')
@@ -477,9 +497,7 @@ export function holdReason(hold: StartableHold): string {
   }
 }
 
-export function unexplainedStall(line: string): boolean {
-  return line.endsWith(UNEXPLAINED_HOLD)
-}
+export const unexplainedStall = (line: string): boolean => line.endsWith(UNEXPLAINED_HOLD)
 
 export interface StartableCard { cardId: number, admittedTs: string, hold: StartableHold }
 
@@ -675,13 +693,8 @@ export interface PlannedStall extends StartableCard {
   minutes: number
 }
 
-function minutesSince(ts: string, nowMs: number): number {
-  return Math.floor((nowMs - Date.parse(ts)) / MINUTE_MS)
-}
-
-function showsAtOnce(hold: StartableHold): boolean {
-  return hold.kind === 'machine' || hold.kind === 'lane-outside'
-}
+const minutesSince = (ts: string, nowMs: number): number => Math.floor((nowMs - Date.parse(ts)) / MINUTE_MS)
+const showsAtOnce = (hold: StartableHold): boolean => hold.kind === 'machine' || hold.kind === 'lane-outside'
 
 function startableStalls(bus: LaunchReads, db: DatabaseSync, nowMs: number, treeLive: TreeReader, shared: readonly string[], lanes: () => number, machine: MachineReader): PlannedStall[] {
   return startableCards(bus, db, treeLive, () => nowMs, shared, lanes, machine)

@@ -21,7 +21,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
-import { BOARD_ALARM, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SESSION_STALLED, TASK_LEASED, TASK_SUPERSEDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_STALLED, TASK_LEASED, TASK_SUPERSEDED } from '../../core/events.js'
 import { busNameOfDb, MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { cardDecisionCommand, ownerDecisionAsked } from '../../policy/shards.js'
@@ -38,11 +38,11 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
-import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, ruledOnTheAsked, startableCards, startHold, stillAsks, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { cardEventReader, continuedAndRecorded, LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
-import { reportClosingOf } from './tree-pr.js'
+import { CONCEPT_WIDENING_REASON, reportClosingOf } from './tree-pr.js'
 
 export { heldSessionStop, LAUNCH_LOG_PREFIX, launchDirOf }
 export const LAUNCH_LIMIT_MINUTES = 600
@@ -55,18 +55,11 @@ export const TIME_LIMIT_CAUSE = 'time-limit'
 export const NO_HEARTBEAT_CAUSE = 'no-heartbeat'
 interface Stall { cause: string, since: string, why: string }
 
-function runsOnUntilTheOwnerStops(cardId: number): string {
-  return `the session runs on and is not stopped; only the owner's stop ends it: ${ownerMoveCommand('stop', cardId)}`
-}
+const runsOnUntilTheOwnerStops = (cardId: number): string => `the session runs on and is not stopped; only the owner's stop ends it: ${ownerMoveCommand('stop', cardId)}`
 export type PidAlive = (pid: number) => boolean
 
-function recordedPidLivesIn(pid: number, pidAlive: PidAlive): boolean {
-  return Number.isInteger(pid) && pid > 0 && pidAlive(pid)
-}
-
-function ownerMovedSince(bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean {
-  return commandRanSince(bus, db, cardId, ownerMoveCommand(move, cardId), since)
-}
+const recordedPidLivesIn = (pid: number, pidAlive: PidAlive): boolean => Number.isInteger(pid) && pid > 0 && pidAlive(pid)
+const ownerMovedSince = (bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean => commandRanSince(bus, db, cardId, ownerMoveCommand(move, cardId), since)
 
 export interface WaitStep {
   kind: 'waiting'
@@ -144,9 +137,7 @@ function launchTaskOfCard(bus: LaunchBus, db: DatabaseSync, cardId: number): Lau
   return bus.tasksOfCard(db, cardId, { queue: 'launch' }).sort((a, b) => b.id - a.id)[0]
 }
 
-function stoppedSince(bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean {
-  return anyEvent(bus, db, { card: start.card_id, since: start.id, types: [CARD_STOPPED] })
-}
+const stoppedSince = (bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean => anyEvent(bus, db, { card: start.card_id, since: start.id, types: [CARD_STOPPED] })
 
 export const SESSION_DEATH_CAP = 3
 const SESSION_DEATH_KEY = `${CARD_STOPPED}:session-end:`
@@ -158,9 +149,7 @@ function continuationsOf(bus: LaunchBus, db: DatabaseSync, cardId: number): numb
   return bus.events(db, { card: cardId, types: [CARD_CONTINUED], since: lastStart }).filter(continued => !waits.has(`${USAGE_LIMIT_WAIT_PREFIX}${continued.dedupe_key.slice(CARD_CONTINUED.length + 1)}`)).length
 }
 
-function pullRequestSince(bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean {
-  return anyEvent(bus, db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: bus.EITHER_JOURNAL })
-}
+const pullRequestSince = (bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean => anyEvent(bus, db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: bus.EITHER_JOURNAL })
 export const PULSE_MINUTES = 5
 const PULSE_MS = PULSE_MINUTES * 60_000
 export const SESSIONLESS_LADDER_STEP = 'launch'
@@ -424,9 +413,13 @@ export class LaunchDuty {
     const { continuer } = this.launchParts
     if (continuer === undefined)
       return this.stopContinuation(start, 'continuation-refused', `${exited}; no continuer is wired, so no session continues from it`)
+    this.handoffBuilt(start, card, session)
+    return this.continueSession(start, card, continuer, exited)
+  }
+
+  private handoffBuilt(start: RunningStart, card: StartedCard, session: SessionStart): void {
     if (!(this.launchParts.handedOff?.(session) ?? false))
       this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
-    return this.continueSession(start, card, continuer, exited)
   }
 
   private usageLimitResetPending(): string | null {
@@ -455,8 +448,8 @@ export class LaunchDuty {
     const { continuer } = this.launchParts
     if (continuer === undefined)
       return this.stopContinuation(start, 'eddies-stop', `${exited}; no continuer is wired, so no session continues from it`)
-    if (!(this.launchParts.handedOff?.(session) ?? false) && this.continuationsUsed(start) < MAX_RESTARTS)
-      this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
+    if (this.continuationsUsed(start) < MAX_RESTARTS)
+      this.handoffBuilt(start, card, session)
     return this.continueSession(start, card, continuer, exited)
   }
 
@@ -626,13 +619,26 @@ export class LaunchDuty {
     if (questions.length > 0 && questions.every(question => this.bus.timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')))))
       return this.retryUnderLoad(start, card, session, questions)
     const result = this.launchParts.endedWith?.(session) ?? /^result:(.*)$/m.exec(this.launchParts.reportOf?.(session) ?? '')?.[1]?.trim() ?? null
-    if (result !== null && prepushTimedOutOverGreenWitnesses(result) && questions.every(aboutThePrepushTimeout) && this.prepushRelaunchesOf(start) < SESSION_DEATH_CAP)
+    if (result !== null && prepushTimedOutOverGreenWitnesses(result) && questions.every(aboutThePrepushTimeout) && stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) < SESSION_DEATH_CAP)
       return this.relaunchOnItsTree(start, card, result)
     if (questions.length > 0)
-      return this.launchParts.continuer !== undefined && this.continuationsUsed(start) < MAX_RESTARTS && lacksItsPackages(card.worktree) ? this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.stopOnQuestions(start, card, { questions, windowQuestions }, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, questions.join('\n'))), refusal, reportedStopReason(this.launchParts.reportOf?.(session) ?? null))
+      return this.launchParts.continuer !== undefined && this.continuationsUsed(start) < MAX_RESTARTS && lacksItsPackages(card.worktree) ? this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.widenOrStop(start, card, session, { questions, windowQuestions }, refusal)
     const ended = noPullRequestDetail(start.card_id, card.session, this.launchParts.endedWith?.(session) ?? null)
     const detail = refusal === null ? ended : `${ended}; ${refusal}`
     return this.bus.inTransaction(this.db, () => this.faultStop(this.ts(), start, `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, detail))
+  }
+
+  private widenOrStop(start: RunningStart, card: StartedCard, session: SessionStart, asked: { questions: readonly string[], windowQuestions: readonly WindowQuestion[] }, refusal: string | null): boolean {
+    const ruled = ruledOnTheAsked(this.bus, this.db, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, asked.questions.join('\n'))))
+    const { widened, outside, dropped, admission } = ruled
+    const { continuer } = this.launchParts
+    const left = { questions: asked.questions.filter(each => stillAsks(each, ruled)), windowQuestions: asked.windowQuestions.filter(each => stillAsks(each.question, ruled)) }
+    const freeOnly = outside.length === 0 && left.questions.length === 0
+    if (!freeOnly || continuer === undefined || card.contour !== 'cheap')
+      return this.stopOnQuestions(start, card, left.questions.length === 0 ? asked : left, { widen: freeOnly ? widened : outside, dropped }, refusal, this.reportedStopReason(start))
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: SCOPE_WIDENED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:question:${start.dedupe_key}`, payload: { paths: widened, admission, detail: CONCEPT_WIDENING_REASON }, legacy: false })
+    this.handoffBuilt(start, card, session)
+    return this.continueSession(start, card, continuer, `card #${start.card_id} session ${card.session} asked only about ${widened.join(', ')}, ${CONCEPT_WIDENING_REASON}`)
   }
 
   private retryUnderLoad(start: RunningStart, card: StartedCard, session: SessionStart, questions: readonly string[]): boolean {
@@ -653,12 +659,8 @@ export class LaunchDuty {
     return this.continueSession(start, card, continuer, detail)
   }
 
-  private prepushRelaunchesOf(start: RunningStart): number {
-    return stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT)
-  }
-
   private relaunchOnItsTree(start: RunningStart, card: StartedCard, result: string): boolean {
-    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with no pull request, its witnesses green and its prepush timed out (D-441(2)); its launch task is queued again on ${card.worktree} as it stands, relaunch ${this.prepushRelaunchesOf(start) + 1} of ${SESSION_DEATH_CAP}: ${result}`
+    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with no pull request, its witnesses green and its prepush timed out (D-441(2)); its launch task is queued again on ${card.worktree} as it stands, relaunch ${stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) + 1} of ${SESSION_DEATH_CAP}: ${result}`
     const admission = `${PREPUSH_TIMEOUT}:${start.dedupe_key}`
     return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()

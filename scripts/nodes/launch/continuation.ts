@@ -96,7 +96,7 @@ export function stoppedOnSpend(worktree: string, session: string): boolean {
   return existsSync(journal) && entriesOf(readFileSync(journal, 'utf8')).some(entry => entry.session_id === session && entry.event === 'budget-stop' && entry.level === SPEND_LEVEL)
 }
 
-const QUESTION_WITH_ITS_LINES = /^question:[ \t]*(\S.*(?:\n(?!question:)[ \t]*\S.*)*)/gm
+const QUESTION_WITH_ITS_LINES = /^question:[ \t]*(\S.*(?:\n(?!(?:window-)?question:)[ \t]*\S.*)*)/gm
 const STOP_REASON_TEXT = /^stop reason:[ \t]*(\S.*)$/m
 
 export function reportedQuestions(report: string | null): string[] {

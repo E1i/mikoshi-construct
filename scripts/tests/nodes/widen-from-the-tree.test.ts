@@ -24,6 +24,7 @@ const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejec
 const CARD = 1870
 const TOUCHED = 'scripts/nodes/answer/answer-executor.ts'
 const FOREIGN = 'scripts/core/card-bodies.ts'
+const RESERVED = 'eslint.config.mjs'
 const EVENT_NAME = 'scope.widened'
 const QUESTION_1870 = `the answer records ${EVENT_NAME} the way ${FOREIGN} does; may the touches widen to it?`
 const NEXT_QUESTION = 'which of the two readers holds the admission?'
@@ -107,18 +108,18 @@ describe('the widen list of an answer stop comes from the card tree', () => {
     expect(run.sessions()).toBe(2)
   })
 
-  it('a real file outside the touches changed in the card tree opens the widening wait', async () => {
-    const run = bench([TOUCHED, FOREIGN], [contextWarnAsking(QUESTION_1870), ASKS_AGAIN])
+  it('a reserved file outside the touches changed in the card tree opens the widening wait', async () => {
+    const run = bench([TOUCHED, RESERVED], [contextWarnAsking(`may the touches widen to ${RESERVED}?`), ASKS_AGAIN])
 
     await answerOnce(run)
 
-    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: expect.arrayContaining([FOREIGN]), widen: expect.arrayContaining([FOREIGN]) }))
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [RESERVED], widen: [RESERVED] }))
 
     queueAnswerOnTheLatestStop(run.made)
     await answerOnce(run)
 
     expect(run.sessions()).toBe(1)
-    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ widen: expect.arrayContaining([FOREIGN]) }))
+    expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ widen: [RESERVED] }))
   })
 
   it('a named path counts only when the tree changed it', () => {

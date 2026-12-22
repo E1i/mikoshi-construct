@@ -27,7 +27,7 @@ const LANES = 4
 const MACHINE_CORES = 16
 const CARD = 2324
 const ANOTHER_CARD = 2325
-const MISSED = ['scripts/cli/card.ts', 'scripts/cli/mutate.ts']
+const MISSED = ['eslint.config.mjs', 'scripts/release/version-pr-guard.ts']
 const BOARD_NO_REASON = 'the hold names no reason'
 
 function cardHoldOf(db: DatabaseSync, card: number): string | null {

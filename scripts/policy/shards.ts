@@ -47,6 +47,55 @@ const CLAUSE_END = /[,;:—–]|\s-\s/
 const NEGATES_THE_CLAUSE = /\b(?:nothing|none|neither)\b/i
 const LEFT_TO_THE_OWNER = /\bowner\s+(?:has\s+)?(?:kept|keeps|reserved|reserves)\b|\b(?:kept|reserved)\s+(?:by|for)\s+the\s+owner\b|\bowner\s+(?:must|has\s+to|needs\s+to|should)\s+(?:decide|take|choose|approve)\b|\b(?:is|stays|remains)\s+the\s+owner['’]s\b|\bfor\s+the\s+owner\s+to\s+(?:decide|take|choose|approve)\b/i
 
+const THIS_CARD = String.raw`(?:(?:the|this)\s+card|(?:card\s+)?#\d+)`
+const SCOPE = String.raw`(?:touches|creates|scope)(?:\s+of\s+${THIS_CARD})?`
+const THE_SCOPE = String.raw`(?:(?:the|my|its|these|this)\s+)?(?:card(?:['’]s)?\s+)?(?:declared\s+|admitted\s+)?${SCOPE}(?:\s+as\s+admitted)?`
+const PATH = String.raw`[^\s,;?/.]*[/.][^\s,;?]+`
+const NAMED = String.raw`(?:(?:it|them|they|(?:this|that|the)\s+(?:file|path)|(?:these|those|the)\s+(?:files|paths))\b|${PATH}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+)${PATH})*)`
+const MODAL = String.raw`(?:may|can|could|should|shall|would)`
+const ASKER = String.raw`(?:I|we|you|it|the\s+(?:card|session|window|node|bus))`
+const WIDENABLE = String.raw`(?:${THE_SCOPE}|${THIS_CARD}|it|they|them)`
+const TO_NAMED = String.raw`\s+(?:to|by|with|for)(?:\s+(?:cover|include))?\s+${NAMED}`
+const OUTSIDE = String.raw`(?:outside|beyond|not\s+(?:in|within|covered\s+by)|missing\s+from)\s+${THE_SCOPE}`
+const WORKER = String.raw`(?:(?:the|this|that|my|its|a|an)\s+)?(?:(?!(?:is|are|was|has|and|or|but|not|no)\s)[\w-]+\s+){0,2}(?:tests?|witness(?:es)?|fix|change|card|task|answer|work|code|edit|module|import|caller|reader|gate|typecheck|lint|refactoring|rename|session)(?:\s+(?:W|#)\d+)?`
+const NEEDING = String.raw`(?:I|we|it|they|${PATH}|${WORKER}(?:\s+(?:of|in|for)\s+${PATH})?)`
+const NEEDS = String.raw`(?:(?:also|only|still)\s+)?(?:(?:(?:needs?|has|have)\s+to|must)\s+(?:edit|change|touch|modify|import|read|use|call|update)|needs?|requires?|imports?|reads?|uses?|calls?|edits?|changes?|touches|records?|depends?\s+on|relies\s+on|(?:is|are|lives?|belongs?|goes)\s+in)`
+const NOT_WITHOUT = String.raw`(?:(?:cannot|can\s+not|can['’]t)\s+(?:be\s+(?:done|made|finished|completed|written|built|fixed)|pass|compile|work|go\s+on)|(?:does\s+not|doesn['’]t)\s+(?:pass|compile|work)|(?:is|are)\s+(?:impossible|not\s+possible|blocked|red)|fails?|stays?\s+red)\s+without(?:\s+(?:a\s+change\s+to|editing|changing|touching))?`
+const IS_NEEDED = String.raw`(?:is|are)\s+(?:needed|required|imported|read|used|called)\s+(?:by|for|in)\s+(?:${PATH}|${WORKER})`
+const ABOUT_THE_NAMED = String.raw`(?:,?\s+which\s+(?:${NEEDS}\s+${NAMED}|${NEEDING}\s+${NEEDS}|${IS_NEEDED})|,?\s+whose\s+tests?\s+(?:fails?|timed\s+out)(?:\s+under\s+load)?|,?\s+(?:which\s+(?:is|are)\s+)?${OUTSIDE}|\s+the\s+way\s+${PATH}\s+does)?`
+
+const REQUESTS = [
+  String.raw`${THE_SCOPE}(?:\s+also)?\s+(?:cover|include|take|name)\s+${NAMED}`,
+  String.raw`${WIDENABLE}(?:\s+also)?\s+(?:widen|extend)${TO_NAMED}`,
+  String.raw`${WIDENABLE}(?:\s+also)?\s+be\s+(?:widened|extended)(?:${TO_NAMED})?`,
+  String.raw`${ASKER}(?:\s+also)?\s+(?:widen|extend)\s+${WIDENABLE}(?:${TO_NAMED})?`,
+  String.raw`${ASKER}(?:\s+also)?\s+(?:add|include)\s+${NAMED}(?:\s+(?:to|in)\s+${THE_SCOPE})?`,
+  String.raw`${ASKER}(?:\s+also)?\s+(?:edit|change|touch|modify)\s+${NAMED}`,
+  String.raw`${NAMED}(?:\s+also)?\s+be\s+(?:edited|changed|touched|modified)`,
+  String.raw`${NAMED}(?:\s+also)?\s+be\s+(?:added|included|covered)(?:\s+(?:to|in|by)\s+${THE_SCOPE})?`,
+].map(request => String.raw`${MODAL}\s+${request}${ABOUT_THE_NAMED}(?:,?\s+(?:too|as\s+well|please))?`)
+
+const STATEMENTS = [
+  String.raw`${THE_SCOPE}\s+(?:(?:do|does)\s+not|don['’]t|doesn['’]t)\s+(?:cover|include|name|reach|list|allow)\s+${NAMED}${ABOUT_THE_NAMED}`,
+  String.raw`${THE_SCOPE}\s+(?:miss(?:es)?|lacks?)\s+${NAMED}${ABOUT_THE_NAMED}`,
+  String.raw`${NAMED}\s+(?:is|are)\s+${OUTSIDE}`,
+  String.raw`${NEEDING}\s+${NEEDS}\s+${NAMED},?\s+(?:which\s+(?:is|are)\s+)?${OUTSIDE}`,
+  String.raw`(?:widen|extend)\s+${WIDENABLE}(?:${TO_NAMED})?`,
+  String.raw`add\s+${NAMED}\s+to\s+${THE_SCOPE}`,
+]
+
+const REASONS = [
+  String.raw`${NEEDING}\s+${NEEDS}\s+${NAMED}${ABOUT_THE_NAMED}`,
+  String.raw`${NEEDING}\s+${NOT_WITHOUT}\s+${NAMED}`,
+  String.raw`${NAMED}\s+${IS_NEEDED}`,
+]
+
+const anyOf = (clauses: readonly string[]): string => String.raw`(?:(?:please|so|and|but|because|since|then)\s+)*(?:${clauses.join('|')})`
+const BESIDE = String.raw`(?:\s*[,;:—–]\s*|\s+(?=(?:so|and|but|because|since)\s))`
+const ENDS = String.raw`\s*[.?!;]*$`
+const NEXT_CLAUSE_ON_THE_PATH = new RegExp(String.raw`${anyOf([...REQUESTS, ...STATEMENTS, ...REASONS])}(?:${BESIDE}|${ENDS})`, 'giy')
+const ASKS_FOR_THE_PATH = new RegExp(String.raw`(?:^|${BESIDE})${anyOf([...REQUESTS, ...STATEMENTS])}(?=${BESIDE}|${ENDS})`, 'i')
+
 function namesOneWitness(sentence: string): boolean {
   const ids = new Set(sentence.match(WITNESS_ID) ?? [])
   return ids.size === 1 || (ids.size === 0 && (sentence.match(WITNESS_WORD) ?? []).length === 1)
@@ -167,6 +216,19 @@ export function ownerDecisionAsked(question: string, paths: readonly string[], o
   if (saysPlainly(LEFT_TO_THE_OWNER, question))
     return OWNER_KEPT_DECISION
   return paths.some(ownsPath) ? OWNER_PATH : null
+}
+
+function staysOnThePath(sentence: string): boolean {
+  return sentence.replace(NEXT_CLAUSE_ON_THE_PATH, '') === ''
+}
+
+export function asksForThePath(question: string): boolean {
+  const sentences = sentencesOf(question.trim().replace(/\s+/g, ' '))
+  return sentences.every(staysOnThePath) && sentences.some(sentence => ASKS_FOR_THE_PATH.test(sentence))
+}
+
+export function asksOnlyAbout(questions: readonly string[], paths: readonly string[]): boolean {
+  return paths.length > 0 && questions.every(question => paths.some(file => question.includes(file)) && asksForThePath(question)) && ownerDecisionAsked(questions.join('; '), [], () => false) === null
 }
 
 export function stopKindOf(question: string): string {
