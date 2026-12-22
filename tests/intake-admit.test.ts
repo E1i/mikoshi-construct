@@ -25,12 +25,12 @@ import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intak
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { createMain } from '../src/command-tree.js'
-import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
+import { AMEND_SOURCE, downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
-import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-touches.js'
+import { IMPORTER_REASON, SHARED_REASON, TEST_SUPPORT_REASON } from '../src/commands/intake/settle-touches.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
@@ -1471,18 +1471,73 @@ describe('admission settles the touches before launch', () => {
     return result.card.text
   }
 
-  it('widens the touches with a file beside a touched file that imports it, as a correction', () => {
+  function withHelper(w: World): void {
+    mkdirSync(path.join(w.repo, 'tests'), { recursive: true })
+    writeFileSync(path.join(w.repo, 'tests', 'board-run.test.ts'), 'import { run } from \'../src/board/run.js\'\nimport { bench } from \'./board-helper.js\'\n')
+    writeFileSync(path.join(w.repo, 'tests', 'board-helper.ts'), 'export const bench = 1\n')
+  }
+
+  function touchesOf(text: string): string {
+    return text.split('\n').find(line => line.startsWith('touches: '))!
+  }
+
+  it('adds neither a file beside a touched file that imports it nor a helper of a covering test', () => {
     const w = world()
     withImporter(w)
+    withHelper(w)
     const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'))
-    expect(dryRunText(result)).toContain('touches: src/board/run.ts, src/board/view.ts\n')
-    expect(result.status === 'dryRun' ? result.card.corrections : []).toContainEqual({ field: 'touches', was: '(absent)', now: 'src/board/view.ts', reason: IMPORTER_REASON })
+    expect(dryRunText(result)).toContain('touches: src/board/run.ts\n')
+    expect(result.status === 'dryRun' ? result.card.corrections : null).toEqual([])
   })
 
   it('holds a widened card for a person when nobody confirmed the corrections', () => {
     const w = world()
     withImporter(w)
-    expect(settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { dryRun: false, autoConfirm: false }).status).toBe('awaiting')
+    expect(settle(w, park(w, 80, CLEAN, 'src/board/run.ts', 'Move the reads onto src/board/view.ts.'), { dryRun: false, autoConfirm: false }).status).toBe('awaiting')
+  })
+
+  it('two amends in a row with no new file leave the touches as they were', () => {
+    const w = world()
+    withImporter(w)
+    withHelper(w)
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    expect(touchesOf(first)).toBe('touches: src/board/run.ts')
+    for (const round of [1, 2]) {
+      const amended = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: `${latestText(w, file)}Round ${round}.\n` })
+      expect(amended.status).toBe('admitted')
+      expect(touchesOf(admittedCardText(amended))).toBe('touches: src/board/run.ts')
+      expect(admittedCardText(amended)).not.toContain('corrected: ')
+    }
+  })
+
+  it('a second admission of a card swollen with importers and test helpers keeps only the paths written into it', () => {
+    const w = world()
+    withImporter(w)
+    withHelper(w)
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const swollen = [
+      first.replace('touches: src/board/run.ts\n', 'touches: src/board/run.ts, src/board/view.ts, tests/board-helper.ts\n'),
+      `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`,
+      `corrected: touches — (absent) → tests/board-helper.ts — ${TEST_SUPPORT_REASON}`,
+      '',
+    ].join('\n')
+    const again = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: swollen })
+    expect(again.status).toBe('admitted')
+    expect(admittedCardText(again)).toBe(first)
+    expect(again.status === 'admitted' ? again.card.corrections : null).toEqual([])
+  })
+
+  it('a second admission keeps a touch whose retired widening line is only quoted', () => {
+    const w = world()
+    withImporter(w)
+    const quoted = `A person quotes corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts, src/board/view.ts', `Do the thing.\n${quoted}`))
+    expect(touchesOf(dryRunText(result))).toBe('touches: src/board/run.ts, src/board/view.ts')
+    expect(dryRunText(result)).toContain(`${quoted}\n`)
   })
 
   it('refuses a first admission whose touches cross the seam, and names the cut', () => {
@@ -1526,9 +1581,8 @@ describe('admission settles the touches before launch', () => {
     const file = park(w, 80, CLEAN, 'src/board/run.ts')
     expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
     const first = latestText(w, file)
-    const widening = `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`
-    const shared = (cards: string): string => [sharedNote('src/board/run.ts', cards), sharedNote('src/board/view.ts', cards)].join('\n')
-    expect(first.endsWith(`Do the thing.\n\n${widening}\n${shared('#95')}\n`)).toBe(true)
+    const shared = (cards: string): string => sharedNote('src/board/run.ts', cards)
+    expect(first.endsWith(`Do the thing.\n\n${shared('#95')}\n`)).toBe(true)
     expect(admit(w, file, { autoConfirm: true, body: first }).status).toBe('alreadyAdmitted')
 
     parkLive(w, 96, 'src/board/run.ts')
@@ -1539,7 +1593,7 @@ describe('admission settles the touches before launch', () => {
     w.cards.set('95', 'merged')
     w.cards.set('96', 'merged')
     const alone = admit(w, file, { autoConfirm: true, body: `${latestText(w, file)}\n${shared('#95')}\n` })
-    expect(admittedCardText(alone)).toBe(first.replace(`${shared('#95')}\n`, ''))
+    expect(admittedCardText(alone)).toBe(first.replace(`\n\n${shared('#95')}\n`, '\n'))
   })
 
   it('an amend removes no line that only resembles a shared note', () => {

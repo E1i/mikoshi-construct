@@ -35,7 +35,7 @@ import { DirectoryFacts } from './facts.js'
 import { absentDepends, admittedRecord, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
-import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSharedNotes } from './settle-touches.js'
+import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSettledNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
 
@@ -517,7 +517,7 @@ function admittedLine(card: Card, checked: CheckedCard): string {
 }
 
 function admittedText(text: string, line: string, checked: CheckedCard): string {
-  const lines = withoutSharedNotes(text).replace(/\n+$/, '').split('\n')
+  const lines = withoutSettledNotes(text).replace(/\n+$/, '').split('\n')
   const headerEnd = lines.findIndex(entry => entry.trim() === '')
   const rewritten = lines.map((entry, index) => {
     if (index >= headerEnd)

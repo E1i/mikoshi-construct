@@ -9,8 +9,6 @@ import { CORRECTED_PREFIX } from './slice.js'
 export interface SettleTree {
   exists: (relative: string) => boolean
   read: (relative: string) => string | null
-  filesUnder: (directory: string) => string[]
-  testsCovering: (touches: readonly string[]) => string[]
 }
 
 export interface SettleCard {
@@ -50,6 +48,21 @@ const UNSHARED_ROOTS = ['contract/', 'declarations/', '.changeset/']
 const SUBCOMMAND_ROOT = 'src/commands'
 
 const SHARED_NOTE = new RegExp(`^${CORRECTED_PREFIX}touches — (.+) → \\1 — shared with #\\d+(?:, #\\d+)*: ${SHARED_REASON}$`)
+const RETIRED_OPENING = `${CORRECTED_PREFIX}touches — (absent) → `
+const RETIRED_CLOSINGS = [IMPORTER_REASON, TEST_SUPPORT_REASON].map(reason => ` — ${reason}`)
+const ONE_PATH = /^\S+$/
+
+export function retiredWideningOf(line: string): string | null {
+  const closing = RETIRED_CLOSINGS.find(ending => line.endsWith(ending))
+  if (closing === undefined || !line.startsWith(RETIRED_OPENING))
+    return null
+  const file = line.slice(RETIRED_OPENING.length, line.length - closing.length)
+  return ONE_PATH.test(file) ? file : null
+}
+
+function retiredWidenings(text: string): Set<string> {
+  return new Set(text.split('\n').flatMap(line => retiredWideningOf(line) ?? []))
+}
 
 function underTestRoot(file: string): boolean {
   return TEST_ROOTS.some(root => file.startsWith(`${root}/`))
@@ -91,23 +104,8 @@ class Widening {
   }
 }
 
-function touchedCode(card: SettleCard, tree: SettleTree): string[] {
-  return card.touches.filter(touch => isCode(touch) && !isTest(touch) && tree.exists(touch))
-}
-
-function importing(tree: SettleTree, candidates: readonly string[], touched: ReadonlySet<string>): string[] {
-  return candidates.filter(candidate => importsOf(candidate, tree.read(candidate) ?? '').some(target => touched.has(target)))
-}
-
-function siblingsOf(tree: SettleTree, file: string): string[] {
-  const directory = path.posix.dirname(file)
-  return tree.filesUnder(directory).filter(entry => path.posix.dirname(entry) === directory && isCode(entry) && !isTest(entry))
-}
-
-function helpersOfCoveringTests(tree: SettleTree, code: readonly string[]): string[] {
-  const covering = code.length === 0 ? [] : tree.testsCovering(code)
-  const imported = covering.flatMap(test => importsOf(test, tree.read(test) ?? ''))
-  return [...new Set(imported)].filter(file => isTest(file) && isCode(file) && !TEST_FILE.test(file) && tree.exists(file))
+function touchedCode(touches: readonly string[], tree: SettleTree): string[] {
+  return touches.filter(touch => isCode(touch) && !isTest(touch) && tree.exists(touch))
 }
 
 function namedTargets(card: SettleCard, tree: SettleTree, code: readonly string[]): string[] {
@@ -138,19 +136,15 @@ function sharedWith(touches: readonly string[], live: readonly LiveCard[]): Corr
 }
 
 export function settleTouches(card: SettleCard, tree: SettleTree, live: readonly LiveCard[] = []): SettledTouches {
-  const widening = new Widening(card.touches)
-  const code = touchedCode(card, tree)
-  const touched = new Set(code)
-  for (const importer of importing(tree, [...new Set(code.flatMap(file => siblingsOf(tree, file)))], touched))
-    widening.add(importer, IMPORTER_REASON)
-  for (const helper of helpersOfCoveringTests(tree, code))
-    widening.add(helper, TEST_SUPPORT_REASON)
-  for (const target of namedTargets(card, tree, code))
+  const retired = retiredWidenings(card.body)
+  const written = card.touches.filter(touch => !retired.has(touch))
+  const widening = new Widening(written)
+  for (const target of namedTargets(card, tree, touchedCode(written, tree)))
     widening.add(target, NAMED_TARGET_REASON)
   const moduleFiles = GENERATED_FILES.moduleFiles.path
   if (createsModuleFiles(card) && tree.exists(moduleFiles))
     widening.add(moduleFiles, MODULE_FILES_REASON)
-  return { touches: widening.touches, widened: widening.widened, shared: sharedWith(widening.touches, live), slices: slicesOf(card.touches) }
+  return { touches: widening.touches, widened: widening.widened, shared: sharedWith(widening.touches, live), slices: slicesOf(written) }
 }
 
 export function seamRefusal(cardId: number, settled: SettledTouches): string | null {
@@ -160,8 +154,8 @@ export function seamRefusal(cardId: number, settled: SettledTouches): string | n
   return `#${cardId} crosses the seam: its touches reach ${settled.slices.size} code areas, more than ${SEAM_AREAS} one session holds; cut it at the seam into one card per area, each with its own tests and changeset: ${slices.join('; ')}. Nothing was admitted.`
 }
 
-export function withoutSharedNotes(text: string): string {
-  return text.split('\n').filter(line => !SHARED_NOTE.test(line)).join('\n')
+export function withoutSettledNotes(text: string): string {
+  return text.split('\n').filter(line => !SHARED_NOTE.test(line) && retiredWideningOf(line) === null).join('\n')
 }
 
 export function bodyCorrections(corrections: readonly Correction[]): Correction[] {
