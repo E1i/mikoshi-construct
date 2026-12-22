@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { CARD_ADMITTED, REVIVE_SOURCE } from './events.js'
 
 export interface StoredEvent {
   id: number
@@ -42,6 +43,14 @@ export function objectOrEmpty(text: string, shape: ObjectShape = OBJECTS_ONLY): 
 
 export function payloadOf(event: StoredEvent): Record<string, unknown> {
   return parsedObject(event.payload, OBJECTS_ONLY) ?? reject('payload is not a JSON object')
+}
+
+function aReviveOf(alias: string, card: string): string {
+  return `${alias}.legacy = 0 AND ${alias}.type = '${CARD_ADMITTED}' AND ${alias}.card_id = ${card} AND json_extract(${alias}.payload, '$.source') = '${REVIVE_SOURCE}'`
+}
+
+export function afterTheLastRevive(id: string, card: string, latestEventIdWhere: (alias: string, condition: string) => string): string {
+  return `${id} > coalesce(${latestEventIdWhere('revived', aReviveOf('revived', card))}, 0)`
 }
 
 export const QUEUE_ACTOR = 'policy'

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REVIVE_SOURCE, WITNESS_DOWNGRADE } from './events.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from './events.js'
 
 export interface CardWithItsLine {
   id: number
@@ -586,14 +586,6 @@ export function cardBodiesWhere(columns: string, condition: string): string {
 
 export function aCardInStates(card: string, states: readonly string[]): string {
   return `EXISTS (${cardsWhere('1', `cards.card_id = ${card} AND cards.state IN (${states.map(state => `'${state}'`).join(', ')})`)})`
-}
-
-export function aReviveOf(alias: string, card: string): string {
-  return `${alias}.legacy = 0 AND ${alias}.type = '${CARD_ADMITTED}' AND ${alias}.card_id = ${card} AND json_extract(${alias}.payload, '$.source') = '${REVIVE_SOURCE}'`
-}
-
-export function afterTheLastRevive(id: string, card: string, latestEventIdWhere: (alias: string, condition: string) => string): string {
-  return `${id} > coalesce(${latestEventIdWhere('revived', aReviveOf('revived', card))}, 0)`
 }
 
 export function notACardOf(who: string): (card: string) => string {

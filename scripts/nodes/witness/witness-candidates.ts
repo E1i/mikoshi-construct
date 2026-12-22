@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventRow, BusEventsQuery } from '../../core/bus-contract.js'
 import type { reviewCandidates, settleSource } from '../../supervisor/derive-queues.js'
-import { aCardInStates, afterTheLastRevive, cardBodiesWhere } from '../../core/card-reads.js'
+import { aCardInStates, cardBodiesWhere } from '../../core/card-reads.js'
 import { CARD_CLOSED, CARD_STARTED, POLICY_DENIED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_MAIN_RECORDED, anOpenPrOnTheHead, aPrOfCard, LATEST_MAIN_SHA, openPrsWhere } from '../../core/pr-readings.js'
-import { WITHDRAWN } from '../../core/stored-event.js'
+import { afterTheLastRevive, WITHDRAWN } from '../../core/stored-event.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 
 export type QueuedWitness = ReturnType<typeof reviewCandidates>[number]
