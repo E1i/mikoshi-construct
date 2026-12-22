@@ -6,11 +6,12 @@ import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, Qua
 import type { MutationGate, MutationRunner, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
-import type { Capability, SandboxFailing } from './sandbox-failing.js'
+import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
 import type { Stale } from './sandbox-liveness.js'
 import type { GateBase, Git, GreenRuns, SizedBudget } from './select.js'
 import type { TestWeights } from './shard.js'
 import type { VitestRun } from './test-command.js'
+import type { TestOutcome } from './vitest-report.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -23,6 +24,7 @@ import { defaultBusPath } from '../core/bus-path.js'
 import { cardBodyText } from '../core/card-bodies.js'
 import { GATE_RUN } from '../core/events.js'
 import { readLayerMap } from '../core/layer-map.js'
+import { machineSessions } from '../core/machine-sessions.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
@@ -31,7 +33,7 @@ import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
 import { mutationGate, mutationStep } from './gate-mutations.js'
 import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
-import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
+import { CAPABILITIES, normLine, outsideLine, outsideTheChange, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
 import { baseTextOf, budgetLine, budgetOf, budgetPlan, cruise, hasNarrowGate, lastGreenMain, readTest, readTestWeights, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
@@ -46,7 +48,7 @@ const LINT_FOUND_PROBLEMS = 1
 
 export type Verdict
   = | { kind: 'green', ran: number }
-    | { kind: 'red', failed: string[] }
+    | { kind: 'red', failed: string[], outcomes?: readonly TestOutcome[] }
     | { kind: 'broken', why: string }
 
 export interface Gate { lines: string[], code: number }
@@ -122,7 +124,7 @@ export function testsVerdict(run: VitestRun, root = REPO_ROOT): Verdict {
   const outcomes = outcomesOf(run.report, root)
   const failed = outcomes.filter(outcome => outcome.state === 'failed').map(outcome => testKey(outcome.file, outcome.name))
   if (failed.length > 0)
-    return { kind: 'red', failed }
+    return { kind: 'red', failed, outcomes }
   if (run.status !== 0)
     return { kind: 'broken', why: `the test command exited ${run.status} with no failed test in its report` }
   return { kind: 'green', ran: outcomes.filter(outcome => RAN.has(outcome.state)).length }
@@ -273,6 +275,8 @@ export function greenLine(ran: number): string {
 
 export const SANDBOX_NORM_LINE = `prepush: green apart from sandbox norm; ${FULL_RUN_IS_CI}; the push may go.`
 
+export const OUTSIDE_LINE = `prepush: green apart from reds outside the change, which CI judges; ${FULL_RUN_IS_CI}; the push may go.`
+
 const EVERY_CAPABILITY: ReadonlySet<Capability> = new Set(CAPABILITIES)
 
 export interface Suite {
@@ -281,12 +285,17 @@ export interface Suite {
   queue: Queue
   log: (line: string) => void
   capabilities?: () => Promise<ReadonlySet<Capability>>
+  overloaded?: () => boolean
   record?: (ran: GateOutcome) => void
 }
 
 export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests' | 'verdict'>
 
-export async function testStep(selection: Selection, suite: Suite): Promise<number> {
+export type CardScope = Pick<BranchCard, 'touches' | 'witnesses'>
+
+export interface CardOnMachine extends CardScope { overloaded: boolean }
+
+export async function testStep(selection: Selection, suite: Suite, card: CardScope | null = null): Promise<number> {
   const { changed, run, why } = selection
   suite.log(`prepush: the gate runs ${why}; ${FULL_RUN_IS_CI}.`)
   suite.log(runSummary(run))
@@ -295,8 +304,9 @@ export async function testStep(selection: Selection, suite: Suite): Promise<numb
     const started = Date.now()
     let ran: string[] | null = null
     const verdict = roundTests(run, () => suite.vitest(ran = sessionArgs(run, SANDBOX_FAILING)))
+    const onMachine = card === null ? null : { touches: card.touches, witnesses: card.witnesses, overloaded: verdict.kind === 'red' && (suite.overloaded?.() ?? false) }
     const available = verdict.kind === 'red' ? await (suite.capabilities ?? probeCapabilities)() : EVERY_CAPABILITY
-    const gate = prepushGate(changed, () => verdict, suite.liveness, available)
+    const gate = prepushGate(changed, () => verdict, suite.liveness, available, onMachine)
     const seconds = Math.round((Date.now() - started) / 1000)
     suite.log([...gate.lines, `prepush: ${seconds} s of local tests`].join('\n'))
     const mode: GateMode = modeOfArgs(ran)
@@ -305,14 +315,23 @@ export async function testStep(selection: Selection, suite: Suite): Promise<numb
   }, suite.queue)
 }
 
-export function prepushGate(changed: readonly string[], tests: () => Verdict, liveness: () => Stale[] | null, available: ReadonlySet<Capability> = EVERY_CAPABILITY): Gate {
+function outsideOfCard(changed: readonly string[], failed: readonly string[], outcomes: readonly TestOutcome[], card: CardOnMachine | null): OutsideReading {
+  if (card === null)
+    return { outside: [], real: [...failed] }
+  const { touches, witnesses, overloaded } = card
+  return outsideTheChange(failed, outcomes, { witnesses, overloaded, reaches: file => changed.includes(file) || withinTouches(file, touches) })
+}
+
+export function prepushGate(changed: readonly string[], tests: () => Verdict, liveness: () => Stale[] | null, available: ReadonlySet<Capability> = EVERY_CAPABILITY, card: CardOnMachine | null = null): Gate {
   const verdict = tests()
   if (verdict.kind === 'broken')
     return brokenGate(verdict.why)
   const reading = verdict.kind === 'red' ? sandboxNorm(verdict.failed, available) : null
-  if (reading !== null && reading.real.length > 0)
-    return { lines: ['prepush: red — the push does not happen; fix these in this session and run the gate again:', ...reading.real.map(key => `failed: ${key}`), ...reading.norm.map(normLine)], code: 1 }
-  const normLines = reading === null ? [] : ['prepush: the only reds are sandbox norm — each test declares a capability this sandbox lacks, so it is red on main here too; another run changes nothing, and CI runs them:', ...reading.norm.map(normLine)]
+  const { outside, real } = outsideOfCard(changed, reading?.real ?? [], verdict.kind === 'red' ? verdict.outcomes ?? [] : [], card)
+  const outsideLines = outside.map(outsideLine)
+  if (reading !== null && real.length > 0)
+    return { lines: ['prepush: red — the push does not happen; fix these in this session and run the gate again:', ...real.map(key => `failed: ${key}`), ...reading.norm.map(normLine), ...outsideLines], code: 1 }
+  const normLines = reading === null || reading.norm.length === 0 ? [] : ['prepush: these reds are sandbox norm — each test declares a capability this sandbox lacks, so it is red on main here too; another run changes nothing, and CI runs them:', ...reading.norm.map(normLine)]
   if (livenessApplies(changed)) {
     const stale = liveness()
     if (stale === null)
@@ -320,6 +339,8 @@ export function prepushGate(changed: readonly string[], tests: () => Verdict, li
     if (stale.length > 0)
       return { lines: ['prepush: red — this change touches the sandbox list or the selector, and the liveness check is red; the push does not happen:', ...staleLines(stale)], code: 1 }
   }
+  if (outside.length > 0)
+    return { lines: [...normLines, 'prepush: these reds are outside the change — each a sandbox refusal or a timeout on an overloaded machine, with every witness green; name them in the report:', ...outsideLines, OUTSIDE_LINE], code: 0 }
   return { lines: [...normLines, verdict.kind === 'green' ? greenLine(verdict.ran) : SANDBOX_NORM_LINE], code: 0 }
 }
 
@@ -549,7 +570,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   }
   const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
   const ran: GateOutcome[] = []
-  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) })
+  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
   const code = tested === 0 ? await mutationStep(selection.changed, graph, card, parts, selection.skipped?.budget) : tested
   ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
   return code
@@ -577,6 +598,10 @@ export function recordedGreenOfTree(bus: Pick<QualityBus, 'openReadOnly' | 'even
   return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, bus, busPath), tree)
 }
 
+function machineOverloaded(): boolean {
+  return machineSessions(() => false).overload() !== null
+}
+
 export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
   return {
     argv: process.argv.slice(2),
@@ -587,7 +612,7 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     testText: readTest,
     exists: existsSync,
     lint: eslint,
-    suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue },
+    suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue, overloaded: machineOverloaded },
     log: line => console.log(line),
     root: REPO_ROOT,
     bus,

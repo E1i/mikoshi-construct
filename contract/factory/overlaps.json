@@ -1,0 +1,17 @@
+{
+  "answer-duties": {},
+  "bus-read": {},
+  "ci-reading": {},
+  "generated-files": {},
+  "git": {},
+  "handoff-status": {},
+  "layers": {},
+  "live-session": {},
+  "owner-commands": {
+    "scripts/ci/sandbox-refusals.ts": 2
+  },
+  "owner-decisions": {},
+  "pid-liveness": {},
+  "process-table": {},
+  "window-requests": {}
+}
