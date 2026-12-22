@@ -346,7 +346,7 @@ describe('the frontend lint bans follow the web packages', () => {
     expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
   }, 120_000)
 
-  it('records the web packages and does not report them as a changed value, since no run reads them back', async () => {
+  it('neither records the web packages nor reports them as a changed value, since every run reads them from the tree', async () => {
     const dir = scratch()
     await runInit(ui, { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
     addPackage(dir, 'apps/web', { name: '@shop/web', devDependencies: { vite: '^8.0.0' } })
@@ -354,7 +354,7 @@ describe('the frontend lint bans follow the web packages', () => {
     await runInit(createUi(resolveTheme({ plain: true }), line => lines.push(line)), { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
     expect(lines.join('')).toContain('workspacePackages (')
     expect(lines.join('')).not.toContain('webPackages')
-    expect(readManifest(dir)?.vars.webPackages).toBe('apps/web')
+    expect(readFileSync(path.join(dir, 'construct.json'), 'utf8')).not.toContain('webPackages')
   })
 })
 

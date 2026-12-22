@@ -191,9 +191,8 @@ describe('the stack rules follow the packages the repository carries', () => {
     const dir = scratch()
     await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
     const written = readManifest(dir)!
-    const { webPackages, ...vars } = written.vars
-    expect(webPackages).toBe('')
-    const replayOlder = (): ReturnType<typeof replay> => replay({ root: dir, manifest: { ...written, vars }, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+    expect(written.vars).not.toHaveProperty('webPackages')
+    const replayOlder = (): ReturnType<typeof replay> => replay({ root: dir, manifest: written, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
 
     const before = replayOlder()
     expect(at(before.classifications, ESLINT_CONFIG)?.class).toBe('keep')
@@ -210,10 +209,11 @@ describe('the stack rules follow the packages the repository carries', () => {
     const dir = scratch()
     addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
     await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
-    expect(readManifest(dir)!.vars.webPackages).toBe('apps/web')
+    const written = readManifest(dir)!
+    const namingOthers = { ...written, vars: { ...written.vars, webPackages: 'apps/web' } }
 
     rmSync(path.join(dir, 'apps/web'), { recursive: true })
-    const { produced } = replay({ root: dir, manifest: readManifest(dir)!, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+    const { produced } = replay({ root: dir, manifest: namingOthers, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
     expect(produced[ESLINT_CONFIG]).not.toContain('WEB_PACKAGES')
   })
 

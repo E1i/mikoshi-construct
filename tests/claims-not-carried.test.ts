@@ -157,9 +157,7 @@ describe('doctor names the claims this preset can make and this repository does 
     const dir = await initialized(scratch(), 'monorepo')
     const model = modelOf(dir)
     writeFileSync(path.join(dir, MODEL_FILE), `${JSON.stringify({ ...model, claims: model.claims.filter(claim => claim.id !== 'lint-policy') }, null, 2)}\n`)
-    const { webPackages, ...vars } = manifestOf(dir).vars
-    expect(webPackages).toBe('')
-    writeFileSync(path.join(dir, 'construct.json'), JSON.stringify({ ...manifestOf(dir), vars }))
+    expect(manifestOf(dir).vars).not.toHaveProperty('webPackages')
 
     const wouldBeRecordedAgain = { claimId: 'lint-policy', reading: 'every-fact-holds' }
     expect(absentIn(dir).get('lint-policy')).toEqual(wouldBeRecordedAgain)

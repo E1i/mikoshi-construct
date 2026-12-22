@@ -26,6 +26,7 @@ const FIXTURE_VARS: TemplateVars = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: '0.0.0-fixture',
+  webPackages: '',
 }
 
 export function availablePresets(): PresetId[] {

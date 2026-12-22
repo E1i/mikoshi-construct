@@ -94,11 +94,11 @@ function choicesAlreadyRecorded(previous: Manifest | null): RecordedChoices {
 
 const CANCELLED = Symbol('cancelled')
 
-const NEVER_READ_BACK_FROM_THE_RECORD = ['constructVersion', 'webPackages']
+const RESTATED_BY_THE_RUNNING_BINARY = ['constructVersion']
 
 function varsThisRunChanged(previous: Manifest, vars: TemplateVars): { name: string, from: string, to: string }[] {
   return Object.entries(vars)
-    .filter(([name]) => !NEVER_READ_BACK_FROM_THE_RECORD.includes(name))
+    .filter(([name]) => !RESTATED_BY_THE_RUNNING_BINARY.includes(name))
     .flatMap(([name, to]) => {
       const from = previous.vars[name]
       return from == null || from === to ? [] : [{ name, from, to }]
@@ -340,7 +340,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
 
   const { webPackages } = factsTheRepositoryEstablishes(root)
 
-  const vars: TemplateVars = {
+  const recordedVars: TemplateVars = {
     projectName,
     scope: `@${projectName}`,
     nodeMajor: String(report.nodeMajor),
@@ -353,9 +353,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     pnpmVersion: pinnedPnpm(report.pnpmVersion),
     reviewModel,
     constructVersion: VERSION,
-    webPackages: webPackages ?? '',
     ...preset.vars(report, projectName, policy),
   }
+  const vars: TemplateVars = { ...recordedVars, webPackages: webPackages ?? '' }
 
   const groups = groupsFor(preset, ai, review, webPackages != null)
   const plan = planMaterialize(root, groups, vars, {
@@ -377,7 +377,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   if (previous != null) {
     const delta = recordDelta(previous, applied)
     ui.line(ui.theme.dim(`  ${ui.lore.recordCarriedOver(delta.carriedOver, delta.added)}`))
-    const changed = varsThisRunChanged(previous, vars)
+    const changed = varsThisRunChanged(previous, recordedVars)
     if (changed.length > 0)
       ui.line(ui.theme.dim(`  ${ui.lore.recordVarsChanged(changed)}`))
     if (policyKeysAdded.length > 0 && policy != null)
@@ -422,7 +422,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
     else
       ui.glitch(ui.lore.initSettingsSkippedNoExclusion(command))
   }
-  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
+  const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
   const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, root)
