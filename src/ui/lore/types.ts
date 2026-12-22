@@ -387,7 +387,6 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardEveryWithJson: string
   boardEveryWithStdin: string
   boardStaleInvalid: string
-  boardCardDrop: { label: string, send: (card: number) => string, sending: string, dropped: string, asked: string, refused: (reason: string) => string, unreachable: string, absent: string }
   boardTerminal: { listening: (url: string, tokenFile: string) => string, running: (url: string) => string, opened: string, yielded: string, noOpener: (platform: string) => string, openPage: (url: string) => string, openLive: string, offline: (command: string) => string, daemon: string, shellIn: (folder: string, install: string) => string, ptyInstall: string, newTerminal: string, noShell: string, noneRunning: { before: string, after: string }, needsPty: (install: string) => string, unreachable: (command: string) => string, shellFailed: (reason: string) => string, xtermMissing: string, title: string, link: { live: string, reconnecting: string, lost: (reason: string) => string, unanswered: string, taken: string }, closeTab: string, helpHead: string, help: readonly { term: string, line: string, note?: string }[] }
   boardCardStanding: (release: string | null, why: string) => string
   boardCardHeld: (reason: string) => string

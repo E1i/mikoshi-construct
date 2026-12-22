@@ -73,12 +73,8 @@ function cardMoveAsked(db: DatabaseSync, channel: string, now: Date, move: 'stop
   return toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: `owner.${move}`, card, reason, from: ANSWER_SOURCE })
 }
 
-export function ownerDropAsked(db: DatabaseSync, channel: string, now: Date, card: number, reason: string, toWindow: WindowRequest): number {
-  return cardMoveAsked(db, channel, now, 'drop', card, reason, toWindow)
-}
-
 function ownerDrop(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, card: number, reason: string, toWindow: WindowRequest): number {
-  const request = ownerDropAsked(db, channel, now, card, reason, toWindow)
+  const request = cardMoveAsked(db, channel, now, 'drop', card, reason, toWindow)
   out(`${PREFIX}window.request ${request} (owner.drop #${card}) written with the owner's word and the reason "${reason}"; bus:run drops the card on its next tick and its number stays taken, or refuses with why: a card that has ended is not dropped, and a card with a live session is stopped first`)
   return 0
 }

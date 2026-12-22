@@ -44,6 +44,7 @@ const OWNER_MOVES = [
   { kind: 'owner.takeover', card: CARD },
   { kind: 'owner.launch', card: CARD },
   { kind: 'owner.requeue', task_key: `launch:${CARD}` },
+  { kind: 'owner.drop', card: CARD, reason: 'no longer needed' },
 ]
 
 interface Room {

@@ -147,7 +147,7 @@ describe('the owner drops a card', () => {
 
     expect(asked(made, ['owner.drop', '--card', String(UNKNOWN_CARD)])).toMatchObject({ kind: 'refused' })
     const taskKey = answerSession(made)
-    const stopFirst = expect.stringContaining(`the move that comes first is owner.stop: ${ownerMoveAnswerLine('stop', CARD)}`)
+    const stopFirst = expect.stringContaining(`; the move that comes first is owner.stop: ${ownerMoveAnswerLine('stop', CARD)}`)
     expect(ownerDrops(made, CARD)).toMatchObject({ kind: 'refused', detail: stopFirst })
     expect(eventsOf(made, CARD_DROPPED)).toEqual([])
     recordChildEnded(made.bench.db, now(made), ANSWER_ACTOR, { instance: INSTANCE, pid: PGID, taskKey, exit: 0, signal: null })

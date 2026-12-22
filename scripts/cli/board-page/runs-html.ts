@@ -18,7 +18,6 @@ import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
 import { narrowestMask } from '../../policy/touch-scope.js'
 import { note } from './bus-panel.js'
 import { CARD_PREFIX, CARD_REFERENCE, CODE_SPAN, COULD_NOT_CHECK_ON_HEAD, DIALOG_PREFIX, FIELD_COUNT, HANDOFF_LINE, LIST_ITEM, NEGATED_RUN, NONE, NOT_REACHED_ON_HEAD, NOT_RUN_ON_HEAD, PUNCH_DIGITS, WINDOW_PLAIN_TITLE, WITNESS_COLUMNS, WITNESS_ID_COLUMN } from './constants.js'
-import { REASON_MARK } from './miko-panel.js'
 import { escaped } from './session-card.js'
 
 export interface RunsGroup { name: string, files: string[], derived: boolean }
@@ -261,16 +260,6 @@ function cardChainHtml(card: BusCard, detail: CardDetail): string {
   return `<ol class="chain">${entries.join('')}</ol>${decisions}${note(`the same fact as ${command}`)}`
 }
 
-const ENDED_STAGES: ReadonlySet<BusCard['stage']> = new Set(['merged', 'dropped'])
-
-function cardDropHtml(card: BusCard): string {
-  if (card.closed || ENDED_STAGES.has(card.stage))
-    return ''
-  const words = LORE.boardCardDrop
-  const data = `data-card-drop="${card.id}" data-drop-sending="${escaped(words.sending)}" data-drop-done="${escaped(words.dropped)}" data-drop-asked="${escaped(words.asked)}" data-drop-refused="${escaped(words.refused(REASON_MARK))}" data-drop-unreachable="${escaped(words.unreachable)}" data-drop-absent="${escaped(words.absent)}"`
-  return `<form class="card-drop" ${data} hidden><label for="drop-reason-${card.id}">${escaped(words.label)}</label><textarea id="drop-reason-${card.id}" name="reason" rows="2" required></textarea><button type="submit" name="send">${escaped(words.send(card.id))}</button><p data-drop-line role="status"></p></form>`
-}
-
 export function cardDialogHtml(card: BusCard, detail: CardDetail, page: BoardPage): string {
   const stage = escaped(card.stage)
   return [
@@ -282,7 +271,6 @@ export function cardDialogHtml(card: BusCard, detail: CardDetail, page: BoardPag
     cardMatrix(detail, page),
     divider('chain'),
     cardChainHtml(card, detail),
-    cardDropHtml(card),
     '</div>',
   ].join('')
 }

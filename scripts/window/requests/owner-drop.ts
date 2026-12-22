@@ -33,7 +33,7 @@ function dropRefusalOf(context: RequestContext, cardId: number): string | null {
   if (ENDED_CARDS.has(card.state))
     return `card #${cardId} is ${card.state}; there is nothing to drop`
   const running = runningWorkOf(context, cardId)
-  return running === null ? null : `card #${cardId} runs ${running};the move that comes first is owner.stop: ${ownerMoveAnswerLine('stop', cardId)}`
+  return running === null ? null : `card #${cardId} runs ${running}; the move that comes first is owner.stop: ${ownerMoveAnswerLine('stop', cardId)}`
 }
 
 export const execute = ownerMoveExecutor('owner.drop', ({ context, request, payload, cardId, ts }) => {

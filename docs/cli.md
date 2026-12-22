@@ -2099,12 +2099,6 @@ names `construct board`. On the live page `«+»` opens a terminal tab: an admit
 default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
 is answered `501` and the page names the install line.
 
-The dialog of a card that has not ended carries a drop control with a required reason, shown only on a page
-that holds the token. It posts to `POST /drop`, behind the same checks as `/shell`, which asks the bus of the
-repository the page shows for the same `owner.drop` as `construct-answer '#N' "drop: <reason>"`. The dialog
-shows the answer of the bus, a refusal with its reason included. A server bound to no bus answers `501` and
-writes nothing.
-
 With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
 tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,
 grey at 0 and red above it. A click on a row, or the arrows and Enter, switches the tab to that bus; Esc

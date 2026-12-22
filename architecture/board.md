@@ -62,7 +62,3 @@ were not read and prints the command that writes the file.
 ## Nothing is written
 
 `--every` redraws the screen. It writes no file, into the repository or anywhere else.
-
-One route of the live board asks for a write: `POST /drop`, behind the same checks as `/shell`, hands a card
-and a reason to an injected `CardDropPort`. `cardDropsOn` in `src/commands/board/card-drop.ts` is that port over
-the bus of the repository the page shows; a server given no port answers 501 and writes nothing.
