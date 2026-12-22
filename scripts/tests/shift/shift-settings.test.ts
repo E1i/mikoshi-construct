@@ -105,6 +105,47 @@ describe('the settings a card session is started with in a repository after cons
   })
 })
 
+describe('the verification tool caches under node_modules of a card tree', () => {
+  const GATE: ShiftGate = { prepush: ['pnpm run quality'], handoffWrite: null, codeMatrix: null }
+  const TOOL_CACHES = ['.vite', '.vite-temp', '.vitest-cache', '.cache']
+  const PACKAGE_DIRECTORIES = ['.bin', '.pnpm', 'citty']
+  let root = ''
+  let tree = ''
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-shift-caches-')))
+    tree = path.join(root, 'tree')
+    for (const name of [...TOOL_CACHES, ...PACKAGE_DIRECTORIES])
+      mkdirSync(path.join(packagesOf(tree), name), { recursive: true })
+    writeFileSync(path.join(packagesOf(tree), '.modules.yaml'), 'layoutVersion: 5\n')
+  })
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+  function closedTo(files: string[]): { sandbox: boolean[], edit: boolean[] } {
+    const { sandbox, permissions } = shiftSettings(tree, GATE, [], path.join(root, 'home'))
+    const denyWrite = sandbox.filesystem?.denyWrite ?? []
+    return {
+      sandbox: files.map(file => denyWrite.some(entry => file === entry || file.startsWith(`${entry}${path.sep}`))),
+      edit: files.map(file => (permissions.deny ?? []).some(rule => editCovers(rule, file))),
+    }
+  }
+
+  it('card session may write node_modules/.vitest-cache present in the tree', () => {
+    const cached = path.join(packagesOf(tree), '.vitest-cache', 'results.json')
+    expect(closedTo([cached])).toEqual({ sandbox: [false], edit: [false] })
+  })
+
+  it('every listed tool cache is open while packages, .bin, .pnpm and .modules.yaml stay closed', () => {
+    const caches = TOOL_CACHES.map(name => path.join(packagesOf(tree), name, 'any'))
+    const store = [...PACKAGE_DIRECTORIES.map(name => path.join(packagesOf(tree), name, 'any')), path.join(packagesOf(tree), '.modules.yaml')]
+    expect({ caches: closedTo(caches), store: closedTo(store) }).toEqual({
+      caches: { sandbox: [false, false, false, false], edit: [false, false, false, false] },
+      store: { sandbox: [true, true, true, true], edit: [true, true, true, true] },
+    })
+  })
+})
+
 describe('the browser lab exclusion a card session takes from the settings of its repository', () => {
   const OTHER_ENTRY = 'bash *'
   const RELATIVE_ENTRY = 'node scripts/construct/browser-lab.mjs *'
