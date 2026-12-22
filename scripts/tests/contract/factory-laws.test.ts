@@ -71,6 +71,7 @@ describe('the laws of the factory', () => {
     ['a test skipped by a shorthand option', `it('${HELD.title}', { skip }, () => {})\n`],
     ['a test still to be written by an option', `it('${HELD.title}', { todo: true }, () => {})\n`],
     ['a test expected to fail by an option', `it('${HELD.title}', { fails: true }, () => {})\n`],
+    ['a test skipped by one option among others', `it('${HELD.title}', { timeout: 5, skip: true }, () => {})\n`],
     ['a test with options and no body', `it('${HELD.title}', { timeout: 5 })\n`],
     ['a test of a suite skipped by an option', `describe('suite', { skip: true }, () => { it('${HELD.title}', () => {}) })\n`],
     ['a test of a suite skipped by an option under its other name', `suite('suite', { skip: true }, () => { it('${HELD.title}', () => {}) })\n`],
@@ -100,6 +101,18 @@ describe('the laws of the factory', () => {
   it('every witness the list names is a live test of this tree', () => {
     const missing = unwitnessedInTree(ROOT).flatMap(({ id, gaps }) => gaps.filter(gap => !gap.endsWith(NO_WITNESS)).map(gap => `${id} ${gap}`))
     expect(missing).toEqual([])
+  })
+
+  it('every law of class C24 names the live test that holds it', () => {
+    const { laws } = FACTORY_LAWS.C24!
+    expect(laws.map(({ card }) => card)).toEqual(expect.arrayContaining([2679, 3019]))
+    expect(laws.filter(({ witness }) => witness === null)).toEqual([])
+    expect(unwitnessedInTree(ROOT, { C24: FACTORY_LAWS.C24! })).toEqual([])
+  })
+
+  it('every class of the list has a live test for each of its cards, so none is unwitnessed', () => {
+    expect(unwitnessedInTree(ROOT)).toEqual([])
+    expect(factoryLawNumbers(ROOT)[FACTORY_LAWS_KEY]).toBe(0)
   })
 
   it('a grown row names every class without a witnessed law', () => {

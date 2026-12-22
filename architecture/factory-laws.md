@@ -35,7 +35,8 @@ environment red again on the same head.
 
 - Card #3017: `a missing tool posts error and names the capability, not failure`, in `scripts/tests/release/consumer-smoke.test.ts`.
 - Card #3017: `a git push that printed a fatal line is failed even when the call reported no error`, in `scripts/tests/release/consumer-smoke.test.ts`.
-- Card #3024: no witness yet.
+- Card #3024: `an error status starts the smoke again on the same head until three errors stand on it`, in `scripts/tests/release/smoke-on-version-head.test.ts`.
+- Card #3024: `a failure status is final for its head`, in `scripts/tests/release/smoke-on-version-head.test.ts`.
 
 ## C3 — an owner move reaches the window
 
@@ -75,7 +76,8 @@ tools killed by the host, and packages linked from a neighbour tree.
 The factory told people to run commands that exist only in its own repository. The card brings the registry of
 commands and a test that starts each of them from the installed package.
 
-- Card #3029: no witness yet.
+- Card #3029: `every bin of the package has a registry row and every row names a bin of the package`, in `scripts/tests/supervisor/consumer-commands-resolve.test.ts`.
+- Card #3029: `every registered command answers --help from the installed package`, in `tests/package-factory.test.ts`.
 
 ## C9 — sync covers what it ships
 
@@ -96,7 +98,8 @@ A second card under a used number was read as already merged, so its dependants 
 refuses a draft that was admitted before. The second one gives the missing edits their command.
 
 - Card #3018: `the same draft admitted twice is refused and names the card it already is: %s`, in `tests/intake-factory-numbers.test.ts`.
-- Card #3020: no witness yet.
+- Card #3020: `an amend with --clear-unclear removes the answered unclear line and keeps the others`, in `scripts/tests/bus/card-amend-request.test.ts`.
+- Card #3020: `an amend with --revive queues a dropped card again under its own number`, in `scripts/tests/bus/card-amend-request.test.ts`.
 
 ## C14 — a wait ends with its cause
 
@@ -104,7 +107,8 @@ refuses a draft that was admitted before. The second one gives the missing edits
 
 Alarms and waits stayed on the board after the problem was gone, so the board no longer showed what needs attention.
 
-- Card #3032: no witness yet.
+- Card #3032: `an alarm is cleared once when its card merges, its pull request closes or its head moves`, in `scripts/tests/supervisor/wait-lifts.test.ts`.
+- Card #3032: `a stop on a question is lifted by an amend of its card and queues the launch again`, in `scripts/tests/supervisor/wait-lifts.test.ts`.
 
 ## C16 — a ready card reaches the merge
 
@@ -115,7 +119,7 @@ skip name its reason. The second one takes an answer that accepts the work as is
 
 - Card #3033: `a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped`, in `scripts/tests/bus/merge-node.test.ts`.
 - Card #3033: `every open pull request with a pass on its head is a merge candidate or a skip with a reason`, in `scripts/tests/bus/merge-node.test.ts`.
-- Card #2444: no witness yet.
+- Card #2444: `accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged`, in `scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts`.
 
 ## C20 — a waiting card blocks nobody
 
@@ -144,8 +148,9 @@ number of ready pull requests and the command that renews the term.
 A card that depends on a card the bus does not hold waited with no blocker shown, and the idle slot alarm named cards
 that launch was holding on purpose.
 
-- Card #2679: no witness yet.
-- Card #3019: no witness yet.
+- Card #2679: `a planned card launch holds for a beating session, a hold or a standing tree raises no idle_slot alarm`, in `scripts/tests/bus/lane-chain-only-real-overlap.test.ts`.
+- Card #3019: `a draft whose depends names a card the bus does not hold is refused and nothing is admitted`, in `tests/intake-depends-bus.test.ts`.
+- Card #3019: `a queued card whose parent has no body in the bus raises one dependency_absent alarm that names both`, in `scripts/tests/bus/reducer.test.ts`.
 
 ## C26 — one chosen GitHub account
 
@@ -154,7 +159,8 @@ that launch was holding on purpose.
 The factory wrote to GitHub under whichever account was active on the machine, and its writes were refused when the
 owner switched to another one.
 
-- Card #3034: no witness yet.
+- Card #3034: `a git push of a node carries the token of the chosen account in its environment and not in its arguments`, in `scripts/tests/supervisor/gh-account-flag.test.ts`.
+- Card #3034: `every command that reaches the remote runs under the chosen account, and a local one does not`, in `scripts/tests/supervisor/gh-account-flag.test.ts`.
 
 ## C30 — an owner question goes to the owner
 
