@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ledgerSection } from '../../cli/board-page/ledger.js'
 import { CARD_STARTED, MERGE_DONE, WINDOW_HEARTBEAT } from '../../core/events.js'
-import { DayLedger } from '../../window/card-overhead.js'
+import { DayLedger, normMsOf } from '../../window/card-overhead.js'
 
 type Ledger = NonNullable<NonNullable<LedgerFacts['overhead']>['ledger']>
 type LedgerCard = Ledger['cards'][number]
@@ -23,9 +23,13 @@ function session(role: string, spent: number | 'UNREAD'): LedgerSession {
 }
 
 function card(id: number, size: string, factMinutes: number, sessions: LedgerSession[], split: Partial<LedgerCard> = {}): LedgerCard {
-  const planMs = size === 'S' ? 30 * MINUTE_MS : size === 'XS' ? 15 * MINUTE_MS : null
+  const shape = `implement/construct/${size}/cheap/auto`
   const factMs = factMinutes * MINUTE_MS
-  return { card: id, endedAt: '2026-12-05T12:00:00.000Z', shape: `implement/construct/${size}/cheap/auto`, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+  return { card: id, endedAt: '2026-12-05T12:00:00.000Z', shape, planMs: normMsOf(shape), factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+}
+
+function timed(id: number, size: string, fact: number, work: number, wait: number): LedgerCard {
+  return card(id, size, fact, [], { workMs: work * MINUTE_MS, waitMs: wait * MINUTE_MS })
 }
 
 function busCard(id: number, line: string): LedgerFacts['cards'][number] {
@@ -87,15 +91,34 @@ describe('the ledger under BUS', () => {
     expect(html).toContain('<span style="--_k:var(--wire)">LAUNCH 3.5M</span>')
     expect(html).toContain(`<span>${WORDS.topDriver}</span><b class="am">WAIT 56m`)
     expect(html).toContain('<div class="dv-row"><span class="sz"><b>XS</b> <span>· 1c</span></span><span class="dv-track"><i style="inset-inline-end:50%;inline-size:17%;--_b:var(--ok)"></i></span><span class="v"><b style="color:var(--ok)">-5m</b> (10m / 15m)</span></div>')
-    expect(html).toContain('<i style="inset-inline-start:50%;inline-size:10%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+6m</b> (36m / 30m)</span>')
-    expect(html).toContain('<span class="dv-track"></span><span class="v">no norm (96m)</span>')
-    expect(html).toContain('main overrun: <b>S cards +20% avg</b>')
+    expect(html).toContain('<i style="inset-inline-end:50%;inline-size:7%;--_b:var(--ok)"></i></span><span class="v"><b style="color:var(--ok)">-4m</b> (26m / 30m)</span>')
+    expect(html).toContain('<i style="inset-inline-start:50%;inline-size:33%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+20m</b> (50m / 30m)</span>')
+    expect(html).toContain('main overrun: <b>M cards +67% median</b>')
     const drill = drillOf(html)
     expect(drill).toContain('<details data-tree="ledger" open><summary><span class="oh-sub">DRILL DOWN · TOP CARDS BY EDDIES</span>')
     const branches = [...drill.matchAll(/<details data-tree="ledger-(\d+)"( open)?>/g)].map(match => [match[1], match[2] === ' open'])
     expect(branches).toEqual([['2623', true], ['2645', false], ['2607', false]])
     expect(drill).toContain('<span class="sl">delivered-card-close-route-tail</span>')
     expect(drill).toContain('<div class="rolerow"><b>answer</b><span>× 2</span>')
+  })
+
+  it('a size row compares the median without the owner wait with the norm, and one outlier does not move it', () => {
+    const usual = [timed(1, 'S', 60, 20, 24), timed(2, 'S', 90, 30, 57)]
+    const besides = (third: LedgerCard): string => ledgerSection(factsOf({ ...full(), cards: [...usual, third] }))
+    for (const html of [besides(timed(3, 'S', 40, 40, 0)), besides(timed(3, 'S', 4000, 40, 0))]) {
+      expect(html).toContain('<i style="inset-inline-start:50%;inline-size:10%;--_b:var(--signal)"></i></span><span class="v"><b style="color:var(--signal)">+6m</b> (36m / 30m)</span>')
+      expect(html).toContain('main overrun: <b>S cards +20% median</b>')
+    }
+    const workedWhileWaiting = ledgerSection(factsOf({ ...full(), cards: [timed(4, 'S', 50, 40, 45)] }))
+    expect(workedWhileWaiting).toContain('+10m</b> (40m / 30m)')
+  })
+
+  it('a size row shows the medians of the fact, work, owner wait and idle', () => {
+    const cards = [timed(1, 'M', 50, 10, 5), timed(2, 'M', 80, 25, 40), timed(3, 'M', 100, 20, 60)]
+    const parts = '<div class="dn-leg"><span style="--_k:var(--wire)">fact 1h 20m</span><span style="--_k:var(--ok)">work 20m</span><span style="--_k:var(--amber)">owner wait 40m</span><span style="--_k:var(--dim)">idle 20m</span></div>'
+    expect(ledgerSection(factsOf({ ...full(), cards }))).toContain(`(40m / 30m)</span></div>${parts}`)
+    const noNorm = ledgerSection(factsOf({ ...full(), cards: cards.map(each => ({ ...each, planMs: null })) }))
+    expect(noNorm).toContain(`<span class="dv-track"></span><span class="v">no norm (40m)</span></div>${parts}`)
   })
 
   it('a board projection on a bus with cost events renders the ledger section on an owner day with no closed card', () => {

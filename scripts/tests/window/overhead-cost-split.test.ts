@@ -52,6 +52,16 @@ describe('the overhead cost split', () => {
     expect([card.gatesMs, card.reviewMs, card.answerMs, card.waitMs, card.ciMs, card.pipelineMs]).toEqual([0, 0, 0, 0, 0, 0])
   })
 
+  it('two owner waits open at the same time count their shared minutes once', () => {
+    const waitMinutes = (...waits: OverheadEvent[]): number => overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), ...waits, at(90, MERGE_DONE)], START + 999 * MINUTE_MS)!.waitMs / MINUTE_MS
+    const opened = (minute: number, id: string): OverheadEvent => at(minute, OWNER_WAIT_OPENED, { id })
+    const closed = (minute: number, id: string): OverheadEvent => at(minute, OWNER_WAIT_CLOSED, { id })
+    const crossing = waitMinutes(opened(20, 'Q1'), opened(30, 'Q2'), closed(40, 'Q1'), closed(60, 'Q2'))
+    const nestedThenApart = waitMinutes(opened(20, 'Q1'), opened(25, 'Q2'), closed(30, 'Q2'), opened(35, 'Q3'), closed(50, 'Q1'), closed(55, 'Q3'), opened(70, 'Q4'), closed(80, 'Q4'))
+    const neverClosed = waitMinutes(opened(20, 'Q1'), opened(30, 'Q2'))
+    expect([crossing, nestedThenApart, neverClosed]).toEqual([40, 45, 70])
+  })
+
   it('the daily summary sums each part per day and shape', () => {
     const shape = 'implement/construct/S/cheap/auto'
     const days = shapeDays([
@@ -63,16 +73,16 @@ describe('the overhead cost split', () => {
     const ms = MINUTE_MS
     expect(days).toEqual([
       { day: '2026-12-01', shape: 'implement/construct/S/cheap/auto', cards: 2, normMs: 30 * ms, workMs: 3 * ms, gatesMs: 6 * ms, reviewMs: 9 * ms, answerMs: 12 * ms, waitMs: 15 * ms, ciMs: 18 * ms, pipelineMs: 60 * ms, totalMs: 63 * ms },
-      { day: '2026-12-01', shape: 'probe/construct/M/cheap/auto', cards: 1, normMs: null, workMs: 8 * ms, gatesMs: 16 * ms, reviewMs: 24 * ms, answerMs: 32 * ms, waitMs: 40 * ms, ciMs: 48 * ms, pipelineMs: 160 * ms, totalMs: 168 * ms },
+      { day: '2026-12-01', shape: 'probe/construct/M/cheap/auto', cards: 1, normMs: 30 * ms, workMs: 8 * ms, gatesMs: 16 * ms, reviewMs: 24 * ms, answerMs: 32 * ms, waitMs: 40 * ms, ciMs: 48 * ms, pipelineMs: 160 * ms, totalMs: 168 * ms },
       { day: '2026-12-02', shape: 'implement/construct/S/cheap/auto', cards: 1, normMs: 30 * ms, workMs: 4 * ms, gatesMs: 8 * ms, reviewMs: 12 * ms, answerMs: 16 * ms, waitMs: 20 * ms, ciMs: 24 * ms, pipelineMs: 80 * ms, totalMs: 84 * ms },
     ])
   })
 
-  it('the time norm is 15 min for XS, 30 min for S, and null for M, L and a shape without a size', () => {
+  it('the time norm is 15 min for XS, 30 min for S and M, 60 min for L, and null for a shape without a size', () => {
     expect(normMsOf('implement/construct/XS/cheap/auto')).toBe(15 * MINUTE_MS)
     expect(normMsOf('implement/construct/S/cheap/auto')).toBe(30 * MINUTE_MS)
-    expect(normMsOf('implement/construct/M/cheap/auto')).toBeNull()
-    expect(normMsOf('implement/construct/L/ladder/auto')).toBeNull()
+    expect(normMsOf('implement/construct/M/cheap/auto')).toBe(30 * MINUTE_MS)
+    expect(normMsOf('implement/construct/L/ladder/auto')).toBe(60 * MINUTE_MS)
     expect(normMsOf('unknown')).toBeNull()
   })
 })
