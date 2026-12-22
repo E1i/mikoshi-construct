@@ -10,7 +10,7 @@ starts from `pnpm board`, never from the session's memory of them. With no flag 
 release progress, what waits for the owner, the cards by stage, the live backlog by lane and the services — sized for a
 window's context; `pnpm board --json` prints the bus as JSON for a script, a megabyte with every card the bus ever held,
 and `pnpm board --json --live` prints the same object with only the live cards (`isLive` in `src/commands/board/screens.ts`:
-a card with a body, not closed, in a flow stage and a live state), which is the window's start reading of the cards; `pnpm board --html`
+a card with a body, not closed, in a flow stage and a live state), which is the window's reading of the cards on demand, never before its first action; `pnpm board --html`
 prints the HTML page, megabytes long, for a browser and never for a window's reading.
 
 While any Ghost is running, the coordinating window keeps `pnpm board --every 180` running in the background, which
@@ -170,7 +170,11 @@ accepted takeover appends `card.held` and `card.takeover`, both by the window an
 denies the card as held. The window makes the minimal change in the tree by hand, and `pnpm bus:request release --card <N>`
 ends the takeover and queues again each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
 
-`pnpm bus:request drop --card <N> --reason <text>` appends `card.dropped` by the window, with the reason, for a card the bus knows that has no admitted body and has not ended; a card with a body keeps the `pnpm intake --move` route.
+A card's dead end no window-recipes row names is diagnosed by a `scan` agent on a copy of the bus, not in the
+window: it runs `pnpm bus:copy <dir>`, a copy of `bus.snapshot.db`, never `bus.db`, and returns only the cause and
+the move; the window runs the move.
+
+`pnpm bus:request drop --card <N> --reason <text>` drops an open card with no admitted body; one with a body keeps the `pnpm intake --move` route. The owner drops any: `construct-answer '#N' "drop: <reason>"`, a live one after `owner.stop`.
 
 `pnpm doctor:factory`
 compares the permissions the factory needs, `contract/factory-permissions.json`, with `.claude/settings.local.json`
@@ -334,9 +338,9 @@ and prints the owner's pull command for the main tree; the owner runs it.
 The principle is *The cheapest contour that gives the required proof* in
 [architecture/principles.md](principles.md), and the first step of `/plan`
 ([.claude/commands/plan.md](../.claude/commands/plan.md)) applies it: for each new task the contour is
-chosen before anything else, the cheap path (an ordinary session in its own worktree, `pnpm run
+chosen first, the cheap path (an ordinary session in its own worktree, `pnpm run
 quality`, a pull request and CI, with no brief, witnesses, mutations or Ghost) or the ladder path (a
-brief, witnesses and a Ghost). What fits each is listed there and not repeated here. The ladder is
+brief, witnesses and a Ghost). What fits each is listed there. The ladder is
 not the default, and the cheap path keeps its discipline: CI and
 [architecture/owner-merges.md](owner-merges.md) apply to it unchanged.
 
@@ -392,8 +396,8 @@ an owner-merged path in [architecture/owner-merges.md](owner-merges.md) waits fo
 or `templates/` with no matrix count line is refused with that reason. A card with `who: window` is the window's.
 
 The risk is read in the same step, before the contour, by the table in `/plan`, which is the only statement
-of the levels and their signs. Here the core part that many others depend on has exactly three parts, each
-of which reads as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
+of the levels and their signs. Here the core has exactly three parts, each read
+as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
 ladder script and check-acceptance); a write into a repository someone else owns (what `init`, `attach`,
 `sync` and `detach` write, including the content of every carrier they write); and the security
 invariants in [architecture/security-invariants.md](security-invariants.md). Every other
@@ -409,7 +413,7 @@ Five tasks from the journal are read by it after the fact.
 | changeset-style, PR #350 | a writing rule in CONTRIBUTING.md and one test on pending changesets | documentation and tests, the word points at the release path and the work publishes nothing | low: nothing beyond the cheap path | cheap | no |
 | morse-v3, PR #314 | a tool under scripts/morse/ that runs only in this repository | tooling | low: nothing beyond the cheap path | ladder, for the proof it needed | no: risk does not lower a contour |
 
-Morse is not introduced, and the classification is not designed in advance.
+Morse is not introduced, and the classification is not designed in advance. Name the shots of a `visual:` card ([docs/cli.md](../docs/cli.md#a-visual-only-card)) in its pull request by `pr.body`.
 
 ## Ghosts
 

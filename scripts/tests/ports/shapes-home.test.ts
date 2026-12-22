@@ -13,15 +13,15 @@ function importsOf(file: string): string[] {
 }
 
 describe('the diff shapes live in ports and the report paths in layout', () => {
-  it('ports/diff.ts declares MorseRefusal, TOUCHED, ChangedFile and FileStatus, and morse/rules.ts re-exports them from there', () => {
+  it('ports/diff.ts declares MorseRefusal, TOUCHED, ChangedFile and FileStatus, and morse/rules.ts re-exports from there only the two its importers take', () => {
     const diff = sourceOf('../../ports/diff.ts')
     const rules = sourceOf('../../policy/morse/rules.ts')
     expect(diff).toContain('export class MorseRefusal extends Error {}')
     expect(diff).toContain('export const TOUCHED = \'touch\'')
     expect(diff).toContain('export interface ChangedFile {')
     expect(diff).toContain('export type FileStatus = ')
-    expect(rules).toContain('export { MorseRefusal, TOUCHED } from \'../../ports/diff.js\'')
-    expect(rules).toContain('export type { ChangedFile, FileStatus } from \'../../ports/diff.js\'')
+    expect(rules).toContain('export { MorseRefusal } from \'../../ports/diff.js\'')
+    expect(rules).toContain('export type { ChangedFile } from \'../../ports/diff.js\'')
     expect(rules).not.toMatch(/export (?:class MorseRefusal|const TOUCHED|interface ChangedFile|type FileStatus =)/)
   })
 

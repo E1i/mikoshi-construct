@@ -7,14 +7,14 @@ import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { allowRule, declaredCommands, frontmatterFields } from '../../../src/commands/attach/daemon-commands.js'
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../../src/commands/attach/settings.js'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
-import { ADAPTER_MANIFEST, adapterMutations, ADAPTERS_DIR, DAEMON_READER, daemonCatalog, daemonOf, installedDaemons, LOADED_SOURCE, manifestFields, windowGrants } from '../../cli/board-page/daemon-catalog.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
+import { ADAPTER_MANIFEST, adapterMutations, ADAPTERS_DIR, BOARD_SERVER_DAEMON, BOARD_SERVER_SKILL, boardServerDaemon, DAEMON_READER, daemonCatalog, daemonOf, installedDaemons, LOADED_SOURCE, manifestFields, windowGrants, withBuiltIn } from '../../cli/board-page/daemon-catalog.js'
 import { ATTACH_RECORD, daemonsCell, homeShort, mikoBay, mikoMode, mikoPanel } from '../../cli/board-page/miko-panel.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
-const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, skills: [], crawlers: [] }
-const PANEL: MikoPanelParts = { windows: [], bars: () => '', presence: PRESENCE, now: '2026-11-18T12:00:00.000Z', words: { role: 'FIXER', name: 'MIKO', plainTitle: '' }, opener: '', hint: '', idle: null }
+const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
+const PANEL: MikoPanelParts = { windows: [], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: '2026-11-18T12:00:00.000Z', words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
 const MANIFESTS: Readonly<Record<string, string>> = {
   'browser-lab': '---\nname: browser-lab\ndaemon: BROWSER_LAB\ndaemon-sketch: hex-iris\n---\n\nbody\n',
   'mcp-devkit': '---\nname: mcp-devkit\ndaemon: MCP_DEVKIT\ndaemon-sketch: adapter-chip\n---\n',
@@ -54,8 +54,10 @@ function grantingAll(catalog: readonly DaemonEntry[]): WindowGrants {
   return { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) }
 }
 
+const NO_BUILT_IN: readonly DaemonEntry[] = []
+
 function bayOf(root: string, loaded: readonly string[]): MikoBay {
-  return mikoBay(root, loaded, LORE, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')))
+  return mikoBay(root, loaded, LORE, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')), NO_BUILT_IN)
 }
 
 function panelOf(root: string, loaded: readonly string[] = ['mcp-devkit', 'intake']): string {
@@ -63,11 +65,11 @@ function panelOf(root: string, loaded: readonly string[] = ['mcp-devkit', 'intak
 }
 
 function slotOf(html: string, daemon: string): string {
-  return new RegExp(`<li class="daemon-slot" data-daemon-slot="${daemon}"[\\s\\S]*?</ul></div></li>`).exec(html)![0]
+  return new RegExp(`<span class="sd-mini daemon-slot" data-daemon-slot="${daemon}"[\\s\\S]*?</ul></span></span>`).exec(html)![0]
 }
 
 function paneOf(html: string, daemon: string): string {
-  return new RegExp(`<div class="daemon-pane" id="daemon-pane-${daemon}" role="tooltip" data-daemon-pane="${daemon}"[\\s\\S]*?</ul></div>`).exec(html)![0]
+  return new RegExp(`<span class="daemon-pane" id="daemon-pane-${daemon}" role="tooltip" data-daemon-pane="${daemon}"[\\s\\S]*?</ul></span>`).exec(html)![0]
 }
 
 function cssValue(name: string): string {
@@ -77,26 +79,26 @@ function cssValue(name: string): string {
 describe('the daemons cell', () => {
   it('one LOADED and one SLEEP daemon from the catalog render two SD cards, two LEDs, two slots and no empty one', () => {
     const html = panelOf(repository())
-    expect(html).toContain('<div class="daemons-head"><span class="daemons-title">DAEMONS</span><span class="daemons-chip">INSTALLED · 2</span></div>')
-    expect(html.match(/<li class="daemon-slot"/g)).toHaveLength(2)
-    expect(html.match(/<i class="slot-led"><\/i>/g)).toHaveLength(2)
+    expect(html).toContain('<summary class="daemons-head"><span class="head-d">DAEMONS</span><span class="daemons-chip">INSTALLED · 2</span></summary>')
+    expect(html.match(/<span class="sd-mini daemon-slot"/g)).toHaveLength(2)
+    expect(html.match(/<i class="led"><\/i>/g)).toHaveLength(2)
     expect(html).not.toMatch(/SLOT \d/)
     expect(slotOf(html, 'BROWSER_LAB')).toContain('data-state="sleep"')
     expect(slotOf(html, 'MCP_DEVKIT')).toContain('data-state="loaded"')
     expect(slotOf(html, 'BROWSER_LAB')).toContain('<g class="sd-sketch" data-sketch="hex-iris"><path class="sd-eye"')
     expect(slotOf(html, 'MCP_DEVKIT')).toContain('<g class="sd-sketch" data-sketch="adapter-chip"><rect')
     expect(slotOf(html, 'MCP_DEVKIT')).toContain('<span class="sd-name">MCP_DEVKIT</span>')
-    expect(html).not.toContain('intake')
+    expect(html.slice(0, html.indexOf('data-config-tree'))).not.toMatch(/intake/i)
   })
 
-  it('the frame, the sketch and the LED take the loaded colours, and a sleeping card rides 20 px out of its slot', () => {
+  it('the frame, the sketch and the LED take the loaded colours, and a sleeping card rides 22 px out of its slot', () => {
     expect([cssValue('--daemon-on'), cssValue('--daemon-off'), cssValue('--daemon-ink'), cssValue('--daemon-ink-off'), cssValue('--led-on')]).toEqual(['#5ce1e6', '#5d6b88', '#e8eefb', '#7f8aa3', '#7ee2a8'])
     const slot = /\.daemon-slot \{[\s\S]*?\n\}/.exec(STYLE)![0]
     expect(slot).toContain('--_ink: var(--daemon-ink);')
     expect(slot).toContain('--_sketch: var(--daemon-on);')
     expect(slot).toContain('--_led: var(--led-on);')
-    expect(slot).toContain('&[data-state="sleep"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: var(--daemon-off); --_ride: -20px; --_lit: 0.75; --_glow: none; }')
-    expect(STYLE).toContain('background: var(--_ink); color: var(--_ink); clip-path: var(--_notch); opacity: var(--_lit); translate: 0 var(--_ride);')
+    expect(slot).toContain('&[data-state="sleep"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: var(--daemon-off); --_ride: 22px; --_lit: 0.75; --_glow: none; }')
+    expect(STYLE).toContain('background: var(--_ink); color: var(--_ink); clip-path: var(--_notch); opacity: var(--_lit); translate: calc(-50% + var(--_ride)) -50%;')
     expect(STYLE).toContain('.sd-face { display: flex; flex-direction: column; align-items: center; gap: 6px; box-sizing: border-box; block-size: 122px; padding: 8px; background: var(--_face);')
     expect(STYLE).toContain('.sd-sketch { fill: none; stroke: var(--_sketch);')
   })
@@ -127,11 +129,11 @@ describe('the daemons cell', () => {
     ]
     const catalog = three.map(each => daemonOf(each.skill, `---\nname: ${each.skill}\ndaemon: ${each.daemon}\ndescription: ${each.description}\n---\n`)!)
     const html = daemonsCell({ daemons: installedDaemons(catalog, ['kit'], { allow: new Set(), excluded: new Set() }), reader: 'reader', loadedIn: 'heartbeat' }, LORE)
-    expect(html.match(/<li class="daemon-slot"/g)).toHaveLength(3)
+    expect(html.match(/<span class="sd-mini daemon-slot"/g)).toHaveLength(3)
     expect(html.match(/<div class="sd-card">/g)).toHaveLength(3)
     expect(html).toContain('<span class="daemons-chip">INSTALLED · 3</span>')
     expect(html).not.toContain('daemon-status')
-    const outside = html.replace(/<div class="daemon-pane"[\s\S]*?<\/ul><\/div>/g, '')
+    const outside = html.replace(/<span class="daemon-pane"[\s\S]*?<\/ul><\/span>/g, '')
     for (const each of three) {
       const slot = slotOf(html, each.daemon)
       expect(outside).not.toContain(each.description)
@@ -163,26 +165,21 @@ function pixels(rule: string, property: string): number {
 describe('the DAEMONS cell as the design draws it', () => {
   it('matches the Daemons7 design', () => {
     const home = path.dirname(REPOSITORY_ROOT)
-    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home))) })
-    const self = html.indexOf('<div class="miko-self">')
-    const crawlers = html.indexOf('<div class="miko-crawlers"')
-    const daemons = html.indexOf('<div class="miko-daemons bevel">')
-    expect([self >= 0, crawlers > self, daemons > crawlers]).toEqual([true, true, true])
-    expect(STYLE).toContain('&[data-strip] { grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 0.85fr) minmax(0, 1.25fr);')
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home)), NO_BUILT_IN) })
+    const tree = html.indexOf('<div class="mtree miko-tree">')
+    const daemons = html.indexOf('<div class="miko-daemons dtree bevel">')
+    expect([tree >= 0, daemons > tree]).toEqual([true, true])
+    expect(STYLE).toContain('&[data-strip] { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);')
 
-    expect(html).toContain('<div class="miko-daemons bevel"><div class="daemons-head"><span class="daemons-title">DAEMONS</span><span class="daemons-chip">INSTALLED · 1</span></div>')
+    expect(html).toContain('<div class="miko-daemons dtree bevel"><details open><summary class="daemons-head"><span class="head-d">DAEMONS</span><span class="daemons-chip">INSTALLED · 1</span><span class="none-chip">0 LOADED</span></summary>')
     expect([LORE.boardDaemonsHead.title, PLAIN_LORE.boardDaemonsHead.title]).toEqual(['DAEMONS', 'DAEMONS'])
     expect(STYLE).toContain('.miko-daemons { --cut: 10px; --_frame: #232c40; --_surface: #0f1525;')
-    expect(STYLE).toContain('.daemons-head { display: flex; justify-content: space-between;')
 
-    expect(STYLE).toContain('--_ride: -20px; --_lit: 0.75; --_glow: none; }')
+    expect(STYLE).toContain('--_ride: 22px; --_lit: 0.75; --_glow: none; }')
     expect(STYLE).toContain('--_ride: 0px;\n  --_lit: 1;')
-    const bayInner = pixels('slot-bay', 'block-size') - 2 - pixels('slot-bay', 'padding-block-end')
-    const card = pixels('sd-face', 'block-size') + 2 * 1.5
-    expect(bayInner - card).toBeLessThan(20)
-    expect(bayInner - card).toBeGreaterThanOrEqual(0)
+    expect(pixels('sd-mini', 'margin-inline-end')).toBeGreaterThan(22)
 
-    const chars = Number(/<ol class="daemon-slots" style="--_chars: (\d+)">/.exec(html)![1])
+    const chars = Number(/<ul class="daemon-rows" style="--_chars: (\d+)">/.exec(html)![1])
     expect(chars).toBe('BROWSER_LAB'.length)
     const font = /\.sd-name \{[^}]*font: 700 min\((\d+)px, calc\((\d+)px \/ \(var\(--_chars, \d+\) \* ([\d.]+)\)\)\) var\(--font-mono\); letter-spacing: ([\d.]+)em;/.exec(STYLE)!
     const [cap, room, perChar, spacing] = font.slice(1).map(Number) as [number, number, number, number]
@@ -271,7 +268,8 @@ describe('the mode', () => {
     const root = repository(true)
     const html = panelOf(root)
     expect(html).toContain('data-mode="hijack" data-strip>')
-    expect(html).toContain(`<div class="svc-line miko-where"><span class="mode-chip">HIJACK</span><span>breached ${root}</span></div>`)
+    expect(html).toContain('<span class="lore">MIKO</span><span class="mode-chip">HIJACK</span></summary>')
+    expect(html).toContain(`<div class="row"><span class="k">where</span><span>breached ${root}</span></div>`)
     expect(cssValue('--hijack')).toBe('#ff4d6d')
     expect(STYLE).toContain('.svc[data-role="window"][data-mode="hijack"] { --_accent: var(--hijack); }')
     expect(STYLE).toContain('.mode-chip { padding: 0 0.35rem; background: var(--hijack); color: var(--void);')
@@ -281,7 +279,7 @@ describe('the mode', () => {
     const root = repository()
     const html = panelOf(root)
     expect(html).toContain('data-mode="init" data-strip>')
-    expect(html).toContain(`<div class="svc-line miko-where"><span>own repo ${root}</span></div>`)
+    expect(html).toContain(`<div class="row"><span class="k">where</span><span>own repo ${root}</span></div>`)
     expect(html).not.toContain('mode-chip')
     expect(html).not.toContain('breached')
     expect(STYLE).toContain('.svc[data-role="window"][data-mode="init"] { --_accent: var(--wire); }')
@@ -316,18 +314,18 @@ describe('a daemon the window cannot run', () => {
   }
 
   function panelIn(root: string, home: string): string {
-    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, existsSync, home) })
+    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, existsSync, home, windowGrants(root, home), NO_BUILT_IN) })
   }
 
   it('a daemon whose command the window settings miss shows as not installed', () => {
     const { root, home, command } = declaringRepository()
     const missing = panelIn(root, home)
-    expect(missing).toContain('<span class="daemons-chip">INSTALLED · 1</span>')
+    expect(missing).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
     expect(slotOf(missing, 'BROWSER_LAB')).toContain('data-state="sleep" data-installed="false"')
     expect(paneOf(missing, 'BROWSER_LAB')).toContain('<span class="pane-tag">SLEEPING</span>')
     expect(paneOf(missing, 'MCP_DEVKIT')).toContain('<span class="pane-tag">LOADED</span>')
     grantIn(path.join(root, SETTINGS_FILE), { sandbox: { excludedCommands: [command] } })
-    expect(panelIn(root, home)).toContain('INSTALLED · 1')
+    expect(slotOf(panelIn(root, home), 'BROWSER_LAB')).toContain('data-installed="false"')
     grantIn(path.join(root, SETTINGS_FILE), { permissions: { allow: [allowRule(command)] }, sandbox: { excludedCommands: [command] } })
     const granted = panelIn(root, home)
     expect(granted).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
@@ -338,8 +336,8 @@ describe('a daemon the window cannot run', () => {
   it('the window grant may come from the user settings, and a grant made for another home does not count', () => {
     const { root, home, command } = declaringRepository()
     grantIn(path.join(home, PROJECT_SETTINGS_FILE), { permissions: { allow: [allowRule(command)] }, sandbox: { excludedCommands: [command] } })
-    expect(panelIn(root, home)).toContain('INSTALLED · 2')
-    expect(panelIn(root, path.join(home, 'elsewhere'))).toContain('INSTALLED · 1')
+    expect(slotOf(panelIn(root, home), 'BROWSER_LAB')).not.toContain('data-installed')
+    expect(slotOf(panelIn(root, path.join(home, 'elsewhere')), 'BROWSER_LAB')).toContain('data-installed="false"')
   })
 })
 
@@ -365,17 +363,27 @@ describe('the daemon catalog reader', () => {
     expect(mikoPanel({ ...PANEL, bay: bayOf(REPOSITORY_ROOT, []) })).toContain('<span class="daemons-chip">INSTALLED · 1</span>')
   })
 
-  it('the real repository renders BROWSER_LAB as the design draws it: an SD card in a recessed bay, a LED under it, a popover of its own', () => {
+  it('the bay shows the live board server the factory keeps up beside the catalog, once, as a daemon that needs no granted command', () => {
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [BOARD_SERVER_SKILL], LORE, () => false, '', grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, ''))) })
+    expect(html).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
+    expect(slotOf(html, BOARD_SERVER_DAEMON)).toContain('data-state="loaded"')
+    expect(paneOf(html, BOARD_SERVER_DAEMON)).toContain(`<span class="pane-description">${LORE.boardTerminal.daemon}</span>`)
+    const declared = { ...boardServerDaemon('declared by a skill'), skill: 'own-board' }
+    expect(withBuiltIn([declared], [boardServerDaemon(LORE.boardTerminal.daemon)])).toEqual([declared])
+    expect(withBuiltIn([], [boardServerDaemon(LORE.boardTerminal.daemon)]).map(entry => [entry.daemon, entry.skill, entry.commands])).toEqual([[BOARD_SERVER_DAEMON, BOARD_SERVER_SKILL, []]])
+  })
+
+  it('the real repository renders BROWSER_LAB as the design draws it: an SD card in a recessed bay, a LED beside it, a popover of its own', () => {
     const html = mikoPanel({ ...PANEL, bay: bayOf(REPOSITORY_ROOT, ['browser-lab']) })
     const slot = slotOf(html, 'BROWSER_LAB')
-    expect(slot).toContain('<span class="slot-bay"><div class="sd-card">')
+    expect(slot).toContain('<i class="led"></i><div class="sd-card">')
     expect(slot).toContain('<g class="sd-sketch" data-sketch="hex-iris"><path class="sd-eye"')
-    expect(slot).toContain('<span class="slot-foot"><i class="slot-led"></i></span><div class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip"')
+    expect(slot).toContain('</div></div><span class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip"')
     expect(paneOf(html, 'BROWSER_LAB')).toContain('<span class="pane-tag">LOADED</span>')
-    expect(STYLE).toContain('.slot-bay { position: relative; display: flex; justify-content: center; align-items: end; box-sizing: border-box; inline-size: 116px; block-size: 138px; padding-block-end: 6px; background: #080c16; border: 1px solid #232c40;')
-    expect(STYLE).toContain('.daemon-slot:hover .slot-bay, .daemon-slot:focus-visible .slot-bay { border-color: var(--daemon-on); }')
+    expect(STYLE).toContain('.sd-mini { position: relative; flex: none; inline-size: 84px; block-size: 56px; margin-inline-end: 24px; overflow: visible; background: #080c16; border: 1px solid #232c40;')
+    expect(STYLE).toContain('.dtree summary:hover .sd-mini, .sd-mini:focus-visible { border-color: var(--daemon-on); }')
     expect(STYLE).toContain('--_glow: 0 0 6px var(--_led);')
-    expect(STYLE).toContain('--_ride: -20px; --_lit: 0.75; --_glow: none; }')
+    expect(STYLE).toContain('--_ride: 22px; --_lit: 0.75; --_glow: none; }')
     expect(STYLE).toContain('box-shadow: var(--_glow); }')
     expect(STYLE).toContain('.daemon-slot[data-pop] > .daemon-pane { display: grid; }')
     expect(STYLE).toContain('.pane-mutations li::before { content: \'↳ \'; }')

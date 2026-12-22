@@ -10,29 +10,46 @@ import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runsFieldLine, witnessFieldsLine } from '../../../src/card/witness-fields.js'
-import { busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
+import { boardFacts, busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
 import { planLine, RELEASE_STAGES } from '../../../src/commands/board/goal.js'
-import { busFacts, printBoard as printConstructBoard, readBoard } from '../../../src/commands/board/index.js'
+import { printBoard as printConstructBoard, readBoard } from '../../../src/commands/board/index.js'
 import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.js'
+import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { WINDOW_SILENT_MS } from '../../../src/commands/liveness.js'
 import { createUi } from '../../../src/ui/console.js'
-import { BANNER, LORE } from '../../../src/ui/lore.js'
+import { BANNER, LORE } from '../../../src/ui/lore/index.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
-import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, printBoard, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
+import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, startBoardTimer, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
 import { DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
-import { nodeProcess } from '../../core/node.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MACHINE_LIMIT_CHANGED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
-import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
+import { startBoardThreadOn } from '../../supervisor/run-process.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
+
+const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
+const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const { version: BUS_VERSION } = BOARD_PAGE_BUS
+const BOARD_THREAD_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  boardTimer: startBoardTimer,
+  boardThread: BOARD_THREAD,
+  boardPeriodMs: TICK_MS,
+}
+
+function busFacts(db: DatabaseSync, now: Date): BusFacts {
+  return boardFacts(BOARD_PAGE_BUS.board, db, now)
+}
 
 const roots: string[] = []
 
@@ -189,13 +206,14 @@ function idsOf(html: string): string[] {
 const SLOT_ENDS: Record<string, string> = {
   kv: '</p></div>\n<div class="goal"',
   goal: '</div>\n</header>',
-  waits: '</div>\n<div class="warnings"',
-  warnings: '</div>\n<section class="panel bevel" id="slot-services"',
+  waits: '</div>\n<section class="panel bevel" id="slot-services"',
   services: '\n</section>',
+  queue: '</div></section>',
   flow: '\n</section>',
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
   status: '</footer>',
+  subtitle: '</p></div>\n<div class="head-side"',
 }
 
 function slotsOf(html: string): Map<string, string> {
@@ -227,7 +245,7 @@ function withDialogTemplates(html: string, dir: string): string {
   return html.replace(EMPTY_DIALOG_HOLDER, `<div id="slot-dialogs" hidden>${templates}</div>`)
 }
 
-function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STORAGE, hash = '') {
+function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STORAGE, hash = '', search = '') {
   const shellIds = new Set(idsOf(html))
   const elements = new Map<string, FakeElement>()
   for (const [name, inner] of slotsOf(html))
@@ -250,6 +268,7 @@ function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STOR
   const page = new FakeElement('WINDOW')
   let current = hash
   const location = {
+    search,
     get hash() {
       return current
     },
@@ -386,7 +405,7 @@ describe('board.html', () => {
     const ui = createUi(resolveTheme({ plain: true }), (text) => {
       out += text
     })
-    printConstructBoard(ui, readBoard(path.dirname(busPath), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(busPath, () => NOW) }))
+    printConstructBoard(ui, readBoard(path.dirname(busPath), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(busPath, () => NOW) }))
     return out.trimEnd().split('\n')
   }
 
@@ -446,7 +465,7 @@ describe('board.html', () => {
     const ui = createUi(resolveTheme({ plain: true }), (text) => {
       out += text
     })
-    printConstructBoard(ui, readBoard(path.dirname(busPath), { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(busPath, () => NOW) }))
+    printConstructBoard(ui, readBoard(path.dirname(busPath), BOARD_BUS, { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(busPath, () => NOW) }))
     const expected = backlogOf(out.trimEnd().split('\n'))
     const html = pageText(busPath)
     const rows = [...html.matchAll(/<tr data-card="(\d+)" data-stage="([^"]*)"/g)].map(match => ({ card: match[1]!, state: match[2]! }))
@@ -468,6 +487,7 @@ describe('board.html', () => {
     const cores = 16
     vi.spyOn(os, 'loadavg').mockReturnValue([load, 0, 0])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(cores)
+    vi.stubEnv(MACHINE_DIR_VARIABLE, mkdtempSync(path.join(tmpdir(), 'board-numbers-machine-')))
     const busPath = seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 861, payload: JSON.stringify({ step: 'launch', session: 's861', context: 182_345, spent: 1_412_000 }) },
     ])
@@ -486,11 +506,24 @@ describe('board.html', () => {
     }
   })
 
+  it('the CONFIG tree under DAEMONS counts CHANGES from the machine.limit events of the bus', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'board-config-machine-'))
+    writeFileSync(path.join(machine, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3 }))
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    const html = pageText(seededBus([
+      { ts: minutesAgo(4), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'owner', key: 'sessions', was: 2, became: 3 }) },
+      { ts: minutesAgo(2), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'miko', key: 'reviewModel', was: null, became: 'opus' }) },
+    ]))
+    expect(html).toContain('<span class="d">CHANGES · 2</span>')
+    expect(html).toContain('sessions 2 → 3')
+    expect(html).toContain('review model default → opus')
+  })
+
   it('the header carries the version from package.json and the banner from lore', () => {
     const html = pageText(seededBus())
     const version = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string }
     expect(html).toContain(`<pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre>`)
-    expect(html).toContain(`<p class="subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
     expect(html).not.toContain('http-equiv="refresh"')
     expect(html.indexOf('<header')).toBeLessThan(html.indexOf('id="h-services"'))
     expect(html.indexOf('id="h-services"')).toBeLessThan(html.indexOf('id="h-flow"'))
@@ -502,14 +535,48 @@ describe('board.html', () => {
     const html = pageText(seededBus())
     const version = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string }
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-    expect(header).toContain(`<span>ui <b>v${readUiVersionPin().version}</b></span>`)
-    expect(header).not.toContain(`<span>ui <b>${escaped(version.version)}`)
+    expect(header).toContain(`<span>board <b>v${readUiVersionPin().version}</b></span>`)
+    expect(header).not.toContain(`<span>board <b>${escaped(version.version)}`)
+    expect(header).toMatch(/<span>ghost protocol <b>(v\d+|—)<\/b><\/span>/)
+    expect(header).toMatch(/<span>refresh in <b class="countdown" id="refresh-in">(\d+s|—)<\/b><\/span>/)
+    expect(header).not.toContain('<span>model ')
+    expect(header).not.toContain('<span>ui ')
+    expect(header).not.toContain('next in')
   })
 
   it('the logo wrapper clips the glitch instead of scrolling', () => {
     const html = pageText(seededBus())
     expect(html).toContain('.banner-wrap { overflow-x: clip; min-inline-size: 0; }')
     expect(html).not.toMatch(/\.banner-wrap\s*\{[^}]*overflow-x:\s*auto/)
+  })
+
+  it('a card closed today draws the LEDGER under BUS in place of the overhead tile', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(30), type: CARD_STARTED, card: 900, payload: '{}' },
+      { ts: minutesAgo(20), type: CARD_SESSION_ENDED, card: 900, payload: '{}' },
+      { ts: minutesAgo(5), type: MERGE_DONE, card: 900, payload: '{}' },
+    ]))
+    expect(html).not.toContain('data-role="overhead"')
+    expect(html).toContain('<section class="oh bevel lg" role="region" aria-label="ledger">')
+    expect(html.indexOf('class="bus-panel')).toBeLessThan(html.indexOf('class="oh bevel lg"'))
+    expect(html).toContain('<details data-tree="ledger-900" open>')
+  })
+
+  it('the LEDGER stays under BUS with 0 cards closed on an owner day no card has ended yet', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(3), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', spent: 5_000, model: 'opus' }) },
+    ]))
+    expect(html).toContain('<section class="oh bevel lg" role="region" aria-label="ledger">')
+    expect(html).toContain('today · <b>0</b> cards closed')
+  })
+
+  it('a card whose pull request the owner merged today draws its LEDGER row', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(30), type: CARD_STARTED, card: 901, payload: '{}' },
+      { ts: minutesAgo(5), type: PR_CLOSED, card: 901, payload: JSON.stringify({ pr: 9010, merged: true }) },
+    ]))
+    expect(html).toContain('today · <b>1</b> cards closed')
+    expect(html).toContain('<details data-tree="ledger-901" open>')
   })
 
   it('an eddies tile has no bar while the bus holds no context or spent for it', () => {
@@ -554,15 +621,15 @@ describe('board.html', () => {
     expect(pageOf('claude-sized')).toContain('<span class="edd-v">151k/1M</span>')
   })
 
-  it('the warnings strip stands above SERVICES and reads the gauge the tile reads', () => {
+  it('the warnings tab of the waits block stands above SERVICES and reads the gauge the tile reads', () => {
     const { contextLimit, cardContextLine } = readEddiesLimits()
     const html = pageText(seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 861, payload: JSON.stringify({ step: 'launch', session: 's861', context: contextLimit! + 35_000 }) },
     ]))
-    const strip = slotsOf(html).get('warnings')!
-    expect(strip).toContain(`<span class="warning" data-level="red">#861: ctx ${(contextLimit! + 35_000) / 1000}k of ${(cardContextLine ?? contextLimit!) / 1000}k, over the limit</span>`)
-    expect(html.indexOf('id="slot-warnings"')).toBeLessThan(html.indexOf('id="slot-services"'))
-    expect(html.indexOf('id="slot-warnings"')).toBeGreaterThan(html.indexOf('id="slot-waits"'))
+    const strip = slotsOf(html).get('waits')!
+    expect(strip).toContain(`<div class="wpane" data-tab="warn"><span class="warning" data-level="red">#861: ctx ${(contextLimit! + 35_000) / 1000}k of ${(cardContextLine ?? contextLimit!) / 1000}k, over the limit</span></div>`)
+    expect(html).not.toContain('id="slot-warnings"')
+    expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
   })
 
   it('a finished session above the line is no warning: only a session the board shows as live counts', () => {
@@ -570,7 +637,7 @@ describe('board.html', () => {
     const html = pageText(seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 863, payload: JSON.stringify({ step: 'launch', session: 's863', context: contextLimit! + 35_000 }) },
     ]))
-    expect(slotsOf(html).get('warnings')).toBe('')
+    expect(slotsOf(html).get('waits')).toBe('')
   })
 
   it('a window past its last beat keeps its bar and gives no warning', () => {
@@ -578,10 +645,10 @@ describe('board.html', () => {
     const context = contextLimit! + 35_000
     const gone = pageText(seededBus([{ ts: minutesAgo(WINDOW_SILENT_MS / 60_000 + 1), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', context }) }]))
     expect(gone).toContain('<div class="edd" data-over><span class="edd-k">ctx</span>')
-    expect(slotsOf(gone).get('warnings')).toBe('')
+    expect(slotsOf(gone).get('waits')).toBe('')
     const live = pageText(seededBus([{ ts: minutesAgo(2), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', context }) }]))
-    expect(slotsOf(live).get('warnings')).toContain('window: ctx')
-    expect(slotsOf(live).get('warnings')!.match(/window: ctx/g)).toHaveLength(1)
+    expect(slotsOf(live).get('waits')).toContain('window: ctx')
+    expect(slotsOf(live).get('waits')!.match(/window: ctx/g)).toHaveLength(1)
   })
 
   it('the page takes its bars from the session facts of the bus and runs no heartbeat query of its own', () => {
@@ -674,9 +741,9 @@ describe('board.html', () => {
     const html = pageText(liveBusCopy())
     const limits = readEddiesLimits()
     const header = sectionOf(html, '<p class="kv"', '</p>')
-    expect(header).toContain(`<span>model <b>v${readModelVersion()}</b></span>`)
+    expect(header).toContain(`<span>ghost protocol <b>v${readModelVersion()}</b></span>`)
     expect(header).toMatch(/<span>written <b>[^<]+<\/b><\/span>/)
-    expect(header).toContain('<span>refresh <b>—</b><i class="countdown" id="refresh-in"></i></span>')
+    expect(header).toContain('<span>refresh in <b class="countdown" id="refresh-in">—</b></span>')
     expect(header).toMatch(/<span class="live" id="bus-live"( data-stale)?>bus (live|offline)<\/span>/)
     const services = sectionOf(html, '<h2 id="h-services">', '<div class="svc-grid">')
     expect(services).toMatch(/<span class="meta">quickhacks on the subnet · agents at work <b>\d+<\/b> · slots <b>[^<]+<\/b><\/span>/)
@@ -863,11 +930,15 @@ describe('board.html', () => {
     expect(liveFacts(busPath).waits).toEqual([])
     const html = pageText(busPath)
     expect(slotsOf(html).get('waits')).toBe('')
-    expect(html).not.toContain('<section class="owner-strip bevel"')
+    expect(html).not.toContain('<section class="waits-block bevel')
     expect(visibleText(html)).not.toContain('waits for you')
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     expect(style).toContain('.waits:empty { display: none; }')
   })
+
+  function paneOf(waits: string, tab: string): string | undefined {
+    return new RegExp(`<div class="wpane" data-tab="${tab}">(.*?)</div>`).exec(waits)?.[1]
+  }
 
   function withOwnerWaits(busPath: string, waits: { id: string, need: string, text: string, command: string | null, card: number | null, pr: number | null, decision?: string }[]): string {
     const db = new DatabaseSync(busPath)
@@ -902,33 +973,27 @@ describe('board.html', () => {
     const html = pageText(busPath)
     expect(html.indexOf('id="slot-goal"')).toBeLessThan(html.indexOf('id="slot-waits"'))
     expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
-    expect(slotsOf(html).get('waits')).toBe([
-      '<section class="owner-strip bevel" aria-label="Waits for you"><span class="lbl">waits for you</span>',
-      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
+    expect(paneOf(slotsOf(html).get('waits')!, 'you')).toBe([
+      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
       '<span class="ask" data-static><span class="kind">M</span><span class="what">Q2 PR #669 — changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)</span></span>',
-      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: pnpm owner:answer Q3 &quot;…&quot;</span></span>',
-      '</section>',
+      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: construct-answer Q3 &quot;…&quot;</span></span>',
     ].join(''))
     expect(templatesOf(html).has('dialog-card-870')).toBe(true)
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     expect(/\n\.ask \{([\s\S]*?)\n\}/.exec(style)![1]).toContain('&[data-static] { --_what: var(--dim); }')
   })
 
-  it('a wait the window lifts under a decision in force sits in its own strip, not under waits for you', () => {
+  it('a wait the window lifts under a decision in force sits in its own tab, not under waits for you', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-board-window-waits-'))
     roots.push(root)
     const busPath = withOwnerWaits(busWithRecords(path.join(root, 'bus.db'), { cards: [] }), [
       { id: 'Q1', need: 'decision', text: 'which path?', command: null, card: null, pr: null },
       { id: 'Q2', need: 'decision', text: 'widen to the importer?', command: null, card: null, pr: null, decision: 'D-441' },
     ])
-    expect(slotsOf(pageText(busPath)).get('waits')).toBe([
-      '<section class="owner-strip bevel" aria-label="Waits for you"><span class="lbl">waits for you</span>',
-      '<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span></span>',
-      '</section>',
-      '<section class="owner-strip bevel" aria-label="Waits for the window"><span class="lbl">waits for the window</span>',
-      '<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: pnpm owner:answer Q2 &quot;…&quot;</span></span>',
-      '</section>',
-    ].join(''))
+    const waits = slotsOf(pageText(busPath)).get('waits')!
+    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span></span>')
+    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: construct-answer Q2 &quot;…&quot;</span></span>')
+    expect(waits).toContain('<span class="l">waits for Miko<span class="n">1</span></span>')
   })
 
   it('a bus pulse older than the threshold shows the pulse stale, not blinking', () => {
@@ -1031,7 +1096,8 @@ describe('board.html', () => {
     board.key('Enter', new FakeElement('TR', 'card-860'))
     expect(board.content.innerHTML).toBe(board.templates.get('dialog-card-860'))
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
-    expect([...style.matchAll(/cursor: pointer/g)]).toHaveLength(1)
+    const pointerOwners = [...style.matchAll(/([^{}\n][^{}]*)\{[^{}]*cursor: pointer/g)].map(match => match[1]!.trim())
+    expect(pointerOwners).toEqual(['.tty-bar > span', '.wtab', '[data-open], [data-link], [data-agents], .drill-close'])
     expect(style).toMatch(/\[data-open\], \[data-link\], \[data-agents\], \.drill-close \{\n {2}cursor: pointer;\n {2}color: var\(--wire\);[\s\S]*?&:focus-visible \{ outline: 2px solid var\(--amber\)/)
     expect(style).not.toMatch(/\.svc-target \{[^}]*color/)
   })
@@ -1223,7 +1289,7 @@ describe('board.html', () => {
     before.scroller.scrollTop = 120
     before.scroller.dispatch('scroll')
     before.click('TR', 'card-862')
-    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, warningsCollapsed: false })
+    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '' })
     const after = boardWindow(html, storage)
     expect(after.location.hash).toBe('#show-queue')
     expect(after.scroller.scrollTop).toBe(120)
@@ -1237,7 +1303,7 @@ describe('board.html', () => {
   function projected(busPath: string, now: Date, tickMs: number = TICK_MS): { html: string, data: string } {
     const db = new DatabaseSync(busPath, { readOnly: true })
     try {
-      const projection = boardProjection(db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
+      const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
       const data = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
@@ -1271,12 +1337,12 @@ describe('board.html', () => {
     const written: string[] = []
     const reader = new DatabaseSync(busPath, { readOnly: true })
     try {
-      boardProjection(reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
+      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const fullDisk = { write: (): void => {
         throw new Error('no space left on device')
       }, rename: (): void => {} }
-      boardProjection(reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
+      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
     }
     finally {
       reader.close()
@@ -1300,7 +1366,7 @@ describe('board.html', () => {
 
   it('the board timer worker records the time of its page write on its own connection to the bus', () => {
     const busPath = seededBus()
-    const board = readOnlyBoardProjection(busPath, TICK_MS, boardBeatRecorder())
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, boardBeatRecorder())
     const beats = new DatabaseSync(busPath, { readOnly: true })
     try {
       const before = Date.now()
@@ -1323,7 +1389,7 @@ describe('board.html', () => {
     const busPath = seededBus()
     const db = new DatabaseSync(busPath)
     try {
-      const board = startBoardThread(db, busPath, 1234, () => worker)
+      const board = startBoardThreadOn(BOARD_THREAD_BUS, db, busPath, 1234, () => worker)
       expect(worker.listenerCount('message')).toBe(0)
       await board.stop()
     }
@@ -1358,7 +1424,7 @@ describe('board.html', () => {
       refusing.close()
     }
     const ticks: Array<() => void> = []
-    const board = readOnlyBoardProjection(busPath, TICK_MS, (writer) => {
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, (writer) => {
       const tick = boardBeatRecorder()(writer)
       ticks.push(tick)
       return tick
@@ -1378,7 +1444,7 @@ describe('board.html', () => {
   it('closing the read-only board also closes its beat writer', () => {
     const busPath = seededBus()
     const writers: Array<{ record: (ts: string) => boolean }> = []
-    const board = readOnlyBoardProjection(busPath, TICK_MS, (writer) => {
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, (writer) => {
       writers.push(writer)
       return () => {}
     })
@@ -1519,7 +1585,7 @@ describe('board.html', () => {
     const { html, data } = projectedWithHandoff(NOW, 45_000)
     expect(boardOf(data).tickMs).toBe(45_000)
     expect(html).toContain('data-tick-ms="45000"')
-    expect(html).toContain('<span>refresh <b>45s</b><i class="countdown" id="refresh-in"></i></span>')
+    expect(html).toContain('<span>refresh in <b class="countdown" id="refresh-in">45s</b></span>')
     const board = boardWindow(html, new MemoryStorage())
     expect(board.timeouts.map(timeout => timeout.ms)).toEqual([45_000])
     const { data: faster } = projectedWithHandoff(LATER, 7_000)
@@ -1533,7 +1599,15 @@ describe('board.html', () => {
     const snapshot = boardWindow(pageText(seededBus()), new MemoryStorage())
     expect(snapshot.timeouts).toEqual([])
     const { html: projectedShell } = projectedWithHandoff(NOW, TICK_MS)
-    expect(projectedShell).toContain(`<span>refresh <b>${TICK_MS / 1000}s</b><i class="countdown" id="refresh-in"></i></span>`)
+    expect(projectedShell).toContain(`<span>refresh in <b class="countdown" id="refresh-in">${TICK_MS / 1000}s</b></span>`)
+  })
+
+  it('the polled board script carries the bus the tab\'s address names', () => {
+    const { html } = projectedWithHandoff(NOW, TICK_MS)
+    const chosen = boardWindow(html, new MemoryStorage(), '', `?token=t&${REPO_PARAMETER}=own--beta`)
+    expect(chosen.tick(null).src).toMatch(new RegExp(`^${BOARD_DATA_FILE.replace('.', '\\.')}\\?t=\\d+&${REPO_PARAMETER}=own--beta$`))
+    const unchosen = boardWindow(html, new MemoryStorage(), '', '?token=t')
+    expect(unchosen.tick(null).src).toMatch(new RegExp(`^${BOARD_DATA_FILE.replace('.', '\\.')}\\?t=\\d+$`))
   })
 
   it('a broken board-data.js keeps the previous data and shows bus offline, the word a silent factory renders', () => {

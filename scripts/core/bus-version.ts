@@ -1,15 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite'
 
-export const BUS_VERSION = 7
+export const BUS_VERSION = 10
 export const BUS_VERSION_BEFORE_LADDER_RUN = 2
 export const BUS_VERSION_BEFORE_GATE_RUN = 3
 export const BUS_VERSION_BEFORE_THRESHOLD_SET = 4
 export const BUS_VERSION_BEFORE_WAIT_LIFT = 5
 export const BUS_VERSION_BEFORE_HOLD_LIFT = 6
+export const BUS_VERSION_BEFORE_GATE_TREE = 7
+export const BUS_VERSION_BEFORE_ADMISSION_CLOSURE = 8
+export const BUS_VERSION_BEFORE_AMEND_REVIVE = 9
 export const CARD_VERSION_BEFORE_TOUCH_SCOPE = 1
 export const CARD_VERSION_BEFORE_PLACEMENT_IMPORTS = 2
 export const CARD_VERSION_BEFORE_GRAMMAR_READERS = 3
-export const CARD_VERSION = 4
+export const CARD_VERSION_BEFORE_HISTORY_LINE = 4
+export const CARD_VERSION = 5
 export const UNRECORDED_VERSION = 1
 export const CARD_VERSION_KEY = 'cardVersion'
 export const BUS_VERSION_RECORD = 'PRAGMA application_id'

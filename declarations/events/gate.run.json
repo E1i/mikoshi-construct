@@ -8,6 +8,8 @@
     "round",
     "seconds",
     "source",
-    "tests"
+    "tests",
+    "tree",
+    "verdict"
   ]
 }

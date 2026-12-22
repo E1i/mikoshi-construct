@@ -1,21 +1,62 @@
-import type { ProcessList } from '../../supervisor/bg.js'
+import type { ProcessRow } from '../../ports/process-table.js'
+import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { PREFIX as BG_PREFIX, processBeatsOn, psList, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
-import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import * as prs from '../../core/pr-readings.js'
+import { shadowReading } from '../../core/report.js'
+import { Rejection } from '../../core/stored-event.js'
+import { REVIEW_READS } from '../../nodes/review/review-worker.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
+import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busShadowProblems, startReviewWorker } from '../../supervisor/review-bg.js'
-import { BusTick } from '../../supervisor/run.js'
+import { processBeatsOn } from '../../supervisor/recorded-worker.js'
+import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reportBusOnFakeStore, REVIEW_INSTANCE_FILE, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
+import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
+const { log: REVIEW_LOG, markers: REVIEW_WORKER_MARKERS, prefix: REVIEW_PREFIX, startLock: REVIEW_START_LOCK } = reviewLaunch(() => [])
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const PROJECTIONS = projectionsOnTheFake()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests: prs.all, projections: PROJECTIONS }) }
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+}
+const REVIEW_BG_BUS = reviewBgBusOf(TICK_BUS.supervisor, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, REPORTED_PROJECTIONS, REVIEW_READS).problems)
+
+function busShadowProblems(busPath: string): string[] {
+  return busShadowProblemsOn(REVIEW_BG_BUS, busPath)
+}
+
+function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
+  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes)
+}
+
+function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string): void {
+  recordProcessHeartbeatOn(HEARTBEAT_BUS, db, ts, name)
+}
 
 const ARRIVAL_GUARD_MS = 25_000
 
@@ -57,9 +98,22 @@ interface World {
 
 const WORKER_STUB = `echo "review worker output"\nprintf '%s\\n' "$*" > "$STUB_OUT/pnpm.argv"\necho $$ > "$STUB_OUT/pid"\nsleep 30`
 const SILENT_STUB = `echo "stub stderr before any pid" >&2\nsleep 30`
+const SLEEP_THAT_KEEPS_ITS_BIN_PATH = '/bin/sleep "$@"'
 const SHORT_SETTLE_MS = 300
 
-function world(pnpm = WORKER_STUB): World {
+function processTree(): readonly ProcessRow[] {
+  return rowsOf(new OsProcessTable().snapshot())
+}
+
+function workersIn(bin: string): ProcessList {
+  return () => {
+    const listed = processTree().filter(row => row.command.includes(bin))
+    const listedPids = new Set(listed.map(row => row.pid))
+    return listed.filter(row => !listedPids.has(row.ppid)).map(row => ({ pid: row.pid, args: row.command }))
+  }
+}
+
+function world(pnpm = WORKER_STUB, sleep?: string): World {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'bus-review-bg-')))
   roots.push(root)
   const bin = path.join(root, 'bin')
@@ -67,11 +121,14 @@ function world(pnpm = WORKER_STUB): World {
   mkdirSync(bin)
   mkdirSync(out)
   linkFromSystem(bin, 'ps')
-  linkFromSystem(bin, 'sleep')
+  if (sleep === undefined)
+    linkFromSystem(bin, 'sleep')
+  else
+    stub(bin, 'sleep', sleep)
   stub(bin, 'nohup', 'exec "$@"')
   stub(bin, 'pnpm', pnpm)
   const env = { PATH: bin, STUB_OUT: out }
-  return { busDir: path.join(root, 'bus'), out, env, processes: () => psList()().filter(candidate => candidate.args.includes(bin)) }
+  return { busDir: path.join(root, 'bus'), out, env, processes: workersIn(bin) }
 }
 
 const clean = (): string[] => []
@@ -142,10 +199,21 @@ describe('pnpm bus:review:bg', () => {
     expect(second.stderr.join('\n')).toContain(`pid ${pid}`)
     expect(readFileSync(path.join(w.busDir, REVIEW_INSTANCE_FILE), 'utf8').trim()).toBe(pid)
 
-    const byHand: ProcessList = () => [{ pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-worker.ts --on' }]
+    const byHand: ProcessList = () => [{ pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-root.ts --on' }]
     const third = startDetached(reviewLaunch(clean), w.busDir, w.env, byHand)
     expect(third.exitCode).toBe(1)
     expect(third.stderr.join('\n')).toContain('pid 4343')
+  })
+
+  it('a forked child of the review worker is not read as a second worker', async () => {
+    const w = world(WORKER_STUB, SLEEP_THAT_KEEPS_ITS_BIN_PATH)
+    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    expect(first.exitCode).toBe(0)
+    const pid = first.stdout[0]!
+    started.push(Number(pid))
+    await stubPid(w, pid)
+    await waitFor(() => processTree().some(row => row.ppid === Number(pid) && row.command.includes('sleep')), () => `the sleep child of ${pid}`, ARRIVAL_GUARD_MS)
+    expect(w.processes().map(candidate => candidate.pid)).toEqual([Number(pid)])
   })
 
   it('a review node that beats holds the start of a second one, and one gone silent does not', () => {
@@ -156,11 +224,11 @@ describe('pnpm bus:review:bg', () => {
     recordProcessHeartbeat(db, new Date(nowMs - SILENT_MS - 1).toISOString(), 'bus:review')
     db.close()
 
-    expect(processBeatsOn(bus, 'bus:review', nowMs)).toBe(false)
-    expect(processBeatsOn(bus, 'bus:review', nowMs - 2)).toBe(true)
-    expect(processBeatsOn(bus, 'bus:run', nowMs - 2)).toBe(false)
-    expect(processBeatsOn(undefined, 'bus:review', nowMs)).toBe(false)
-    expect(processBeatsOn(path.join(path.dirname(bus), 'absent.db'), 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:review', nowMs - 2)).toBe(true)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:run', nowMs - 2)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, undefined, 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, path.join(path.dirname(bus), 'absent.db'), 'bus:review', nowMs)).toBe(false)
   })
 
   it('a second review worker is not started while one runs', async () => {
@@ -257,7 +325,7 @@ describe('pnpm bus:review:bg', () => {
   it('a running dry run is not taken for the review worker', async () => {
     const w = world()
     const dryRuns = [
-      { pid: 4444, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-worker.ts --dry-run 717' },
+      { pid: 4444, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-root.ts --dry-run 717' },
       { pid: 4445, args: 'node pnpm.cjs --silent bus:review --dry-run 717' },
     ]
     expect(runningInstance(dryRuns, REVIEW_WORKER_MARKERS)).toBeUndefined()
@@ -266,7 +334,7 @@ describe('pnpm bus:review:bg', () => {
     started.push(Number(result.stdout[0]))
     expect(result.stdout[0]).toBe(await stubPid(w, result.stdout[0]))
 
-    const worker = { pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-worker.ts --on' }
+    const worker = { pid: 4343, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/review/review-root.ts --on' }
     const refused = startDetached(reviewLaunch(clean), w.busDir, w.env, () => [...dryRuns, worker])
     expect(refused.exitCode).toBe(1)
     expect(refused.stderr.join('\n')).toContain('pid 4343')
@@ -291,9 +359,10 @@ describe('pnpm bus:review:bg', () => {
     const gitHub = new FakeGitHub()
     const clock = new Clock()
     const busPath = path.join(w.busDir, 'bus.db')
+    mkdirSync(w.busDir, { recursive: true })
     const db = openBus(busPath)
     gitHub.open({ number: 966 })
-    new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
+    new BusTickOn(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
     db.close()
     gitHub.open({ number: 966, head: sha('c') })
     gitHub.failing = true

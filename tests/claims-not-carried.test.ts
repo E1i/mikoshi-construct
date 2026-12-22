@@ -9,7 +9,7 @@ import { runInit } from '../src/commands/init.js'
 import { readManifest } from '../src/manifest.js'
 import { MODEL_FILE, parseModel } from '../src/model/schema.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const POLICY_TEST = 'scripts/tests/lint/syntax-policy.test.ts'
@@ -21,7 +21,7 @@ function scratch(): string {
   return mkdtempSync(path.join(tmpdir(), 'construct-not-carried-'))
 }
 
-async function initialized(dir: string, preset: 'node-backend' | 'node-library'): Promise<string> {
+async function initialized(dir: string, preset: 'node-backend' | 'node-library' | 'monorepo'): Promise<string> {
   await runInit(createUi(resolveTheme({ plain: true }), silentWriter), { dir, preset, name: 'not-carried-fixture', yes: true, dryRun: false })
   return dir
 }
@@ -151,6 +151,20 @@ describe('doctor names the claims this preset can make and this repository does 
 
     expect(absentIn(dir).get('lint-policy')).toEqual({ claimId: 'lint-policy', reading: 'every-fact-holds' })
     expect(report(dir).some(line => line.includes('would record it'))).toBe(true)
+  })
+
+  it('11: reads a sampled monorepo whose record predates the web packages variable, with and without a web package in the tree', async () => {
+    const dir = await initialized(scratch(), 'monorepo')
+    const model = modelOf(dir)
+    writeFileSync(path.join(dir, MODEL_FILE), `${JSON.stringify({ ...model, claims: model.claims.filter(claim => claim.id !== 'lint-policy') }, null, 2)}\n`)
+    expect(manifestOf(dir).vars).not.toHaveProperty('webPackages')
+
+    const wouldBeRecordedAgain = { claimId: 'lint-policy', reading: 'every-fact-holds' }
+    expect(absentIn(dir).get('lint-policy')).toEqual(wouldBeRecordedAgain)
+
+    mkdirSync(path.join(dir, 'apps/web'), { recursive: true })
+    writeFileSync(path.join(dir, 'apps/web/package.json'), '{ "name": "@not-carried-fixture/web", "devDependencies": { "vite": "^8.0.0" } }')
+    expect(absentIn(dir).get('lint-policy')).toEqual(wouldBeRecordedAgain)
   })
 
   it('names all five withheld on an adopted owner-authored tree \u2014 four for the workflows, one for the sample it never took \u2014 one line each, none carrying a level', async () => {

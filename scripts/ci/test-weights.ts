@@ -14,9 +14,8 @@ import { processGit } from '../ports/git.js'
 import { FILE_WEIGHTS_NAME } from './file-weights-reporter.js'
 import { CI_REPORT_ARTIFACT, driftFigures, JSON_REPORT_PATH, MAX_DRIFTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, recomputedTable, WEIGHTS_PATH } from './weights-law.js'
 
-export type { RunJob, RunStep } from '../ports/ci-reading.js'
+export type { RunJob } from '../ports/ci-reading.js'
 export { CI_REPORT_ARTIFACT, CI_SHARDS, JSON_REPORT_PATH, MAX_DRIFTED_SHARE, MAX_WEIGHT_RATIO, measurementAt, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from './weights-law.js'
-export type { Measurement } from './weights-law.js'
 
 export type SpreadVerdict
   = | { kind: 'not-proven', before: number[], after: number[], needed: number }

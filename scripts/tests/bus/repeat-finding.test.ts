@@ -2,26 +2,38 @@ import type { RecutOutcome } from '../../nodes/review/pr-close.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { closedWaitIds } from '../../core/card-readings.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
-import { busHeldCards } from '../../intake/bus-intake.js'
+import { plans } from '../../core/plan-readings.js'
+import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { repeatStopLine } from '../../nodes/review/review-executor.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
+import { repeatStopLine, ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { allFindingsRepeat, isNote, jaccard, REPEAT_JACCARD } from '../../policy/repeat-finding.js'
 import { changesRoundsOf, closedByRounds, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
-import { answerParts, planOfCard } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { answerPartsOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { reviewRounds: REVIEW_ROUNDS } = RULE_READS
 
 const PR = 980
 const CARD = PR + 100
@@ -59,7 +71,7 @@ function admit(bench: MergeBench, text: string, source?: string): void {
 
 interface Fixture {
   bench: MergeBench
-  worker: ReviewWorker
+  worker: ReviewWorkerOnFakeStore
   recuts: RecutOutcome[]
   notes: [number, string][]
   reviewer: { findings: string[] }
@@ -78,8 +90,8 @@ function fixture(decision = 'owner'): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.startsWith(ISSUES) ? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => busHeldCards(bench.db), closedWaits: () => closedWaitIds(bench.db), planOfCard })
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', notePr: (pr, line) => notes.push([pr, line]), recut: { recut: (at) => {
+  const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds(), planOfCard: plans.ofCard })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', notePr: (pr, line) => notes.push([pr, line]), recut: { recut: (at) => {
     const outcome = recutter.recut(at)
     recuts.push(outcome)
     return outcome
@@ -97,7 +109,7 @@ async function reviewRound(fixed: Fixture, head: string, findings: string[]): Pr
 
 function answersOfThePr(fixed: Fixture): number {
   fixed.bench.tick()
-  return answerCandidates(fixed.bench.db, fixed.bench.clock.now().toISOString(), answerParts()).filter(task => task.pr === PR).length
+  return answerCandidates(fixed.bench.db, fixed.bench.clock.now().toISOString(), ANSWER).filter(task => task.pr === PR).length
 }
 
 describe('a late review round that repeats an earlier one', () => {
@@ -109,7 +121,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
     expect(answersOfThePr(fixed)).toBe(0)
-    expect(closedByRounds(fixed.bench.db, fixed.bench.clock.now().toISOString(), 'answer', PR, sha('c'))).toBe(true)
+    expect(closedByRounds(fixed.bench.db, RULE_READS, fixed.bench.clock.now().toISOString(), 'answer', PR, sha('c'))).toBe(true)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([expect.objectContaining({ state: REPEAT_FINDINGS, pr: PR, rounds: 2 })])
     expect(fixed.notes).toEqual([[PR, repeatStopLine(PR)]])
     expect(fixed.recuts).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
@@ -121,7 +133,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`, A_NEW_FINDING])
 
     expect(answersOfThePr(fixed)).toBe(1)
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(2)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(2)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
     expect(fixed.recuts).toEqual([])
   })
@@ -185,7 +197,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
     expect(fixed.recuts).toEqual([expect.objectContaining({ kind: 'recut', pr: PR + 1 })])
-    expect(changesRoundsOf(fixed.bench.db, PR + 1)).toBe(0)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR + 1)).toBe(0)
   })
 
   it('three rounds of different findings still reach the limit as the limit, not as a repeat', async () => {
@@ -201,14 +213,14 @@ describe('a late review round that repeats an earlier one', () => {
     const fixed = fixture()
     const review = (head: string): { head: string, verdict: string, card_body: null } => ({ head, verdict: 'changes', card_body: null })
     await reviewRound(fixed, sha('b'), [THE_FINDING])
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(1)
-    expect(changesRoundsOf(fixed.bench.db, PR, review(sha('c')))).toBe(2)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(1)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR, review(sha('c')))).toBe(2)
 
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(REVIEW_ROUNDS)
-    expect(changesRoundsOf(fixed.bench.db, PR, review(sha('c')))).toBe(REVIEW_ROUNDS)
-    expect(changesRoundsOf(fixed.bench.db, PR + 1)).toBe(0)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR, review(sha('c')))).toBe(REVIEW_ROUNDS)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR + 1)).toBe(0)
   })
 })
 

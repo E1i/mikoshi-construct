@@ -1,13 +1,16 @@
 import type { BudgetPlace, ClientAdapter, Denial, Effort, Invocation, JournalChange, ModelChoice, ModelOffer, ModelPick, ReadBudget, Refusal, Role, SessionJournal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, SessionTool, ToolUse, Usage } from '../contract.js'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { Buffer } from 'node:buffer'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { capabilitySandbox } from '../../../../src/client-record.js'
 import { repositoryRoot } from '../../../core/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/factory-paths.js'
 import { commandWords } from '../../isolation.js'
 import { reviewModelOf } from '../../session.js'
+import { roleCommandsOf } from '../role-policy.js'
 
 const CLAUDE_COMMAND = 'claude'
 const CLAUDE_PROCESS_NAMES = [CLAUDE_COMMAND, '/^[0-9]+[.][0-9]+[.][0-9]+$/']
@@ -25,7 +28,7 @@ const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'Write'])
-const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
+export const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
 export const CLIENT_ENV_PREFIXES = ['CLAUDE_', 'ANTHROPIC_']
 
 const WRITE_TOOL = 'Write'
@@ -129,6 +132,26 @@ export function cardLineOfConfig(config: Record<string, unknown>, size: string |
   return line === null ? null : { line, key: CARD_LINE }
 }
 
+export const PROMPT_BYTES_PER_TOKEN = 3
+
+export function promptTokens(prompt: string): number {
+  return Math.ceil(Buffer.byteLength(prompt) / PROMPT_BYTES_PER_TOKEN)
+}
+
+export function startContextOver(prompt: string, line: number | null, overhead = 0): number | null {
+  const start = overhead + promptTokens(prompt)
+  return line !== null && start >= line ? start : null
+}
+
+export function cardLineIn(root: string, size: string | undefined): CardLine | null {
+  const config = eddiesConfigIn(root)
+  return config === null ? null : cardLineOfConfig(config, size)
+}
+
+export function startOverLineDetail(cardId: number, tokens: number, line: string, size: string | null | undefined): string {
+  return `card #${cardId}: the start prompt measures about ${tokens} tokens before the spawn, at or past the context warn line ${line} of a ${size ?? 'unsized'} card, so the session is not spawned to die at the warn and be leased again; cut the card or raise its size`
+}
+
 function compactWindowOf(value: unknown): number | null {
   const tokens = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value
   return typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0 ? tokens : null
@@ -157,8 +180,8 @@ function userInstructionsOff(): { autoMemoryEnabled: false, claudeMdExcludes: st
 function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { role, cwd, policy }: SessionSpec): string[] {
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
-    return narrowed ? ['--settings', JSON.stringify(userInstructionsOff())] : []
-  const settings = shiftSettings(cwd, { prepush: policy.gateCommands, handoffWrite: null, codeMatrix: null }, policy.writePaths)
+    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: capabilitySandbox() })] : []
+  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }
 
@@ -229,11 +252,25 @@ function budgetOf(transcript: string): ReadBudget {
   return { startContext, readBeforeEdit: startContext === null || editContext === null ? null : editContext - startContext }
 }
 
+function reportedSpend(root: string, transcript: string | null, budget: ReadBudget): Pick<ReadBudget, 'spent'> {
+  if (transcript === null || budget.startContext === null)
+    return {}
+  try {
+    return { spent: measuredSpent(root, transcript) }
+  }
+  catch {
+    return {}
+  }
+}
+
 function readBudget(place: BudgetPlace): ReadBudget {
   const home = os.homedir()
   const projects = path.join(home, '.claude', 'projects')
   const transcript = existsSync(projects) ? findTranscript(home, place.session) : null
-  return budgetOf(textOf(transcript) ?? '')
+  const text = textOf(transcript) ?? ''
+  const budget = budgetOf(text)
+  const model = transcriptModel(text)
+  return { ...budget, ...(model === null ? {} : { model }), ...reportedSpend(place.cwd, transcript, budget) }
 }
 
 function isClaudeArgv(argv: string): boolean {
@@ -436,6 +473,12 @@ export function clientHome(env: NodeJS.ProcessEnv): string {
   return env[CONFIG_DIR_VARIABLE] || path.join(os.homedir(), '.claude')
 }
 
+const CLIENT_CONFIG_FILE = '.claude.json'
+
+export function clientConfigFile(env: NodeJS.ProcessEnv): string {
+  return path.join(env[CONFIG_DIR_VARIABLE] || os.homedir(), CLIENT_CONFIG_FILE)
+}
+
 function projectDirOf(claudeHome: string, worktree: string): string {
   return path.join(claudeHome, 'projects', worktree.replace(/[^a-z0-9]/gi, '-'))
 }
@@ -471,6 +514,13 @@ function firstPromptOf(transcript: string): string {
   return promptText(prompt?.message?.content)
 }
 
+export function startOverheadOf(transcript: string | null): number {
+  if (transcript === null)
+    return 0
+  const first = startContextOf(transcript, '').firstTurn
+  return first === null ? 0 : Math.max(0, first - promptTokens(firstPromptOf(transcript)))
+}
+
 export function lastSessionPrompted(env: NodeJS.ProcessEnv, worktree: string, promptStart: string): string | null {
   const dir = projectDirOf(clientHome(env), worktree)
   if (!existsSync(dir))
@@ -485,6 +535,17 @@ function textOf(file: string | null): string | null {
 
 export function clientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): string | null {
   return textOf(transcriptFile(clientHome(env), worktree, session))
+}
+
+export function carryTranscript(env: NodeJS.ProcessEnv, session: string, from: string, to: string): boolean {
+  const home = clientHome(env)
+  const source = transcriptFile(home, from, session)
+  const target = transcriptFile(home, to, session)
+  if (source === null || target === null || source === target || !existsSync(source) || existsSync(target))
+    return false
+  mkdirSync(path.dirname(target), { recursive: true })
+  copyFileSync(source, target)
+  return true
 }
 
 export function hasClientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): boolean {
@@ -729,4 +790,9 @@ function readingOf(place: SessionPlace): SessionReading {
 
 export function rawUsageIn(stdoutPath: string): unknown | null {
   return resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.usage ?? null
+}
+
+export function resultTextIn(stdoutPath: string): string | null {
+  const text = resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.result
+  return typeof text === 'string' ? text : null
 }

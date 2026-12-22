@@ -1,26 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardOfWho } from '../core/card-readings.js'
+import type { CardEventReads, CardOfWho, CardReads } from '../core/card-reads.js'
 import type { WindowMode } from '../ports/session.js'
 import type { Status } from './loop.js'
 import type { SessionOwner } from './window-heartbeat.js'
+import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { WINDOW_WHO } from '../../src/card/parking.js'
-import { CARDS, OWNER_WAITS, readCurrent } from '../core/bus-readings.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
-import { cardsOfWho, openOwnerWaits } from '../core/card-readings.js'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { events } from '../core/events-query.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
-import { cardTreeHomes, handoffStatusOf, tabWindowIn } from './tab.js'
+import { handoffStatusOf, tabWindowIn } from './tab.js'
 import { ONCE_STORE, watchHeld } from './watch-store.js'
 import { WINDOW_BEAT_MS, windowSessionOf } from './window-heartbeat.js'
 
@@ -36,12 +34,30 @@ export function ownCardHasNoPr(card: number): string {
   return `turn-watch: window card #${card} is running with no PR and no open owner wait; take its next step, no watch`
 }
 
-function ownCardsWithoutPr(db: DatabaseSync): CardOfWho[] {
-  return cardsOfWho(db, WINDOW_WHO).filter(card => card.state === RUNNING_CARD && card.pr === null)
+export const TURN_WATCH_ROOT = fileURLToPath(new URL('./turn-watch-root.ts', import.meta.url))
+
+interface WindowBeat {
+  ts: string
+  data: Record<string, unknown> | null
 }
 
-export function ownCardWithoutPr(db: DatabaseSync): number | null {
-  const reading = readCurrent(db, [OWNER_WAITS, CARDS], () => ({ waits: openOwnerWaits(db), cards: ownCardsWithoutPr(db) }))
+export interface TurnWatchBus<Projection extends string> {
+  OWNER_WAITS: Projection
+  CARDS: Projection
+  openBus: (path: string) => DatabaseSync
+  busCardReads: (db: DatabaseSync) => CardEventReads
+  readCurrent: <T>(db: DatabaseSync, projections: readonly Projection[], read: () => T) => { stale: null, rows: T } | { stale: object }
+  events: (db: DatabaseSync, query: { types: readonly string[], mentions: string, valid: boolean, newestFirst: boolean }) => readonly WindowBeat[]
+  busWorktreeHome: (busPath: string) => string
+}
+
+function ownCardsWithoutPr(reads: CardReads): CardOfWho[] {
+  return reads.cardsOfWho(WINDOW_WHO).filter(card => card.state === RUNNING_CARD && card.pr === null)
+}
+
+export function ownCardWithoutPr<Projection extends string>(bus: TurnWatchBus<Projection>, db: DatabaseSync): number | null {
+  const reads = cardReadsOf(db, bus.busCardReads(db))
+  const reading = bus.readCurrent(db, [bus.OWNER_WAITS, bus.CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
   if (reading.stale !== null)
     return null
   const waiting = new Set(reading.rows.waits.map(wait => wait.card))
@@ -55,8 +71,8 @@ export function watchIsLive(lastBeat: string | null, now: number): boolean {
   return Number.isFinite(at) && now - at <= WINDOW_BEAT_MS
 }
 
-export function lastWindowBeat(db: DatabaseSync, session: string): string | null {
-  const beats = events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
+export function lastWindowBeat<Projection extends string>(bus: TurnWatchBus<Projection>, db: DatabaseSync, session: string): string | null {
+  const beats = bus.events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
   return beats.find(beat => beat.data?.session === session)?.ts ?? null
 }
 
@@ -113,7 +129,7 @@ export function runTurnWatch(deps: TurnWatchDeps): number {
   return 0
 }
 
-function readBus<T>(bus: string, read: (db: DatabaseSync) => T | null): T | null {
+function readBus<T>(openBus: (path: string) => DatabaseSync, bus: string, read: (db: DatabaseSync) => T | null): T | null {
   if (!existsSync(bus))
     return null
   const db = openBus(bus)
@@ -130,8 +146,8 @@ function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
   return handoff === null ? null : path.join(path.dirname(handoff), ONCE_STORE)
 }
 
-export function realTurnWatchDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
-  const tab = tabWindowIn(client, env, dir, cardTreeHomes(env, defaultBusPath()))
+export function realTurnWatchDeps<Projection extends string>(busPort: TurnWatchBus<Projection>, client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
+  const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busPort.busWorktreeHome))
   const handoff = sessionHandoffOf(env, os.homedir())
   const bus = defaultBusPath()
   const onceStore = onceStoreOf(env, dir)
@@ -139,13 +155,13 @@ export function realTurnWatchDeps(client: SessionOwner, env: NodeJS.ProcessEnv, 
     session: tab?.session ?? windowSessionOf(client, env),
     mode: tab === null ? 'loop' : 'tab',
     status: () => handoffStatusOf(handoff),
-    lastBeat: session => readBus(bus, db => lastWindowBeat(db, session)),
+    lastBeat: session => readBus(busPort.openBus, bus, db => lastWindowBeat(busPort, db, session)),
     watchRunning: () => onceStore !== null && watchHeld(onceStore),
-    ownCard: () => readBus(bus, ownCardWithoutPr),
+    ownCard: () => readBus(busPort.openBus, bus, db => ownCardWithoutPr(busPort, db)),
     now: () => Date.now(),
     err: line => console.error(`${PREFIX}${line}`),
   }
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runTurnWatch(realTurnWatchDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env))
+  process.exitCode = spawnSync(process.execPath, [...process.execArgv, TURN_WATCH_ROOT, ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1

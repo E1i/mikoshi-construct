@@ -56,6 +56,10 @@ describe('renderPrompt', () => {
     expect(prompt).not.toContain('pnpm run quality')
   })
 
+  it('tells the session that a surviving mutation on a file it changed is a red pre-push run it fixes with a test', () => {
+    expect(promptOf('implement', 'Do it.')).toContain('`survived:` line, a mutation on a file you changed that no test killed: make a test kill it')
+  })
+
   it('keeps the code matrix and handoff:write lines in this repository, which declares both', () => {
     const prompt = promptOf('implement', 'Do it.')
     expect(prompt).toContain('`architecture/code-matrix.md`')

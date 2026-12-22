@@ -1,14 +1,21 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBoard } from '../../../src/commands/board/index.js'
 import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
-import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { LADDER_RUN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importRuns, runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
+import { BOARD_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 
@@ -24,7 +31,7 @@ function busWith(lines: string[]): string {
   const file = path.join(scratch(), 'bus.db')
   const db = openBus(file)
   try {
-    importRuns(db, `${lines.join('\n')}\n`)
+    importRuns(IMPORT_BUS, db, `${lines.join('\n')}\n`)
   }
   finally {
     db.close()
@@ -38,7 +45,7 @@ function writeRunsFile(dir: string, lines: string[]): void {
 }
 
 function board(dir: string): ReturnType<typeof readBoard> {
-  return readBoard(dir, { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW })
+  return readBoard(dir, BOARD_BUS, { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW })
 }
 
 afterEach(() => {
@@ -57,26 +64,26 @@ describe('board and cost read their runs from the bus', () => {
 
   it('cost counts the ladder runs the bus holds, with no runs.jsonl in the repository', () => {
     vi.stubEnv(BUS_DB_VARIABLE, busWith([run('wf_one'), run('wf_two', { status: 'failed', cause: 'task' })]))
-    const report = costReport(scratch(), { ...isolatedCostRoots(), env: {} })
+    const report = costReport(scratch(), { ...isolatedCostRoots(), bus: BOARD_BUS, env: {} })
     expect(report.ledger).toMatchObject({ runs: 2, failures: 1 })
   })
 
   it('the bus wins over a runs.jsonl the repository still keeps', () => {
     const dir = scratch()
     writeRunsFile(dir, [run('wf_file')])
-    expect(readLedger(dir, busWith([run('wf_bus')])).entries.map(entry => entry.run)).toEqual(['wf_bus'])
+    expect(readLedger(dir, BOARD_BUS, busWith([run('wf_bus')])).entries.map(entry => entry.run)).toEqual(['wf_bus'])
   })
 
   it('a bus with no ladder run leaves the frozen runs.jsonl as the reading', () => {
     const dir = scratch()
     writeRunsFile(dir, [run('wf_file')])
-    const reading = readLedger(dir, busWith([]))
+    const reading = readLedger(dir, BOARD_BUS, busWith([]))
     expect(reading.origin).toEqual({ kind: 'file', file: LEDGER_FILE })
     expect(reading.entries.map(entry => entry.run)).toEqual(['wf_file'])
   })
 
   it('no bus and no runs.jsonl reads as absent', () => {
-    const reading = readLedger(scratch(), path.join(scratch(), 'no-bus.db'))
+    const reading = readLedger(scratch(), BOARD_BUS, path.join(scratch(), 'no-bus.db'))
     expect(reading.origin?.kind).toBe('absent')
     expect(board(scratch()).ledgerPresent).toBe(false)
   })
@@ -87,8 +94,8 @@ describe('the frozen runs.jsonl moves into the bus', () => {
     const db = openBus(':memory:')
     try {
       const ledger = `${run('wf_one')}\nnot json\n${run('wf_two')}\n`
-      expect(importRuns(db, ledger)).toEqual({ imported: 2, present: 0, unreadable: [2] })
-      expect(importRuns(db, ledger)).toEqual({ imported: 0, present: 2, unreadable: [2] })
+      expect(importRuns(IMPORT_BUS, db, ledger)).toEqual({ imported: 2, present: 0, unreadable: [2] })
+      expect(importRuns(IMPORT_BUS, db, ledger)).toEqual({ imported: 0, present: 2, unreadable: [2] })
       const rows = db.prepare('SELECT type, card_id, legacy, ts FROM events WHERE type = ? ORDER BY id').all(LADDER_RUN)
       expect(rows).toEqual([
         { type: LADDER_RUN, card_id: 1666, legacy: 1, ts: '2026-11-09T09:00:00.000Z' },
@@ -109,7 +116,7 @@ describe('the frozen runs.jsonl moves into the bus', () => {
     expect(runEventOf('[1]', 2)).toBeNull()
     const dir = scratch()
     writeRunsFile(dir, [])
-    const reading = readLedger(dir, busWith([run('wf_one'), JSON.stringify({ run: 'wf_half' })]))
+    const reading = readLedger(dir, BOARD_BUS, busWith([run('wf_one'), JSON.stringify({ run: 'wf_half' })]))
     expect(reading.malformed).toEqual([{ line: 2, reason: expect.stringContaining('missing or invalid') }])
   })
 })

@@ -1,20 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessTable } from '../../../ports/process-table.js'
 import type { BgResult, DetachedLaunch } from '../../../supervisor/bg.js'
-import type { BusSupervisor, WorkerKeeper } from '../../../supervisor/supervisor.js'
+import type { BusSupervisor } from '../../../supervisor/supervisor-process.js'
+import type { WorkerKeeper } from '../../../supervisor/worker-keeper.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
-import { openBus } from '../../../core/db.js'
+import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
 import { WORKER_STARTED } from '../../../core/events.js'
-import { GENERATION_VARIABLE, UNHANDED } from '../../../core/node.js'
-import { handedIdentity, recordSpawned, spawnedActor } from '../../../supervisor/bg.js'
+import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
+import { handedIdentity, spawnedActor } from '../../../supervisor/bg.js'
 import { installedGeneration, packageGeneration } from '../../../supervisor/package-generation.js'
-import { generationEnv } from '../../../supervisor/recorded-worker.js'
-import { gitCode, startBus, superviseUntilReplaced, SUPERVISOR_LAUNCH } from '../../../supervisor/supervisor.js'
+import { generationEnv, recordSpawned } from '../../../supervisor/recorded-worker.js'
+import { gitCode, startBusOn, superviseUntilReplacedOn } from '../../../supervisor/supervisor-process.js'
+import { SUPERVISOR_LAUNCH } from '../../../supervisor/worker-keeper.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus-fake.js'
 import { eventsOf } from '../merge-bench.js'
+
+const { openBus, recordWorkerIdentity } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), defaultBusPath)
+const SPAWN_RECORDS = { openBus, recordWorkerIdentity }
 
 const GENERATION = 'b'.repeat(40)
 const PACKAGE_VERSION = '0.47.0-test.1'
@@ -49,7 +57,7 @@ function unhandedBus(): { busDir: string, db: DatabaseSync } {
 }
 
 function recordedStart(launch: DetachedLaunch, _busDir: string, env: NodeJS.ProcessEnv): BgResult {
-  const recorded = recordSpawned(env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
+  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
   return recorded ? { stdout: [String(STARTED_PID)], stderr: [], exitCode: 0 } : { stdout: [], stderr: [`${launch.script} not recorded`], exitCode: 1 }
 }
 
@@ -60,7 +68,7 @@ function supervisorRecords(db: DatabaseSync): Record<string, unknown>[] {
 async function relaunchTakesItsStart(): Promise<boolean> {
   let taken = false
   try {
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
       relaunch: { busDir: '', start: () => {
@@ -81,7 +89,7 @@ describe('k1a: the supervisor hands the generation to what it starts itself', ()
   it('the supervisor restart of itself starts with a real generation', async () => {
     const { busDir, db } = unhandedBus()
     const printed: string[] = []
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
       relaunch: { busDir, start: recordedStart },
@@ -96,7 +104,7 @@ describe('k1a: the supervisor hands the generation to what it starts itself', ()
   it('bus:bg starts with a real generation', async () => {
     expect(await relaunchTakesItsStart(), 'a build whose startBus takes no start would spawn real bus processes here').toBe(true)
     const { busDir, db } = unhandedBus()
-    const result = await startBus(busDir, () => [], undefined, recordedStart)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], undefined, recordedStart)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(supervisorRecords(db)).toEqual([expect.objectContaining({ pid: STARTED_PID, generation: gitCode(process.cwd()).head() })])
     expect(eventsOf(db, WORKER_STARTED).map(record => record.generation)).not.toContain(UNHANDED)
@@ -113,14 +121,14 @@ describe('the generation of a factory installed as a package is the package vers
 
   it('bus:bg hands the package version to every process it starts, not the HEAD of the repository it runs in', async () => {
     const { busDir, db } = unhandedBus()
-    const result = await startBus(busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(new Set(eventsOf(db, WORKER_STARTED).map(record => record.generation))).toEqual(new Set([PACKAGE_VERSION]))
   })
 
   it('the supervisor restart of itself hands the package version, not the sha it restarts for', async () => {
     const { busDir, db } = unhandedBus()
-    await superviseUntilReplaced({
+    await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
       relaunch: { busDir, start: recordedStart, generation: installedGeneration(installedRoot({ version: PACKAGE_VERSION })) },

@@ -1,22 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_HELD, CARD_STARTED, LANE_ASSIGNED, LANE_OVERLAP, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, startHold, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { openPrWarnings } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-26T09:37:00.000Z'
 const LATER_MS = Date.parse(TS) + 20 * 60_000
@@ -52,12 +56,12 @@ class Bench {
   admit(id: number, touches: readonly string[], priority = 'p1'): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(this.db, id, lane, LANES, TS, 'policy')
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, TS, 'policy')
     return this.reduced()
   }
 
@@ -78,12 +82,12 @@ class Bench {
   }
 
   startHold(id: number): StartableHold | null {
-    return startHold(this.db, id, LANES, this.machine(), LATER_MS, [])
+    return startHold(LAUNCH_BUS, this.db, id, LANES, this.machine(), LATER_MS, [])
   }
 
   tick(): Tick {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(this.db, () => false, () => LATER_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS, this.db, () => false, () => LATER_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     const overlaps = (this.db.prepare(`SELECT card_id FROM events WHERE type = '${LANE_OVERLAP}'`).all() as { card_id: number }[]).map(row => row.card_id)
@@ -95,7 +99,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -186,7 +190,7 @@ class SchedulerBench {
   admit(id: number, touches: readonly string[], shape: Shape = {}): this {
     const text = shapedCardText(id, touches, shape)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: SCHEDULER_TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: shape.depends ?? [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, SCHEDULER_TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, SCHEDULER_TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -204,6 +208,11 @@ class SchedulerBench {
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
   }
 
+  observeAgain(id: number, diff: readonly string[], truncated = false): this {
+    const pr = id + 1000
+    return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}:again`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
+  }
+
   holdForOwner(id: number): this {
     return this.append(CARD_HELD, id, null, `${CARD_HELD}:${id}`, { request: 1, reason: 'held' }, null, OWNER)
   }
@@ -213,7 +222,7 @@ class SchedulerBench {
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(this.db, id, lane, LANES, SCHEDULER_TS, 'policy')
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, SCHEDULER_TS, 'policy')
     return this.reduced()
   }
 
@@ -223,19 +232,19 @@ class SchedulerBench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(SCHEDULER_TS), () => {}, this.shared, () => LANES, this.machine()).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SCHEDULER_TS), () => {}, this.shared, () => LANES, this.machine()).map(candidate => candidate.cardId)
   }
 
   loggedSkips(): string[] {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    launchCandidates(this.db, () => false, () => Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(this.db, SCHEDULER_TS, 'policy'), this.shared, () => LANES, this.machine())
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, SCHEDULER_TS, 'policy'), this.shared, () => LANES, this.machine())
     const lines = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return lines
   }
 
   boardLines(): string[] {
-    return plannedStallLines(this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   private machine(): MachineSessions {
@@ -248,7 +257,7 @@ class SchedulerBench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -266,6 +275,8 @@ describe('a card holds only the resources it touches', () => {
 
   it('a card that cannot start does not hold a ready card behind it', () => {
     const bench = new SchedulerBench().admit(9, ['scripts/z.ts']).holdForOwner(9).admit(1, ['scripts/a.ts'], { depends: [9] }).admit(2, ['scripts/a.ts', 'scripts/b.ts'])
+    expect(bench.laneOf(1).lane).not.toBe(bench.laneOf(9).lane)
+    bench.moveTo(2, bench.laneOf(1).lane)
 
     expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toEqual([2])
@@ -286,12 +297,38 @@ describe('a card holds only the resources it touches', () => {
     expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
   })
 
+  it('an open pull request with a live session on its card holds only the files of its diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).beat(1).admit(2, ['scripts/a.ts']).admit(3, ['scripts/b.ts'])
+    const elsewhere = bench.laneOf(1).lane === 'lane-1' ? 'lane-2' : 'lane-1'
+    bench.moveTo(2, elsewhere).moveTo(3, elsewhere)
+
+    expect(bench.laneOf(2).lane).not.toBe(bench.laneOf(1).lane)
+    expect(bench.candidates()).toContain(2)
+    expect(bench.candidates()).not.toContain(3)
+  })
+
+  it('a truncated observation after a full one holds all the touches of the card, not the earlier diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).observeAgain(1, ['scripts/b.ts'], true).admit(2, ['scripts/a.ts'])
+
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
+  })
+
   it('a card behind a card with an open pull request in its lane starts when its touches meet none of that diff', () => {
     const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/c.ts']).admit(2, ['scripts/a.ts'])
     bench.moveTo(2, bench.laneOf(1).lane).openPr(1, ['scripts/c.ts'])
 
     expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toEqual([2])
+  })
+
+  it('a card with an open pull request and a live session holds its lane against a card that shares none of its files', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/c.ts']).admit(2, ['scripts/d.ts'])
+    bench.moveTo(2, bench.laneOf(1).lane).openPr(1, ['scripts/c.ts']).beat(1)
+
+    expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain(`#1 at the head of ${bench.laneOf(1).lane}`)
   })
 })
 

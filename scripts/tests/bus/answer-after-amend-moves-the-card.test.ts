@@ -1,25 +1,26 @@
-import type { BusEvent } from '../../core/db.js'
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REJECTED } from '../../core/events.js'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const CARD = 1843
 const PR = 1601
@@ -57,7 +58,7 @@ const answered = (): BusEvent => event('card.answered', { actor: 'worker:answer:
 function stepThrough(db: Bus, steps: BusEvent[]): unknown[] {
   return steps.map((next) => {
     appendEvent(db, next)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return stateOf(db)
   })
 }
@@ -123,7 +124,7 @@ function bodyTouching(touches: string, note = 'Do it.'): string {
 
 function admit(made: MergeBench, text: string, generation: string, source?: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: STOPPED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${STOPPED_CARD}:${generation}`, payload: { card: `#${STOPPED_CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${generation}`, text, textSha: textSha(text), bodySha: generation, ...(source === undefined ? {} : { source }) }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 async function stoppedOutsideTheTouches(refused: readonly string[]) {
@@ -144,7 +145,7 @@ async function stoppedOutsideTheTouches(refused: readonly string[]) {
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
   }
   const trees: CardTreeTools = { home: root, exists: existsSync, branchOf: () => 'feat/amend-lifts', recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
   const lease = (): Lease | null => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
   const outcome = await executor.answer(lease()!)
   made.tick()
@@ -153,12 +154,12 @@ async function stoppedOutsideTheTouches(refused: readonly string[]) {
 }
 
 function openStopOn(made: MergeBench): number | null {
-  reduce(made.db, 'pending', busProjections())
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(STOPPED_CARD) as { id: number } | undefined)?.id ?? null
+  reduce(made.db, 'pending', projectionsOnTheFake())
+  return WINDOW_REQUEST_BUS.openOwnerStopOf(made.db, STOPPED_CARD)?.id ?? null
 }
 
 function waitStatesOf(made: MergeBench): string[] {
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return (made.db.prepare('SELECT state FROM owner_waits WHERE card_id = ? ORDER BY id').all(STOPPED_CARD) as { state: string }[]).map(row => row.state)
 }
 

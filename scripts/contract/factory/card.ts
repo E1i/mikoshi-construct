@@ -4,9 +4,9 @@ import type { ParsedFile } from './walk.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { CARD_VERSION, CARD_VERSION_KEY } from '../../core/bus-version.js'
 import { CARD_ADMITTED, CARD_WAITS } from '../../core/events.js'
 import { CONTRACT_FIELDS } from '../../intake/card-contract.js'
+import { exportedNumber, exportedString } from './concepts.js'
 import { parsedFiles } from './walk.js'
 
 export interface CardSection {
@@ -18,6 +18,7 @@ export interface CardSection {
 }
 
 const CARD_CONTRACT_MODULE = 'scripts/intake/card-contract.ts'
+const CARD_VERSION_MODULE = 'scripts/core/bus-version.ts'
 const FIELDS_INTERFACE = 'CardFields'
 const DRAFT_MODULE = 'src/commands/intake/draft.ts'
 const DRAFT_INTERFACES: Record<string, string> = { DraftCard: 'draft.', DraftPlan: 'draft.plan.' }
@@ -109,5 +110,6 @@ export function cardWaitsCode(waits: Readonly<Record<string, WaitTerm>>): string
 export function cardSection(root: string): CardSection {
   const source = ts.createSourceFile(CARD_CONTRACT_MODULE, readFileSync(path.join(root, CARD_CONTRACT_MODULE), 'utf8'), ts.ScriptTarget.Latest, true)
   const fields = { ...interfaceFields(source, FIELDS_INTERFACE, CARD_CONTRACT_MODULE), ...bodyLabels(cardGrammarFiles(root)), ...draftFields(root) }
-  return { cardVersion: CARD_VERSION, versionRecord: `${CARD_ADMITTED} payload.${CARD_VERSION_KEY}`, fields, contracts: CONTRACT_FIELDS, waits: CARD_WAITS }
+  const versionModule = path.join(root, CARD_VERSION_MODULE)
+  return { cardVersion: exportedNumber(versionModule, 'CARD_VERSION'), versionRecord: `${CARD_ADMITTED} payload.${exportedString(versionModule, 'CARD_VERSION_KEY')}`, fields, contracts: CONTRACT_FIELDS, waits: CARD_WAITS }
 }

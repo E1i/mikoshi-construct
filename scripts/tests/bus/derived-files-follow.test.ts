@@ -1,39 +1,44 @@
-import type { Lease } from '../../core/lease.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { TreeCard, TreePr, TreePrPorts } from '../../nodes/launch/tree-pr.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
 import type { GrownDerived, OwnerAllowance } from '../../policy/derived-files.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { TreeRun } from '../../ports/git.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { GENERATED_FILES, RATCHET_FILE } from '../../core/generated-files.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { busAllowances } from '../../nodes/launch/launch-root.js'
+import { busAllowances } from '../../nodes/launch/tree-pr-process.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
+import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { allowancesOf, grownEntries, judgeDerived, removesEntriesOnly, unallowedGrowth } from '../../policy/derived-files.js'
-import { DERIVED_REGISTRY } from '../../policy/touch-scope.js'
+import { cardAllowancesIn, DERIVED_REGISTRY, derivedHoldOf } from '../../policy/touch-scope.js'
 import { treeReading } from '../../ports/git.js'
-import { cardAllowances, cardTransitions, derivedHolds, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const cardAllowances = (db: DatabaseSync) => (cardId: number): string[] => cardAllowancesIn(new BusDecisions(db), cardId)
 
 const runs = vi.hoisted(() => ({ fake: null as null | ((cwd: string, args: readonly string[]) => { status: number | null, stderr: string }) }))
 
@@ -50,7 +55,7 @@ const DECLARATIONS = 'declarations/modules'
 const DECLARED = `${DECLARATIONS}/quality.json`
 const TOUCHED = 'scripts/core/lease.ts'
 const OTHER = 'scripts/core/other.ts'
-const RULE = { severity: 'error', name: 'core-imports-nothing-to-its-right' }
+const RULE = { severity: 'error', name: 'core-imports-no-factory' }
 const VIOLATIONS = [
   { type: 'dependency', from: TOUCHED, to: 'scripts/ports/meter.ts', rule: RULE },
   { type: 'dependency', from: OTHER, to: 'scripts/ports/meter.ts', rule: RULE },
@@ -67,6 +72,8 @@ const AT_THE_BASE: Record<string, string> = {
   [GATE]: `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [] } })}\n`,
   [TOUCHED]: WITH_METER,
   [OTHER]: `${IMPORT_OF('meter')}\nexport const other = meter\n`,
+  'scripts/ports/meter.ts': 'export const meter = 1\n',
+  'scripts/ports/github.ts': 'export const github = 1\n',
   [DECLARED]: `${JSON.stringify({ module: 'quality', paths: [KNOWN, OTHER] }, null, 2)}\n`,
   [`${DECLARATIONS}/factory-contract.json`]: `${JSON.stringify({ module: 'factory-contract', paths: [RATCHET] }, null, 2)}\n`,
 }
@@ -230,7 +237,7 @@ function launch(name: ScenarioName, waits = true, decide: (made: MergeBench) => 
       bodies.push(args[args.indexOf('--body') + 1]!)
       return 'https://github.com/o/r/pull/1588\n'
     },
-    allowances: busAllowances(made.busPath),
+    allowances: busAllowances(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath, cardAllowances),
     ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text, ...(waiting === null ? {} : { card: waiting }) }) } : {}),
   }
   return { made, opened: treePr(ports, card, worktree, null), bodies }
@@ -283,7 +290,7 @@ async function answer(name: ScenarioName, decide: (made: MergeBench) => void = (
     pending: () => gitIn(worktree, ['ls-files', '--modified', '--others', '--exclude-standard']).split('\n').filter(file => file !== ''),
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {}, allowances: cardAllowances(made.db) })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {}, allowances: cardAllowances(made.db) })
   const stopsBefore = questionAgentStops(made).length
   const outcome = await executor.answer(lease)
   return { made, outcome, published, stopsBefore }
@@ -313,12 +320,12 @@ function update(name: ScenarioName, decide: (made: MergeBench) => void = () => {
   const text = cardText(cardId, scenario.touches)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { text, textSha: textSha(text), lane: null, decision: 'owner', contour: 'cheap', depends: [] }, legacy: false })
   const changed = gitIn(tree, ['diff', '--name-only', 'origin/main', 'HEAD']).split('\n').filter(file => file !== '')
-  made.gitHub.open({ number: pr, head, mergeable_state: 'dirty', files: changed })
+  made.gitHub.open({ number: pr, head, mergeable_state: 'dirty', review: 'success', files: changed })
   decide(made)
   made.tick()
   detectUpdate(made)
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: derivedHolds(made.db, () => treeReading(gitIn, tree, 'origin/main', fakeRerun)) })
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (card, scope, files) => derivedHoldOf(scope, files, () => treeReading(gitIn, tree, 'origin/main', fakeRerun), () => cardAllowances(made.db)(card)) })
   return { made, outcome: executor.update(lease) }
 }
 
@@ -456,7 +463,7 @@ function allowedFor(cards: number[], text: string, owner = true): OwnerAllowance
 }
 
 function ownerAllows(cardId: number, text: string): (made: MergeBench) => void {
-  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 696, text, cards: [cardId] })
+  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 696, text, cards: [cardId] }, DECISION_READS)
 }
 
 describe('an owner allowance of a derived growth holds for the card\'s pull request', () => {

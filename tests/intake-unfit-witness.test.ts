@@ -4,15 +4,18 @@ import type { AmendFlags } from '../src/commands/intake/amend.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore, intakeOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { CREATED_PATHS_ARE_THE_CHANGE, runAdmit, unfitOnTheBase } from '../src/commands/intake/admit.js'
-
 import { runAmend } from '../src/commands/intake/amend.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardAdmissions, busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const NOW = new Date('2026-11-10T09:00:00.000Z')
 
@@ -59,7 +62,7 @@ function withBus<T>(w: World, run: (ports: { events: ReturnType<typeof busCardEv
   const db = openBus(w.bus)
   try {
     const result = run({ events: busCardEvents(db), admissions: busCardAdmissions(db) })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return result
   }
   finally {

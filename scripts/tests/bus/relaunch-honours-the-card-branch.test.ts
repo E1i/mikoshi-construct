@@ -3,16 +3,21 @@ import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 2142
 const FIRST_BRANCH = 'feat/foreign-table-sql-closed'
@@ -63,10 +68,10 @@ async function relaunched(recut: string | null): Promise<{ starter: BranchStarte
   roots.push(oldTree)
   admit(made, FIRST_BRANCH, `admission-${CARD}`)
   const starter = new BranchStarter(oldTree)
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n`, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n`, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const run = async (): Promise<void> => {
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
   }
   await run()

@@ -1,20 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_SHARD_VARIABLE } from '../../../src/commands/intake/confirm.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
-import { windowShardOfRun } from '../../intake/intake.js'
+import { Rejection } from '../../core/stored-event.js'
+import { windowShardOfRun as windowShardOfRunOn } from '../../intake/intake.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, shardReadsOnFakeStore } from './bus-fake.js'
 
-const INTAKE = fileURLToPath(new URL('../../intake/intake.ts', import.meta.url))
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const shardReads = shardReadsOnFakeStore(Rejection)
+
+const INTAKE = fileURLToPath(new URL('../../cli/intake-root.ts', import.meta.url))
 const SHARD = 'shard-window'
 const HOUR_MS = 3_600_000
 const SPAWNS_MS = 60_000
@@ -52,6 +56,10 @@ function onBus<T>(w: Bench, read: (db: DatabaseSync) => T): T {
   finally {
     db.close()
   }
+}
+
+function windowShardOfRun(client: typeof claudeClient, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
+  return windowShardOfRunOn(shardReads, client, db, env, now)
 }
 
 function issueShard(db: DatabaseSync, now: Date): void {

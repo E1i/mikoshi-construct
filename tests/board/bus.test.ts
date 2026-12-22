@@ -1,5 +1,4 @@
-import type { Lease } from '../../scripts/core/lease.js'
-import type { NodeStep } from '../../scripts/core/node.js'
+import type { Lease, NodeStep } from '../../scripts/tests/bus/bus-fake.js'
 import type { BoardBus, BusFacts, BusReading } from '../../src/commands/board/bus.js'
 import type { BusSeed, SeedBeat, SeedCard, SeedEvent } from './bus-fixture.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -7,32 +6,43 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { withReadOnlyBus } from '../../scripts/core/bus-readings.js'
 import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
-import { ANSWER_SOURCE } from '../../scripts/core/inbox.js'
-import { Node } from '../../scripts/core/node.js'
-import { reduce } from '../../scripts/core/reducer.js'
-import { busCardEvents } from '../../scripts/intake/bus-intake.js'
+import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
+import { ofCard as pullsOfCard } from '../../scripts/core/pr-readings.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
 import { sayToOwnerChannel } from '../../scripts/owner/channel.js'
-import { busProjections, nodeSupply, openComposedBus } from '../../scripts/supervisor/composition.js'
 import { SILENT_MS } from '../../scripts/supervisor/liveness-sites.js'
 import { slotsVariable } from '../../scripts/supervisor/scheduler.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../../scripts/window/window-requests.js'
+import { registerCardFunctions } from '../../src/card/grammar.js'
 import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { checkMatrix, subagent, writeBus } from './bus-fixture.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000
 
-class IdleMergeNode extends Node<NodeStep> {
+class IdleMergeNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, clock: () => Date, slots: string) {
-    super('merge', { silentMs: SILENT_MS, db, clock, session: 'board', mode: 'shadow', env: { [slotsVariable('merge')]: slots }, supply: nodeSupply() })
+    super('merge', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'board', mode: 'shadow', env: { [slotsVariable('merge')]: slots }, supply: NODE_SUPPLY })
     this.subscribe(['probe.seen'])
   }
 
@@ -120,28 +130,28 @@ describe('the board bus reader', () => {
 
   it('a wait the window opened shows on the board until it is closed', () => {
     const file = path.join(scratch(), 'bus.db')
-    const db = openComposedBus(file)
+    const db = composeBus(openBus(file))
     const clock = (): Date => NOW
     const refusing = (): never => {
       throw new Error('not used by an owner wait')
     }
     const channel = path.join(scratch(), 'owner-answers')
-    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, channel)
+    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel)
     const board = busReaderAt(file, clock)
     const waitsOnTheBoard = (): BusFacts['waits'] => {
       const reading = board(BOARD_BUS)
       return reading.status === 'read' ? reading.facts.waits : []
     }
     try {
-      requestFromWindow(db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
+      requestFromWindow(WINDOW_REQUEST_BUS, db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
       expect(requests.run().map(outcome => outcome.detail)).toEqual(['opened Q1'])
-      reduce(db, 'pending', busProjections())
-      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'pnpm owner:answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }])
+      reduce(db, 'pending', projectionsOnTheFake())
+      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }])
       sayToOwnerChannel(channel, 'Q1: the first path', NOW)
-      requestFromWindow(db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
+      requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
       expect(requests.run().map(outcome => outcome.kind)).toEqual(['done'])
       expect(waitsOnTheBoard()).toEqual([])
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(waitsOnTheBoard()).toEqual([])
     }
     finally {
@@ -330,7 +340,7 @@ describe('the board bus reader', () => {
 
   it('the slot total of a queue is what the last real node tick beat into the heartbeat table', async () => {
     const busFile = path.join(scratch(), 'bus.db')
-    const db = openComposedBus(busFile)
+    const db = composeBus(openBus(busFile))
     try {
       for (const [beatAt, slots] of [[ago(2 * 60_000), '2'], [ago(60_000), '3']] as const) {
         const controller = new AbortController()
@@ -350,18 +360,18 @@ describe('the board bus reader', () => {
   it('a card moved into parking reads dropped, not planned in its parking directory', () => {
     const root = scratch()
     const parking = path.join(root, 'parking')
-    const file = path.join(parking, 'lane-window', '1425.md')
+    const file = path.join(parking, '1425.md')
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(file, 'card: #1425 folded-slice [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/folded-slice\ntouches: src/a.ts\ncontinue: stop\nwho: shift\n\nFold the slice.\n')
     mkdirSync(path.join(root, 'repo', 'src'), { recursive: true })
     writeFileSync(path.join(root, 'repo', 'src', 'a.ts'), '')
     const busFile = path.join(root, 'bus.db')
-    const db = openComposedBus(busFile)
+    const db = composeBus(openBus(busFile))
     try {
       const events = busCardEvents(db, 'by-hand')
       expect(runAdmit({ file, dir: path.join(root, 'repo'), dryRun: false, autoConfirm: true, parkingRoot: parking, events }, () => NOW).status).toBe('admitted')
       expect(runMove({ move: '#1425', to: '2026-10-30-folded', draft: undefined, taken: undefined, admit: undefined, parking, events }, () => NOW).status).toBe('moved')
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -430,7 +440,9 @@ describe('the board bus reader', () => {
         { ts: ago(HOUR), type: 'netwatch.tick', card: null, payload: '{}' },
       ],
     })
-    const { tasks, events } = withReadOnlyBus(openReadOnlyBus, file, db => ({ tasks: openTasks(BOARD_BUS, db), events: latestCardEvents(BOARD_BUS, db, 2) }))
+    const db = openReadOnlyBus(file)
+    const { tasks, events } = { tasks: openTasks(BOARD_BUS, db), events: latestCardEvents(BOARD_BUS, db, 2) }
+    db.close()
     expect(tasks.map(task => [task.queue, task.card, task.state])).toEqual([['review', 7, 'leased'], ['answer', 8, 'queued']])
     expect([...events.keys()]).toEqual([7, 8])
     expect(events.get(7)!.map(event => event.type)).toEqual(['card.launched', 'pr.observed'])

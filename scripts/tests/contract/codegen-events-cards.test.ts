@@ -6,6 +6,7 @@ import process from 'node:process'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { sectionVerdict, VERSIONED_SECTIONS } from '../../contract/factory-bump.js'
+import { recordedFactory as factoryOfTheConcepts } from '../../contract/factory/by-concept.js'
 import { cardSection, cardWaitsCode, GENERATED_WAITS_FROM } from '../../contract/factory/card.js'
 import { catalogueOf, eventsCode, GENERATED_EVENTS_FROM } from '../../contract/factory/payloads.js'
 import { CARD_WAITS, EVENT_PAYLOADS } from '../../core/events.js'
@@ -21,7 +22,7 @@ interface RecordedFactory {
 }
 
 function recordedFactory(): RecordedFactory {
-  return JSON.parse(readFileSync(path.join(ROOT, 'contract/factory.json'), 'utf8')) as RecordedFactory
+  return factoryOfTheConcepts(ROOT) as RecordedFactory
 }
 
 const eventsText = readFileSync(path.join(ROOT, EVENTS_MODULE), 'utf8')

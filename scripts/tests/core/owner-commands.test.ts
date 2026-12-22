@@ -1,11 +1,12 @@
 import type { Site } from '../../contract/factory/overlaps.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
+import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, movingRefRefusal, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { isRequestKind, requestOf, USAGE } from '../../window/window-requests.js'
 
@@ -13,7 +14,6 @@ const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT_ID = 'owner-commands'
 const OWNER = 'scripts/core/owner-commands.ts'
 const RETIRED_PENDING_TABLE = path.join(import.meta.dirname, 'owner-commands-pending.json')
-const FACTORY_FILE = path.join(REPO_ROOT, 'contract', 'factory.json')
 const TOLD_TO_THE_OWNER = `export const told = 'run pnpm lint yourself'\n`
 
 const concept = CONCEPTS.find(candidate => candidate.id === CONCEPT_ID)!
@@ -64,13 +64,14 @@ describe('the owner of owner commands', () => {
     expect(admitCommandOf(1802, null)).toBe('pnpm intake --admit <parking>/1802.md')
   })
 
-  it('the four owner moves are commands of the owner-commands contract', () => {
-    expect(OWNER_MOVES).toEqual(['stop', 'launch', 'takeover', 'requeue'])
+  it('the owner moves are commands of the owner-commands contract', () => {
+    expect(OWNER_MOVES).toEqual(['stop', 'launch', 'takeover', 'requeue', 'drop'])
     expect(OWNER_MOVES.map(move => ownerMoveCommand(move, move === 'requeue' ? 'launch:1784' : 1828))).toEqual([
       'pnpm bus:request owner.stop --card 1828',
       'pnpm bus:request owner.launch --card 1828',
       'pnpm bus:request owner.takeover --card 1828',
       'pnpm bus:request owner.requeue --task launch:1784',
+      'pnpm bus:request owner.drop --card 1828',
     ])
     expect(OWNER_MOVE_REQUESTS.every(kind => isRequestKind(kind) && isOwnerMoveRequest(kind))).toBe(true)
     expect(OWNER_MOVE_REQUESTS.map(ownerMoveOf)).toEqual([...OWNER_MOVES])
@@ -79,12 +80,27 @@ describe('the owner of owner commands', () => {
       { kind: 'owner.launch', card: 1828 },
       { kind: 'owner.takeover', card: 1828 },
       { kind: 'owner.requeue', task_key: 'launch:1784' },
+      { kind: 'owner.drop', card: 1828 },
     ])
+    expect(ownerMoveRequestOf('owner.drop', ['owner.drop', '--card', '#1828', '--reason', 'not needed'])).toEqual({ kind: 'owner.drop', card: 1828, reason: 'not needed' })
+    expect(ownerMoveRequestOf('owner.drop', ['owner.drop', '--card', '1828', '--reason'])).toEqual({ kind: 'owner.drop', card: 1828 })
+    expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', '1828', '--reason', 'x'])).toEqual({ kind: 'owner.stop', card: 1828 })
+    expect(ownerMoveUsage()).toContain('owner.drop --card <N> --reason <why the card is dropped>')
     expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', '#1828'])).toEqual({ kind: 'owner.stop', card: 1828 })
     expect(ownerMoveRequestOf('owner.stop', ['owner.stop', '--card', 'none'])).toBeNull()
     expect(ownerMoveRequestOf('owner.requeue', ['owner.requeue'])).toBeNull()
     expect(USAGE).toContain(ownerMoveUsage())
     expect(isOwnerMoveRequest('takeover')).toBe(false)
+  })
+
+  it('refuses the first witness whose command names origin/main and passes one pinned at HEAD', () => {
+    const pinned = { criterion: 'diff against the base', command: 'git diff --quiet HEAD' }
+    const moving = { criterion: 'diff against main', command: 'git diff --quiet origin/main' }
+    expect(movingRefRefusal([pinned])).toBeNull()
+    expect(movingRefRefusal([pinned, moving])).toBe('witness "diff against main" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base')
+    const alsoMoving = { criterion: 'log against main', command: 'git log origin/main..HEAD' }
+    expect(movingRefRefusal([pinned, moving, alsoMoving])).toContain('witness "diff against main"')
+    expect(movingRefRefusal([{ criterion: 'a branch', command: 'git log origin/mainline' }])).toBeNull()
   })
 
   it('is the owner the factory contract names', () => {
@@ -111,7 +127,7 @@ describe('the owner-commands seal', () => {
   })
 
   it('the factory contract records no overlap of the concept', () => {
-    const factory = JSON.parse(readFileSync(FACTORY_FILE, 'utf8')) as { overlaps: Record<string, Record<string, number>> }
+    const factory = recordedFactory(REPO_ROOT) as { overlaps: Record<string, Record<string, number>> }
 
     expect(factory.overlaps[CONCEPT_ID]).toEqual({})
   })

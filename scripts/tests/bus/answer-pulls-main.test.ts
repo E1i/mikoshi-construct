@@ -5,15 +5,17 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { mergeBench } from './merge-bench.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1726
 const PR = CARD - 100
@@ -86,7 +88,7 @@ describe('an answer round pulls main into the card tree', () => {
       return { session: 'card-session-1', resumed: true, before: head, after: head, owner: null }
     }
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: () => `feat/card-${CARD}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {} })
 
     await executor.answer(lease)
 

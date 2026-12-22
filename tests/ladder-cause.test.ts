@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { CAUSES, readLedger, TOKEN_SOURCES } from '../src/commands/cost/index.js'
+import { UNREAD_BUS } from './cost-roots.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const SKILLS = ['.claude/skills/implement/SKILL.md', 'templates/ai/claude/_claude/skills/implement/SKILL.md']
@@ -28,7 +29,7 @@ function read(lines: string[]): ReturnType<typeof readLedger> {
   const cwd = mkdtempSync(path.join(tmpdir(), 'construct-ledger-'))
   mkdirSync(path.join(cwd, '.construct'))
   writeFileSync(path.join(cwd, '.construct', 'runs.jsonl'), `${lines.join('\n')}\n`)
-  return readLedger(cwd)
+  return readLedger(cwd, UNREAD_BUS)
 }
 
 const STATUSES_WITH_A_CAUSE = Object.keys(CAUSES) as (keyof typeof CAUSES)[]

@@ -8,6 +8,8 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 
 - Your tree is `{{worktree}}`, already cut on branch `{{branch}}` from `origin/main`. Work only there.
   Do not run `git pull`, do not cut another branch or worktree.
+- When this conversation already holds an earlier card, that card is done: its tree, branch, report and
+  pull request are no longer yours. What you learned of the code carries over; its instructions do not.
 - Change only the paths this task declares: {{touches}}, and a test that imports one of them, directly
   or through other modules. Another task of this shift owns everything else; any other file outside
   these paths is not yours to edit, even to fix it.
@@ -45,12 +47,14 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 - Before you end the session, run each as its own command and read its result: the task's witnesses
   and the pre-push checks this repository declares, {{prepush}}. A session that leaves a clean tree and no
   unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give each a
-  Bash timeout of 1800000. A red pre-push run is fixed in this session before you end it. A broken one prints a `finding:` and a `question:` line: copy both into the
+  Bash timeout of 1800000. A red pre-push run is fixed in this session before you end it; that includes a
+  `survived:` line, a mutation on a file you changed that no test killed: make a test kill it. A broken one prints a `finding:` and a `question:` line: copy both into the
   report and exit; the bus pushes nothing.
 - On the context warn (the Eddies line on the session's context, `cardContextLineBySize` for the card's size, else `cardContextLine`): finish the step you are in, write the
   report with the handoff in it, exit. The form the bus reads, written in one step to `{{report}}`: the card line, then
   one `<label>: <value>` line for each of {{handoffFields}}; `queue` holds only card numbers (`#N`) and `decisions` holds
-  `none` or a file path; no more than one `## STOP` heading; 6000 bytes at most for the whole file. The bus pushes nothing and
+  `none` or a file path; no more than one `## STOP` heading; 6000 bytes at most for the whole file. When the pre-push run was green on the tree as you
+  leave it, the bus pushes that tree and opens the pull request without running the gate again; otherwise it pushes nothing and
   continues the card in a fresh session from that handoff, whatever the card's `continue` field says. A report without a
   valid handoff does not stop the card: the bus builds a minimal handoff from the tree diff, the card body and your last
   steps, which knows less than you do, so write yours. Past the restart limit the card stops, with no push either way.

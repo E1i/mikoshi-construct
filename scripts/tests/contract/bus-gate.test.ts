@@ -1,19 +1,51 @@
+import type { GitOptions, GitRunner } from '../../ports/git.js'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { gateNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
+import { MODULE_GRAPH } from '../../contract/factory/modules.js'
+import { checkRatchet, gateNumbers, ratchetBreaks, readRatchet, renamesSince } from '../../contract/ratchet.js'
+import { processGit } from '../../ports/git.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const GATE_KEY = 'gate:bus'
 const BUS_FILE = 'scripts/core/db.ts'
 const MEASURE_TIMEOUT = 180_000
+const GIT_IDENTITY = ['-c', 'user.name=bus-gate', '-c', 'user.email=bus-gate@example.invalid', '-c', 'commit.gpgsign=false']
+const NEW_BUS_TEST = 'scripts/tests/new-witness.test.ts'
+const REACHES_BUS = 'import { openBus } from \'../core/db.js\'\nexport const n = openBus\n'
 const roots: string[] = []
 
 afterAll(() => {
   for (const root of roots)
     rmSync(root, { recursive: true, force: true })
 })
+
+function write(root: string, files: Readonly<Record<string, string>>): void {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+}
+
+function git(root: string, ...args: string[]): void {
+  execFileSync('git', ['-C', root, ...GIT_IDENTITY, ...args], { stdio: 'ignore' })
+}
+
+function branchedFrom(files: Readonly<Record<string, string>>): string {
+  const root = treeOf(files)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'main')
+  git(root, 'checkout', '-q', '-b', 'card')
+  return root
+}
+
+function commitAll(root: string): void {
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'card')
+}
 
 function treeOf(files: Readonly<Record<string, string>>): string {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-gate-'))
@@ -47,9 +79,41 @@ describe('the bus gate', () => {
     expect(ratchetBreaks(fallen, fallen)).toEqual([])
   })
 
-  it('the bus gate is a ratchet row and does not grow', { timeout: MEASURE_TIMEOUT }, () => {
+  it('a pull request that adds one bus-reaching test file is red: the row is never raised for it', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'], readSpec: () => MODULE_GRAPH })).toEqual([expect.stringContaining(`${GATE_KEY} grew from 2 to 3: the test file ${NEW_BUS_TEST} reaches the bus core`)])
+  })
+
+  it('on main, a squashed merge that adds a bus-reaching test file is red against its first parent', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    git(root, 'checkout', '-q', 'main')
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'], readSpec: () => MODULE_GRAPH })).toEqual([expect.stringContaining(`${GATE_KEY} grew from 2 to 3: the test file ${NEW_BUS_TEST} reaches the bus core`)])
+  })
+
+  it('every git listing the renames make carries a timeout, so a git that does not answer never holds CI', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    const listings: { args: string[], options: GitOptions | undefined }[] = []
+    const recording: GitRunner = { ...processGit, readOrNull: (tree, args, options) => {
+      listings.push({ args: [...args], options })
+      return processGit.readOrNull(tree, args, options)
+    } }
+    renamesSince(root, 'main', recording)
+    expect(listings.map(listing => listing.args.slice(0, 2))).toEqual([['diff', '--name-status']])
+    expect(listings.filter(listing => !(typeof listing.options?.timeoutMs === 'number' && listing.options.timeoutMs > 0))).toEqual([])
+  })
+
+  it('the bus gate is a ratchet row at zero that matches this tree', { timeout: MEASURE_TIMEOUT }, () => {
     const recorded = readRatchet(ROOT)
-    expect(recorded[GATE_KEY]).toBeGreaterThan(0)
-    expect(ratchetBreaks({ [GATE_KEY]: recorded[GATE_KEY]! }, gateNumbers(ROOT))).toEqual([])
+    expect(recorded[GATE_KEY]).toBe(0)
+    expect(gateNumbers(ROOT)).toEqual({ [GATE_KEY]: 0 })
+    expect(checkRatchet(ROOT, { [GATE_KEY]: recorded[GATE_KEY]! }, gateNumbers(ROOT))).toEqual([])
   })
 })

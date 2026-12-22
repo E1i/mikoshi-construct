@@ -4,13 +4,14 @@ import type { Card, Decision } from '../../card/grammar.js'
 import type { ParkedTask } from '../../card/parking.js'
 import type { WitnessExpectation, WitnessField } from '../../card/witness-fields.js'
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { CardScope } from '../test-runner.js'
 import type { CheckedCard } from './check.js'
 import type { Confirmation } from './confirm.js'
 import type { DraftCard } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake, RecordedWitnessVerdict } from './index.js'
+import type { LiveCard } from './settle-touches.js'
 import type { SlicedCard } from './slice.js'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -19,34 +20,32 @@ import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
-import { ADMIT_SOURCE, cardLine, isLaneName, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
+import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { findsNoTest, namedAbsentOutside, namedPaths, narrowsTheFilter, sameTestMoved, withinScope } from '../test-runner.js'
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, selectsNothingReasons, unreachableCreatesRefusal } from './check.js'
-import { admitCorrectionsNeedPerson, bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
+import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
+import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
-import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
+import { absentDepends, admittedRecord, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
+import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSettledNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
+
+export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
 
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
 export const CARD_HEADER = 'card: '
 const RUNS_HEADER = 'runs: ['
-export function laneOf(root: string, dir: string): string | null {
-  const name = path.basename(dir)
-  return path.dirname(path.resolve(dir)) === path.resolve(root) && isLaneName(name) ? name : null
-}
-
 export const AMEND_SOURCE = 'amend'
-
-type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE
+type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE | 'revive'
 
 export interface AdmitOptions {
   file: string
@@ -65,6 +64,7 @@ export interface AdmitOptions {
   cardHead?: CardHeadPort
   writeRuns?: boolean
   priorityEdited?: boolean
+  source?: AdmitSource
 }
 
 export type CardTreeReader = (file: string) => string | null
@@ -255,11 +255,10 @@ function unmergedKnown(references: readonly string[], parked: ReadonlySet<number
   })
 }
 
-function droppedDepends(references: readonly string[], cards: BusCardStates | undefined): number[] {
-  return references.flatMap((reference) => {
-    const id = CARD_REFERENCE.exec(reference)?.[1]
-    return id !== undefined && cards?.get(id) === DROPPED_CARD ? [Number(id)] : []
-  })
+function neverMergingDepends(cardId: number, depends: readonly number[], recorded: RecordedIntake | null, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string | null {
+  const dropped = depends.filter(id => cards?.get(String(id)) === DROPPED_CARD)
+  const absent = absentDepends(newlyBound(depends, recorded), cards, admissions)
+  return dropped.length > 0 ? dependsOnDropped(cardId, dropped) : absent.length > 0 ? dependsOnAbsent(`#${cardId}`, absent) : null
 }
 
 function dependsOnDropped(cardId: number, dropped: readonly number[]): string {
@@ -321,7 +320,7 @@ function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
-  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => decision.words)
+  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => allowancesRecorded(decision.words))
   return downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
 }
 
@@ -503,7 +502,7 @@ function admittedLine(card: Card, checked: CheckedCard): string {
 }
 
 function admittedText(text: string, line: string, checked: CheckedCard): string {
-  const lines = text.replace(/\n+$/, '').split('\n')
+  const lines = withoutSettledNotes(text).replace(/\n+$/, '').split('\n')
   const headerEnd = lines.findIndex(entry => entry.trim() === '')
   const rewritten = lines.map((entry, index) => {
     if (index >= headerEnd)
@@ -516,9 +515,9 @@ function admittedText(text: string, line: string, checked: CheckedCard): string 
   })
   const notes = [
     ...checked.unclear.map(entry => `${UNCLEAR_PREFIX}${entry.field} — ${entry.reason}`),
-    ...checked.corrections.map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
+    ...bodyCorrections(checked.corrections).map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
   ].filter(note => !lines.includes(note))
-  return [...rewritten, ...(notes.length === 0 ? [] : ['', ...notes]), ''].join('\n')
+  return [...rewritten, ...noteBlock(rewritten, notes), ''].join('\n')
 }
 
 function sameCardLine(recorded: string, line: string): boolean {
@@ -530,7 +529,7 @@ function sameCardLine(recorded: string, line: string): boolean {
 
 function recordedConfirmation(recorded: RecordedIntake, card: SlicedCard, autoConfirm: boolean): Confirmation {
   const { confirmation } = recorded
-  return isConfirmation(confirmation) ? confirmation : confirmationOf(card, autoConfirm)
+  return isConfirmation(confirmation) ? confirmation : confirmationOf(withoutNotes(card), autoConfirm)
 }
 
 function recordedSource(recorded: RecordedIntake): string | undefined {
@@ -549,7 +548,7 @@ function parkedFilesUnder(root: string): string[] {
   return parkingTree(root).flatMap(dir => readdirSync(dir, { withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => entry.name))
 }
 
-function parkedAcrossLanes(file: string, root: string): string[] {
+function parkedBeside(file: string, root: string): string[] {
   const parking = path.dirname(file)
   if (!isWithin(root, parking))
     return existsSync(parking) ? readdirSync(parking) : []
@@ -557,9 +556,9 @@ function parkedAcrossLanes(file: string, root: string): string[] {
 }
 
 function admitConfirmation(card: SlicedCard, autoConfirm: boolean): Confirmation {
-  if (!autoConfirm && admitCorrectionsNeedPerson(card))
+  if (!autoConfirm && needsPersonAtAdmit(card))
     return tokenConfirmation()
-  return confirmationOf(card, autoConfirm)
+  return confirmationOf(withoutNotes(card), autoConfirm)
 }
 
 export function admittedCardFile(cardId: number, parkingRoot?: string): string {
@@ -581,6 +580,14 @@ function lostWrite(cardId: number): string {
 
 function busBodyOf(options: AdmitOptions): string | null {
   return options.body ?? (existsSync(options.file) ? null : options.admissions?.(Number(path.basename(options.file, '.md')))?.text ?? null)
+}
+
+function liveCardsBeside(cardId: number, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): LiveCard[] {
+  return openCardTextsBeside(cardId, cards, admissions).flatMap((other) => {
+    const header = parseCard(other.split('\n')[0]!.slice(CARD_HEADER.length))
+    const live = header.kind === 'card' ? parseParkingFile(`${header.card.id}.md`, other) : null
+    return live?.kind === 'parked' ? [{ id: live.parked.task.card.id, touches: live.parked.task.touches }] : []
+  })
 }
 
 export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date()): AdmitResult {
@@ -620,9 +627,13 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (nonPaths.length > 0)
     return { status: 'refused', why: nonPaths.join('; ') }
   const cards = options.cardStates?.()
-  const parked = new Set(parkedNumbers(parkedAcrossLanes(options.file, options.parkingRoot ?? defaultParking())))
+  const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
-  const [checked] = checkDraft([draft], [card.id], {
+  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body, text }, repository, liveCardsBeside(card.id, cards, options.admissions))
+  const cut = recorded === null ? seamRefusal(card.id, settled) : null
+  if (cut !== null)
+    return { status: 'refused', why: cut }
+  const [found] = checkDraft([{ ...draft, touches: settled.touches }], [card.id], {
     taken: new Set(),
     parked: knownCards(parked, cards),
     done: ended,
@@ -631,15 +642,16 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
+  const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections, ...settled.shared] }
   const masks = sharedCodeMaskRefusals(checked.touches, createdPaths(checked.creates), readContourMap(options.contourMap ?? defaultContourMap()))
   if (masks.length > 0)
     return { status: 'sharedCodeMask', reasons: masks }
   const unreachable = unreachableCreatesRefusal(options.dir, card.id, checked.touches, checked.creates)
   if (unreachable !== null)
     return { status: 'refused', why: unreachable }
-  const dropped = droppedDepends(checked.depends, cards)
-  if (dropped.length > 0)
-    return { status: 'refused', why: dependsOnDropped(card.id, dropped) }
+  const neverMerging = neverMergingDepends(card.id, ids(checked.depends), recorded, cards, options.admissions)
+  if (neverMerging !== null)
+    return { status: 'refused', why: neverMerging }
   const cycle = waitCycle(card.id, newlyBound(ids(checked.depends), recorded), options.cardWaits)
   if (cycle !== null)
     return { status: 'refused', why: cycle }
@@ -656,7 +668,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     corrections: checked.corrections,
     text: admittedText(options.writeRuns === true ? withRunsLine(text, checked.runs ?? []) : text, line, checked),
   }
-  const source: AdmitSource = recorded === null ? ADMIT_SOURCE : AMEND_SOURCE
+  const source: AdmitSource = options.source ?? (recorded === null ? ADMIT_SOURCE : AMEND_SOURCE)
   const base = { file: options.file, card: admitted, autoConfirm: options.autoConfirm, source, inBus: options.events !== undefined, event: null, windowShard: windowShard() }
   const inJournal = (status: 'admitted' | 'alreadyAdmitted'): AdmitResult => {
     if (options.events === undefined || options.admissions === undefined)
@@ -664,7 +676,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     const event = journalledEvent(options.admissions, admitted)
     return event === null ? { status: 'refused', why: lostWrite(card.id) } : { ...base, status, event }
   }
-  if (recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
+  if (options.source === undefined && recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
     if (!options.dryRun)
       options.events?.(admittedRecord(admitted, recordedConfirmation(recorded, admitted, options.autoConfirm), admittedAt(recorded, now), recordedSource(recorded)))
     return inJournal('alreadyAdmitted')
@@ -673,7 +685,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (reparsed.kind === 'refused')
     return { status: 'refused', why: reparsed.reason }
   const waitingOn = source === ADMIT_SOURCE ? unmergedKnown(checked.depends, parked, cards, ended) : []
-  if (waitingOn.length > 0 && !options.autoConfirm && admitCorrectionsNeedPerson(admitted)) {
+  if (waitingOn.length > 0 && !options.autoConfirm && needsPersonAtAdmit(admitted)) {
     if (!options.dryRun)
       options.events?.(waitingEvent(card.id, waitingOn, now()))
     return { status: 'waiting', file: options.file, card: admitted, waitingOn, inBus: base.inBus, dryRun: options.dryRun }
@@ -689,14 +701,14 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository, filterTreeOf) : untransferredDowngrades
   if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
     const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
-    if (!options.dryRun)
+    if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))
       options.events?.(downgradeEvent(card.id, downgrades, actions, bodySha(admitted.text), now()))
     return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions, command: downgradeCommand(card.id, downgrades, previous), inBus: base.inBus, dryRun: options.dryRun }
   }
   if (options.dryRun)
     return { ...base, status: 'dryRun' }
   const token = confirmationToken([admitted])
-  if (!options.autoConfirm && admitCorrectionsNeedPerson(admitted) && options.confirm !== token) {
+  if (!options.autoConfirm && needsPersonAtAdmit(admitted) && options.confirm !== token) {
     options.events?.(heldEvent(admitted, token, now()))
     return { status: 'awaiting', file: options.file, card: admitted, token, stale: options.confirm !== undefined }
   }

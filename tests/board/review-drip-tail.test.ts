@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REVIEW_DRIP } from '../../scripts/core/events.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { boardScreens, tailLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-11-15T12:00:00.000Z')
 const LIVE_CARD = 1900

@@ -5,24 +5,30 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { ghostLines } from '../../core/bus-history.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { recordGhostLine } from '../../core/journal.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { approvalSha256, approvedHashPath, checkApproval } from '../../ladder/approval.js'
 import { approvalLine, checkAcceptanceBuild, hashBrief, NO_WITNESS_FILES, PREFLIGHT_EVENT, rememberedPreflight, resolveApprover, witnessFilesDigest } from '../../ladder/hash.js'
 import { DISK_FLOOR_BYTES, DISK_LOW } from '../../ports/disk.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { ownBusPerTest } from './own-bus.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { ghostJournalOf, ghostLines, ownBusFilePerTest, ownBusPerTest } from './own-bus.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+function ghostLinesOfFile(busPath: string): Record<string, unknown>[] {
+  return BUS_CONTRACT.ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash.ts')
-const MORSE_APPROVE = path.join(REPO_ROOT, 'scripts/ladder/morse-approve.ts')
+const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
+const MORSE_APPROVE = path.join(REPO_ROOT, 'scripts/ladder/morse-approve-entry.ts')
 const TSX_LOADER = pathToFileURL(path.join(REPO_ROOT, 'node_modules/tsx/dist/esm/index.mjs')).href
 const NOW = new Date(2026, 9, 4, 12)
 const APPROVER = 'Approver One'
@@ -120,7 +126,7 @@ describe('rememberedPreflight', () => {
     const counted: Preflight = (input) => {
       runs.push(input.base)
     }
-    const remembered = rememberedPreflight(counted, { journalPath, base, log: line => logged.push(line), now: () => NOW })
+    const remembered = rememberedPreflight(counted, { journalPath, journal: ghostJournalOf(busOf()), base, log: line => logged.push(line), now: () => NOW })
     return { ...remembered, runs, logged }
   }
 
@@ -184,7 +190,7 @@ describe('rememberedPreflight', () => {
     const brief = briefWith(SOUND_TEXT)
     const input = inputOf(brief)
     const { preflight, runs } = remembering(journalPath, () => BASE_A)
-    recordGhostLine('test', { event: PREFLIGHT_EVENT, sha256: approvalSha256(input.text), base: BASE_A, witnesses: NO_WITNESS_FILES, ok: false, ts: NOW.toISOString() }, busOf())
+    recordGhostLine(ghostJournalOf(busOf()), 'test', { event: PREFLIGHT_EVENT, sha256: approvalSha256(input.text), base: BASE_A, witnesses: NO_WITNESS_FILES, ok: false, ts: NOW.toISOString() })
 
     preflight(input)
     expect(runs).toEqual([BASE_A])
@@ -196,7 +202,7 @@ describe('rememberedPreflight', () => {
     const refusing = rememberedPreflight(() => {
       refusals += 1
       throw new Error('preflight P7: refused')
-    }, { journalPath, base: () => BASE_A, log: () => {}, now: () => NOW })
+    }, { journalPath, journal: ghostJournalOf(busOf()), base: () => BASE_A, log: () => {}, now: () => NOW })
     const input = inputOf(briefWith(SOUND_TEXT))
 
     expect(() => refusing.preflight(input)).toThrow('preflight P7: refused')
@@ -237,7 +243,7 @@ describe('hashBrief', () => {
 })
 
 describe('ghosts:hash from the command line', () => {
-  const busOf = ownBusPerTest()
+  const busOf = ownBusFilePerTest(BUS_CONTRACT)
 
   it('a runner under the disk floor does not fail the hash command tests', () => {
     vi.stubEnv('NODE_OPTIONS', withDiskReading(process.env.NODE_OPTIONS, UNDER_THE_DISK_FLOOR))
@@ -321,7 +327,7 @@ describe('ghosts:hash from the command line', () => {
     const db = openBus(busOf())
     try {
       appendEvent(db, { ts: new Date().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: cardLine, lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -345,7 +351,7 @@ describe('ghosts:hash from the command line', () => {
     expect(approved.status).toBe(0)
     expect(approved.stdout.trim()).toMatch(new RegExp(`^approved /implement text sha256: ${hashBrief(brief)} sketch: none \\(\\d{4}-\\d{2}-\\d{2}, morse\\)$`))
     expect(readFileSync(approvedHashPath(brief), 'utf8')).toBe(approved.stdout)
-    expect(ghostLines(busOf())).toContainEqual(expect.objectContaining({ event: 'approval', by: 'morse', card }))
+    expect(ghostLinesOfFile(busOf())).toContainEqual(expect.objectContaining({ event: 'approval', by: 'morse', card }))
     expect(existsSync(path.join(handoff, 'ghosts.jsonl'))).toBe(false)
 
     const ownerLine = `approved /implement text sha256: ${hashBrief(brief)} sketch: none (2026-10-09, ${APPROVER})\n`

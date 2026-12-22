@@ -1,23 +1,32 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { DeadEndEvents } from '../../supervisor/dead-ends.js'
+import type { FakeWaitLiftProduct, Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, REVIVE_SOURCE, WITNESS_RECORDED } from '../../core/events.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
-import { cardTransitions, waitLiftsTick } from '../../supervisor/composition.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { busOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+
+const { appendEvent, completeTask, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const ANSWER_BUS = cardTransitions().bus
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS, db, card) }
 
 const PR = 2210
 const CARD = PR + 100
@@ -55,8 +64,8 @@ function aCard(review?: 'success'): Card {
   bench.tick()
   return {
     bench,
-    sources: new AnswerSources({ db: bench.db, clock: bench.clock.now }),
-    waits: () => openOwnerWaits(bench.db).filter(wait => wait.card === CARD).map(wait => wait.text),
+    sources: new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now }),
+    waits: () => cardBusOnTheFake(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
     lease: (head, decision) => ({ taskKey: `answer:${CARD}:${head}${decision === undefined ? '' : `:decision-${decision}`}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
     at,
   }
@@ -72,9 +81,9 @@ function emptyRound(card: Card): void {
   card.bench.tick()
 }
 
-function amend(card: Card): void {
+function amend(card: Card, source: string = AMEND_SOURCE): void {
   const text = cardText('Amended.\n')
-  appendEvent(card.bench.db, { ts: card.at(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:amend:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), source: AMEND_SOURCE }, legacy: false })
+  appendEvent(card.bench.db, { ts: card.at(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:amend:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), source }, legacy: false })
   card.bench.tick()
 }
 
@@ -132,18 +141,21 @@ async function theQueuedRoundsRunNoAnswerSession(card: Card): Promise<string[]> 
 }
 
 function swept(bench: MergeBench): string[] {
-  const lines = waitLiftsTick(bench.db, bench.clock.now).step()
+  const lines = new WaitLifts(bench.db, bench.clock.now, waitLiftPartsOnFakeStore(Rejection, bench.db, bench.clock.now, LIFTS)).step()
   bench.tick()
   return lines
 }
 
-const NOBODY_STUCK: DeadEndEvents = { lastStopReason: () => null, cardsOfUnclosedOwnerWaits: () => [], cardsNobodyHolds: () => [], latestTaskKey: () => null, routedByADecision: () => false, unmergedDependencies: () => [] }
+function nobodyStuck(db: DatabaseSync): DeadEndEvents {
+  const { bus, holds } = deadEndEventsOnFakeStore(Rejection, db, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait, nobodyHolds: () => [] })
+  return { bus, holds, lastStopReason: () => null, cardsOfUnclosedOwnerWaits: () => [], cardsNobodyHolds: () => [], latestTaskKey: () => null, routedByADecision: () => false, unmergedDependencies: () => [] }
+}
 
 describe('an owner wait over a card is opened from its current state and closes by itself when its condition holds', () => {
-  it('an amend before the empty answer round opens no owner wait', () => {
+  it.each([AMEND_SOURCE, REVIVE_SOURCE])('an %s before the empty answer round opens no owner wait', (source) => {
     const card = aCard()
     stop(card)
-    amend(card)
+    amend(card, source)
     emptyRound(card)
 
     expect(card.sources.awaitedStop(card.lease(HEAD))).toBeNull()
@@ -210,7 +222,7 @@ describe('an owner wait over a card is opened from its current state and closes 
     expect(card.bench.lease()).toBeNull()
 
     reviewPass(card, NEW_HEAD)
-    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()).toEqual([])
+    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: nobodyStuck(card.bench.db), relaunchesOnItsAnswer }).step()).toEqual([])
     const lifted = swept(card.bench)
 
     expect(lifted).toEqual([expect.stringContaining(`lifted: a new head ${NEW_HEAD} on pull request #${PR}`)])
@@ -224,7 +236,7 @@ describe('an owner wait over a card is opened from its current state and closes 
     openOwnerWait(card.bench.db, card.at(), DEAD_END_ACTOR, { need: 'decision', text: `card #${CARD} is at a dead end`, card: CARD, pr: PR })
     card.bench.tick()
 
-    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()).toEqual([])
+    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: nobodyStuck(card.bench.db), relaunchesOnItsAnswer }).step()).toEqual([])
     card.bench.tick()
 
     expect(card.waits()).toHaveLength(1)
@@ -312,7 +324,7 @@ describe('a decision is answered unless every merge condition holds on the head 
 
 describe('the dead-end detector closes no owner wait itself: the sweep of wait-lifts is the one closer', () => {
   function deadEndsStep(card: Card): string[] {
-    const lifted = new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()
+    const lifted = new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: nobodyStuck(card.bench.db), relaunchesOnItsAnswer }).step()
     card.bench.tick()
     return lifted
   }
@@ -389,11 +401,11 @@ function heldAfterAnEmptyRound(): HeldCard {
   appendEvent(bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: HELD_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${HELD_CARD}`, payload: { session: 'card-session-1', worktree: `/trees/mc-${HELD_CARD}`, branch: `feat/card-${HELD_CARD}`, base: sha('1') }, legacy: false })
   appendEvent(bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: HELD_CARD, pr: HELD_PR, head: OLD_HEAD, dedupeKey: `${CARD_STOPPED}:${HELD_CARD}`, payload: { reason: QUESTION_AGENT, detail: `card #${HELD_CARD} asks a question` }, legacy: false })
   appendEvent(bench.db, { ts, type: POLICY_DENIED, actor: 'worker:answer:worker-1', cardId: HELD_CARD, pr: HELD_PR, head: OLD_HEAD, dedupeKey: `${POLICY_DENIED}:empty-round:${HELD_CARD}`, payload: { command: 'answer', kind: 'technical', reason: 'left_nothing', detail: 'an empty round' }, legacy: false })
-  const sources = new AnswerSources({ db: bench.db, clock: bench.clock.now })
+  const sources = new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now })
   const answerLease = (head: string): Lease => ({ taskKey: `answer:${HELD_CARD}:${head}`, queue: 'answer', cardId: HELD_CARD, pr: HELD_PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' })
   expect(sources.sourceOf(answerLease(OLD_HEAD))).toBeNull()
   bench.tick()
-  return { bench, sources, answerLease, waitsOfTheCard: () => openOwnerWaits(bench.db).filter(wait => wait.card === HELD_CARD).map(wait => wait.text) }
+  return { bench, sources, answerLease, waitsOfTheCard: () => cardBusOnTheFake(bench.db).openOwnerWaits().filter(wait => wait.card === HELD_CARD).map(wait => wait.text) }
 }
 
 describe('the owner wait an empty answer round opens names its own exits', () => {

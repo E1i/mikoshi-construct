@@ -1,18 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardData, BoardFiles } from '../../cli/board-page.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { currentVersion } from '../../../src/version.js'
 import { boardProjection, DISK_FILES, renderShell, runBoardCli } from '../../cli/board-page.js'
 import { BOARD_HISTORY_FILE, liveCardsOf, MERGED_SHOWN_HOURS } from '../../cli/board-page/live-cards.js'
 import { BoardTimer, boardTimerLine, runBoardTimer } from '../../cli/board-page/timer.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-17T12:00:00.000Z')
 const HOUR_MS = 3_600_000
@@ -22,6 +26,7 @@ const LIVE_CARDS = 30
 const RECENT_MERGES = 10
 const PAGE_LIMIT_BYTES = 300_000
 const FIRST_CARD = 3000
+const BOARD_ROOT = path.resolve(import.meta.dirname, '../../cli/board-root.ts')
 const roots: string[] = []
 
 afterEach(() => {
@@ -108,7 +113,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('with 1440 cards of which 30 are live board-data holds the 30 live cards plus the last 24 h of merges and stays under 300 KB', () => {
     const { busPath, db, live, recent } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     const data = files.texts.get(projection.dataFile)!
     expect(Buffer.byteLength(data)).toBeLessThan(PAGE_LIMIT_BYTES)
@@ -119,7 +124,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('a merged card older than 24 h is absent from the page and present in the board --all history page', () => {
     const { busPath, db, old } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     const oldest = old[0]!
     expect(dialogCards(boardOf(files.texts.get(projection.dataFile)!).dialogs)).not.toContain(oldest)
@@ -130,7 +135,11 @@ describe('the board carries only live cards and the last day of merges', () => {
       return true
     })
     const history = path.join(path.dirname(busPath), BOARD_HISTORY_FILE)
-    expect(runBoardCli(busPath, ['--all'])).toBe(0)
+    const root = readFileSync(BOARD_ROOT, 'utf8')
+    expect(root).toContain(`const ALL_FLAG = '--all'`)
+    expect(root).toContain('all: args.includes(ALL_FLAG)')
+    expect(root).toContain('page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))')
+    expect(runBoardCli(BOARD_PAGE_BUS, busPath, { plan: undefined, all: true, format: 'text', live: false })).toBe(0)
     expect(printed.join('')).toBe(`${history}\n`)
     expect(templateCards(readFileSync(history, 'utf8'))).toContain(oldest)
     expect(files.renamed).not.toContain(history)
@@ -139,7 +148,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('board.html is not rewritten on a tick when its template did not change', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     projection.project(new Date(NOW.getTime() + TICK_MS))
     expect(files.renamed.filter(file => file === projection.file)).toHaveLength(1)
@@ -156,11 +165,11 @@ describe('the board carries only live cards and the last day of merges', () => {
     const file = path.join(path.dirname(busPath), 'board.html')
     writeFileSync(file, '<p>an older template</p>')
     const stale = new MemoryFiles()
-    boardProjection(db, busPath, TICK_MS, stale, handoffOf(busPath)).project(NOW)
+    boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, stale, handoffOf(busPath)).project(NOW)
     expect(stale.renamed).toContain(file)
     DISK_FILES.write(file, renderShell(currentVersion(), TICK_MS))
     const current = new MemoryFiles()
-    boardProjection(db, busPath, TICK_MS, current, handoffOf(busPath)).project(NOW)
+    boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, current, handoffOf(busPath)).project(NOW)
     expect(current.renamed).not.toContain(file)
     db.close()
   })
@@ -195,7 +204,7 @@ describe('the board timer', () => {
     db.close()
     const lines: string[] = []
     let runs = 0
-    await runBoardTimer(busPath, 1, () => runs++ < 2, line => lines.push(line))
+    await runBoardTimer(BOARD_PAGE_BUS, busPath, 1, () => runs++ < 2, line => lines.push(line))
     expect(lines).toHaveLength(2)
     expect(lines[0]).toMatch(/^\[bus:board-timer\] board projected in \d+\.\d\d s$/)
     expect(existsSync(path.join(path.dirname(busPath), 'board-data.js'))).toBe(true)

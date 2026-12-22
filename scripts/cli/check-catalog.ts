@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { QualityBus } from '../ci/card-runs.js'
 import type { Graph } from '../ci/layers.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { CardBody } from '../intake/parking-reads.js'
@@ -13,13 +14,11 @@ import { catalogLayersByTest, catalogModuleLayers, NO_LAYER } from '../ci/card-r
 import { isTest, selectRun } from '../ci/layers.js'
 import { cruise } from '../ci/select.js'
 import { walksATree } from '../ci/tree-scanners.js'
-import { repositoryRoot } from '../core/built-entry.js'
-import { busHistory, ghostLinesText } from '../core/bus-history.js'
-import { BUS_DB_VARIABLE, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
+import { builtEntry, repositoryRoot } from '../core/built-entry.js'
+import { BUS_DB_VARIABLE, defaultBusPath } from '../core/bus-path.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
 import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/layer-map.js'
-import { openDatabase } from '../core/sqlite.js'
-import { cardBodies } from '../intake/parking-reads.js'
+import { cardBodiesOf } from '../intake/parking-reads.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { gitIn, withWorktree } from '../ports/worktree.js'
 
@@ -444,21 +443,35 @@ export function readBriefs(dir: string): Brief[] {
   })
 }
 
-export function ghostJournalOf(busPath: string): string {
-  const history = busHistory(busPath).map(entry => `${JSON.stringify(entry)}\n`).join('')
-  return `${history}${ghostLinesText(busPath)}`
+export interface GhostJournalReads {
+  busHistory: (busPath: string) => readonly object[]
+  ghostLinesText: (busPath: string) => string
 }
 
-function main(): void {
+export function ghostJournalOf(busPath: string, reads: GhostJournalReads): string {
+  const history = reads.busHistory(busPath).map(entry => `${JSON.stringify(entry)}\n`).join('')
+  return `${history}${reads.ghostLinesText(busPath)}`
+}
+
+export const CATALOG_CHECK = 'checks:catalog'
+export const MATRIX_CHECK = 'checks:matrix'
+
+export async function startBoundCheck(check: string, args: readonly string[]): Promise<void> {
+  const entry = builtEntry(new URL('../ci/prepush-entry.ts', import.meta.url), import.meta.url)
+  process.argv = [process.execPath, entry.file, check, ...args]
+  await import(entry.url.href)
+}
+
+export function fillCatalog(bus: Pick<QualityBus, 'open'>, reads: GhostJournalReads): void {
   const handoff = process.env.CONSTRUCT_HANDOFF_DIR ?? path.join(os.homedir(), '.construct', 'handoff')
   const busPath = defaultBusPath()
-  const db = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
+  const db = bus.open(busPath)
   const catalog = buildCatalog({
     graph: cruise(),
     testText: test => readFileSync(path.join(REPO_ROOT, test), 'utf8'),
-    cards: cardBodies(db),
+    cards: cardBodiesOf((_absent, read) => read(db)),
     briefs: readBriefs(handoff),
-    journal: ghostJournalOf(busPath),
+    journal: ghostJournalOf(busPath, reads),
   })
   writeCatalog(db, catalog)
   db.close()
@@ -466,4 +479,4 @@ function main(): void {
 }
 
 if (process.argv[1] === import.meta.filename)
-  main()
+  void startBoundCheck(CATALOG_CHECK, process.argv.slice(2))

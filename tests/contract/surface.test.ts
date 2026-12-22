@@ -65,3 +65,12 @@ describe('the flags of a script entry are read through the constants it imports'
     expect(scriptSurfaces()['factory:start']?.flags).toContain(MODE_FLAG.slice(2))
   })
 })
+
+describe('a flag constant core/node re-exports from a ports leaf stays on the surface', () => {
+  it('bus:restart and bus:review keep --on, which they read as SWITCH_FLAG re-exported by core/node', () => {
+    const surfaces = scriptSurfaces()
+
+    expect(surfaces['bus:restart']?.flags).toContain('on')
+    expect(surfaces['bus:review']?.flags).toContain('on')
+  }, 180_000)
+})

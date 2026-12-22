@@ -1,25 +1,60 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { WaitLift } from '../../core/db.js'
+import type { WaitLift } from '../../core/stored-event.js'
+import type { WaitLiftParts } from '../../supervisor/wait-lifts.js'
+import type { FakeTick, FakeWaitLiftProduct } from '../bus/bus-fake.js'
+import type { Clock } from '../bus/github-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
-import { appendEvent, isWaitLift, liftHeldAtOpen, openOwnerWait } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OPEN_QUESTION, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { isWaitLift, Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { faultedAnswerLift } from '../../nodes/answer/answer-executor.js'
-import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
+import { faultedAnswerLift, isFaultedAnswerWaitText } from '../../nodes/answer/answer-executor.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../../nodes/answer/duties/source.js'
+import { DEPENDENCY_DROPPED } from '../../nodes/launch/dependency-alarms.js'
+import { IDLE_SLOT } from '../../nodes/launch/lane-assign.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { FOREIGN_DIVERGENCE } from '../../nodes/review/divergence-alarm.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { answerParts, busProjections, candidateRules, deadEndParts, openComposedBus, orderAndShardTermTicks, waitLiftParts } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
+import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM } from '../../supervisor/alarm-clears.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
+import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { benchOrderTick, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const { appendEvent, liftHeldAtOpen, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const WALL_CLOCK = { now: () => new Date() } as Clock
+const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
+
+const liftOfAWaitOpenedBeforeLifts: WaitLiftParts['liftOfAnUnliftedWait'] = ({ actor, text, card }) => {
+  if (actor === DEAD_END_ACTOR)
+    return { on: DEAD_END_LIFTS }
+  if (isEmptyRoundWaitText(text, card))
+    return { on: EMPTY_ROUND_LIFTS }
+  return isFaultedAnswerWaitText(text) ? faultedAnswerLift(null) : null
+}
+
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS, db, card), liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts }
+
+function supervisorTicks(db: DatabaseSync): FakeTick {
+  return orderAndShardTermTicksOnFakeStore(Rejection, db, { order: benchOrderTick(db, WALL_CLOCK), sweep: WaitLifts, product: LIFTS })
+}
 const OPENED_AT = '2026-11-26T08:00:00.000Z'
 const NOW = new Date(Date.parse(OPENED_AT) + (UNMEASURED_ROUND_MINUTES + 5) * 60_000)
 const CARD = 2309
@@ -37,7 +72,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = openBus(':memory:')
   buses.push(db)
   return db
 }
@@ -70,13 +105,13 @@ function opened(db: DatabaseSync, lift: WaitLift, text = `card #${CARD} waits fo
 }
 
 function swept(db: DatabaseSync): string[] {
-  const lines = new WaitLifts(db, () => NOW, waitLiftParts(db, () => NOW)).step()
+  const lines = new WaitLifts(db, () => NOW, waitLiftPartsOnFakeStore(Rejection, db, () => NOW, LIFTS)).step()
   reduce(db, 'pending', busProjections())
   return lines
 }
 
 function stillOpen(db: DatabaseSync, id: string): boolean {
-  return openOwnerWaits(db).some(wait => wait.id === id)
+  return cardBusOnTheFake(db).openOwnerWaits().some(wait => wait.id === id)
 }
 
 function reducedAnswerOf(db: DatabaseSync, id: string): unknown {
@@ -104,7 +139,8 @@ describe('one sweep closes an owner wait once its lift holds on the current stat
   const OPENERS: Record<string, { lift: WaitLift, condition: (db: DatabaseSync) => void, sweep: string, reduced: string }> = {
     'faulted answer on a new head': { lift: faultedAnswerLift(HEAD), condition: db => observed(db, NEW_HEAD), sweep: `lifted: a new head ${NEW_HEAD} on pull request #${PR}`, reduced: `lifted: a new head ${NEW_HEAD} on pull request #${PR}` },
     'dead end on an amend': { lift: { on: DEAD_END_LIFTS, head: HEAD }, condition: db => admitted(db, 'amend'), sweep: `lifted: card #${CARD} was amended`, reduced: `card #${CARD} amended` },
-    'empty round on a decision bound to the card': { lift: { on: EMPTY_ROUND_LIFTS, head: HEAD }, condition: db => recordDecision(db, { ts: OPENED_AT, decisionId: 2333, text: `[owner] #${CARD}: go on`, cards: [CARD] }), sweep: `lifted: a decision bound to card #${CARD} was recorded`, reduced: `lifted: a decision bound to card #${CARD} was recorded` },
+    'dead end on a revive': { lift: { on: DEAD_END_LIFTS, head: HEAD }, condition: db => admitted(db, 'revive'), sweep: `lifted: card #${CARD} was amended`, reduced: `card #${CARD} amended` },
+    'empty round on a decision bound to the card': { lift: { on: EMPTY_ROUND_LIFTS, head: HEAD }, condition: db => recordDecision(db, { ts: OPENED_AT, decisionId: 2333, text: `[owner] #${CARD}: go on`, cards: [CARD] }, DECISION_EVENT_READS), sweep: `lifted: a decision bound to card #${CARD} was recorded`, reduced: `lifted: a decision bound to card #${CARD} was recorded` },
     'hold-until on its dependency merged': { lift: { on: [...EMPTY_ROUND_LIFTS, 'dependency-merged'], head: HEAD }, condition: db => put(db, MERGE_DONE, { card: DEPENDENCY, payload: {} }), sweep: `lifted: every dependency of card #${CARD} is merged`, reduced: `lifted: every dependency of card #${CARD} is merged` },
     'growth on the pull request merged': { lift: { on: GROWTH_LIFTS, head: HEAD }, condition: db => put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged: true } }), sweep: `lifted: pull request #${PR} merged`, reduced: `card #${CARD} merged` },
   }
@@ -166,7 +202,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     deadEndCard(db)
 
     expect(liftHeldAtOpen(db, { pr: PR, lift: faultedAnswerLift(HEAD) })).toBe('passed-on-head')
-    expect(new DeadEnds(db, () => NOW, deadEndParts(db)).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
+    expect(new DeadEnds(db, () => NOW, { selecting: () => [], events: deadEndEventsOnFakeStore(Rejection, db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${BOARD_ALARM}'`).get()).toEqual({ n: 1 })
     expect(deadEndWaits(db)).toEqual([])
     put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged: true } })
@@ -179,7 +215,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     observed(db, HEAD)
     const first = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     const ask = { need: 'decision' as const, text: 'the tree cannot be read', card: CARD, pr: PR, lift: faultedAnswerLift(HEAD) }
-    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, closedWaitIds(db))).toBe(first)
+    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, cardBusOnTheFake(db).closedWaitIds())).toBe(first)
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get()).toEqual({ n: 1 })
     const blind = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     expect([stillOpen(db, first), stillOpen(db, blind)]).toEqual([true, false])
@@ -191,10 +227,152 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     put(db, CARD_WAITING, { card: CARD, payload: { reason: WITNESS_DOWNGRADE, witnesses: ['W1'], actions, bodySha: 'readmitted' } })
     reduce(db, 'pending', busProjections())
 
-    const downgrades = openOwnerWaits(db).filter(wait => wait.id.startsWith('W'))
+    const downgrades = cardBusOnTheFake(db).openOwnerWaits().filter(wait => wait.id.startsWith('W'))
     expect(downgrades).toHaveLength(1)
     const refused = db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all() as { reason: string }[]
     expect(refused).toContainEqual({ reason: expect.stringContaining(`the same reason is already open on card #${CARD} as ${downgrades[0]!.id}`) })
+  })
+})
+
+const ALARM_KEY = `${BOARD_ALARM}:a-cause:${CARD}`
+const PARENT_KEY = `${BOARD_ALARM}:${DEPENDENCY_DROPPED}:${CARD}:${DEPENDENCY}`
+
+interface RaisedAlarm {
+  key?: string
+  card?: number
+  pr?: number
+  head?: string
+  reason?: string
+  digest?: string
+}
+
+function alarmed(db: DatabaseSync, { key = ALARM_KEY, card, pr, head, reason = 'a-cause', digest }: RaisedAlarm): void {
+  appendEvent(db, { ts: OPENED_AT, type: BOARD_ALARM, actor: 'netwatch', cardId: card ?? null, pr: pr ?? null, head: head ?? null, dedupeKey: key, payload: { reason, detail: 'the cause', ...(digest === undefined ? {} : { digest }) }, legacy: false })
+}
+
+function clearingsOf(db: DatabaseSync): unknown[] {
+  return (db.prepare(`SELECT dedupe_key AS key, actor, payload FROM events WHERE type = '${BOARD_ALARM_CLEARED}' ORDER BY id`).all() as { key: string, actor: string, payload: string }[]).map(({ key, actor, payload }) => ({ key, actor, payload: JSON.parse(payload) as unknown }))
+}
+
+function happened(db: DatabaseSync, ...steps: readonly ((db: DatabaseSync) => void)[]): void {
+  for (const step of steps)
+    step(db)
+  reduce(db, 'pending', busProjections())
+}
+
+const cardMerged = (db: DatabaseSync): void => put(db, MERGE_DONE, { card: CARD, pr: PR, head: HEAD })
+const cardDropped = (db: DatabaseSync): void => put(db, CARD_DROPPED, { card: CARD, payload: { reason: 'not needed' } })
+const prClosed = (merged: boolean) => (db: DatabaseSync): void => put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged } })
+const cardStarted = (db: DatabaseSync): void => put(db, CARD_STARTED, { card: CARD, payload: { session: 's-1', worktree: '/trees/1', branch: 'feat/a', base: HEAD } })
+const headSeen = (head: string) => (db: DatabaseSync): void => observed(db, head)
+const amendedTo = (depends: readonly number[]) => (db: DatabaseSync): void => admitted(db, 'amend', depends)
+
+describe('an alarm is closed by the event that ends its cause', () => {
+  const ENDED: Record<string, { alarm: RaisedAlarm, end: (db: DatabaseSync) => void, line: string }> = {
+    'the card merges': { alarm: { card: CARD }, end: cardMerged, line: `card #${CARD} is merged` },
+    'the pull request of the card merges': { alarm: { card: CARD, digest: 'd1' }, end: prClosed(true), line: `card #${CARD} is merged` },
+    'the card is dropped': { alarm: { card: CARD }, end: cardDropped, line: `card #${CARD} is dropped` },
+    'the pull request merges': { alarm: { pr: PR }, end: prClosed(true), line: `pull request #${PR} merged` },
+    'the pull request closes': { alarm: { pr: PR, digest: 'd2' }, end: prClosed(false), line: `pull request #${PR} closed` },
+    'the head moves': { alarm: { card: CARD, pr: PR, head: HEAD }, end: headSeen(NEW_HEAD), line: `pull request #${PR} has a new head ${NEW_HEAD}` },
+    'the idle card starts': { alarm: { card: CARD, reason: IDLE_SLOT }, end: cardStarted, line: `card #${CARD} started` },
+    'the card no longer names its dropped parent': { alarm: { key: PARENT_KEY, card: CARD, reason: DEPENDENCY_DROPPED }, end: amendedTo([DEPENDENCY + 1]), line: `card #${CARD} no longer depends on #${DEPENDENCY}` },
+  }
+
+  it('an alarm is cleared once when its card merges, its pull request closes or its head moves', () => {
+    for (const [name, { alarm, end, line }] of Object.entries(ENDED)) {
+      const db = bus()
+      happened(db, each => admitted(each, null, [DEPENDENCY]), headSeen(HEAD), each => alarmed(each, alarm))
+      expect(swept(db), name).toEqual([])
+
+      happened(db, end)
+
+      expect(swept(db), name).toEqual([expect.stringMatching(new RegExp(`^alarm \\d+ cleared: ${line}$`))])
+      expect(swept(db), name).toEqual([])
+      const key = alarm.key ?? ALARM_KEY
+      expect(clearingsOf(db), name).toEqual([{ key: `${BOARD_ALARM_CLEARED}:${key}`, actor: WAIT_LIFT_ACTOR, payload: { reason: alarm.reason ?? 'a-cause', ...(alarm.digest === undefined ? {} : { digest: alarm.digest }), alarm: key } }])
+    }
+  })
+
+  const STANDING: Record<string, { alarm: RaisedAlarm, before?: (db: DatabaseSync) => void, after: readonly ((db: DatabaseSync) => void)[] }> = {
+    'the same head is observed again': { alarm: { card: CARD, pr: PR, head: HEAD }, after: [headSeen(HEAD)] },
+    'a pull request alarm without a head sees a new head': { alarm: { pr: PR }, after: [headSeen(NEW_HEAD)] },
+    'the bus has not observed the alarmed head yet': { alarm: { pr: PR, head: NEW_HEAD }, after: [] },
+    'the card of another cause starts': { alarm: { card: CARD }, after: [cardStarted] },
+    'the pull request closes and is observed again': { alarm: { pr: PR }, after: [prClosed(false), headSeen(HEAD)] },
+    'the pull request of a card alarm closes unmerged': { alarm: { card: CARD }, after: [prClosed(false)] },
+    'the card is dropped and admitted again': { alarm: { card: CARD }, after: [cardDropped, each => admitted(each, null)] },
+    'the amend keeps the dropped parent': { alarm: { key: PARENT_KEY, card: CARD, reason: DEPENDENCY_DROPPED }, after: [amendedTo([DEPENDENCY])] },
+    'the amend of another cause leaves the parent': { alarm: { key: PARENT_KEY, card: CARD }, after: [amendedTo([])] },
+    'the alarm names neither a card nor a pull request': { alarm: { head: HEAD }, after: [headSeen(NEW_HEAD), cardMerged] },
+    'the alarm is one its own writer clears': { alarm: { card: CARD, reason: FOREIGN_DIVERGENCE }, after: [cardMerged] },
+    'the card had ended before the alarm': { alarm: { card: CARD }, before: cardMerged, after: [prClosed(true)] },
+  }
+
+  it('an alarm whose cause still stands is not cleared', () => {
+    for (const [name, { alarm, before, after }] of Object.entries(STANDING)) {
+      const db = bus()
+      happened(db, each => admitted(each, null, [DEPENDENCY]), headSeen(HEAD), ...(before === undefined ? [] : [before]), each => alarmed(each, alarm), ...after)
+
+      expect(swept(db).filter(line => line.startsWith('alarm ')), name).toEqual([])
+      expect(clearingsOf(db), name).toEqual([])
+    }
+  })
+
+  it('an alarm on a card dropped before it and admitted again is cleared by the next end of the card', () => {
+    const db = bus()
+    happened(db, each => admitted(each, null), cardDropped, each => admitted(each, null), each => alarmed(each, { card: CARD }), cardDropped)
+    expect(swept(db)).toEqual([expect.stringMatching(new RegExp(`cleared: card #${CARD} is dropped$`))])
+  })
+
+  it('the reasons the sweep reads are the ones their raisers write', () => {
+    expect([IDLE_SLOT_ALARM, DEPENDENCY_DROPPED_ALARM, ALARMS_CLEARED_BY_THEIR_WRITER]).toEqual([IDLE_SLOT, DEPENDENCY_DROPPED, [FOREIGN_DIVERGENCE]])
+  })
+})
+
+describe('a stop on an open question leaves by the event that answers it', () => {
+  function stoppedOnAQuestion(db: DatabaseSync): void {
+    happened(db, each => admitted(each, null), cardStarted, each => put(each, CARD_STOPPED, { card: CARD, payload: { reason: QUESTION_AGENT, code: OPEN_QUESTION, detail: 'which path?' } }))
+  }
+
+  function queuedLaunches(db: DatabaseSync): string[] {
+    return (db.prepare(`SELECT task_key FROM tasks WHERE card_id = ? AND queue = 'launch' AND state = 'queued'`).all(CARD) as { task_key: string }[]).map(row => row.task_key)
+  }
+
+  it('a stop on a question is lifted by an amend of its card and queues the launch again', () => {
+    const db = bus()
+    stoppedOnAQuestion(db)
+    const id = opened(db, { on: ['decision', 'amend'] }, 'which path?')
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toEqual([])
+
+    admitted(db, 'amend')
+
+    expect(swept(db)).toEqual([`${id} #${CARD} lifted: card #${CARD} was amended`, expect.stringMatching(new RegExp(`^stop \\d+ #${CARD} lifted: card #${CARD} was amended; queued: launch$`))])
+    expect(stillOpen(db, id)).toBe(false)
+    expect(queuedLaunches(db)).toHaveLength(1)
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toHaveLength(1)
+  })
+
+  it('a stop on a question stays while a decision wait of its card is open and after an admission that is no amend', () => {
+    const db = bus()
+    stoppedOnAQuestion(db)
+    happened(db, each => admitted(each, null))
+    expect(swept(db)).toEqual([])
+
+    happened(db, each => admitted(each, 'amend'))
+    const id = opened(db, { on: ['owner-answer'] }, 'only the owner answers this')
+
+    expect(stillOpen(db, id)).toBe(true)
+    expect(swept(db)).toEqual([])
+    expect(queuedLaunches(db)).toEqual([])
+  })
+
+  it('a stop of another code is not lifted by an amend', () => {
+    const db = bus()
+    happened(db, each => admitted(each, null), cardStarted, each => put(each, CARD_STOPPED, { card: CARD, payload: { reason: QUESTION_AGENT, detail: 'which path?' } }), each => admitted(each, 'amend'))
+    expect(swept(db)).toEqual([])
   })
 })
 
@@ -231,11 +409,22 @@ describe('the composition root runs the sweep', () => {
     witnessed(db, HEAD, 'green')
     reviewed(db, HEAD, 'pass')
 
-    const lines = orderAndShardTermTicks(db, REPO_ROOT).step()
+    const lines = supervisorTicks(db).step()
     reduce(db, 'pending', busProjections())
 
     expect(lines).toEqual(expect.arrayContaining([expect.stringContaining(`${id} #${CARD} lifted: green witnesses and a review pass on ${HEAD}`)]))
     expect(stillOpen(db, id)).toBe(false)
+  })
+
+  it('the root puts the sweep among the ticks it steps and reads the lift of a lift-less wait from its opener', () => {
+    const source = readFileSync(COMPOSITION, 'utf8')
+    const ticks = source.slice(source.indexOf('export function orderAndShardTermTicks('))
+    expect(ticks).toMatch(/const ticks = \[busOrderTick\(db, root\), .*waitLiftsTick\(db, /)
+    expect(ticks).toContain('ticks.flatMap(tick => tick.step())')
+    expect(source).toContain('new WaitLifts(db, clock, waitLiftParts(db, clock))')
+    expect(source).toContain('liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,')
+    const unlifted = source.slice(source.indexOf('export function liftOfAWaitOpenedBeforeLifts('))
+    expect(unlifted).toMatch(/^.*\n {2}if \(wait\.actor === DEAD_END_ACTOR\)\n {4}return \{ on: DEAD_END_LIFTS \}\n {2}if \(isEmptyRoundWaitText\(wait\.text, wait\.card\)\)\n {4}return \{ on: EMPTY_ROUND_LIFTS \}\n {2}if \(isFaultedAnswerWaitText\(wait\.text\)\)\n {4}return faultedAnswerLift\(null\)\n {2}return null\n/)
   })
 })
 
@@ -285,8 +474,8 @@ describe('a clean update moves the card past its question stop', () => {
   function candidatesOf(bench: MergeBench): { answer: (string | undefined)[], review: (string | undefined)[] } {
     const ts = bench.clock.now().toISOString()
     return {
-      answer: answerCandidates(bench.db, ts, answerParts()).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
-      review: reviewCandidates(bench.db, ts, candidateRules()).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      answer: answerCandidates(bench.db, ts, ANSWER).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      review: reviewCandidates(bench.db, ts, RULES).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
     }
   }
 

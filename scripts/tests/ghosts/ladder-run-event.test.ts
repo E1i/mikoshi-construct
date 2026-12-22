@@ -1,24 +1,41 @@
+import type { LadderBus } from '../../core/journal.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseCard } from '../../../src/card/grammar.js'
+import { createMain } from '../../../src/command-tree.js'
 import { LEDGER_FILE } from '../../../src/commands/cost/ledger.js'
 import { ladderRunEventOf, RUN_RECORD_CARD_VARIABLE, runRecord } from '../../../src/commands/run-record.js'
 import { BUS_DB_VARIABLE, busPathOf } from '../../core/bus-path.js'
-import { openBus } from '../../core/db.js'
 import { EVENT_PAYLOADS, LADDER_RUN } from '../../core/events.js'
-import { busLadderRun, intakeMain } from '../../intake/intake.js'
+import { ladderBusAt } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busLadderRun as busLadderRunOn } from '../../intake/intake.js'
 import { readHandoff } from '../../ladder/handoff.js'
 import { ladderRunMark, NO_LADDER_RUN, readLadderOutcome, readLadderStage, runSourceOf } from '../../ladder/ledger.js'
 import { treeStageField } from '../../ladder/watch.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { busWithCardStarted } from './card-started-bus.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { ghostLinesText } = BUS_CONTRACT
+const busLadderRun = busLadderRunOn(BUS_CONTRACT)
+const INTAKE_ROOT = path.resolve(import.meta.dirname, '../../cli/intake-root.ts')
 
 const CARD = 1750
 const NOW = new Date('2026-11-10T12:00:00.000Z')
 const STEP_FOUR = { run: 'wf_1750', at: '2026-11-10T11:59:00.000Z', task: 'ladder-run-event-writer', effort: 'medium', status: 'done', rung: 'medium', attempts: [{ rung: 1, effort: 'low', outcome: 'harness failed', reason: 'red' }, { rung: 2, effort: 'medium', outcome: 'passed', reason: '' }], agents: 3, tokens: 120_000, toolUses: 40, seconds: 600 }
+
+function ladderBusOf(busPath: string): LadderBus {
+  return ladderBusAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 function aTree(): { tree: string, home: string } {
   const root = mkdtempSync(path.join(tmpdir(), 'ladder-run-event-'))
@@ -69,8 +86,8 @@ describe('the run record of the /implement ladder', () => {
 
   it('the supervisor reads the ladder outcome of a run from its ladder.run event', () => {
     const { tree, home, busPath, env } = wiredBus()
-    const source = runSourceOf(tree, CARD, env, home)
-    expect(source).toEqual({ kind: 'bus', busPath, card: CARD, runsPath: path.join(tree, LEDGER_FILE) })
+    const source = runSourceOf(tree, CARD, ladderBusOf(busPath).runs, env, home)
+    expect(source).toMatchObject({ kind: 'bus', busPath, card: CARD, runsPath: path.join(tree, LEDGER_FILE) })
 
     runRecord(JSON.stringify({ ...STEP_FOUR, run: 'wf_before', status: 'failed', cause: 'task' }), { dir: tree, env, home, now: () => NOW }, busLadderRun)
     const mark = ladderRunMark(source)
@@ -94,7 +111,7 @@ describe('the run record of the /implement ladder', () => {
     const lines = readFileSync(file, 'utf8').split('\n').filter(line => line !== '')
     expect(lines.map(line => JSON.parse(line) as unknown)).toEqual([STEP_FOUR])
     expect(existsSync(busPathOf(env, home, tree))).toBe(false)
-    expect(runSourceOf(tree, CARD, env, home)).toEqual({ kind: 'file', runsPath: file })
+    expect(runSourceOf(tree, CARD, ladderBusOf(busPathOf(env, home, tree)).runs, env, home)).toEqual({ kind: 'file', runsPath: file })
   })
 
   it('takes the card from the same variable a card session carries, and the fields the ladder.run event declares', () => {
@@ -112,8 +129,8 @@ describe('the run record of the /implement ladder', () => {
   })
 
   it('with a bus wired, reads a run the tree\'s file holds when the bus holds none for the card after the mark', () => {
-    const { tree, home, env } = wiredBus()
-    const source = runSourceOf(tree, CARD, env, home)
+    const { tree, home, busPath, env } = wiredBus()
+    const source = runSourceOf(tree, CARD, ladderBusOf(busPath).runs, env, home)
     const mark = ladderRunMark(source)
     const file = path.join(tree, LEDGER_FILE)
     mkdirSync(path.dirname(file), { recursive: true })
@@ -135,8 +152,13 @@ describe('the run record of the /implement ladder', () => {
     vi.stubEnv(BUS_DB_VARIABLE, busPath)
     vi.stubEnv(RUN_RECORD_CARD_VARIABLE, String(CARD))
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await intakeMain(['run-record', JSON.stringify(STEP_FOUR), '--dir', tree, '--plain'])
+    await runMain(createMain(() => BOARD_PAGE_BUS.board, { ladderRun: busLadderRun }), { rawArgs: ['run-record', JSON.stringify(STEP_FOUR), '--dir', tree, '--plain'] })
     vi.restoreAllMocks()
+    const root = readFileSync(INTAKE_ROOT, 'utf8')
+    expect(root).toContain('export const busLadderRun = run.busLadderRun(BUS_CONTRACT)')
+    expect(root).toContain(`const RUN_RECORD_SUBCOMMAND = 'run-record'`)
+    expect(root).toContain('if (argv[0] === RUN_RECORD_SUBCOMMAND) {\n    await runRunRecord(argv)')
+    expect(root).toContain('await runMain(createMain(() => BOARD_BUS, { ladderRun: busLadderRun }), { rawArgs: [...argv] })')
 
     expect(process.exitCode).toBe(0)
     const rows = ladderRuns(busPath)
@@ -163,13 +185,16 @@ describe('the run record of the /implement ladder', () => {
     runRecord(JSON.stringify(STEP_FOUR), { dir: tree, env, home, now: () => NOW }, busLadderRun)
     const journal = `${JSON.stringify({ event: 'path', task: String(CARD), worktree: tree, branch: 'feat/ladder-run-event-writer' })}\n`
 
-    expect(treeStageField({ id: 'g1', brief: 'brief.md', card: cardOfLine(CARD) }, journal)).toBe('stage done wf_1750')
+    const task = { id: 'g1', brief: 'brief.md', card: cardOfLine(CARD) }
+    expect(treeStageField(task, journal, [], ladderBusOf(busPath).runs)).toBe('stage done wf_1750')
+    expect(treeStageField(task, '', [], ladderBusOf(busPath).runs)).toBe(`stage no task:start line for card #${CARD}`)
+    expect(treeStageField(task, '', [{ event: 'path', task: String(CARD), worktree: tree, branch: 'feat/ladder-run-event-writer' }], ladderBusOf(busPath).runs)).toBe('stage done wf_1750')
   })
 
   it('handoff reads the ledger stage of an attempt from the run the bus holds for its card', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ladder-run-handoff-'))
     const tree = path.join(dir, 'mc-1750')
-    const bus = busWithCardStarted([{ cardId: CARD, ts: '2026-11-10T10:00:00.000Z', payload: { worktree: tree, branch: 'feat/ladder-run-event-writer' } }])
+    const bus = busWithCardStarted([{ cardId: CARD, ts: '2026-11-10T10:00:00.000Z', payload: { worktree: tree, branch: 'feat/ladder-run-event-writer' } }], BUS_CONTRACT)
     try {
       const env = { [BUS_DB_VARIABLE]: bus.file, [RUN_RECORD_CARD_VARIABLE]: String(CARD) }
       runRecord(JSON.stringify({ ...STEP_FOUR, run: 'wf_other', status: 'failed' }), { dir: tree, env: { ...env, [RUN_RECORD_CARD_VARIABLE]: '9' }, home: dir, now: () => NOW }, busLadderRun)
@@ -177,7 +202,7 @@ describe('the run record of the /implement ladder', () => {
       vi.stubEnv(BUS_DB_VARIABLE, bus.file)
       writeFileSync(path.join(dir, 'ghosts.jsonl'), '')
 
-      const attempt = readHandoff(dir, undefined, bus.file).attempts.find(candidate => candidate.id === String(CARD))
+      const attempt = readHandoff(dir, ladderBusOf(bus.file)).attempts.find(candidate => candidate.id === String(CARD))
       expect(attempt!.ledger).toEqual({ kind: 'entry', status: 'done', run: 'wf_1750' })
     }
     finally {

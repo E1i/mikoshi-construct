@@ -5,26 +5,32 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport } from '../../contract/module-graph/boundary.js'
 import { readRatchet } from '../../contract/ratchet.js'
 import { scriptSurfaces } from '../../contract/surface.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
-import { realStarterPorts } from '../../nodes/launch/launch-root.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { cutTree } from '../../ports/worktree.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore, cardTreeOf as cardTree, decisionEventReadsOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
 
 const CARD_ID = 987654
 const CARD = `#${CARD_ID} window-card [implement/ghosts/S/cheap/auto] · depends — · blocks —`
 const BRANCH = 'feat/window-card'
 const NOW = '2026-11-07T08:00:00.000Z'
-const TASK_START = path.resolve(import.meta.dirname, '../../cli/task-start.ts')
+const TASK_START = path.resolve(import.meta.dirname, '../../cli/task-start-root.ts')
 const TSX_LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const CUT_TIMEOUT_MS = 120_000
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -102,7 +108,7 @@ function startedOutsideAnyRepository(marks: NodeJS.ProcessEnv, argv: string[]): 
   return { stderr: stderr.trim(), status }
 }
 
-it('the task start root takes the bus contract from cli/task-start.ts and leaves the ports module, so ports->bus is gone from the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
+it('the task start root takes the bus contract from cli/task-start-root.ts and leaves the ports module, so ports->bus is gone from the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
   expect(readFileSync(PORT_FILE, 'utf8')).not.toContain('core/bus-adapter')
   expect(readRatchet(REPO_ROOT)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
   expect(boundaryNumbers(boundaryReport(REPO_ROOT).violations)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
@@ -110,7 +116,7 @@ it('the task start root takes the bus contract from cli/task-start.ts and leaves
 
 it('the task start root reads the flags and exits the command takes, so its surface keeps adopt, card, without-intake and exits 0 and 1', () => {
   const surface = scriptSurfaces(REPO_ROOT)['task:start']!
-  expect(surface.entries).toEqual(['scripts/cli/task-start.ts'])
+  expect(surface.entries).toEqual(['scripts/cli/task-start-root.ts'])
   expect(surface.flags).toEqual(['adopt', 'card', 'without-intake'])
   expect(surface.exits).toEqual([0, 1])
 })
@@ -146,7 +152,7 @@ it('the bus tree.cut path still cuts the tree', () => {
   const db = openBus(world.bus)
   try {
     const bus = envOf(world, { [WINDOW_VARIABLE]: 'tab', [LOOP_PID_VARIABLE]: '4242', [EXIT_REQUEST_VARIABLE]: '/h/miko-exit.4242.request' })
-    const tools = realRequestTools(db, world.bus, world.repo, bus, busProjections(), DECISION_EVENT_READS)
+    const tools = realRequestTools(REQUEST_TOOLS_BUS, db, world.bus, world.repo, bus, projectionsOnTheFake(), DECISION_EVENT_READS)
     tools.cutTree(BRANCH, CARD)
     expect(existsSync(tools.treeOf(CARD_ID))).toBe(true)
     expect(branchHeld(world.repo, BRANCH)).toBe(true)
@@ -159,7 +165,12 @@ it('the bus tree.cut path still cuts the tree', () => {
 
 it('the launch cut from a bus a window raised still cuts the tree', () => {
   const world = cliWorld()
-  const ports = realStarterPorts(claudeClient, world.repo, envOf(world, { [WINDOW_VARIABLE]: WINDOW_MARK, [LOOP_PID_VARIABLE]: '4242' }), '', () => 'u', () => null, () => [], null, world.bus)
+  const ports = starterPortsOnFakeStore({ client: claudeClient, cut: {
+    env: envOf(world, { [WINDOW_VARIABLE]: WINDOW_MARK, [LOOP_PID_VARIABLE]: '4242' }),
+    busPath: world.bus,
+    windowMarks: [WINDOW_VARIABLE, LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE],
+    taskStart: (args, env) => execFileSync('pnpm', args, { cwd: world.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+  } })
   const worktree = ports.cut({ card: { id: CARD_ID, line: CARD }, branch: BRANCH } as ShiftTask)
   expect(existsSync(worktree)).toBe(true)
   expect(startsIn(world.bus)).toBe(1)

@@ -1,23 +1,23 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS as REVIEW_ROUNDS } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1439
 const SESSION = 'answer-session-1'
@@ -59,7 +59,7 @@ function cardWhoseAnswerLeavesNothing(ends: AnswerEnd[] = []): Card {
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
   const answerer: Answerer = async () => ({ session: SESSION, resumed: true, before: sha('a'), after: sha('a'), owner: null })
   const dirty = (): boolean => ends.shift() === 'dirty'
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty, liveSession: () => null })
   let decided = 0
   const decide = (): void => {
     decided += 1

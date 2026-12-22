@@ -1,9 +1,8 @@
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
-import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { EITHER_JOURNAL, lastPer, latest } from '../../../scripts/core/card-readings.js'
+import type { BoardBusReads } from './index.js'
 import { LEASES_DRAINING, RESTARTED } from '../../../scripts/core/events.js'
-import { openReadOnlyBus } from '../cost/bus.js'
+import { readOnlyBus } from '../cost/bus.js'
 import { SHORT_SHA } from './bus.js'
 
 export interface BoardDrain {
@@ -15,9 +14,9 @@ export interface BoardDrain {
 
 const DRAIN_NODE = '$.node'
 
-function lastDrainOfEachNodeSinceRestart(db: BusDb): BoardDrain[] {
-  const restart = latest(db, { types: [RESTARTED], legacy: EITHER_JOURNAL })?.id ?? 0
-  return lastPer(db, DRAIN_NODE, { types: [LEASES_DRAINING], since: restart, legacy: EITHER_JOURNAL })
+function lastDrainOfEachNodeSinceRestart(bus: BoardBusReads): BoardDrain[] {
+  const restart = bus.latest({ types: [RESTARTED], legacy: bus.eitherJournal })?.id ?? 0
+  return bus.lastPer(DRAIN_NODE, { types: [LEASES_DRAINING], since: restart, legacy: bus.eitherJournal })
     .flatMap(row => drainOf(row.payload) ?? [])
     .sort((a, b) => a.node < b.node ? -1 : a.node > b.node ? 1 : 0)
 }
@@ -29,14 +28,14 @@ function drainOf(payload: string): BoardDrain | null {
   return { node, sha, from: typeof from === 'string' ? from : null, until }
 }
 
-export function openDrains(db: BusDb, now: Date): BoardDrain[] {
+export function openDrains(db: BusDb, now: Date, busReads: (db: BusDb) => BoardBusReads): BoardDrain[] {
   const at = now.toISOString()
-  return lastDrainOfEachNodeSinceRestart(db).filter(drain => drain.until > at)
+  return lastDrainOfEachNodeSinceRestart(busReads(db)).filter(drain => drain.until > at)
 }
 
-export function drainsAt(file: string, now: Date): BoardDrain[] {
+export function drainsAt(file: string, now: Date, busReads: (db: BusDb) => BoardBusReads): BoardDrain[] {
   try {
-    return withReadOnlyBus(openReadOnlyBus, file, db => openDrains(db, now))
+    return readOnlyBus(file, db => openDrains(db, now, busReads))
   }
   catch {
     return []

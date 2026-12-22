@@ -1,29 +1,30 @@
-import type { Lease } from '../../core/lease.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, SCOPE_WIDENED, SHARD_ISSUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, FreshBaseConflict } from '../../nodes/answer/answerer.js'
 import { CONCEPT_WIDENING_REASON } from '../../nodes/answer/concept-scope.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD_ID = 905
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
@@ -37,6 +38,8 @@ const OWNER_IMPORTER = 'scripts/ports/isolation.ts'
 const UNRELATED = 'scripts/core/unrelated.ts'
 const CREATED = 'scripts/nodes/answer/concept-made.ts'
 const CREATED_IMPORTER = 'scripts/nodes/answer/made-reader.ts'
+const CREATED_ON_THE_BRANCH = 'scripts/nodes/answer/standalone.ts'
+const REGISTRY = ['declarations/modules/node-answer.json', 'scripts/contract/factory/modules.ts']
 const Q211_SHAPE = [IMPORTER, FIXTURE, TEST_KEYED_RECORD]
 
 const REPOSITORY: Record<string, string> = {
@@ -86,7 +89,7 @@ function cardTree(home: string): string {
   return worktree
 }
 
-const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED], continue: 'auto', who: 'window', body: 'the answer card' })
+const CARD_TEXT = parkingFileText({ card: `#${CARD_ID} answer-concept [implement/construct/M/cheap/owner] · depends — · blocks —`, branch: `feat/card-${CARD_ID}`, touches: [TOUCHED], creates: [CREATED, CREATED_ON_THE_BRANCH], continue: 'auto', who: 'window', body: 'the answer card' })
 
 interface Answering {
   outcome: AnswerOutcome
@@ -103,7 +106,7 @@ function eventOf(made: MergeBench, type: string, cardId: number | null, payload:
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:launch:launch-1', cardId, pr: null, head: null, dedupeKey: key, payload, legacy: false })
 }
 
-async function answerLeaving(changed: readonly string[], shard: boolean, publish?: () => void): Promise<Answering> {
+async function answerLeaving(changed: readonly string[], shard: boolean, publish?: () => void, edits: (spawned: number) => Record<string, string> = () => ({})): Promise<Answering> {
   const made = mergeBench()
   benches.push(made)
   const home = mkdtempSync(path.join(tmpdir(), 'bus-answer-concept-'))
@@ -121,14 +124,16 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
   queueTask(made.db, reduced, { queue: 'answer', cardId: CARD_ID, stop })
   const lease = leaseNext(made.db, pullRequests(made.db), reduced, 'answer', 'worker:answer:worker-1') as Lease
   const published: string[] = []
-  const heads = [sha('a'), sha('e')]
+  let spawned = 0
   const answerer = claudeAnswerer(path.join(home, 'answers'), {
     client: claudeClient,
     cardText: () => CARD_TEXT,
     available: () => true,
-    remoteHead: () => heads.shift() ?? null,
+    remoteHead: () => published.length === 0 ? sha('a') : sha('e'),
     spawn: async (run) => {
       writeInto(worktree, Object.fromEntries([TOUCHED, ...changed].map(file => [file, `${REPOSITORY[file] ?? ''}// answered\n`])))
+      spawned += 1
+      writeInto(worktree, edits(spawned))
       ranTheGreenGate(run)
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
@@ -141,7 +146,7 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
     pending: () => [TOUCHED, ...changed],
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
   return { outcome: await executor.answer(lease), published, made, lease }
 }
 
@@ -172,6 +177,21 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
     expect(outcome).toMatchObject({ kind: 'answered' })
     expect(published).toEqual([`feat/card-${CARD_ID}`])
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: [CREATED_IMPORTER], admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+  })
+
+  it('the registry row of a file the card creates widens once the change adds that file, whatever it imports', async () => {
+    const standalone = { [CREATED_ON_THE_BRANCH]: 'export const standalone = 1\n' }
+    const { outcome, made } = await answerLeaving(REGISTRY, true, undefined, () => standalone)
+
+    expect(outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([{ paths: REGISTRY, admission: expect.any(Number) as unknown, detail: CONCEPT_WIDENING_REASON }])
+  })
+
+  it('the registry row stops the answer when every file the card creates is absent or on the base already', async () => {
+    const { outcome, published } = await answerLeaving(REGISTRY, true)
+
+    expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
+    expect(published).toEqual([])
   })
 
   it('a push that hits a fresh-base conflict records no concept widening', async () => {
@@ -208,5 +228,30 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
       expect((outcome as { detail: string }).detail).toContain(`left changes to ${refused}, outside`)
       expect(published).toEqual([])
     }
+  })
+})
+
+const MISSING_IMPORT = { [TOUCHED]: 'import { gone } from \'./gone.js\'\n\nexport const answer = gone\n' }
+
+describe('an answer head whose changed file imports a module the tree does not hold is not pushed (#2728)', () => {
+  it('the answer stops on a question naming the missing path and publishes nothing', async () => {
+    const { outcome, published } = await answerLeaving([IMPORTER], true, undefined, () => MISSING_IMPORT)
+
+    expect(published).toEqual([])
+    expect(outcome).not.toMatchObject({ kind: 'answered' })
+    expect(JSON.stringify(outcome)).toContain('scripts/nodes/answer/gone.js')
+  })
+
+  it('a merge session after a fresh-base conflict is checked again before its push', async () => {
+    let pushes = 0
+    const conflictOnce = (): void => {
+      pushes += 1
+      if (pushes === 1)
+        FRESH_BASE_CONFLICT()
+    }
+    const { outcome, published } = await answerLeaving([IMPORTER], true, conflictOnce, spawned => spawned >= 2 ? MISSING_IMPORT : {})
+
+    expect(published).toEqual([])
+    expect(JSON.stringify(outcome)).toContain('scripts/nodes/answer/gone.js')
   })
 })

@@ -5,15 +5,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import { stripVTControlCharacters } from 'node:util'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
+import { commandFor, CONSUMER_COMMANDS } from '../scripts/core/consumer-commands.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
+import { ADD_COMMAND, CARD_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../scripts/policy/decisions/writer.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
-import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
+import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start-process.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
 import { assetsNamedBy, checkoutBuild, checkoutEntries, checkoutOnlyGraph, copyFactoryAssets, FACTORY_DIRECTORIES, factoryAssets, factoryBuild, factoryEntries, factoryGraph, generatedRecordsReadBy, importsOf, launchedBy, locatedBy, OUT_DIR, packIgnores, productBuild, scriptsNamedBy } from '../tsup.config.js'
 
@@ -32,25 +35,32 @@ const TEST_SOURCES = 'scripts/tests/'
 const SCRIPT_PATH_IN_BUILT_CODE = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
 const BUNDLER_SOURCE_COMMENT = /^\s*\/\/ .*$/gm
 
+const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
+
 const STARTS: Record<string, { args: string[], exit: number, prints: string }> = {
-  'scripts/core/reducer.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
-  'scripts/cli/slot.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
-  'scripts/intake/import.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
-  'scripts/nodes/close/task-close.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
-  'scripts/cli/task-start.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
+  'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
+  'scripts/owner/inbox-root.ts': { args: [], exit: 0, prints: 'the owner inbox is empty' },
+  'scripts/supervisor/report-root.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
+  'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
+  'scripts/intake/witness-fields-backfill-root.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
+  'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
+  'scripts/cli/task-close-root.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
+  'scripts/nodes/close/close-root.ts': { args: [], exit: 0, prints: '[bus:close] switched off; start it with --on' },
+  'scripts/cli/task-start-root.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
   'scripts/supervisor/start.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
-  'scripts/policy/decisions/read.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
+  'scripts/cli/decisions-root.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
-  'scripts/window/watch.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
+  'scripts/window/watch-root.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
-  'scripts/policy/shard.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/cli/decisions-add-root.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },
 }
 
 const SPAWNED_BY_THE_FACTORY: Record<string, string> = {
-  'scripts/ladder/brief-finish-cli.ts': 'scripts/ladder/ladder-starter.ts',
+  'scripts/ladder/brief-finish-entry.ts': 'scripts/ladder/ladder-starter.ts',
   'scripts/nodes/launch/tree-pr-cli.ts': 'scripts/nodes/launch/launch-starter.ts',
   'scripts/attach/earlier-carriers.ts': 'scripts/ports/witnesses.ts',
-  'scripts/ci/prepush.ts': 'scripts/nodes/answer/answerer.ts',
+  'scripts/ci/prepush-entry.ts': 'scripts/nodes/answer/answerer.ts',
   'scripts/ci/sandbox-trace.ts': 'scripts/ci/sandbox-liveness.ts',
 }
 
@@ -78,7 +88,7 @@ const PATH_BESIDE_AN_ENTRY = /path\.dirname\(FACTORY_\w+\.\w+\)/
 
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
 const REVIEW_WORKER = 'scripts/nodes/review/review-worker.ts'
-const MERGE_WORKER = 'scripts/nodes/merge/merge-worker.ts'
+const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
 const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
 const PLANNER_TIMEOUT_MS = 60_000
 const UNKNOWN_HEAD_LEASE = { taskKey: 'review:1:consumer', queue: 'review', cardId: 1, pr: null, head: null, leaseGen: 1, actor: 'worker:review' }
@@ -87,6 +97,8 @@ const ANSWER_WORDS = 'go on from the package'
 const ANSWER_BIN = 'construct-answer'
 const TARBALL_ROOT = 'package'
 const OWNER_ANSWER_REQUEST = `owner.answer ${ANSWERED_CARD}`
+const HELP_FLAG = '--help'
+const USAGE_TEXT = /\busage\b/i
 const MISSING_FILE = /ENOENT|ERR_MODULE_NOT_FOUND|Cannot find module/
 
 interface ConsumerRun {
@@ -241,7 +253,7 @@ describe('what the factory build reaches from its entries', () => {
 
   it('declares the prepush gate on the launcher, never through --import tsx, and construct.json runs the same command', () => {
     const declared = (JSON.parse(readFileSync(path.join(REPOSITORY, 'construct.json'), 'utf8')) as { shift: { prepush: string[] } }).shift.prepush
-    expect(PREPUSH_COMMAND).toContain(`${PACKAGE_SCRIPT_LAUNCHER} scripts/ci/prepush.ts`)
+    expect(PREPUSH_COMMAND).toContain(`${PACKAGE_SCRIPT_LAUNCHER} scripts/ci/prepush-entry.ts`)
     expect(PREPUSH_COMMAND).not.toContain('--import tsx')
     expect(declared).toContain(PREPUSH_COMMAND)
     expect(declared.filter(command => command.includes('--import tsx'))).toEqual([])
@@ -271,10 +283,12 @@ describe('what the factory build reaches from its entries', () => {
   it('takes a generated record a module reads from its own location as an asset, and never a generated source or a record named without that anchor', () => {
     expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\', \'..\')\nconst RECORD = GENERATED_FILES.factory.path\nconst OWNS = GENERATED_FILES.moduleOwns.path')).toEqual(['contract/factory.json'])
     expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, GENERATED_FILES.factory.path) }')).toEqual([])
+    expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\')\nconst GLOBALS = path.posix.join(FACTORY_CONCEPT_FOLDER, \'globals.json\')')).toEqual(['contract/factory'])
+    expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, FACTORY_CONCEPT_FOLDER) }')).toEqual([])
   })
 
-  it('ships contract/factory.json and builds the review planner worker, the two files a consumer opened and could not find', () => {
-    expect(factoryAssets()).toContain('contract/factory.json')
+  it('ships the concept files of contract/factory/ and builds the review planner worker, the files a consumer opened and could not find', () => {
+    expect(factoryAssets()).toContain('contract/factory')
     expect(factoryGraph()).toContain('scripts/nodes/review/review-planner-worker.ts')
   })
 
@@ -435,6 +449,18 @@ describe('the packed tarball in an empty consumer', () => {
     expect(existsSync(env.CONSTRUCT_BUS_DB!)).toBe(true)
   }, PACK_TIMEOUT_MS)
 
+  it('every registered command answers --help from the installed package', () => {
+    const { bin: bins } = JSON.parse(readFileSync(path.join(consumer.installed, 'package.json'), 'utf8')) as { bin: Record<string, string> }
+    const refused = CONSUMER_COMMANDS.flatMap(({ id, bin, args }) => {
+      const { CONSTRUCT_BUS_DB: _unnamedBus, ...env } = cleanEnv(consumer.root, `home-help-${id}`)
+      const run = spawnSync(process.execPath, [path.join(consumer.installed, bins[bin]!), ...args, HELP_FLAG], { cwd: consumer.directory, env, encoding: 'utf8', input: '' })
+      const answered = run.status === 0 && USAGE_TEXT.test(stripVTControlCharacters(run.stdout))
+      const touchedHome = existsSync(path.join(env.HOME!, '.construct'))
+      return answered && !touchedHome ? [] : [`${commandFor(id, 'installed')} ${HELP_FLAG} exited ${run.status}: ${run.stdout}${run.stderr}`]
+    })
+    expect(refused).toEqual([])
+  }, PACK_TIMEOUT_MS)
+
   it('the packed tarball installed into an empty consumer rebuilds the catalog in the consumer repository or skips it with a reason, never runs git in the installed package', () => {
     const origin = path.join(consumer.root, 'consumer-origin.git')
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
@@ -445,7 +471,7 @@ describe('the packed tarball in an empty consumer', () => {
     gitOfTheConsumer('remote', 'add', 'origin', origin)
     gitOfTheConsumer('push', '-q', 'origin', 'main')
 
-    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_WORKER))).href
+    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_ROOT))).href
     const evaluate = [
       'const { liveMergeRun } = await import(process.env.WORKER)',
       'const rebuilt = liveMergeRun(process.cwd(), process.env.CONSTRUCT_BUS_DB).rebuildCatalog(process.env.REF)',

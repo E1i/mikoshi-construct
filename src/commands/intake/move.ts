@@ -5,15 +5,15 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync
 import path from 'node:path'
 import { CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, DEFERRED_TARGET } from '../../../scripts/core/events.js'
 import { ENDED_IN_BUS } from '../../card/closed.js'
+import { BUS_LANE, isLaneFolder } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
-import { AMEND_SOURCE, laneOf } from './admit.js'
+import { AMEND_SOURCE } from './admit.js'
 import { admittedCardOf, withRepointedDepends } from './amend.js'
 import { bodySha, bodyShaWithoutTouches, isConfirmation } from './confirm.js'
 import { admittedRecord, INTAKE_EXIT, recordIntake } from './index.js'
 
 export const CARD_NUMBER = /^#?(\d+)$/
 const SLICED_STUB = /^sliced into (#\d+(?:,\s*#\d+)*)$/
-const DATED_PARKING = /^\d{4}-\d{2}-\d{2}-[a-z]{2,}$/
 const DROPPED_IN_BUS = 'dropped'
 const CARD_IN_BUS = /^\d+$/
 
@@ -43,7 +43,7 @@ function refused(why: (ui: Ui) => string): MoveResult {
 }
 
 function directoriesOf(root: string): string[] {
-  const subdirectories = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory())
+  const subdirectories = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && !isLaneFolder(entry.name))
   return [root, ...subdirectories.map(entry => path.join(root, entry.name))]
 }
 
@@ -52,7 +52,7 @@ function holdersOf(id: number, directories: readonly string[]): string[] {
 }
 
 function isParkingDirectoryName(to: string): boolean {
-  return to === '.' || (to !== '..' && to !== '' && !/[/\\]/.test(to))
+  return to === '.' || (to !== '..' && to !== '' && !/[/\\]/.test(to) && (BUS_LANE.test(to) || !isLaneFolder(to)))
 }
 
 interface Moved { from: string | null, to: string, bodySha: string }
@@ -65,27 +65,28 @@ function slicingOf(text: string): Slicing | null {
   return children === undefined ? null : { reason, children: children.split(',').map(child => Number(child.trim().slice(1))) }
 }
 
-function isLaunchLane(parking: string, targetDir: string): boolean {
-  const lane = laneOf(parking, targetDir)
-  return lane !== null && !DATED_PARKING.test(lane)
-}
-
 function isDeferredTarget(parking: string, targetDir: string): boolean {
   return path.relative(parking, targetDir) === DEFERRED_TARGET
 }
 
-function moveType(parking: string, targetDir: string, slicing: Slicing | null): typeof CARD_MOVED | typeof CARD_DEFERRED | typeof CARD_DROPPED {
-  if (slicing !== null)
-    return CARD_DROPPED
-  if (isDeferredTarget(parking, targetDir))
-    return CARD_DEFERRED
-  return isLaunchLane(parking, targetDir) ? CARD_MOVED : CARD_DROPPED
+function leaveType(parking: string, targetDir: string, slicing: Slicing | null): typeof CARD_DEFERRED | typeof CARD_DROPPED {
+  return slicing === null && isDeferredTarget(parking, targetDir) ? CARD_DEFERRED : CARD_DROPPED
 }
 
-function recordMove(options: MoveOptions, number: number, moved: Moved, slicing: Slicing | null, ts: string): void {
-  const type = moveType(options.parking, moved.to, slicing)
+function recordLeave(options: MoveOptions, number: number, moved: Moved, slicing: Slicing | null, ts: string): void {
+  const type = leaveType(options.parking, moved.to, slicing)
   const target = path.basename(moved.to)
   recordIntake([{ type, cardId: number, ts, dedupeKey: `${type}:${number}:${target}:${ts}`, payload: { ...moved, ...slicing } } as CardEvent], options.events)
+}
+
+function moveIntoLane(options: MoveOptions, number: number, lane: string, now: () => Date): MoveResult {
+  if (options.admissions !== undefined && options.admissions(number) === null)
+    return refused(ui => ui.lore.intakeMoveNotFound(number))
+  if (options.dryRun === true)
+    return { status: 'dryRun', parking: options.parking, from: `#${number}`, to: lane, event: CARD_MOVED }
+  const ts = now().toISOString()
+  recordIntake([{ type: CARD_MOVED, cardId: number, ts, dedupeKey: `${CARD_MOVED}:${number}:${lane}:${ts}`, payload: { lane } }], options.events)
+  return { status: 'moved', from: `#${number}`, to: lane, event: CARD_MOVED }
 }
 
 interface Repointing extends Repointed { admission: RecordedIntake, text: string }
@@ -170,21 +171,12 @@ function latestAdmittedSha(options: MoveOptions, number: number, parkedText: str
   return typeof latest === 'string' ? latest : bodySha(parkedText)
 }
 
-function staleBodyRefusal(options: MoveOptions, number: number, targetDir: string, slicing: Slicing | null): MoveResult | null {
-  if (moveType(options.parking, targetDir, slicing) !== CARD_MOVED || !projectionLagsTheJournal(options.admissions?.(number)))
-    return null
-  return refused(ui => ui.lore.intakeRefusedUnreadable(`#${number}: the card_bodies projection holds an older body than the latest card.admitted, and a move would re-admit it; run it again once the reducer has folded that admission`))
-}
-
-function moveInBus(options: MoveOptions, number: number, text: string, now: () => Date): MoveResult {
+function leaveInBus(options: MoveOptions, number: number, text: string, now: () => Date): MoveResult {
   const to = path.resolve(options.parking, options.to!)
-  const stale = staleBodyRefusal(options, number, to, null)
-  if (stale !== null)
-    return stale
   if (options.dryRun === true)
-    return { status: 'dryRun', parking: options.parking, from: `#${number}`, to, event: moveType(options.parking, to, null) }
-  recordMove(options, number, { from: null, to, bodySha: latestAdmittedSha(options, number, text) }, null, now().toISOString())
-  return { status: 'moved', from: `#${number}`, to, event: moveType(options.parking, to, null) }
+    return { status: 'dryRun', parking: options.parking, from: `#${number}`, to, event: leaveType(options.parking, to, null) }
+  recordLeave(options, number, { from: null, to, bodySha: latestAdmittedSha(options, number, text) }, null, now().toISOString())
+  return { status: 'moved', from: `#${number}`, to, event: leaveType(options.parking, to, null) }
 }
 
 export function runMove(options: MoveOptions, now: () => Date = () => new Date()): MoveResult {
@@ -198,10 +190,12 @@ export function runMove(options: MoveOptions, now: () => Date = () => new Date()
     return refused(ui => ui.lore.intakeMoveTargetOutside(to))
   }
   const number = Number(id)
+  if (BUS_LANE.test(options.to))
+    return moveIntoLane(options, number, options.to, now)
   const found = existsSync(options.parking) ? holdersOf(number, directoriesOf(options.parking)) : []
   const busText = found.length === 0 ? options.admissions?.(number)?.text : undefined
   if (busText !== undefined)
-    return moveInBus(options, number, busText, now)
+    return leaveInBus(options, number, busText, now)
   if (found.length === 0)
     return refused(ui => ui.lore.intakeMoveNotFound(number))
   if (found.length > 1)
@@ -214,9 +208,6 @@ export function runMove(options: MoveOptions, now: () => Date = () => new Date()
   const parsed = slicing === null ? parseParkingFile(path.basename(from), text) : null
   if (parsed?.kind === 'refused')
     return refused(ui => ui.lore.intakeRefusedUnreadable(`${from}: ${parsed.reason}`))
-  const stale = staleBodyRefusal(options, number, targetDir, slicing)
-  if (stale !== null)
-    return stale
   const dependents = slicing === null ? { kind: 'repoint' as const, repointings: [] } : dependentsOf(options, number, slicing)
   if (dependents.kind === 'lagging')
     return laggingDependentsRefusal(number, dependents.cards)
@@ -224,7 +215,7 @@ export function runMove(options: MoveOptions, now: () => Date = () => new Date()
     return orphansRefusal(number, dependents.orphans)
   const repointed = repointedOnly(dependents.repointings)
   if (options.dryRun === true)
-    return { status: 'dryRun', parking: options.parking, from, to: target, event: moveType(options.parking, targetDir, slicing), ...repointed }
+    return { status: 'dryRun', parking: options.parking, from, to: target, event: leaveType(options.parking, targetDir, slicing), ...repointed }
   const at = now()
   const inPlace = path.resolve(from) === target
   const createdDir = inPlace ? undefined : mkdirSync(targetDir, { recursive: true })
@@ -232,10 +223,10 @@ export function runMove(options: MoveOptions, now: () => Date = () => new Date()
     renameSync(from, target)
   const ts = at.toISOString()
   const moved = { from: path.dirname(from), to: targetDir, bodySha: latestAdmittedSha(options, number, text) }
-  const type = moveType(options.parking, targetDir, slicing)
+  const type = leaveType(options.parking, targetDir, slicing)
   try {
     recordIntake(dependents.repointings.map(repointing => repointedRecord(repointing, at)), options.events)
-    recordMove(options, number, moved, slicing, ts)
+    recordLeave(options, number, moved, slicing, ts)
   }
   catch (error) {
     if (!inPlace)

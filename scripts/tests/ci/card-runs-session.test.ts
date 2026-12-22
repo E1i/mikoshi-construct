@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
@@ -11,17 +12,21 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { branchCardRuns, busCheckCatalog, LayerWithoutTests } from '../../ci/card-runs.js'
 import { testsOfBranch } from '../../ci/prepush.js'
 import { catalogLayersByTest, catalogModuleLayers, testFoldersOfLayers, writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { readLayerMap } from '../../core/layer-map.js'
-import { reduce } from '../../core/reducer.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerFollowed, shiftTreeCard, treePr, worktreeCoverage } from '../../nodes/launch/tree-pr.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+function openDatabase(file: string): DatabaseSync {
+  return new DatabaseSync(file)
+}
 
 const TREE_TIMEOUT_MS = 120_000
 const CARD_ID = 1128
@@ -30,7 +35,7 @@ const BRANCH = 'feat/a-card'
 const TOUCHED = 'scripts/nodes/review/review-worker.ts'
 const MASKED_TEST = 'scripts/tests/bus/merge-worker.test.ts'
 const OTHER_TEST = 'scripts/tests/ghosts/other.test.ts'
-const HELPER = 'scripts/tests/bus/helper.ts'
+const HELPER = 'scripts/nodes/merge/helper.ts'
 const MASK_ON_BUS = `Do it.\n\n${runsLine(['layer:bus'])}`
 const FULL_READING = 'Runs read in full: '
 const EMPTY: CheckCatalog = { testLayers: new Map(), moduleLayers: new Map() }
@@ -148,7 +153,7 @@ function reviewNotes(body: string, catalog: BusCatalog, files: string[]): string
 function reviewPlan(body: string, catalog: BusCatalog, files: string[]) {
   const text = cardText(body)
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', () => text, () => '', () => catalog),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', () => text, () => catalog, () => ''),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: files }, files, added: [] }),
   }
@@ -225,13 +230,13 @@ describe('the card session and the review read the runs of a card from one sourc
 
 describe('the check catalog of the bus', () => {
   it('reads as empty from a bus that is not there, so the card falls to a full reading', () => {
-    expect(busCheckCatalog(path.join(freshRoot(), 'no-bus.db'))).toEqual(EMPTY)
+    expect(busCheckCatalog(BUS_CONTRACT, path.join(freshRoot(), 'no-bus.db'))).toEqual(EMPTY)
   })
 
   it('reads as empty from a bus with no catalog tables', () => {
     const bus = path.join(freshRoot(), 'bus.db')
     openDatabase(bus).close()
-    expect(busCheckCatalog(bus)).toEqual(EMPTY)
+    expect(busCheckCatalog(BUS_CONTRACT, bus)).toEqual(EMPTY)
   })
 
   it('reads the rows the check catalog wrote', () => {
@@ -244,7 +249,7 @@ describe('the check catalog of the bus', () => {
     })
     const exported = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
     db.close()
-    const catalog = busCheckCatalog(bus)
+    const catalog = busCheckCatalog(BUS_CONTRACT, bus)
     expect(catalog).toEqual(exported)
     expect(catalog).toEqual({
       testLayers: new Map([[MASKED_TEST, ['bus', 'core']], [OTHER_TEST, []]]),
@@ -255,7 +260,7 @@ describe('the check catalog of the bus', () => {
   it('names an unreadable bus as unreadable, not as an empty catalog, in the refusal and in the review', () => {
     const bus = path.join(freshRoot(), 'bus.db')
     writeFileSync(bus, 'not a database, and long enough to be read as a broken header')
-    const unreadable = busCheckCatalog(bus)
+    const unreadable = busCheckCatalog(BUS_CONTRACT, bus)
     expect(unreadable.unreadable).toContain('the check catalog could not be read: ')
 
     const refused = pullRequest(MASK_ON_BUS, unreadable, EDIT_OF_HELPER).pr
@@ -290,18 +295,18 @@ describe('a layer the branch assigns tests to', () => {
     })
     const text = cardText(body, [MODULE])
     appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-10T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     db.close()
     return bus
   }
 
   it('a branch that assigns tests to a new layer is not reported as a layer without tests', () => {
     const bus = busOfMain()
-    expect(() => branchCardRuns(BRANCH, bus)).toThrow(LayerWithoutTests)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, bus)).toThrow(LayerWithoutTests)
 
     const graph = new Map([[BRANCH_TEST, [MODULE]], [MODULE, []], [MASKED_TEST, []]])
     const branchTests = testsOfBranch(graph, testFoldersOfLayers(readLayerMap()))
-    expect(branchCardRuns(BRANCH, bus, branchTests)).toEqual({ kind: 'card', card: expect.any(Number), touches: [MODULE], reading: { layers: [NEW_LAYER], paths: [], tests: [BRANCH_TEST] }, witnesses: [] })
+    expect(branchCardRuns(BRANCH, BUS_CONTRACT, bus, branchTests)).toEqual({ kind: 'card', card: expect.any(Number), touches: [MODULE], reading: { layers: [NEW_LAYER], paths: [], tests: [BRANCH_TEST] }, witnesses: [] })
   })
 
   it('the card on the bus names its witness tests to the session gate', () => {
@@ -309,12 +314,12 @@ describe('a layer the branch assigns tests to', () => {
     const bus = busOfMain(`Do it.\n\n${witnesses}`)
     const graph = new Map([[BRANCH_TEST, [MODULE]], [MODULE, []], [MASKED_TEST, []]])
     const branchTests = testsOfBranch(graph, testFoldersOfLayers(readLayerMap()))
-    expect(branchCardRuns(BRANCH, bus, branchTests)).toMatchObject({ kind: 'card', witnesses: [BRANCH_TEST] })
+    expect(branchCardRuns(BRANCH, BUS_CONTRACT, bus, branchTests)).toMatchObject({ kind: 'card', witnesses: [BRANCH_TEST] })
   })
 
   it('a branch test outside every test folder of the layer map adds no layer', () => {
     const bus = busOfMain()
     const branchTests = testsOfBranch(new Map([['tests/elsewhere.test.ts', []]]), testFoldersOfLayers(readLayerMap()))
-    expect(() => branchCardRuns(BRANCH, bus, branchTests)).toThrow(LayerWithoutTests)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, bus, branchTests)).toThrow(LayerWithoutTests)
   })
 })

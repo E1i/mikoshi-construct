@@ -1,22 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { StoredEvent } from '../../scripts/core/stored.js'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { printBoard, PROGRESS_ORDER } from '../../scripts/cli/board-page.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { byId } from '../../scripts/core/events-query.js'
-import { CARD_PLANNED, CARD_UNPLANNED, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
+import { PROGRESS_ORDER } from '../../scripts/cli/board-page.js'
+import { CARD_PLANNED, CARD_UNPLANNED, EVENT_PAYLOADS, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
-import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
+import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { byId } = BUS_CONTRACT
+const { storedByKey } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-27T12:00:00.000Z')
 const OPEN_LINE = 'factory-0.48.0'
@@ -53,7 +57,7 @@ class Bench {
 
   plan(type: string, payload: Record<string, unknown>, cardId: number | null = null): this {
     const id = this.event(type, payload, cardId)
-    foldPlanEvent(this.db, this.db.prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE id = ?`).get(id) as unknown as StoredEvent, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+    foldPlanEvent(this.db, byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
     return this
   }
 
@@ -75,7 +79,7 @@ class Bench {
 
   html(): string {
     let html = ''
-    expect(printBoard(this.file, NOW, (text) => {
+    expect(printBoardOnTheFake(this.file, NOW, (text) => {
       html += text
     }, path.join(path.dirname(this.file), 'miko.md'), 'html')).toBe(0)
     return html

@@ -1,19 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardStates, JournalEntry } from '../../../src/card/closed.js'
-import type { EventRow } from '../../core/events-query.js'
+import type { EventType } from '../../core/events.js'
 import type { Decision } from './decisions.js'
 import type { InForceDecision } from './index.js'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { closedFromBus, mergedFromBus } from '../../../src/card/closed.js'
-import { busHistory } from '../../core/bus-history.js'
-import { busCardStates } from '../../core/card-readings.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
-import { ofPr } from '../../core/events-query.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
-import { openDatabase } from '../../core/sqlite.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
 import { calendarTerm, decisionsFileOf, decisionsFindings, decisionsRefusals, inForce, OWNER_SOURCE, parseDecisions, PREFIX, settleSupersedes, spentByCards, visibleToCard } from './decisions.js'
@@ -38,11 +31,17 @@ export function namesPrAtHead(text: string, pr: number, head: string): boolean {
   return namesPrAtHeadUnder(ALLOW_MERGE, text, pr, head)
 }
 
-export function headsOf(rows: readonly EventRow[]): string[] {
+interface HeadRow {
+  head: string | null
+}
+
+export type EventsOfPr = (db: DatabaseSync, pr: number, query: { types: readonly EventType[] }) => readonly HeadRow[]
+
+export function headsOf(rows: readonly HeadRow[]): string[] {
   return rows.flatMap(row => row.head === null ? [] : [row.head])
 }
 
-export function observedHeadsOf(db: DatabaseSync, pr: number): string[] {
+export function observedHeadsOf(db: DatabaseSync, pr: number, ofPr: EventsOfPr): string[] {
   const heads = headsOf(ofPr(db, pr, { types: [PR_OPENED, PR_OBSERVED] }))
   return heads.filter((head, at) => at === 0 || heads[at - 1] !== head)
 }
@@ -147,30 +146,4 @@ export function runDecisionsRead(args: string[], deps: DecisionsReadDeps): numbe
   for (const line of decisionsFindings(text))
     deps.finding?.(line)
   return 0
-}
-
-function cardStatesOnTheBus(busPath: string): BusCardStates {
-  if (!existsSync(busPath))
-    return new Map()
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return busCardStates(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = runDecisionsRead(process.argv.slice(2), {
-    decisions: defaultDecisionsFile(),
-    history: busHistory(defaultBusPath()),
-    bus: cardStatesOnTheBus(defaultBusPath()),
-    exists: existsSync,
-    read: file => readFileSync(file, 'utf8'),
-    out: line => console.log(line),
-    err: line => console.error(line),
-    finding: line => console.error(line),
-    card: sessionCardOf(process.env),
-  })
 }

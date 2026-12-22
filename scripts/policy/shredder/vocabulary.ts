@@ -1,5 +1,3 @@
-import { GENERATED_FILES } from '../../core/generated-files.js'
-
 export const VOCABULARY = [
   'need code change',
   'need test report',
@@ -26,34 +24,3 @@ export const VOCABULARY = [
 ] as const
 
 export type Capability = typeof VOCABULARY[number]
-
-export function sortByVocabulary(capabilities: Capability[]): Capability[] {
-  const unique = [...new Set(capabilities)]
-  return unique.sort((a, b) => VOCABULARY.indexOf(a) - VOCABULARY.indexOf(b))
-}
-
-const WORKFLOWS_PREFIX = '.github/workflows/'
-const MATERIALIZE_PREFIX = 'src/materialize/'
-
-export function pathTriggeredCapabilities(writePaths: string[]): Capability[] {
-  const capabilities: Capability[] = []
-  if (writePaths.includes(GENERATED_FILES.surface.path)) {
-    capabilities.push('need generated artifact', 'need contract diff')
-  }
-  else if (writePaths.includes(GENERATED_FILES.factory.path)) {
-    capabilities.push('need generated artifact')
-  }
-  if (writePaths.some(path => path.startsWith(WORKFLOWS_PREFIX))) {
-    capabilities.push('need live CI observation')
-  }
-  if (writePaths.some(path => path.startsWith(MATERIALIZE_PREFIX))) {
-    capabilities.push('need environment matrix')
-  }
-  return capabilities
-}
-
-export function executorCapabilities(executor: 'ladder' | 'direct'): Capability[] {
-  return executor === 'ladder'
-    ? ['need code change', 'need brief parsing', 'need merge', 'need isolated workspace']
-    : ['need merge']
-}

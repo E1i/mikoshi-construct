@@ -4,7 +4,10 @@
   "paths": [
     "scripts/core/built-entry.ts",
     "scripts/core/factory-paths.ts",
+    "scripts/core/factory-paths-tail.ts",
     "scripts/core/generated-files.ts",
+    "scripts/core/generated-update.ts",
+    "scripts/core/known-sites.ts",
     "scripts/core/declarations.ts",
     "scripts/core/declared-events.ts",
     "scripts/core/bus-path.ts",

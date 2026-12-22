@@ -1,29 +1,37 @@
 import type { ChainObservation } from '../../core/chain.js'
-import type { Lease } from '../../core/lease.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { RestartBus } from '../../nodes/restart/restart-executor.js'
 import type { RoleStop } from '../../nodes/restart/role.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { observeChain } from '../../core/chain.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
-import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
-import { observeRoleStop } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { launchSwitchedOn } from '../../nodes/restart/restart-worker.js'
+import * as role from '../../nodes/restart/role.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
+import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
 import { requestFromWindow } from '../../window/window-requests.js'
+import { busOnFakeStore, LEASE_MS, restartBusOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, roleBusOnFakeStore, runRestartOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { MAIN_1, MAIN_2 } from './github-fake.js'
-import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+
+const { observeRoleStop } = role
+const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, role.rolesProjection(LEASE_MS))
+const RESTART_WIRING = { rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, executor: RestartExecutor, cards: cardTransitions(), pullRequests, thresholds: THRESHOLDS }
+const RESTART_BUS = restartBusOnFakeStore(RESTART_WIRING)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const restartStepLine = restartStepLineOnFakeStore(CHECK_MS)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -36,7 +44,7 @@ const OPERATOR_HANDOFF = '/handoff/operator.md'
 const MIKO_HANDOFF = `/handoff/${MIKO_HANDOFF_NAME}`
 const restart = (head = MAIN_2, cardId = CARD): string => taskKey({ queue: 'restart', cardId, head })
 
-function restartBench() {
+function restartBench(bus: RestartBus = RESTART_BUS) {
   const bench = mergeBench()
   const signalled: number[] = []
   const dead = new Set<number>()
@@ -47,12 +55,12 @@ function restartBench() {
     signalGroup: leader => signalled.push(leader),
   }
   const launchSwitchedOn = (): boolean => launchOn()
-  const executor = new RestartExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
+  const executor = new RestartExecutor({ bus, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
   return {
     ...bench,
     signalled,
     processes,
-    worker: (session = 'worker-1') => new RestartWorker({ silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now, session }),
+    worker: (session = 'worker-1') => new RestartWorkerOnFakeStore(RESTART_WIRING, { silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now, session }),
     die: (pid: number): void => {
       dead.add(pid)
     },
@@ -63,10 +71,10 @@ function restartBench() {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain })
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, RESTART_BUS)
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
-      observeRoleStop(bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
+      observeRoleStop(ROLE_BUS, bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
     },
     advanceMain: (files: string[]): void => {
       bench.gitHub.mainFiles = { [MAIN_2]: files }
@@ -148,6 +156,32 @@ describe('the restart queue', () => {
     expect(bench.restart(old)).toEqual({ kind: 'fenced', taskKey: restart() })
     expect(eventCount(bench.db)).toBe(before)
     expect(bench.signalled).toEqual([])
+    bench.close()
+  })
+
+  it('a lease lost while the chain is being stopped is fenced: nothing is signalled and the stop is never reported as failed', () => {
+    const failTask = vi.fn(RESTART_BUS.failTask)
+    const bench = restartBench({ ...RESTART_BUS, failTask })
+    bench.observe({ leader: LEADER })
+    bench.advanceMain(['scripts/ladder/ladder.ts'])
+    bench.tick()
+    const old = bench.leaseRestart('worker:restart:old')!
+    const commandLine = bench.processes.commandLine
+    let current: Lease | null = null
+    bench.processes.commandLine = (pid) => {
+      if (current === null) {
+        bench.clock.advance(LEASE_MS + 1)
+        expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)
+        current = bench.leaseRestart('worker:restart:new')
+      }
+      return commandLine(pid)
+    }
+
+    expect(bench.restart(old)).toEqual({ kind: 'fenced', taskKey: restart() })
+    expect(current).toMatchObject({ taskKey: restart(), leaseGen: 2 })
+    expect(failTask).not.toHaveBeenCalled()
+    expect(bench.signalled).toEqual([])
+    expect(eventsOf(bench.db, 'policy.denied')).toEqual([])
     bench.close()
   })
 
@@ -304,7 +338,7 @@ describe('a role stopped at a threshold', () => {
     bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'context' })
     bench.tick()
     expect(worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q1' })
-    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
     bench.clock.advance(LEASE_MS + 1)
 
     const returned = worker.step()
@@ -332,7 +366,7 @@ describe('the restart worker', () => {
   it('ships switched off: without --on it opens nothing and exits 0', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const bench = restartBench()
-    expect(await runRestartWorker([], { busPath: '/nonexistent/bus.db', processes: bench.processes, launchSwitchedOn: () => false, session: 'worker-1', pause: async () => {} })).toBe(0)
+    expect(await runRestartOnFakeStore({ ...RESTART_WIRING, open: openBus, silentMs: SILENT_MS, cadence: { checkMs: CHECK_MS, tickMs: TICK_MS } }, [], { busPath: '/nonexistent/bus.db', processes: bench.processes, launchSwitchedOn: () => false, session: 'worker-1', pause: async () => {} })).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
     bench.close()
   })

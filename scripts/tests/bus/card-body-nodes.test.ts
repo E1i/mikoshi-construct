@@ -1,28 +1,30 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
-import { openDecisionWaitsOfCard } from '../../core/card-readings.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { AnswerExecutor, closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1494
 const CARD_PR = CARD - 100
@@ -47,17 +49,17 @@ function bodyTouching(touches: string, card = CARD, extra = ''): string {
 
 function admit(made: MergeBench, text: string, generation: string, card = CARD): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}:${generation}`, payload: { card: `#${card}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${generation}`, text, textSha: textSha(text), bodySha: generation }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 function openStopOf(made: MergeBench): number | null {
-  reduce(made.db, 'pending', busProjections())
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  reduce(made.db, 'pending', projectionsOnTheFake())
+  return WINDOW_REQUEST_BUS.openOwnerStopOf(made.db, CARD)?.id ?? null
 }
 
 function openDecisionWaits(made: MergeBench): string[] {
-  reduce(made.db, 'pending', busProjections())
-  return openDecisionWaitsOfCard(made.db, CARD).map(wait => wait.id)
+  reduce(made.db, 'pending', projectionsOnTheFake())
+  return cardBusOnTheFake(made.db).openDecisionWaitsOfCard(CARD).map(wait => wait.id)
 }
 
 async function refusedOutsideTouches(admitted = 'src/a.ts') {
@@ -78,7 +80,7 @@ async function refusedOutsideTouches(admitted = 'src/a.ts') {
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
   }
   const trees: CardTreeTools = { home: root, exists: existsSync, branchOf: () => 'feat/bodynodes', recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
   const lease = (): Lease | null => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
   const outcome = await executor.answer(lease()!)
   made.tick()
@@ -114,7 +116,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches()
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED[0]}`), 'body-2')
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -122,7 +124,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches(`src/a.ts, ${REFUSED.join(', ')}`)
     expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)!.widen).toEqual(REFUSED)
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -134,7 +136,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED.join(', ')}`), 'body-2')
     expect(openDecisionWaits(run.made)).toEqual([stopWait, other])
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
     expect(openDecisionWaits(run.made)).toEqual([other])
   })
 })
@@ -150,7 +152,7 @@ interface MergeCase {
 function mergeRoom(made: MergeBench, scope: MergeCase): void {
   admit(made, bodyTouching(scope.touches, MERGE_CARD, scope.extra), 'merge-1', MERGE_CARD)
   if (scope.widen !== undefined) {
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, cardBusOnTheFake(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
     if (scope.widen === 'older')
       admit(made, bodyTouching(scope.touches, MERGE_CARD, `${scope.extra ?? ''}release: none\n`), 'merge-2', MERGE_CARD)
   }

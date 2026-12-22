@@ -1,8 +1,10 @@
+import type { LivenessBus } from '../liveness.js'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { agentLabel, BUS_DIR, BUS_FILE, busPathOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, repoHome, repoIdOf } from '../../../scripts/core/bus-path.js'
 import { handoffDirOf } from '../../../scripts/core/handoff-dir.js'
+import { statusOf } from '../../../scripts/core/handoff-status.js'
 import { constructCommand, pnpmCommand } from '../../../scripts/core/owner-commands.js'
 import { inForceInProjection } from '../../../scripts/policy/decisions/decisions.js'
 import { namesQueueLive } from '../../../scripts/policy/live-decision.js'
@@ -11,7 +13,6 @@ import { readManifest, recordedShas } from '../../manifest.js'
 import { MIKOSHI_PNPM, pinnedPnpm } from '../../presets/index.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, shippedDaemonCommands } from '../attach/daemon-commands.js'
 import { browserLabInstalledScript, excludedCommandsWritten, GITHUB_API_DOMAIN, HOME_PREFIX, PROCESS_TABLE_COMMAND } from '../attach/settings.js'
-import { readOnlyBus } from '../cost/bus.js'
 import { factoryLiveness } from '../liveness.js'
 import { FileReadings } from './readings.js'
 
@@ -50,7 +51,6 @@ const LOCAL_SETTINGS = '.claude/settings.local.json'
 const WIDENING_PERMISSIONS = ['allow', 'additionalDirectories', 'defaultMode'] as const
 const WINDOW_HANDOFF = 'miko.md'
 const HANDOFF_VARIABLE = 'CONSTRUCT_HANDOFF'
-const STATUS_LINE = /^STATUS:\s*(CONTINUE|OWNER|DONE|STOP)\b/
 const CONTINUE = 'CONTINUE'
 const PNPM_STORE_LINE = '.pnpm-store/'
 const PNPM_PIN = /^pnpm@(\d+\.\d+\.\d+)/
@@ -349,8 +349,7 @@ function windowHandoffOf(situation: FactorySituation, root: string): string {
 }
 
 function lastStatus(handoff: string): string | null {
-  const text = new FileReadings(path.dirname(handoff)).read(path.basename(handoff)) ?? ''
-  return text.split(/\r?\n/).flatMap(line => STATUS_LINE.exec(line)?.[1] ?? []).at(-1) ?? null
+  return statusOf(new FileReadings(path.dirname(handoff)).read(path.basename(handoff)) ?? '')
 }
 
 function writeContinueCommand(root: string, handoff: string): string {
@@ -409,7 +408,7 @@ function namingItem(name: FactoryItemName, refused: string[], command: string): 
   return refused.length === 0 ? item(name, true, command) : { ...item(name, false, command), refused }
 }
 
-export function factoryChecklist(root: string, situation: FactorySituation = { env: process.env, home: homedir(), now: new Date() }): FactoryChecklist {
+export function factoryChecklist(root: string, liveness: LivenessBus, situation: FactorySituation = { env: process.env, home: homedir(), now: new Date() }): FactoryChecklist {
   const readings = new FileReadings(root)
   const bus = busPathOf(situation.env, situation.home, root, isOwnerCheckout(root))
   const live = liveQueues(bus, situation.now)
@@ -425,7 +424,7 @@ export function factoryChecklist(root: string, situation: FactorySituation = { e
     namingItem('role-environment', refusedFirstSteps(roles, handoff, root), SYNC_APPLY),
     namingItem('browser-lab-roles', rolesWithoutTheLab(roles), SYNC_APPLY),
     ghAccountItem(situation, root),
-    item('window-live', factoryLiveness(bus, situation.now.getTime(), readOnlyBus).state === 'live', OPEN_A_WINDOW),
+    item('window-live', factoryLiveness(bus, situation.now.getTime(), liveness).state === 'live', OPEN_A_WINDOW),
     item('window-continue', lastStatus(handoff) === CONTINUE, writeContinueCommand(root, handoff)),
     item('live-merge', live('merge'), SWITCH_TO_GHOST_PROTOCOL),
     item('live-update', live('update'), SWITCH_TO_GHOST_PROTOCOL),

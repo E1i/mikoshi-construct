@@ -1,17 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
-import { eventsStampOf, readEventsStamp, writeEventsStamp } from '../../core/every.js'
-import { Node } from '../../core/node.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { eventsNotifier } from '../../supervisor/reducer-loop.js'
+import { busOnFakeStore, eventsStampOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, runNodeOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50
@@ -56,18 +58,43 @@ function countedBus(): CountedBus {
   return { db, busPath, statements: () => statements }
 }
 
-class IdleNode extends Node<NodeStep> {
+class IdleNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, clock: () => Date) {
-    super('review', { silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: SUPPLY })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
   protected handle(lease: Lease): NodeStep {
     return { kind: 'fenced', taskKey: lease.taskKey }
   }
+}
+
+type EventsMark = NonNullable<Parameters<IdleNode['run']>[0]['eventsMark']>
+
+class MarkHoldingNode extends IdleNode {
+  mark: EventsMark | undefined
+
+  override async run(ctx: Parameters<IdleNode['run']>[0]): Promise<void> {
+    this.mark = ctx.eventsMark
+  }
+}
+
+async function markHandedToTheNodeOf(busPath: string): Promise<EventsMark> {
+  const nodes: MarkHoldingNode[] = []
+  const started = await runNodeOnFakeStore(openBus, STAMP, busPath, (db) => {
+    nodes.push(new MarkHoldingNode(db, () => new Date(START)))
+    return nodes[0]!
+  }, { pause: async () => {} })
+  expect(started).toBe(0)
+  expect(nodes[0]?.mark).toBeTypeOf('function')
+  return nodes[0]!.mark!
+}
+
+function filesNaming(dir: string, through: number): string[] {
+  return readdirSync(dir).filter(file => !file.startsWith('bus.db') && readFileSync(path.join(dir, file), 'utf8').trim() === String(through))
 }
 
 interface Turns {
@@ -125,12 +152,14 @@ describe('an idle node wakes on new events, not by reading the bus', () => {
     expect(statementsAt[turns - 1]! - statementsAt[turns - 2]!).toBeGreaterThan(0)
   })
 
-  it('the events stamp beside the bus is the mark the node reads', () => {
+  it('the events stamp beside the bus is the mark the node reads', async () => {
     const bus = countedBus()
-    const mark = readEventsStamp(bus.busPath)
+    const mark = await markHandedToTheNodeOf(bus.busPath)
     expect(mark()).toBeNull()
-    writeEventsStamp(bus.busPath, 17)
+    const refused: string[] = []
+    eventsNotifier(STAMP, bus.db, bus.busPath, line => refused.push(line))(17)
+    expect(refused).toEqual([])
     expect(mark()).toBe('17')
-    expect(path.dirname(eventsStampOf(bus.busPath))).toBe(path.dirname(bus.busPath))
+    expect(filesNaming(path.dirname(bus.busPath), 17)).toHaveLength(1)
   })
 })

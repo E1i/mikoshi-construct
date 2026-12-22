@@ -1,21 +1,28 @@
+import { answerBinCommand, commandFor, commandLine, MIKO_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
+
 export type OwnerCommandArgument = string | number
 
-function commandLine(program: string, head: string, args: readonly OwnerCommandArgument[]): string {
-  return [program, head, ...args.map(String)].join(' ')
+const MOVING_REF = /\borigin\/main\b/
+
+export interface NamedCommand { criterion: string, command: string }
+
+export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | null {
+  const named = witnesses.find(witness => MOVING_REF.test(witness.command))
+  return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
 }
 
 export function pnpmCommand(script: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('pnpm', script, args)
+  return commandLine('pnpm', [script, ...args])
 }
 
 export const ADMIT_COMMAND = pnpmCommand('intake', '--admit')
 
 export function constructCommand(command: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('construct', command, args)
+  return commandLine('construct', [command, ...args])
 }
 
 export function npxConstructCommand(command: string, ...args: readonly OwnerCommandArgument[]): string {
-  return commandLine('npx', 'mikoshi-construct', [command, ...args])
+  return commandLine('npx', ['mikoshi-construct', command, ...args])
 }
 
 export const QUALITY_COMMAND = pnpmCommand('run', 'quality')
@@ -40,17 +47,18 @@ export const TSX_COMMAND = pnpmCommand('exec', 'tsx')
 
 export const PNPM_FORM_LABEL = 'pnpm form'
 
-export const OWNER_MOVES = ['stop', 'launch', 'takeover', 'requeue'] as const
+export const OWNER_MOVES = ['stop', 'launch', 'takeover', 'requeue', 'drop'] as const
 
 export type OwnerMove = typeof OWNER_MOVES[number]
 
-export const OWNER_MOVE_REQUESTS = ['owner.stop', 'owner.launch', 'owner.takeover', 'owner.requeue'] as const satisfies readonly `owner.${OwnerMove}`[]
+export const OWNER_MOVE_REQUESTS = ['owner.stop', 'owner.launch', 'owner.takeover', 'owner.requeue', 'owner.drop'] as const satisfies readonly `owner.${OwnerMove}`[]
 
 export type OwnerMoveRequest = typeof OWNER_MOVE_REQUESTS[number]
 
 const REQUEST_SCRIPT = 'bus:request'
 const CARD_FLAG = '--card'
 const TASK_FLAG = '--task'
+const REASON_FLAG = '--reason'
 
 export const BUS_REQUEST_COMMAND = pnpmCommand(REQUEST_SCRIPT)
 
@@ -71,22 +79,29 @@ export function ownerMoveCommand(move: OwnerMove, target: OwnerCommandArgument):
 }
 
 export function ownerMoveUsage(): string {
-  return OWNER_MOVES.map(move => `${OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]!} ${ownerMoveFlag(move)} <${move === 'requeue' ? 'task_key' : 'N'}>`).join(' | ')
+  return OWNER_MOVES.map(move => `${OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]!} ${ownerMoveFlag(move)} <${move === 'requeue' ? 'task_key' : 'N'}>${move === 'drop' ? ` ${REASON_FLAG} <why the card is dropped>` : ''}`).join(' | ')
+}
+
+function flagValueOf(argv: readonly string[], flag: string): string | null {
+  const at = argv.indexOf(flag)
+  const value = at === -1 ? undefined : argv[at + 1]
+  return value === undefined || value.startsWith('--') ? null : value
 }
 
 export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly string[]): Record<string, unknown> | null {
   const flag = ownerMoveFlag(ownerMoveOf(request))
-  const at = argv.indexOf(flag)
-  const target = at === -1 ? undefined : argv[at + 1]
-  if (target === undefined || target.startsWith('--'))
+  const target = flagValueOf(argv, flag)
+  if (target === null)
     return null
   if (flag === TASK_FLAG)
     return { kind: request, task_key: target }
   const card = Number(target.replace(/^#/, ''))
-  return Number.isInteger(card) && card > 0 ? { kind: request, card } : null
+  if (!Number.isInteger(card) || card <= 0)
+    return null
+  const reason = ownerMoveOf(request) === 'drop' ? flagValueOf(argv, REASON_FLAG) : null
+  return { kind: request, card, ...(reason === null ? {} : { reason }) }
 }
 
-const OWNER_WORDS = '"…"'
 const ANSWERED_BY_ID = /^Q\d+$/
 const WINDOW_COMMANDS = [INTAKE_COMMAND, BUS_REQUEST_COMMAND].map(head => `${head} `)
 
@@ -123,10 +138,13 @@ export function askedOwnerMoveOf(command: string | null): AskedOwnerMove | null 
 }
 
 const MOVE_CONFIRMED = ':'
-const OWNER_WORDS_PLACEHOLDER = '…'
 
 function moveConfirmation(move: OwnerMove): string {
   return `${move}${MOVE_CONFIRMED}`
+}
+
+export function ownerMoveAnswerLine(move: OwnerMove, card: number): string {
+  return answerBinCommand(`#${card}`, `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
 }
 
 export function ownerMoveReasonOf(move: OwnerMove, words: string): string | null {
@@ -152,18 +170,18 @@ export function mergeWaitRefusal(waitId: string, pr: number): string {
 export function ownerAnswerCommand(wait: OwnerWaitFacts): string {
   if (wait.need === 'merge' && wait.pr !== null)
     return ownerMergeLine(wait.pr)
-  return `${OWNER_ANSWER_COMMAND} ${answeredTargetOf(wait)} ${OWNER_WORDS}`
+  return answerBinCommand(answeredTargetOf(wait), OWNER_WORDS_PLACEHOLDER)
 }
 
 function ownerMoveAnswerCommand(wait: OwnerWaitFacts, move: OwnerMove): string {
-  return `${OWNER_ANSWER_COMMAND} ${answeredTargetOf(wait)} "${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}"`
+  return answerBinCommand(answeredTargetOf(wait), `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
 }
 
-export const START_BIN = 'construct-factory'
+export const START_BIN = commandFor('factory', 'installed')
 
 export const MODE_FLAG = '--mode'
 
-export const SAY_COMMAND = constructCommand('say')
+export const SAY_COMMAND = commandFor('say', 'installed')
 
 const OWNER_SAYS = `${SAY_COMMAND} `
 
@@ -180,7 +198,9 @@ export function shardRenewalCommand(hours: number, mode: string): string {
 }
 
 function standingCommandOf(asked: string | null): string | null {
-  return asked === MIKO_COMMAND || asked?.startsWith(OWNER_SAYS) === true ? asked : windowCommandOf(asked)
+  if (asked === MIKO_COMMAND)
+    return MIKO_START
+  return asked === MIKO_START || asked?.startsWith(OWNER_SAYS) === true ? asked : windowCommandOf(asked)
 }
 
 export function ownerWaitCommand(wait: OwnerWaitFacts, asked: string | null): string {

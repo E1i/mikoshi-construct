@@ -1,17 +1,35 @@
 import type { WindowLook, WindowSession } from '../../window/window-heartbeat.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
-import { WINDOW_ACTOR } from '../../core/node.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
-import { productionDeps } from '../../window/watch.js'
-import { lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
+import { busActivitySince, lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from './bus-fake.js'
+
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { windowActor: WINDOW_ACTOR } = WINDOW_SESSION_BUS
 
 const START = Date.parse('2026-10-20T10:00:00.000Z')
 const roots: string[] = []
@@ -50,7 +68,7 @@ function sqliteErrorOf(run: () => void): unknown {
 
 function lockedBusError(file: string): unknown {
   const holder = openBus(file)
-  const waiter = openDatabase(file, { timeout: 0 })
+  const waiter = new DatabaseSync(file, { timeout: 0 })
   try {
     holder.exec('BEGIN IMMEDIATE')
     return sqliteErrorOf(() => waiter.exec('BEGIN IMMEDIATE'))
@@ -61,6 +79,22 @@ function lockedBusError(file: string): unknown {
     holder.close()
   }
 }
+
+describe('the bus activity of a session', () => {
+  it('counts the bus events and their distinct cards from the start of the session on, and reads an absent bus as none', () => {
+    const file = busFile()
+    expect(busActivitySince(WINDOW_SESSION_BUS, file, '2026-10-15T00:00:00.000Z')).toBeNull()
+    const db = openBus(file)
+    try {
+      for (const [n, ts, card] of [[1, '2026-10-14T23:59:59.000Z', 7], [2, '2026-10-15T00:00:00.000Z', 970], [3, '2026-10-15T00:05:00.000Z', 972], [4, '2026-10-15T00:06:00.000Z', 972], [5, '2026-10-15T00:07:00.000Z', null]] as const)
+        appendEvent(db, { ts, type: 'note', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `note:${n}`, payload: {}, legacy: false })
+    }
+    finally {
+      db.close()
+    }
+    expect(busActivitySince(WINDOW_SESSION_BUS, file, '2026-10-15T00:00:00.000Z')).toEqual({ busEvents: 4, cards: 2 })
+  })
+})
 
 describe('the window heartbeat', () => {
   it('a session the tab launcher marked records a window.heartbeat carrying mode tab', () => {
@@ -99,8 +133,8 @@ describe('the window heartbeat', () => {
   it('a beat is a window sign: written once per ts under the window actor of its session', () => {
     const db = openBus(':memory:')
     const ts = new Date(START).toISOString()
-    expect(recordWindowHeartbeat(db, ts, 'abc-1')).toBe(true)
-    expect(recordWindowHeartbeat(db, ts, 'abc-1')).toBe(false)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, ts, 'abc-1')).toBe(true)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, ts, 'abc-1')).toBe(false)
     expect(db.prepare('SELECT actor, card_id FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ actor: `${WINDOW_ACTOR}abc-1`, card_id: null }])
   })
 
@@ -108,7 +142,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     let now = START
     let measures = 0
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
       measures += 1
       return {}
     })
@@ -123,7 +157,7 @@ describe('the window heartbeat', () => {
 
   it('a session that is not a window beats nothing', () => {
     const silent = busFile()
-    windowBeat(silent, null, () => START, () => ({}))()
+    windowBeat(WINDOW_SESSION_BUS, silent, null, () => START, () => ({}))()
     expect(beats(silent)).toEqual([])
   })
 
@@ -131,7 +165,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     const locked = lockedBusError(file)
     expect(locked).toMatchObject({ errcode: 5 })
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
       throw locked
     })
     expect(() => beat()).not.toThrow()
@@ -143,7 +177,7 @@ describe('the window heartbeat', () => {
     const locked = lockedBusError(file)
     let now = START
     let measures = 0
-    const beat = windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
       measures += 1
       if (measures === 1)
         throw locked
@@ -161,13 +195,13 @@ describe('the window heartbeat', () => {
 
   it('an error other than a locked bus still throws from the window beat', () => {
     const file = busFile()
-    const malformed = sqliteErrorOf(() => openDatabase(':memory:').exec('SELEKT 1'))
+    const malformed = sqliteErrorOf(() => new DatabaseSync(':memory:').exec('SELEKT 1'))
     expect(malformed).toMatchObject({ errcode: 1 })
-    expect(() => windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
       throw malformed
     })()).toThrow(malformed as Error)
     const broken = new Error('the transcript cannot be read')
-    expect(() => windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
       throw broken
     })()).toThrow(broken)
   })
@@ -181,14 +215,14 @@ describe('the window heartbeat', () => {
     writeFileSync(transcript, `${JSON.stringify({ requestId: 'r1', message: { role: 'assistant', usage: { input_tokens: 2_000, cache_creation_input_tokens: 30_000, cache_read_input_tokens: 10_000 } } })}\n`)
     const file = busFile()
     const look = (window: WindowSession): WindowLook => lookAtWindow({ ...window, root }, {}, home)
-    windowBeat(file, { session: 'abc-1', mode: 'loop' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const db = openBus(file)
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toEqual({ session: 'abc-1', mode: 'loop', context: 42_000, spent: 2_000 + 30_000 * 1.25 + 10_000 * 0.1, crawlers: [], skills: [] })
 
     const unread = busFile()
-    windowBeat(unread, { session: 'abc-2', mode: 'tab' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const quiet = openBus(unread)
     expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, crawlers: [], skills: [] }) }])
     quiet.close()
@@ -217,6 +251,89 @@ describe('the window heartbeat', () => {
     db.close()
     expect(row.actor).toBe(`${WINDOW_ACTOR}window-1`)
     expect(JSON.parse(row.payload)).toEqual({ session: 'window-1', mode: 'loop', root, context: 25_500, spent: 1_500 + 24_000 * 1.25 + 21_000 * 0.1, core: 7, crawlers: [], skills: [] })
+  })
+})
+
+describe('a crawler reaches the bus at once', () => {
+  const HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/window-agents.mjs')
+  const SESSION = 'w-1'
+  const SECOND = 1_000
+
+  function crawlerTree(): { home: string, root: string, bus: string } {
+    const home = mkdtempSync(path.join(tmpdir(), 'crawler-home-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'crawler-tree-'))
+    roots.push(home, root)
+    const transcript = path.join(home, '.claude', 'projects', '-repo', `${SESSION}.jsonl`)
+    mkdirSync(path.dirname(transcript), { recursive: true })
+    writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' } })}\n`)
+    return { home, root, bus: busFile() }
+  }
+
+  function hook(root: string, name: string, id: string): void {
+    const input = JSON.stringify({ hook_event_name: name, agent_id: id, agent_type: 'explore', session_id: SESSION })
+    execFileSync(process.execPath, [HOOK], { input, env: { ...process.env, CLAUDE_PROJECT_DIR: root, CONSTRUCT_CARD: '' } })
+  }
+
+  function crawlerBeats(bus: string): { ts: string, crawlers: string[] }[] {
+    const db = openBus(bus)
+    try {
+      const rows = db.prepare('SELECT ts, payload FROM events WHERE type = ? ORDER BY id').all(WINDOW_HEARTBEAT) as { ts: string, payload: string }[]
+      return rows.map(row => ({ ts: row.ts, crawlers: (JSON.parse(row.payload) as { crawlers: { id: string }[] }).crawlers.map(crawler => crawler.id) }))
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  const at = (ms: number): string => new Date(ms).toISOString()
+
+  it('a SubagentStart beats a window.heartbeat carrying the crawler within seconds, a SubagentStop one without it, and the five-minute schedule stays', () => {
+    const { home, root, bus } = crawlerTree()
+    let now = START
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
+    beat()
+    hook(root, 'SubagentStart', 'a1')
+    now += 2 * SECOND
+    beat()
+    now += SECOND
+    beat()
+    hook(root, 'SubagentStop', 'a1')
+    now += 2 * SECOND
+    beat()
+    now = START + WINDOW_BEAT_MS - 1
+    beat()
+    now = START + WINDOW_BEAT_MS
+    beat()
+    expect(crawlerBeats(bus)).toEqual([
+      { ts: at(START), crawlers: [] },
+      { ts: at(START + 2 * SECOND), crawlers: ['a1'] },
+      { ts: at(START + 5 * SECOND), crawlers: [] },
+      { ts: at(START + WINDOW_BEAT_MS), crawlers: [] },
+    ])
+  })
+
+  it('a crawler beat lost to a locked bus is retried on the next poll, not five minutes later', () => {
+    const { home, root, bus } = crawlerTree()
+    const locked = lockedBusError(bus)
+    let now = START
+    let lock = false
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, (seen) => {
+      if (lock)
+        throw locked
+      return lookAtWindow(seen, {}, home)
+    })
+    beat()
+    hook(root, 'SubagentStart', 'a1')
+    lock = true
+    now += SECOND
+    beat()
+    lock = false
+    now += SECOND
+    beat()
+    expect(crawlerBeats(bus)).toEqual([
+      { ts: at(START), crawlers: [] },
+      { ts: at(START + 2 * SECOND), crawlers: ['a1'] },
+    ])
   })
 })
 

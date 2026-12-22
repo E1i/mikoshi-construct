@@ -2,23 +2,31 @@ import type { FactoryChecklist, FactoryItemName } from '../src/commands/doctor/i
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS } from '../scripts/core/bus-path.js'
-import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { createMain } from '../src/command-tree.js'
 import { DOCTOR_EXIT, DOCTOR_JSON_SCHEMA_VERSION, FACTORY_ITEMS, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printFactoryChecklist } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { WINDOW_SILENT_MS } from '../src/commands/liveness.js'
 import { applySync } from '../src/commands/sync/index.js'
 import { readManifest, writeManifest } from '../src/manifest.js'
 import { MIKOSHI_PNPM } from '../src/presets/index.js'
-import { main } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const LIVENESS_BUS = BOARD_PAGE_BUS.board.readOnly
+const main = createMain(() => BOARD_PAGE_BUS.board)
 
 const NOW = new Date('2026-10-30T12:00:00.000Z')
 const IN_FORCE_UNTIL = '2026-10-30T18:00Z'
@@ -76,7 +84,7 @@ async function readyFactory(): Promise<Factory> {
 }
 
 function check(factory: Factory): FactoryChecklist {
-  return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
+  return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
 }
 
 function red(checklist: FactoryChecklist): Partial<Record<FactoryItemName, string | null>> {
@@ -256,7 +264,7 @@ describe('doctor --factory says goes or does not go for every item of PARITY and
     }
     const config = scratch('construct-doctor-factory-gh-')
     writeFileSync(path.join(config, 'hosts.yml'), hosts)
-    return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs, GH_CONFIG_DIR: config }, home: factory.home, now: NOW })
+    return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs, GH_CONFIG_DIR: config }, home: factory.home, now: NOW })
   }
 
   function hostsYml(active: string): string {

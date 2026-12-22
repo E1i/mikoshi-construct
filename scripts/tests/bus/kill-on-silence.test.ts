@@ -1,33 +1,35 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { TreeTools } from '../../nodes/review/reviewer.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, COMMAND_EXECUTED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events.js'
-import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { LAUNCH_LIMIT_MINUTES, LaunchNode, NO_HEARTBEAT_CAUSE, TIME_LIMIT_CAUSE } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_LIMIT_MINUTES, LaunchDuty, NO_HEARTBEAT_CAUSE, TIME_LIMIT_CAUSE } from '../../nodes/launch/launch-worker.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, raiseCeilingAlarm, REVIEW_AT_CEILING, reviewSession, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { claudeClient } from '../client/claude-client.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { answererBusOnFakeStore, busOnFakeStore, keyOf, LaunchNodeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const { appendEvent, failTask, leaseNext, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 
@@ -61,12 +63,12 @@ function runningLaunch(cardId: number) {
   const processes: ProcessTable = { commandLine: () => starter.stops.length > 0 ? null : `sh -c card-session s-${cardId}`, signalGroup: pgid => signalled.push(pgid) }
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   bench.tick()
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
   expect(executor.launch(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')!).kind).toBe('started')
   bench.tick()
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode: 'live', env: {}, processes, disk: roomy, isolation: sandboxed })
   const beat = (): void => {
-    recordHeartbeat(bench.db, bench.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(heartbeats, bench.db, bench.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
   }
   const ownerStops = (): void => {
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: COMMAND_EXECUTED, actor: 'owner', cardId, pr: null, head: null, dedupeKey: `${COMMAND_EXECUTED}:owner-stop:${cardId}`, payload: { command: ownerMoveCommand('stop', cardId) }, legacy: false })
@@ -162,7 +164,7 @@ describe('a live session is warned on silence or over time and only the owner st
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     }
-    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), pastTheCeiling, () => {}, 60_000, () => null, {
+    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), {
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: () => 1,
@@ -171,10 +173,10 @@ describe('a live session is warned on silence or over time and only the owner st
       verdictPollMs: 10,
       ceilingMs: 20,
       atCeiling: (leased, session) => {
-        raiseCeilingAlarm(db, new Date().toISOString(), leased, session)
+        raiseCeilingAlarm(BUS_CONTRACT, db, new Date().toISOString(), leased, session)
         ceilingAlarmed()
       },
-    })(again, fullReview('plan'))
+    }, pastTheCeiling)(again, fullReview('plan'))
 
     expect(review.verdict).toBe('pass')
     expect(signals).toEqual([])

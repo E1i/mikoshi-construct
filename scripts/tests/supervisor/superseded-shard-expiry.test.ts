@@ -1,29 +1,35 @@
-import type { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { OWNER_WAIT_OPENED, SHARD_EXPIRED, SHARD_ISSUED } from '../../core/events.js'
-import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { openComposedBus, shardTermTick } from '../../supervisor/composition.js'
+import { shardRenewalCommand } from '../../core/owner-commands.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as shards from '../../policy/shards.js'
+import { PREFIX } from '../../supervisor/bg.js'
+import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
+import { FACTORY_MODES } from '../../supervisor/workers.js'
+import { BusFakeStore, shardTermTickOnFakeStore } from '../bus/bus-fake.js'
 
+const { DECISIONS_SCOPE } = shards
 const HOUR_MS = 3_600_000
-const buses: DatabaseSync[] = []
+const SHARD_TERM = { term: ShardTerm, namesNoticeOf, shards, actor: SHARD_TERM_ACTOR, noticeHours: shards.SHARD_NOTICE_HOURS, renewal: shardRenewalCommand(shards.WINDOW_SHARD_HOURS, FACTORY_MODES[1]), prefix: PREFIX }
+const buses: BusFakeStore[] = []
 
 afterEach(() => {
-  for (const db of buses.splice(0))
-    db.close()
+  for (const store of buses.splice(0))
+    store.db.close()
 })
 
-function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
-  buses.push(db)
-  return db
+function bus(): BusFakeStore {
+  const store = new BusFakeStore(new DatabaseSync(':memory:'), Rejection)
+  buses.push(store)
+  return store
 }
 
-function issued(db: DatabaseSync, id: string, scope: string, until: Date): void {
-  appendEvent(db, { ts: new Date(until.getTime() - 6 * HOUR_MS).toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:${id}`, payload: { id, by: 'owner', run: null, window: true, scope, until: until.toISOString() }, legacy: false })
+function issued(store: BusFakeStore, id: string, scope: string, until: Date): void {
+  store.append({ ts: new Date(until.getTime() - 6 * HOUR_MS).toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:${id}`, payload: { id, by: 'owner', run: null, window: true, scope, until: until.toISOString() }, legacy: false })
 }
 
-function count(db: DatabaseSync, type: string): number {
+function count({ db }: BusFakeStore, type: string): number {
   return Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(type) as { n: number }).n)
 }
 
@@ -36,15 +42,15 @@ const SUPERSEDED: Record<string, { ended: string, live: string, waits: number }>
 describe('shard expiry is judged against the live shard set', () => {
   it('the expiry of a shard superseded by a live shard of equal or wider scope opens no owner wait', () => {
     for (const [name, shape] of Object.entries(SUPERSEDED)) {
-      const db = bus()
+      const store = bus()
       const now = Date.now()
-      issued(db, 'old', shape.ended, new Date(now - 60_000))
-      issued(db, 'new', shape.live, new Date(now + 5 * HOUR_MS))
+      issued(store, 'old', shape.ended, new Date(now - 60_000))
+      issued(store, 'new', shape.live, new Date(now + 5 * HOUR_MS))
 
-      shardTermTick(db).step()
+      shardTermTickOnFakeStore(Rejection, store.db, SHARD_TERM).step()
 
-      expect(count(db, SHARD_EXPIRED), name).toBe(1)
-      expect(count(db, OWNER_WAIT_OPENED), name).toBe(shape.waits)
+      expect(count(store, SHARD_EXPIRED), name).toBe(1)
+      expect(count(store, OWNER_WAIT_OPENED), name).toBe(shape.waits)
     }
   })
 })

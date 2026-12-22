@@ -1,16 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { NODE_DECLARATIONS, nodesSection } from '../../contract/factory/nodes.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
 import { DECISION_RECORDED, DECISIONS_IMPORTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { composeBusTick } from '../../supervisor/run.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const NODES_WOKEN_BY_A_DECISION = ['answer', 'merge']
@@ -61,7 +65,7 @@ describe('owner-decisions.md is not an input of the bus', () => {
     expect(eventsOfType(bus.db, DECISIONS_IMPORTED)).toBe(0)
     expect(inForceDecisions(bus.db)).toEqual([])
 
-    recordDecision(bus.db, { ts: bus.clock.now().toISOString(), decisionId: 7, text: '[owner] recorded through the bus.', cards: [] })
+    recordDecision(bus.db, { ts: bus.clock.now().toISOString(), decisionId: 7, text: '[owner] recorded through the bus.', cards: [] }, { appendEvent })
     bus.tick()
     expect(eventsOfType(bus.db, DECISION_RECORDED)).toBe(1)
     expect(inForceDecisions(bus.db).map(decision => decision.decisionId)).toEqual([7])
@@ -69,7 +73,7 @@ describe('owner-decisions.md is not an input of the bus', () => {
 
   it('every node a decision woke is still woken by decision.recorded', () => {
     const declared = nodesSection().declared
-    const committed = (JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as { nodes: ReturnType<typeof nodesSection> }).nodes
+    const committed = (recordedFactory(REPO_ROOT) as { nodes: ReturnType<typeof nodesSection> }).nodes
 
     expect(NODE_DECLARATIONS.filter(node => node.on.includes(DECISIONS_IMPORTED)).map(node => node.kind)).toEqual([])
     for (const kind of NODES_WOKEN_BY_A_DECISION)

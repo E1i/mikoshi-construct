@@ -1,7 +1,5 @@
 import type { PictureClass } from './graph.js'
 
-export const LINE_HEIGHT = 18
-
 export const STATE_LEGEND: Record<PictureClass, string> = {
   'held': 'every fact named under it was read and holds',
   'unsupported': 'every fact was read and at least one does not hold',

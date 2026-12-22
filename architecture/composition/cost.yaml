@@ -1,7 +1,9 @@
 id: cost
 title: construct cost composition
 description: >-
-  `costReport(cwd)` in `src/commands/cost/index.ts` is the composition root. It resolves the runtime
+  `costReport(cwd, { bus })` in `src/commands/cost/index.ts` is the composition root. Every read of
+  the bus goes through the `CostBus` port that `src/program.ts` injects (`BOARD_BUS`); the cost files
+  import nothing the bus owns, and the SQL stays in the bus. It resolves the runtime
   first — the environment variables a coding agent sets, and only failing those the `ai` the manifest
   recorded — then picks the `CostSource` for it. The contract has one implementation: Claude Code,
   which reads the session files under `~/.claude/projects/<key>` and sums token counts per workflow
@@ -42,8 +44,12 @@ nodes:
     path: src/program.ts
     boundary: entry
   - id: run
-    label: costReport(cwd)
+    label: costReport(cwd, { bus })
     path: src/commands/cost/index.ts
+    boundary: entry
+  - id: costBus
+    label: BOARD_BUS · the CostBus port src/program.ts injects; the bus keeps its SQL
+    path: src/commands/board/index.ts
     boundary: entry
   - id: runtime
     label: resolveRuntime · the agent's env first, then the manifest's ai
@@ -91,6 +97,8 @@ nodes:
     boundary: forecast
 edges:
   - {from: cli, to: run, kind: sequence}
+  - {from: cli, to: costBus, kind: wires, label: injects}
+  - {from: costBus, to: ledger, kind: wires, label: CostBus}
   - {from: run, to: runtime, kind: sequence}
   - {from: runtime, to: source, kind: route}
   - {from: source, to: claude, kind: route, label: claude-code}

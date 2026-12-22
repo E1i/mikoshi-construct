@@ -1,21 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BudgetLine } from '../../core/eddies.js'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { SessionLife } from '../../supervisor/recorded-worker.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { REVIEW_CEILING_MS } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { UNMEASURED_REVIEW_ROUND_MS } from '../../supervisor/review-round.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 
@@ -58,7 +59,7 @@ interface Watch {
 function stopping(db: DatabaseSync, life: SessionLife, spend: BudgetLine | null = null, pulse: string | null = null): Watch {
   let now = at(0)
   const stopped: string[] = []
-  const watch = new StalledSessions(db, () => now, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, stop: session => stopped.push(session), spendOf: () => spend, pulseOf: () => pulse })
+  const watch = new StalledSessions(db, () => now, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => life, stop: session => stopped.push(session), spendOf: () => spend, pulseOf: () => pulse })
   return {
     stopped,
     sweepAt: (minutes) => {
@@ -86,6 +87,17 @@ const REVIEW: QueuedTask = { queue: 'review', cardId: 1882, pr: 1882, head: 'b'.
 const launchLine = NO_PROGRESS_LINES.launch / 60_000
 const reviewLine = NO_PROGRESS_LINES.review / 60_000
 const reviewCeiling = REVIEW_CEILING_MS / 60_000
+const REVIEW_ROUND_MINUTES = 15
+const unmeasuredRound = UNMEASURED_REVIEW_ROUND_MS / 60_000
+
+function watchingRound(db: DatabaseSync, life: SessionLife, roundMinutes: number | null): (minutes: number) => string[] {
+  let now = at(0)
+  const watch = new StalledSessions(db, () => now, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => life, stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: { check: () => [], roundMinutes: () => roundMinutes } })
+  return (minutes) => {
+    now = at(minutes)
+    return watch.step().filter(line => line.includes(SESSION_STALLED))
+  }
+}
 
 describe('the silent card and answer sessions', () => {
   it('a session expected to push with no push and no new step past the line is closed and requeued when its process is dead', () => {
@@ -149,7 +161,7 @@ describe('the silent card and answer sessions', () => {
     const { db, lease } = busWith(LAUNCH)
     let asked = 0
     let now = at(0)
-    const watch = new StalledSessions(db, () => now, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => {
+    const watch = new StalledSessions(db, () => now, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => {
       asked += 1
       return 'dead'
     }, pulseOf: () => null })
@@ -183,7 +195,7 @@ describe('the silent card and answer sessions', () => {
     beat(db, lease, 1, 1000)
     const stopped: string[] = []
     let now = at(2)
-    const watch = new StalledSessions(db, () => now, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), pulseOf: () => null })
+    const watch = new StalledSessions(db, () => now, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), pulseOf: () => null })
 
     expect(watch.step()).toEqual([expect.stringContaining('spent 44 against the Eddies limit 40')])
     expect(stopped).toEqual([SESSION])
@@ -209,7 +221,7 @@ describe('the silent card and answer sessions', () => {
     beat(db, lease, 1, 1000)
     const atStop: { session: string, dirty: string, saved: string }[] = []
     const spend: BudgetLine = { event: 'budget-stop', level: 'session-spend', spent: 41.5, limit: 40, tool: null, at: at(2).toISOString(), session: SESSION }
-    const watch = new StalledSessions(db, () => at(2), { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', spendOf: () => spend, pulseOf: () => null, stop: session => atStop.push({ session, dirty: git('status', '--porcelain'), saved: git('show', 'HEAD:kept.md') + git('show', 'HEAD:new.md') }) })
+    const watch = new StalledSessions(db, () => at(2), { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', spendOf: () => spend, pulseOf: () => null, stop: session => atStop.push({ session, dirty: git('status', '--porcelain'), saved: git('show', 'HEAD:kept.md') + git('show', 'HEAD:new.md') }) })
 
     expect(watch.step()).toEqual([expect.stringContaining('was committed on its branch')])
     expect(atStop).toEqual([{ session: SESSION, dirty: '', saved: 'the session wrote thisand this' }])
@@ -260,5 +272,36 @@ describe('the silent review sessions', () => {
 
     expect(watch.sweepAt(reviewLine + 2)).toEqual([expect.stringContaining('context, process stood still')])
     expect(watch.stopped).toEqual([])
+  })
+
+  it('a held review lease with no live process does not stall within its round time and stalls past it', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'dead', REVIEW_ROUND_MINUTES)
+
+    expect(sweepAt(reviewLine + 2)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES)).toEqual([])
+    expect(payloadsOf(db, SESSION_STALLED)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES + 2)).toEqual([expect.stringContaining(`no live process names its session ${SESSION}`)])
+    expect(payloadsOf(db, SESSION_STALLED)).toMatchObject([{ reason: expect.stringContaining('past its round time') }])
+    expect(stateOf(db, lease)).toBe('leased')
+  })
+
+  it('a review with no measured round time waits for the unmeasured round time before it stalls', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'dead', null)
+
+    expect(sweepAt(unmeasuredRound)).toEqual([])
+    expect(sweepAt(unmeasuredRound + 2)).toEqual([expect.stringContaining('no live process names its session')])
+  })
+
+  it('a review whose process table cannot be read waits for its round time as well', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'unknown', REVIEW_ROUND_MINUTES)
+
+    expect(sweepAt(reviewLine + 2)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES + 2)).toEqual([expect.stringContaining('the process table could not be read')])
   })
 })

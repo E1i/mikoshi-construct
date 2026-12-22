@@ -2,6 +2,10 @@
   "module": "cli",
   "layer": "src",
   "paths": [
+    "scripts/cli/card-root.ts",
+    "scripts/cli/card.ts",
+    "scripts/cli/mutate-root.ts",
+    "scripts/cli/mutate.ts",
     "src/commands/attach/carriers.ts",
     "src/commands/attach/constructed.ts",
     "src/commands/attach/earlier.ts",
@@ -24,6 +28,7 @@
     "src/commands/sync/",
     "src/commands/graph.ts",
     "src/commands/init.ts",
+    "src/commands/limit.ts",
     "src/commands/soulkill.ts",
     "src/commands/mutate/index.ts",
     "src/failure.ts",

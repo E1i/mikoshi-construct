@@ -2,15 +2,22 @@ import type { GateRun } from '../../scripts/ci/gate-runs.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { modeOfArgs, recordGateRun } from '../../scripts/ci/gate-runs.js'
-import { ciArgs } from '../../scripts/ci/prepush.js'
-import { openBus } from '../../scripts/core/db.js'
+import { modeOfArgs } from '../../scripts/ci/gate-runs.js'
+import { ciArgs, recordGateRun } from '../../scripts/ci/prepush.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { compareGateRuns, gateRunsLines, SMALL_SAMPLE } from '../../src/commands/board/gate-runs.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 const NOW = new Date('2026-11-15T12:00:00.000Z')
 const ROUND = 'a'.repeat(40)
@@ -42,17 +49,17 @@ function run(source: GateRun['source'], args: readonly string[], seconds: number
 }
 
 function record(file: string, runs: readonly GateRun[]): void {
-  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), file))
+  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), BUS_CONTRACT, file))
 }
 
 function gateRunsAt(file: string, now: Date) {
-  return readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now) }).gateRuns ?? null
+  return readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now) }).gateRuns ?? null
 }
 
 function boardLines(file: string): string[] {
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
+  printBoard(ui, readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
   return lines
 }
 

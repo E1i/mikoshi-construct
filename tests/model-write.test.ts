@@ -14,7 +14,7 @@ import { deriveModelState } from '../src/model/state.js'
 import { buildModel, mergeModel, writeModel } from '../src/model/write.js'
 import { aiGroups, getPreset, PRESET_IDS, sampleGroups } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
@@ -33,6 +33,7 @@ const VARS: TemplateVars = {
   pnpmVersion: '12.4.2',
   reviewModel: 'claude-sonnet-5',
   constructVersion: '0.1.0',
+  webPackages: '',
 }
 
 function scratch(): string {

@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CardStatesPort } from '../../../src/commands/intake/index.js'
-import type { BusEvent } from '../../core/db.js'
+import type { BusContract, BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
+import type { CardReads } from '../../core/card-reads.js'
 import type { CloseRule, CloseVerdict } from '../../policy/policy.js'
 import type { Recut, RecutCard, RecutPlan } from '../../policy/round-limit-decision.js'
 import type { CommandResult, GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
@@ -9,16 +10,10 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { nextCardNumbers } from '../../../src/commands/intake/numbers.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { DROPPED_CARD, QUEUED_CARD } from '../../core/card-automaton.js'
 import { appendCardEvent, cardBodyText, laid } from '../../core/card-bodies.js'
-import { dependentsInStateOf, stateEventsAmong } from '../../core/card-readings.js'
-import { appendEvent, inTransaction, openBusWait } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
-import { EITHER_JOURNAL, events, latestPrInTheBus } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, COMMAND_EXECUTED, OPEN_PLAN, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OPENED, ROUND_MUTATIONS_PARKED } from '../../core/events.js'
-import { leasedOn } from '../../core/lease.js'
-import { closedKey, reopeningOf } from '../../core/observations.js'
 import { CLOSE_RULES, closePolicy, RETRIED_CLOSE_RULES } from '../../policy/policy.js'
 import { parkPlanOf, RECUT_ACTOR, RECUT_SOURCE, recutCardCount, recutOf, recutPlanOf } from '../../policy/round-limit-decision.js'
 
@@ -71,7 +66,42 @@ export interface CardPlan {
 
 export type PlanOfCardReading = (db: DatabaseSync, cardId: number) => CardPlan | null
 
+export interface CloseEventsQuery {
+  card?: number
+  keys?: readonly string[]
+  legacy?: 'either'
+  limit?: number
+  pr?: number
+  types?: readonly string[]
+}
+
+export interface CloseBus extends Pick<BusContract, 'appendEvent'> {
+  EITHER_JOURNAL: 'either'
+  cardsOf: (db: DatabaseSync) => Pick<CardReads, 'stateEventsAmong'>
+  closedKey: (pr: number, reopening: number | null) => string
+  events: (db: DatabaseSync, query?: CloseEventsQuery) => BusEventRow[]
+  leasedOn: (db: DatabaseSync, queue: typeof MERGE_QUEUE, pr: number) => boolean
+  reopeningOf: (db: DatabaseSync) => (pr: number) => number | null
+}
+
+export interface RoundLimitAsk {
+  need: 'decision'
+  text: string
+  card: number
+  pr: number
+  lift: { on: ('decision' | 'amend' | 'pr-merged')[] }
+}
+
+export interface RecutBus extends BusContract, Omit<CloseBus, 'cardsOf' | 'events'> {
+  cardsOf: (db: DatabaseSync) => Pick<CardReads, 'dependentsInStateOf' | 'stateEventsAmong'>
+  events: BusContract['events'] & CloseBus['events']
+  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
+  latestPrInTheBus: (db: DatabaseSync) => number
+  openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: RoundLimitAsk) => string
+}
+
 export interface RecutParts {
+  bus: RecutBus
   db: DatabaseSync
   gitHub: GitHub
   post: GitHubPut
@@ -82,6 +112,7 @@ export interface RecutParts {
   planOfCard: PlanOfCardReading
   admit?: CardAdmit
   pushPolicy?: () => PushPolicy
+  waitText?: (cardId: number, pr: number, line: string) => string
 }
 
 export interface PullAsRead {
@@ -115,17 +146,17 @@ export function droppedAttempt(droppedEventId: number, pr: number): string {
   return `dropped-${droppedEventId}-pr-${pr}`
 }
 
-function openPrsOfDroppedCards(db: DatabaseSync): DroppedCardPr[] {
+function openPrsOfDroppedCards(bus: CloseBus, db: DatabaseSync): DroppedCardPr[] {
   const open = (db.prepare(OPEN_PRS_WITH_A_CARD).all() as { pr: number, card_id: number }[]).map(row => ({ pr: Number(row.pr), cardId: Number(row.card_id) }))
-  const drops = stateEventsAmong(db, DROPPED_CARD, [...new Set(open.map(row => row.cardId))])
+  const drops = bus.cardsOf(db).stateEventsAmong(DROPPED_CARD, [...new Set(open.map(row => row.cardId))])
   return open.flatMap((row) => {
     const dropped = drops.get(row.cardId)
-    return dropped === undefined || events(db, { pr: row.pr, types: [PR_CLOSED], legacy: EITHER_JOURNAL, limit: 1 }).length > 0 ? [] : [{ ...row, dropped }]
+    return dropped === undefined || bus.events(db, { pr: row.pr, types: [PR_CLOSED], legacy: bus.EITHER_JOURNAL, limit: 1 }).length > 0 ? [] : [{ ...row, dropped }]
   })
 }
 
-function isAdmittedText(db: DatabaseSync, cardId: number, sha: string): boolean {
-  return events(db, { card: cardId, types: [CARD_ADMITTED] }).some(admitted => admitted.data?.textSha === sha)
+function isAdmittedText(bus: RecutBus, db: DatabaseSync, cardId: number, sha: string): boolean {
+  return bus.events(db, { card: cardId, types: [CARD_ADMITTED] }).some(admitted => admitted.data?.textSha === sha)
 }
 
 function cardEventOf(card: RecutCard, at: Date): CardEvent {
@@ -172,7 +203,7 @@ export function readPullOf(gitHub: GitHub, pr: number): PullAsRead | string {
 }
 
 export class PrCloser {
-  constructor(private readonly db: DatabaseSync, private readonly gitHub: GitHub, private readonly patch: GitHubPut, private readonly clock: () => Date, private readonly pushPolicy?: () => PushPolicy) {}
+  constructor(private readonly bus: CloseBus, private readonly db: DatabaseSync, private readonly gitHub: GitHub, private readonly patch: GitHubPut, private readonly clock: () => Date, private readonly pushPolicy?: () => PushPolicy) {}
 
   close(request: CloseRequest): CloseOutcome {
     if (this.pushPolicy?.() === 'none')
@@ -180,9 +211,9 @@ export class PrCloser {
     const read = this.readPull(request.pr)
     if (typeof read === 'string')
       return { kind: 'failed', pr: request.pr, detail: read }
-    const verdict = closePolicy({ pr: request.pr, state: String(read.state ?? ''), headRef: String(read.head?.ref ?? ''), body: String(read.body ?? ''), cardId: request.cardId, mergeLeased: leasedOn(this.db, MERGE_QUEUE, request.pr) })
+    const verdict = closePolicy({ pr: request.pr, state: String(read.state ?? ''), headRef: String(read.head?.ref ?? ''), body: String(read.body ?? ''), cardId: request.cardId, mergeLeased: this.bus.leasedOn(this.db, MERGE_QUEUE, request.pr) })
     if (verdict.kind === 'denied') {
-      appendEvent(this.db, this.event(request, POLICY_DENIED, this.deniedKey(request, verdict.rule), { command: CLOSE_COMMAND, kind: 'authority', rule: verdict.rule, detail: verdict.detail, reason: request.reason, by: request.by }))
+      this.bus.appendEvent(this.db, this.event(request, POLICY_DENIED, this.deniedKey(request, verdict.rule), { command: CLOSE_COMMAND, kind: 'authority', rule: verdict.rule, detail: verdict.detail, reason: request.reason, by: request.by }))
       return { kind: 'denied', pr: request.pr, detail: verdict.detail }
     }
     this.append(request, POLICY_ALLOWED, { command: CLOSE_COMMAND, rule: verdict.rule, reason: request.reason, by: request.by })
@@ -190,7 +221,7 @@ export class PrCloser {
   }
 
   closeDropped(): CloseOutcome[] {
-    return openPrsOfDroppedCards(this.db)
+    return openPrsOfDroppedCards(this.bus, this.db)
       .map(row => ({ attempt: droppedAttempt(row.dropped, row.pr), pr: row.pr, cardId: row.cardId, reason: `card #${row.cardId} was dropped`, by: 'card.dropped' as const }))
       .filter(request => !this.decided(request))
       .map(request => this.close(request))
@@ -198,7 +229,7 @@ export class PrCloser {
 
   private decided(request: CloseRequest): boolean {
     const keys = CLOSE_RULES.filter(rule => !RETRIED_CLOSE_RULES.has(rule)).map(rule => this.deniedKey(request, rule))
-    return events(this.db, { keys, legacy: EITHER_JOURNAL, limit: 1 }).length > 0
+    return this.bus.events(this.db, { keys, legacy: this.bus.EITHER_JOURNAL, limit: 1 }).length > 0
   }
 
   private deniedKey(request: CloseRequest, rule: CloseRule): string {
@@ -221,7 +252,7 @@ export class PrCloser {
     this.append(request, COMMAND_EXECUTED, { command: CLOSE_COMMAND, ...result })
     if (!result.ok)
       return { kind: 'failed', pr: request.pr, detail: 'status' in result ? `GitHub answered ${result.status} to the close of PR #${request.pr}` : `the close of PR #${request.pr} failed: ${result.error}` }
-    appendEvent(this.db, this.event(request, PR_CLOSED, closedKey(request.pr, reopeningOf(this.db)(request.pr)), { merged: false, reason: request.reason, by: request.by }))
+    this.bus.appendEvent(this.db, this.event(request, PR_CLOSED, this.bus.closedKey(request.pr, this.bus.reopeningOf(this.db)(request.pr)), { merged: false, reason: request.reason, by: request.by }))
     return { kind: 'closed', pr: request.pr, detail: `closed PR #${request.pr} without merge, its branch kept: ${verdict.detail}` }
   }
 
@@ -230,10 +261,10 @@ export class PrCloser {
   }
 
   private append(request: CloseRequest, type: string, payload: Record<string, unknown>): void {
-    appendEvent(this.db, this.event(request, type, this.keyOf(type, request), payload))
+    this.bus.appendEvent(this.db, this.event(request, type, this.keyOf(type, request), payload))
   }
 
-  private event(request: CloseRequest, type: string, dedupeKey: string, payload: Record<string, unknown>): BusEvent {
+  private event(request: CloseRequest, type: string, dedupeKey: string, payload: Record<string, unknown>): BusEventDraft {
     const actor = type === POLICY_ALLOWED || type === POLICY_DENIED ? 'policy' : CLOSE_ACTOR
     return { ts: this.clock().toISOString(), type, actor, cardId: request.cardId, pr: request.pr, head: null, dedupeKey, payload, legacy: false }
   }
@@ -243,7 +274,7 @@ export class RoundLimitRecutter implements RoundLimitRecut {
   private readonly admit: CardAdmit
 
   constructor(private readonly parts: RecutParts) {
-    this.admit = parts.admit ?? (event => appendCardEvent(BUS_CONTRACT, parts.db, RECUT_ACTOR, laid(parts.db, event)))
+    this.admit = parts.admit ?? (event => appendCardEvent(parts.bus, parts.db, RECUT_ACTOR, laid(parts.db, event)))
   }
 
   recut(at: RoundLimitAt): RecutOutcome {
@@ -272,12 +303,12 @@ export class RoundLimitRecutter implements RoundLimitRecut {
     let recut: Recut
     try {
       const onGitHub = latestGitHubNumber(this.parts.gitHub)
-      recut = inTransaction(this.parts.db, () => this.admitted(at, plan, text, onGitHub))
+      recut = this.parts.bus.inTransaction(this.parts.db, () => this.admitted(at, plan, text, onGitHub))
     }
     catch (error) {
       return this.waited(at, `the bus admitted none of the re-cut cards, so PR #${at.pr} and its branch ${branch.head} are untouched: ${messageOf(error)}`)
     }
-    const closed = new PrCloser(this.parts.db, this.parts.gitHub, this.parts.patch, this.parts.clock, this.parts.pushPolicy).close({ attempt: `round-limit-${at.pr}`, pr: at.pr, cardId: at.cardId, reason: `card #${at.cardId} was re-cut at the review round limit (D-104)`, by: 'round-limit' })
+    const closed = this.closer().close({ attempt: `round-limit-${at.pr}`, pr: at.pr, cardId: at.cardId, reason: `card #${at.cardId} was re-cut at the review round limit (D-104)`, by: 'round-limit' })
     if (closed.kind !== 'closed')
       return this.waited(at, `the re-cut cards ${recut.admitted.map(card => `#${card.id}`).join(', ')} are admitted, but PR #${at.pr} was not closed: ${closed.detail}`)
     const opened = this.opened(at, branch, recut.carrier)
@@ -286,15 +317,21 @@ export class RoundLimitRecutter implements RoundLimitRecut {
     return { kind: 'recut', pr: opened, cards: recut.admitted.map(card => card.id), carrier: recut.carrier.id }
   }
 
+  private closer(): PrCloser {
+    const { bus, db, gitHub, patch, clock, pushPolicy } = this.parts
+    return new PrCloser(bus, db, gitHub, patch, clock, pushPolicy)
+  }
+
   private parkOrWait(at: RoundLimitAt, text: string, mutations: readonly string[]): RecutOutcome {
-    const dependents: RecutCard[] = dependentsInStateOf(this.parts.db, at.cardId, QUEUED_CARD)
+    const { bus } = this.parts
+    const dependents: RecutCard[] = bus.cardsOf(this.parts.db).dependentsInStateOf(at.cardId, QUEUED_CARD)
     const plan = parkPlanOf(at.cardId, text, mutations, dependents)
     if (plan.kind === 'owner_wait')
       return this.waited(at, plan.why)
     const onGitHub = plan.continuation === null ? latestGitHubNumber(this.parts.gitHub) : 0
-    const recut = inTransaction(this.parts.db, () => {
+    const recut = bus.inTransaction(this.parts.db, () => {
       const admitted = this.admitted(at, plan, text, onGitHub)
-      appendEvent(this.parts.db, { ts: this.now(), type: ROUND_MUTATIONS_PARKED, actor: RECUT_ACTOR, cardId: at.cardId, pr: at.pr, head: at.head, dedupeKey: `${ROUND_MUTATIONS_PARKED}:${at.pr}:${at.head}`, payload: { pr: at.pr, head: at.head, mutations, card: admitted.carrier.id }, legacy: false })
+      bus.appendEvent(this.parts.db, { ts: this.now(), type: ROUND_MUTATIONS_PARKED, actor: RECUT_ACTOR, cardId: at.cardId, pr: at.pr, head: at.head, dedupeKey: `${ROUND_MUTATIONS_PARKED}:${at.pr}:${at.head}`, payload: { pr: at.pr, head: at.head, mutations, card: admitted.carrier.id }, legacy: false })
       return admitted
     })
     return { kind: 'parked', pr: at.pr, card: recut.carrier.id }
@@ -305,7 +342,8 @@ export class RoundLimitRecutter implements RoundLimitRecut {
   }
 
   private admitted(at: RoundLimitAt, plan: Exclude<RecutPlan, { kind: 'owner_wait' }>, text: string, onGitHub: number): Recut {
-    const [firstId] = nextCardNumbers(this.parts.cardStates(), [latestPrInTheBus(this.parts.db), onGitHub], recutCardCount(plan))
+    const { bus } = this.parts
+    const [firstId] = nextCardNumbers(this.parts.cardStates(), [bus.latestPrInTheBus(this.parts.db), onGitHub], recutCardCount(plan))
     const recut = recutOf(plan, text, at.pr, firstId!)
     const ts = this.parts.clock()
     for (const card of recut.admitted) {
@@ -313,9 +351,9 @@ export class RoundLimitRecutter implements RoundLimitRecut {
         throw new Error(`the card.admitted of #${card.id} was not appended`)
     }
     if (recut.dropsTheCard)
-      appendCardEvent(BUS_CONTRACT, this.parts.db, RECUT_ACTOR, { type: CARD_DROPPED, cardId: at.cardId, ts: ts.toISOString(), dedupeKey: `${CARD_DROPPED}:${at.cardId}:round-limit-${at.pr}`, payload: { from: null, to: SUPERSEDED_LANE, lane: SUPERSEDED_LANE, bodySha: bodySha(text), recut: at.pr } })
+      appendCardEvent(bus, this.parts.db, RECUT_ACTOR, { type: CARD_DROPPED, cardId: at.cardId, ts: ts.toISOString(), dedupeKey: `${CARD_DROPPED}:${at.cardId}:round-limit-${at.pr}`, payload: { from: null, to: SUPERSEDED_LANE, lane: SUPERSEDED_LANE, bodySha: bodySha(text), recut: at.pr } })
     this.planIntoTheRelease(at, recut.added)
-    const unconfirmed = recut.admitted.filter(card => !isAdmittedText(this.parts.db, card.id, textSha(card.text)))
+    const unconfirmed = recut.admitted.filter(card => !isAdmittedText(bus, this.parts.db, card.id, textSha(card.text)))
     if (unconfirmed.length > 0)
       throw new Error(`the bus holds no card.admitted of ${unconfirmed.map(card => `#${card.id}`).join(', ')}`)
     return recut
@@ -327,11 +365,11 @@ export class RoundLimitRecutter implements RoundLimitRecut {
       return
     const release = plan.plan
     for (const card of added)
-      appendEvent(this.parts.db, { ts: this.now(), type: CARD_PLANNED, actor: RECUT_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${CARD_PLANNED}:round-limit-${at.pr}:${release}:${card}`, payload: { release, card, recut_of: at.cardId }, legacy: false })
+      this.parts.bus.appendEvent(this.parts.db, { ts: this.now(), type: CARD_PLANNED, actor: RECUT_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${CARD_PLANNED}:round-limit-${at.pr}:${release}:${card}`, payload: { release, card, recut_of: at.cardId }, legacy: false })
   }
 
   private branchOf(pr: number): Branch | string {
-    const read = new PrCloser(this.parts.db, this.parts.gitHub, this.parts.patch, this.parts.clock, this.parts.pushPolicy).readPull(pr)
+    const read = this.closer().readPull(pr)
     if (typeof read === 'string')
       return read
     const head = String(read.head?.ref ?? '')
@@ -351,13 +389,14 @@ export class RoundLimitRecutter implements RoundLimitRecut {
     const pr = (response.body as { number?: unknown } | null)?.number
     if (response.status !== CREATED || typeof pr !== 'number')
       return `GitHub answered ${response.status} to the pull request from ${branch.head}`
-    appendEvent(this.parts.db, { ts: this.now(), type: PR_OPENED, actor: RECUT_ACTOR, cardId: carrier.id, pr, head: at.head, dedupeKey: `${PR_OPENED}:${carrier.id}:${pr}`, payload: { pr, recut_of: at.pr }, legacy: false })
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.now(), type: PR_OPENED, actor: RECUT_ACTOR, cardId: carrier.id, pr, head: at.head, dedupeKey: `${PR_OPENED}:${carrier.id}:${pr}`, payload: { pr, recut_of: at.pr }, legacy: false })
     return pr
   }
 
   private waited(at: RoundLimitAt, why: string): RecutOutcome {
-    const text = `PR #${at.pr} of card #${at.cardId} reached the review round limit (D-104) and was not re-cut: ${why}`
-    const wait = inTransaction(this.parts.db, () => openBusWait(this.parts.db, this.parts.closedWaits(), this.now(), RECUT_ACTOR, { need: 'decision', text, card: at.cardId, pr: at.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
+    const line = `PR #${at.pr} of card #${at.cardId} reached the review round limit (D-104) and was not re-cut: ${why.replace(/\.$/, '')}.`
+    const text = this.parts.waitText?.(at.cardId, at.pr, line) ?? line
+    const wait = this.parts.bus.inTransaction(this.parts.db, () => this.parts.bus.openOwnerWait(this.parts.db, this.parts.closedWaits(), this.now(), RECUT_ACTOR, { need: 'decision', text, card: at.cardId, pr: at.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
     return { kind: 'owner_wait', pr: at.pr, wait, why }
   }
 }

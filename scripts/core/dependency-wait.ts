@@ -1,4 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { archivedInState } from './archive.js'
+import { latestEventIdWhere } from './events-query.js'
+import { afterTheLastRevive } from './stored-event.js'
 
 export interface DependencyWaitNames {
   admitted: string
@@ -7,6 +10,7 @@ export interface DependencyWaitNames {
   prClosed: string
   prOpened: string
   prObserved: string
+  reviveSource: string
   settledUpdateStates: readonly string[]
   verified: string
 }
@@ -16,10 +20,17 @@ export interface DependencyWait {
   updateDue: string
   held: string
   unmergedDependenciesOf: (db: DatabaseSync, mergedCards: readonly number[], cardId: number) => number[]
+  unmergedDependenciesAmong: (db: DatabaseSync, everyMergedCard: readonly number[], cardId: number) => number[]
   updateDueOn: (db: DatabaseSync, mergedCards: readonly number[], head: { card: number, pr: number, head: string }) => boolean
 }
 
 export const MERGED_CARDS = 'merged_cards'
+
+const ARCHIVED_MERGED = 'merged'
+
+export function mergedWithTheArchive(db: DatabaseSync, mergedCards: readonly number[]): number[] {
+  return [...new Set([...mergedCards, ...archivedInState(db, ARCHIVED_MERGED)])]
+}
 
 export function mergedCardsBinding(mergedCards: readonly number[]): Record<typeof MERGED_CARDS, string> {
   return { [MERGED_CARDS]: JSON.stringify(mergedCards) }
@@ -37,14 +48,19 @@ function latestAdmissionDepends(names: DependencyWaitNames, card: string): strin
 `
 }
 
+function aMergeOfTheDependency(names: DependencyWaitNames, merge: string): string {
+  return `((${merge}.type = '${names.mergeDone}' AND ${merge}.legacy = 0) OR (${merge}.type = '${names.prClosed}' AND json_extract(${merge}.payload, '$.merged') = 1))`
+}
+
 function unmergedDependenciesWhere(names: DependencyWaitNames, card: string): string {
   return `
   SELECT dependency.card_id FROM (${latestAdmissionDepends(names, card)}) AS dependency
-  WHERE NOT EXISTS (SELECT 1 FROM events AS done WHERE done.type = '${names.mergeDone}' AND done.legacy = 0 AND done.card_id = dependency.card_id)
+  WHERE NOT EXISTS (SELECT 1 FROM events AS done WHERE ${aMergeOfTheDependency(names, 'done')} AND done.card_id = dependency.card_id)
     AND dependency.card_id NOT IN (SELECT value FROM json_each(:${MERGED_CARDS}))
     AND NOT EXISTS (SELECT 1 FROM events AS legacy WHERE legacy.type = 'merge' AND legacy.legacy = 1 AND legacy.card_id = dependency.card_id)
     AND NOT EXISTS (SELECT 1 FROM events AS verified WHERE verified.type = '${names.verified}' AND verified.legacy = 0 AND verified.pr IS NULL
-      AND verified.card_id = dependency.card_id AND json_extract(verified.payload, '$.report') IS NOT NULL)
+      AND verified.card_id = dependency.card_id AND json_extract(verified.payload, '$.report') IS NOT NULL
+      AND ${afterTheLastRevive(names, 'verified.id', 'dependency.card_id', latestEventIdWhere)})
   ORDER BY dependency.card_id
 `
 }
@@ -63,7 +79,7 @@ function aDependencyMergedUnderTheHead(names: DependencyWaitNames, at: HeadRef):
   return `EXISTS (
   SELECT 1 FROM (${latestAdmissionDepends(names, at.card)}) AS dependency
   JOIN events AS dependency_merge ON dependency_merge.card_id = dependency.card_id
-    AND ((dependency_merge.type = '${names.mergeDone}' AND dependency_merge.legacy = 0) OR (dependency_merge.type = '${names.prClosed}' AND json_extract(dependency_merge.payload, '$.merged') = 1))
+    AND ${aMergeOfTheDependency(names, 'dependency_merge')}
   WHERE dependency_merge.id > (SELECT min(seen.id) FROM events AS seen WHERE seen.pr = ${at.pr} AND seen.head = ${at.head} AND seen.type IN ('${names.prOpened}', '${names.prObserved}'))
     AND NOT EXISTS (SELECT 1 FROM tasks AS tried WHERE tried.queue = 'update' AND tried.pr = ${at.pr} AND tried.head = ${at.head}
       AND tried.state IN (${names.settledUpdateStates.map(state => `'${state}'`).join(', ')}) AND tried.event_id > dependency_merge.id)
@@ -75,12 +91,16 @@ export function dependencyWaitOf(names: DependencyWaitNames): DependencyWait {
   const updateDue = `(NOT ${unmerged} AND ${aDependencyMergedUnderTheHead(names, THE_PRS_ROW)})`
   const ofACard = unmergedDependenciesWhere(names, '?')
   const mergedUnderABoundHead = `SELECT ${aDependencyMergedUnderTheHead(names, BOUND_PARAMETERS)} AS merged`
-  const unmergedDependenciesOf = (db: DatabaseSync, mergedCards: readonly number[], cardId: number): number[] => (db.prepare(ofACard).all(mergedCardsBinding(mergedCards), cardId) as { card_id: number }[]).map(row => Number(row.card_id))
+  const unmergedDependenciesAmong = (db: DatabaseSync, everyMergedCard: readonly number[], cardId: number): number[] =>
+    (db.prepare(ofACard).all(mergedCardsBinding(everyMergedCard), cardId) as { card_id: number }[]).map(row => Number(row.card_id))
+  const unmergedDependenciesOf = (db: DatabaseSync, mergedCards: readonly number[], cardId: number): number[] =>
+    unmergedDependenciesAmong(db, mergedWithTheArchive(db, mergedCards), cardId)
   return {
     unmerged,
     updateDue,
     held: `(${unmerged} OR ${updateDue})`,
     unmergedDependenciesOf,
+    unmergedDependenciesAmong,
     updateDueOn: (db, mergedCards, head) => unmergedDependenciesOf(db, mergedCards, head.card).length === 0
       && (db.prepare(mergedUnderABoundHead).get({ card: head.card, pr: head.pr, head: head.head }) as { merged: number }).merged === 1,
   }

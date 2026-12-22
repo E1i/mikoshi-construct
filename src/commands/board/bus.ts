@@ -2,12 +2,15 @@ import type { BusPanelFacts } from './bus-panel.js'
 import type { GateRunRow } from './gate-runs.js'
 import type { Goal } from './goal.js'
 import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } from './index.js'
+import type { Ledger, OverheadSplit } from './ledger-reading.js'
+import type { CardStage } from './live-view.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
-import { PLAIN_LORE } from '../../ui/lore.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { PLAIN_LORE } from '../../ui/lore/index.js'
 import { busPanelFacts, panelSince, payloadOf, RECENT_EVENTS, text } from './bus-panel.js'
 import { gateRunFacts } from './gate-runs.js'
 import { goalOf } from './goal.js'
+import { isUnsettled } from './live-view.js'
 import { clientTranscriptReader, sessionRowTime } from './sessions.js'
 
 export interface LastReducedRows<T> {
@@ -24,6 +27,8 @@ export interface BoardBus extends BoardReads {
   currentLane: (db: BusDb, card: number) => string | null
   windowRoles: (db: BusDb) => WindowRole[]
   reviewVerdict: (db: BusDb, pr: number) => string | null
+  ownerHolds: (db: BusDb, stoppedOutside?: ReadonlyMap<number, string>) => Map<number, string>
+  overhead?: (db: BusDb, now: Date) => OverheadReading
 }
 
 export interface WindowRole {
@@ -36,15 +41,11 @@ export const SESSION_DEATH_KEY = `${CARD_STOPPED}:session-end:`
 export const SHORT_SHA = 7
 export const SUBAGENT_SHOWN_HOURS = 12
 export const SESSION_SHOWN_MINUTES = 10
-export const LIVE_STATES = ['queued', 'running', 'changes', 'in_review', 'ready', 'stopped']
-export const CARD_STAGES = ['planned', 'queue', 'in work', 'review', 'answer/changes', 'ready', 'merged', 'stopped', 'dropped'] as const
+export type { CardStage }
+export type { BusPanelFacts } from './bus-panel.js'
+
 const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
-
-export type CardStage = typeof CARD_STAGES[number]
-
-export const FLOW_STAGES: readonly (readonly CardStage[])[] = [['planned'], ['in work', 'answer/changes'], ['review'], ['ready']]
-export const LIVE_STAGES: readonly CardStage[] = FLOW_STAGES.flat()
 
 const STAGE_OF_STATE: Readonly<Record<string, CardStage>> = {
   queued: 'planned',
@@ -90,8 +91,8 @@ export interface CardsAtStage {
   cards: number[]
 }
 
-export type { BusPanelFacts } from './bus-panel.js'
 export type { OwnerWait, OwnerWaitNeed } from './index.js'
+export { CARD_STAGES, FLOW_STAGES } from './live-view.js'
 
 export interface ServiceGauges {
   context: number | null
@@ -120,6 +121,7 @@ export interface BusWindow {
   core: number | null
   skills: string[]
   crawlers: CrawlerReading[]
+  shard?: { scope: string, until: string } | null
 }
 
 export interface BusService {
@@ -147,6 +149,12 @@ export interface BusSlot {
   total: number | null
 }
 
+export interface OverheadReading {
+  cards: readonly (OverheadSplit & { card: number })[]
+  days: readonly (OverheadSplit & { day: string, shape: string, cards: number, normMs: number | null })[]
+  ledger?: Ledger
+}
+
 export interface BusFacts {
   at: string
   goal: Goal | null
@@ -165,9 +173,11 @@ export interface BusFacts {
   tails?: BusTail[]
   queued?: QueuedStanding[]
   laneHeads?: LaneHead[]
+  laneAfter?: LaneAfter[]
   window?: BusWindow
   panel?: BusPanelFacts
   restart?: BusRestart
+  overhead?: OverheadReading
 }
 
 export interface BusRestart {
@@ -179,6 +189,11 @@ export interface LaneHead {
   lane: string
   card: number
   reason: string
+}
+
+export interface LaneAfter {
+  card: number
+  after: number[]
 }
 
 export interface BusTail {
@@ -200,7 +215,7 @@ export interface BusShadow {
 }
 
 export type BusReading
-  = | { status: 'read', file: string, facts: BusFacts, gateRuns?: GateRunRow[] }
+  = | { status: 'read', file: string, facts: BusFacts, held?: ReadonlyMap<number, string>, gateRuns?: GateRunRow[] }
     | { status: 'absent', file: string }
     | { status: 'unreadable', file: string, reason: string }
 
@@ -242,7 +257,7 @@ function windowRoles(bus: BoardBus, db: BusDb): BusService[] {
 
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_ENDS = [CARD_STOPPED, CARD_SESSION_ENDED]
-const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_HELD]
+const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD]
 
 interface BoardEvents {
   of: (type: string) => EventRow[]
@@ -318,6 +333,12 @@ function lastWindowBeat(bus: BoardBus, db: BusDb, now: Date): { session: string 
     return { session: null, subagents: [], window: NO_WINDOW_BEAT }
   const payload = payloadOf(row.payload)
   return { session: text(payload.session), subagents: subagentReadings(payload.subagents), window: windowOfBeat(payload) }
+}
+
+export function activeWindowShard(bus: BoardBus, db: BusDb, now: Date): BusWindow['shard'] {
+  const ended = new Set(bus.events(db, { types: [SHARD_EXPIRED, SHARD_REVOKED] }).map(row => row.data?.id))
+  const live = bus.events(db, { types: [SHARD_ISSUED] }).filter(row => (row.data?.window === true || row.data?.window === 1) && !ended.has(row.data?.id)).map(row => ({ scope: text(row.data?.scope), until: text(row.data?.until) }))
+  return live.filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime()).at(-1) ?? null
 }
 
 const WINDOW_TILE_ROLE = 'window'
@@ -674,6 +695,13 @@ function laneHeadFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<Bus
   return heads.length === 0 ? {} : { laneHeads: heads }
 }
 
+function laneAfterFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<BusFacts, 'laneAfter'> {
+  const latest = new Map(events.of(LANE_ASSIGNED).filter(row => row.legacy === 0).map(row => [row.card_id, row.payload] as const))
+  const laned = cards.filter(card => card.lane !== null && isUnsettled(card))
+  const turns = laned.map(card => ({ card: card.id, after: numbers(payloadOf(latest.get(card.id) ?? '').after) ?? [] })).filter(turn => turn.after.length > 0)
+  return turns.length === 0 ? {} : { laneAfter: turns }
+}
+
 function queuedFacts(bus: BoardBus, db: BusDb): Pick<BusFacts, 'queued'> {
   const queued = queuedStandings(bus, db)
   return queued.length === 0 ? {} : { queued }
@@ -703,7 +731,7 @@ function lastRestart(bus: BoardBus, db: BusDb): Pick<BusFacts, 'restart'> {
 export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: TranscriptReader = clientTranscriptReader): BusFacts {
   const reviewQueue = bus.tasksInStates(db, OPEN_TASK_STATES).filter(task => task.queue === REVIEW_QUEUE).length
   const events = boardEvents(bus, db)
-  const goal = goalOf(db, now)
+  const goal = goalOf(db, now, bus)
   const cardReading = bus.lastReducedCards(db, () => cardsOf(bus, db, events, openLineCards(goal)))
   const cards = cardReading.rows
   const sessions = sessionServices(events, cards, now, transcripts)
@@ -716,7 +744,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...waits.behind === null ? {} : { waitsStale: waits.behind },
     pulse: panel.pulses[0] ?? null,
     slots: slotsOf(bus, db, sessions),
-    window: lastWindowBeat(bus, db, now).window,
+    window: { ...lastWindowBeat(bus, db, now).window, shard: activeWindowShard(bus, db, now) },
     cards,
     ...cardReading.behind === null ? {} : { cardsStale: cardReading.behind },
     services: [...windowTiles(bus, db, events, now), ...oneTilePerProcess(taskServices(bus, db), sessions), ...sessions],
@@ -727,7 +755,9 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...tailFacts(events),
     ...queuedFacts(bus, db),
     ...laneHeadFacts(events, cards),
+    ...laneAfterFacts(events, cards),
     ...lastRestart(bus, db),
+    ...bus.overhead === undefined ? {} : { overhead: bus.overhead(db, now) },
     panel,
   }
 }
@@ -739,7 +769,7 @@ export function busReaderAt(file: string, clock: () => Date = () => new Date(), 
     try {
       return bus.readOnly(file, (db) => {
         const now = clock()
-        return { status: 'read', file, facts: boardFacts(bus, db, now, transcripts), ...gateRunFacts(boardEvents(bus, db).of(GATE_RUN), now) }
+        return { status: 'read', file, facts: boardFacts(bus, db, now, transcripts), held: bus.ownerHolds(db), ...gateRunFacts(boardEvents(bus, db).of(GATE_RUN), now) }
       })
     }
     catch (error) {

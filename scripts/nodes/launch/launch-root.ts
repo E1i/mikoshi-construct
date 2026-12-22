@@ -1,15 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { DetectionMode } from '../../core/node.js'
+import type { BusLease } from '../../core/bus-contract.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
+import type { LauncherWaits } from '../../ports/tree-publish.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
-import type { CardStarter, StartedCard } from './launch-executor.js'
-import type { SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
-import type { SessionStart } from './launch-worker.js'
+import type { CardStarter, QueuedLaunch, StartedCard } from './launch-executor.js'
+import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
+import type { LaunchNodeParts, LaunchStep, SessionStart } from './launch-worker.js'
 import type { TreeFile } from './session-journal.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -20,46 +21,93 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../../src/card/parking.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLinesText } from '../../core/bus-history.js'
-import { busPathOf, machineBusPath } from '../../core/bus-path.js'
+import { busPathOf, defaultBusPath, machineBusPath } from '../../core/bus-path.js'
 import { cardSessionsIn } from '../../core/card-bodies.js'
 import { busCardDecisions, withCardDecisions } from '../../core/card-decisions.js'
-import { closedWaitTextsOf } from '../../core/card-readings.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
+import { cardReadsOf, closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
+import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
-import { prefixOf, runNode } from '../../core/node.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
-import { openDatabase } from '../../core/sqlite.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
 import { cardDecisionLines } from '../../policy/shards.js'
-import { cardIsolationCommand, clientLastSteps, clientTranscript } from '../../ports/client/claude/adapter.js'
+import { cardIsolationCommand, carryTranscript, clientLastSteps, clientTranscript } from '../../ports/client/claude/adapter.js'
 import { loadedCodeSha, processGit } from '../../ports/git.js'
 import { HOST_THERMAL } from '../../ports/host-thermal.js'
 import { realIsolationReader } from '../../ports/isolation.js'
-import { prepareBeforeSession, prepareTree } from '../../ports/prepare-tree.js'
+import { prepareTree, readyForSession } from '../../ports/prepare-tree.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, clientCommand, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
-import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
-import { cardTree } from '../../ports/worktree-home.js'
+import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, openNotedLauncherWait, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
 import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../supervisor/bg.js'
-import { cardAllowances, clientAdapterOfTheBus, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { LAUNCH_NODE } from '../node-rows.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
-import { gitChangedPaths, killQuietly, psPgid, ShiftCardStarter, spawnDetached } from './launch-starter.js'
+import { gitChangedPaths, killQuietly, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
 import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from './launch-withdraw.js'
-import { LaunchNode } from './launch-worker.js'
+import { LAUNCH_LOG_PREFIX, LaunchDuty } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from './report-collect.js'
 
-export const PREFIX = prefixOf('launch')
+export { LAUNCH_BUS } from '../../supervisor/composition.js'
+export const PREFIX = LAUNCH_LOG_PREFIX
+export { LAUNCH_NODE }
+
+const { Node } = LAUNCH_BUS
+
+type DetectionMode = LaunchNodeParts['mode']
+
+export class LaunchNode extends Node<LaunchStep> {
+  private readonly duty: LaunchDuty
+
+  constructor(parts: LaunchNodeParts) {
+    super(LAUNCH_NODE.kind, { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs })
+    this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, waitOn: (lease, reason, until) => this.waitOn(lease, reason, until) }, parts)
+    this.declare(LAUNCH_NODE)
+  }
+
+  stopOverdue(): number[] {
+    return this.duty.stopOverdue()
+  }
+
+  expireUnstartedLeases(): string[] {
+    return this.duty.expireUnstartedLeases()
+  }
+
+  nextCard(ending: StartedCard, cardId: number): ReturnType<LaunchDuty['nextCard']> {
+    return this.duty.nextCard(ending, cardId)
+  }
+
+  protected override executes(): boolean {
+    return this.duty.executes()
+  }
+
+  protected override leaseOrder(): ReturnType<LaunchDuty['leaseOrder']> {
+    return this.duty.leaseOrder()
+  }
+
+  protected candidates(): QueuedLaunch[] {
+    return this.duty.candidates()
+  }
+
+  protected override derivedCandidates(): QueuedLaunch[] {
+    return this.duty.derivedCandidates()
+  }
+
+  protected handle(lease: BusLease): LaunchStep {
+    return this.duty.handle(lease)
+  }
+
+  protected override stepLine(step: LaunchStep): string | null {
+    return this.duty.stepLine(step) ?? super.stepLine(step)
+  }
+}
 
 const TASK_START_SCRIPT = 'task:start'
 export const HEADER_FILE = path.join(import.meta.dirname, '..', '..', '..', FACTORY_RUNTIME.shiftHeader)
@@ -88,6 +136,7 @@ export interface LaunchRun {
   starter: CardStarter
   ladder?: CardStarter
   continuer?: SessionContinuer
+  taking?: ShiftCardStarter
   session: string
   pause: (ms: number) => Promise<unknown>
   isolation: IsolationReader
@@ -97,9 +146,9 @@ export interface LaunchRun {
 }
 
 export function runWithdrawLegacy(busPath: string, clock: () => Date): number {
-  const db = openBus(busPath)
+  const db = LAUNCH_BUS.open(busPath)
   try {
-    const keys = withdrawLegacyLaunchTasks(db, clock().toISOString())
+    const keys = withdrawLegacyLaunchTasks(LAUNCH_BUS, db, clock().toISOString())
     for (const key of keys)
       console.log(`${PREFIX}${key}: withdrawn (${LEGACY_REASON}); nothing started`)
     console.log(`${PREFIX}${keys.length} withdrawn`)
@@ -169,7 +218,7 @@ export function reportSince(launchDir: string): (start: SessionStart) => string 
 
 export function reportCollector(launchDir: string): (card: StartedCard, start: SessionStart) => string | null {
   return (card, start) => {
-    const collection = collectReport(card.worktree, reportPath(launchDir, String(start.cardId)))
+    const collection = collectReport(LAUNCH_BUS, card.worktree, reportPath(launchDir, String(start.cardId)))
     if (collection.kind === 'collected' || (collection.kind === 'absent' && reportWrittenSince(launchDir, start)))
       return null
     return missingReportDetail(start.cardId, collection, recordedExitCode(launchDir, start.cardId, Date.parse(start.ts)))
@@ -181,8 +230,20 @@ export function eddiesWarned(card: StartedCard): boolean {
   return existsSync(journal) && eddiesEvidence(readFileSync(journal, 'utf8'), card.session).warned
 }
 
-function startedCardPublisher(treePr: string, launchDir: string, env: NodeJS.ProcessEnv): (card: StartedCard, start: SessionStart) => void {
-  const publish = treePrPublisher(treePr, launchDir, env)
+function launcherWaitsOn(db: DatabaseSync, actor: string): LauncherWaits {
+  return ask => void LAUNCH_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), actor, { ...ask, lift: ask.lift })
+}
+
+function collectedWithLauncherWait(launchDir: string, waits: LauncherWaits): ReturnType<typeof reportCollector> {
+  const collected = reportCollector(launchDir)
+  return (card, start) => {
+    openNotedLauncherWait(launchDir, start.cardId, waits)
+    return collected(card, start)
+  }
+}
+
+function startedCardPublisher(treePr: string, launchDir: string, env: NodeJS.ProcessEnv, waits: LauncherWaits): (card: StartedCard, start: SessionStart) => void {
+  const publish = treePrPublisher(treePr, launchDir, env, waits)
   return (card, start) => publish(card.worktree, start.cardId)
 }
 
@@ -195,19 +256,45 @@ export function reportResultLine(launchDir: string): (start: SessionStart) => st
   }
 }
 
+export interface TakingParts {
+  starter: CardStarter
+  continuer: SessionContinuer | undefined
+}
+
+export function takingParts(run: Pick<LaunchRun, 'starter' | 'continuer' | 'taking'>, nextCard: NextCardOf): TakingParts {
+  const taking = run.taking === undefined ? null : new SessionTaking(run.taking, nextCard)
+  return { starter: taking ?? run.starter, continuer: taking ?? run.continuer }
+}
+
+export function shiftLaunchRun(starter: ShiftCardStarter, run: Omit<LaunchRun, 'starter' | 'continuer' | 'taking'>): LaunchRun {
+  return { ...run, starter, continuer: starter, taking: starter }
+}
+
+export interface LaunchNodeBuilder {
+  build: (db: DatabaseSync, mode: DetectionMode) => LaunchNode
+  built: () => LaunchNode | undefined
+}
+
+export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeParts, 'db' | 'mode' | 'starter' | 'continuer'>> = {}): LaunchNodeBuilder {
+  let node: LaunchNode | undefined
+  const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
+  const build = (db: DatabaseSync, mode: DetectionMode): LaunchNode => {
+    const waits = launcherWaitsOn(db, `worker:launch:${run.session}`)
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over })
+    return node
+  }
+  return { build, built: () => node }
+}
+
 export async function runLaunchWorker(argv: string[], run: LaunchRun): Promise<number> {
   if (argv.includes(WITHDRAW_LEGACY_FLAG))
     return runWithdrawLegacy(run.busPath, () => new Date())
-  let node: LaunchNode | undefined
-  const build = (db: DatabaseSync, mode: DetectionMode): LaunchNode => {
-    node = new LaunchNode({ ...nodeLiveness(), db, starter: run.starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: reportCollector(run.launchDir), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer: run.continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }) })
-    return node
-  }
+  const { build, built } = launchNodeBuilder(run)
   const pause = async (ms: number): Promise<unknown> => {
-    node?.stopOverdue()
+    built()?.stopOverdue()
     return run.pause(ms)
   }
-  return runNode(argv, 'launch', run.busPath, build, { pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return LAUNCH_BUS.runNode(argv, 'launch', run.busPath, build, { pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export const CARD_TEXT_HEADING = 'The card text this session runs on:'
@@ -245,13 +332,13 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
     read: bodyOf,
     cut: (task) => {
       const output = execFileSync(taskStart.file, [...taskStart.args, task.branch, '--card', task.card.line], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-      const worktree = cardTree(env, busPath, String(task.card.id))
+      const worktree = LAUNCH_BUS.cardTree(env, busPath, String(task.card.id))
       origins.note(worktree, output)
       return worktree
     },
     base: worktree => processGit.read(worktree, ['rev-parse', 'HEAD']).trim(),
     spawnDetached: (detached) => {
-      const unprepared = prepareBeforeSession(detached.cwd, prepare)
+      const unprepared = readyForSession(detached.cwd, prepare)
       if (unprepared !== null)
         console.error(`${PREFIX}card session in ${detached.cwd}: ${unprepared}`)
       return spawnDetached(detached)
@@ -266,6 +353,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
     cardSessions,
     readTranscript: (worktree, session) => clientTranscript(env, worktree, session),
     treeFile: readTreeFile,
+    carry: (session, from, to) => carryTranscript(env, session, from, to),
   }
 }
 
@@ -278,21 +366,35 @@ export function readTreeFile(file: string): TreeFile | null {
   }
 }
 
-export function busAllowances(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, (db, cardId) => cardAllowances(db)(cardId))
-}
-
-export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, closedWaitTextsOf)
-}
-
 export function busCardSessions(busPath: string): (cardId: number) => string[] {
   return (cardId) => {
     if (!existsSync(busPath))
       return []
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = LAUNCH_BUS.openReadOnly(busPath)
     try {
-      return [...new Set(cardSessionsIn(BUS_CONTRACT, db, cardId))]
+      return [...new Set(cardSessionsIn(LAUNCH_BUS, db, cardId))]
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
+export function admissionIn(db: DatabaseSync, cardId: number): Record<string, unknown> | null {
+  const body = cardReadsOf(db, LAUNCH_BUS.cardReads(db)).admittedBodyOf(cardId)
+  if (body === null)
+    return null
+  const admitted = LAUNCH_BUS.events(db, { ids: [body.admission_event_id], card: cardId, types: [CARD_ADMITTED] })[0]
+  return admitted?.data ?? null
+}
+
+export function busAdmission(busPath: string): (cardId: number) => Record<string, unknown> | null {
+  return (cardId) => {
+    if (!existsSync(busPath))
+      return null
+    const db = LAUNCH_BUS.openReadOnly(busPath)
+    try {
+      return admissionIn(db, cardId)
     }
     finally {
       db.close()
@@ -301,7 +403,7 @@ export function busCardSessions(busPath: string): (cardId: number) => string[] {
 }
 
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return realStarterPorts(client, repo, env, header, uuid, busCardBodies(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines))
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {
@@ -315,9 +417,9 @@ export function repoLadderSteps(repo: string, env: NodeJS.ProcessEnv, busPath: s
 export function handoffLadderSteps(handoffDir: string, repo: string, env: NodeJS.ProcessEnv, busPath: string): LadderSteps {
   const readIfThere = (file: string): string | null => existsSync(file) ? readFileSync(file, 'utf8') : null
   return {
-    stepOf: task => ladderStep({ journal: ghostLinesText(busPath), brief: readIfThere(briefPathOf(handoffDir, task.card)) }, task.card),
+    stepOf: task => ladderStep({ journal: LAUNCH_BUS.ghostLinesText(busPath), brief: readIfThere(briefPathOf(handoffDir, task.card)) }, task.card),
     tree: (task) => {
-      const tree = cardTree(env, busPath, String(task.card.id))
+      const tree = LAUNCH_BUS.cardTree(env, busPath, String(task.card.id))
       return existsSync(tree) ? tree : null
     },
     brief: task => briefPathOf(handoffDir, task.card),
@@ -354,7 +456,7 @@ async function main(): Promise<number> {
   const ports = busStarterPorts(client, busPath, process.cwd(), env, header, randomUUID, origins)
   const starter = new ShiftCardStarter(places, ports)
   const ladder = new LadderCardStarter({ ...places, repo: process.cwd() }, ports, repoLadderSteps(process.cwd(), env, busPath))
-  return runLaunchWorker(process.argv.slice(2), { busPath, starter, ladder, continuer: starter, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, isolation: realIsolationReader(env, process.cwd(), launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }) })
+  return runLaunchWorker(process.argv.slice(2), shiftLaunchRun(starter, { busPath, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, isolation: realIsolationReader(env, process.cwd(), launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }) }))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

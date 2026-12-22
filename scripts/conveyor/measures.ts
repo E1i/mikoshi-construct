@@ -1,15 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
-import { defaultBusPath } from '../core/bus-path.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
+import type { EventType, PayloadKey } from '../core/events.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../core/events.js'
 import { GENERATED_PATHS, NAMED_BY_THEIR_READERS, RATCHET_FILE } from '../core/generated-files.js'
-import { RESTART_CUT } from '../core/lease.js'
-import { openDatabase } from '../core/sqlite.js'
-import { BusRead } from '../ports/bus-read.js'
 
 export const ANSWER_QUEUE = 'answer'
 export const UNSETTLED_CI = 'pending'
@@ -27,7 +19,7 @@ export const SHARED_REGISTRIES: readonly string[] = [
   'bus-readings.ts',
   'accepted.json',
   'nodes/laws.ts',
-  'src/ui/lore.ts',
+  'src/ui/lore',
   'layer-map.json',
 ]
 
@@ -38,6 +30,25 @@ export type QuestionClass = typeof QUESTION_CLASSES[number]
 const SIGNALLED_REASON = /\bexit 143\b|\bSIG(?:TERM|KILL|INT)\b/
 const GROWTH = /\bgrow(?:s|th)?\b/i
 const OUTSIDE_THE_TOUCHES = /outside (?:the |its )?(?:card(?:'s)? )?touches|widen(?:s|ed)? its touches|touches widened|not in the touches/i
+
+export interface MeasureSlice<K extends string> {
+  id: number
+  ts: string | null
+  actor: string | null
+  pr: number | null
+  head: string | null
+  fields: { readonly [P in K]?: unknown }
+}
+
+export interface MeasureSlices {
+  where: (filter: { pr?: number, legacy?: boolean }) => MeasureSlices
+  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[]) => MeasureSlice<K>[]
+}
+
+export interface MeasuresBus {
+  slicesOf: (db: DatabaseSync) => MeasureSlices
+  restartCut: string
+}
 
 export interface MeasureWindow {
   from: string
@@ -106,7 +117,7 @@ interface UpdateRow {
   to: string
 }
 
-function isIdle(read: BusRead, update: UpdateRow): boolean {
+function isIdle(read: MeasureSlices, update: UpdateRow): boolean {
   const onThePr = read.where({ pr: update.pr })
   const observed = onThePr.slice(PR_OBSERVED, ['ci', 'mergeable'])
   const before = lastBefore(observed, update.from, update.id)
@@ -122,7 +133,7 @@ function isIdle(read: BusRead, update: UpdateRow): boolean {
   return reviews.length === 0 && answers.length === 0
 }
 
-export function idleUpdates(read: BusRead, window: MeasureWindow): IdleUpdates {
+export function idleUpdates(read: MeasureSlices, window: MeasureWindow): IdleUpdates {
   const updates = read.where({ legacy: true }).slice(UPDATE_DONE, ['from', 'to', 'clean']).filter(update => inside(window, update.ts))
   const idleIds = updates.flatMap((update) => {
     const { from, to, clean } = update.fields
@@ -141,7 +152,7 @@ interface LeaseEnd {
   reason: unknown
 }
 
-function leaseEnds(read: BusRead): LeaseEnd[] {
+function leaseEnds(read: MeasureSlices): LeaseEnd[] {
   const end = (type: string, row: { id: number, fields: { task_key?: unknown, lease_gen?: unknown, reason?: unknown } }): LeaseEnd =>
     ({ id: row.id, type, task: row.fields.task_key, gen: row.fields.lease_gen, reason: row.fields.reason })
   return [
@@ -169,21 +180,21 @@ interface SignalEnd {
   task: unknown
 }
 
-function signalEnds(read: BusRead): SignalEnd[] {
+function signalEnds(read: MeasureSlices): SignalEnd[] {
   return read.slice(CHILD_ENDED, ['task_key', 'exit', 'signal'])
     .filter(row => (typeof row.fields.signal === 'string' && row.fields.signal !== '') || row.fields.exit === SIGNAL_EXIT)
     .map(row => ({ id: row.id, task: row.fields.task_key }))
 }
 
-function cutByRestart(ending: LeaseEnd | undefined, signals: readonly SignalEnd[], lease: HeldLease, retiring: number): boolean {
-  if (ending?.type === TASK_RELEASED && ending.reason === RESTART_CUT)
+function cutByRestart(restartCut: string, ending: LeaseEnd | undefined, signals: readonly SignalEnd[], lease: HeldLease, retiring: number): boolean {
+  if (ending?.type === TASK_RELEASED && ending.reason === restartCut)
     return true
   if (ending?.type === TASK_FAILED && typeof ending.reason === 'string' && SIGNALLED_REASON.test(ending.reason))
     return true
   return signals.some(signal => signal.task === lease.task && signal.id > retiring && (ending === undefined || signal.id <= ending.id))
 }
 
-export function restartCuts(read: BusRead, window: MeasureWindow): RestartCuts {
+export function restartCuts(read: MeasureSlices, window: MeasureWindow, restartCut: string): RestartCuts {
   const all = read.where({ legacy: true })
   const retirings = all.slice(WORKER_RETIRING, ['worker']).filter(retiring => inside(window, retiring.ts))
   const answerLeases = all.slice(TASK_LEASED, ['queue', 'task_key', 'lease_gen']).filter(lease => lease.fields.queue === ANSWER_QUEUE)
@@ -200,7 +211,7 @@ export function restartCuts(read: BusRead, window: MeasureWindow): RestartCuts {
       .map(lease => ({ id: lease.id, task: lease.fields.task_key, gen: lease.fields.lease_gen }))
       .filter(lease => !ends.some(end => end.id > lease.id && end.id < retiring.id && end.task === lease.task && end.gen === lease.gen))
     live += held.length
-    cut += held.filter(lease => cutByRestart(endOf(ends, lease, retiring.id), signals, lease, retiring.id)).length
+    cut += held.filter(lease => cutByRestart(restartCut, endOf(ends, lease, retiring.id), signals, lease, retiring.id)).length
   }
   return { cut, live, retirings: retirings.length }
 }
@@ -215,7 +226,7 @@ export function questionClassOf(text: string): QuestionClass {
   return GROWTH.test(text) ? 'growth' : 'content'
 }
 
-export function registryQuestions(read: BusRead, window: MeasureWindow): RegistryQuestions {
+export function registryQuestions(read: MeasureSlices, window: MeasureWindow): RegistryQuestions {
   const waits = read.where({ legacy: true }).slice(OWNER_WAIT_OPENED, ['card', 'command', 'id', 'need', 'pr', 'request', 'text']).filter(wait => inside(window, wait.ts))
   const classes: Record<QuestionClass, number> = { touches: 0, growth: 0, content: 0 }
   const ids: Record<QuestionClass, string[]> = { touches: [], growth: [], content: [] }
@@ -228,9 +239,9 @@ export function registryQuestions(read: BusRead, window: MeasureWindow): Registr
   return { questions: waits.length, naming: naming.length, classes, ids }
 }
 
-export function measures(db: DatabaseSync, window: MeasureWindow): Measures {
-  const read = new BusRead(db)
-  return { window, idleUpdates: idleUpdates(read, window), restartCuts: restartCuts(read, window), registryQuestions: registryQuestions(read, window) }
+export function measures(bus: MeasuresBus, db: DatabaseSync, window: MeasureWindow): Measures {
+  const read = bus.slicesOf(db)
+  return { window, idleUpdates: idleUpdates(read, window), restartCuts: restartCuts(read, window, bus.restartCut), registryQuestions: registryQuestions(read, window) }
 }
 
 export function measureLines(taken: Measures): string[] {
@@ -243,27 +254,3 @@ export function measureLines(taken: Measures): string[] {
     ...QUESTION_CLASSES.map(kind => `   ${kind}: ${questions.ids[kind].join(' ') || '—'}`),
   ]
 }
-
-export const USAGE = 'usage: conveyor:measures --from <ts> --to <ts> [--bus <bus.db>] [--json]'
-
-export function runMeasures(args: readonly string[], busPath: string, write: (line: string) => void): number {
-  const { values } = parseArgs({ args: [...args], options: { from: { type: 'string' }, to: { type: 'string' }, json: { type: 'boolean' }, bus: { type: 'string' } } })
-  if (values.from === undefined || values.to === undefined) {
-    write(USAGE)
-    return 2
-  }
-  const db = openDatabase(values.bus ?? busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    const taken = measures(db, { from: values.from, to: values.to })
-    for (const line of values.json === true ? [JSON.stringify(taken)] : measureLines(taken))
-      write(line)
-    return 0
-  }
-  finally {
-    db.close()
-  }
-}
-
-const isEntry = process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
-if (isEntry)
-  process.exitCode = runMeasures(process.argv.slice(2), defaultBusPath(), line => process.stdout.write(`${line}\n`))

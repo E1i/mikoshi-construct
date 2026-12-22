@@ -3,7 +3,7 @@ import type { BusContract, BusEventDraft, BusEventRow, BusProjection } from './b
 import type { Fold, StoredEvent } from './stored-event.js'
 import { isBackfill } from './backfill-source.js'
 import { payloadObjectOf } from './card-bodies.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_DROPPED, CARD_FELL, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, DROPPED_LANE, MERGE_DONE, PR_OPENED, QUESTION_OWNER, REVIEW_RECORDED, TERMINAL_LANES, WITNESS_RECORDED } from './events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_DROPPED, CARD_FELL, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, DECISION_RECORDED, DROPPED_LANE, MERGE_DONE, OPEN_QUESTION, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, REVIVE_SOURCE, TERMINAL_LANES, WITNESS_RECORDED } from './events.js'
 import { reject } from './stored-event.js'
 
 export const QUEUED_CARD = 'queued'
@@ -32,7 +32,7 @@ export { DROPPED_LANE }
 
 type CardState = string | null
 
-const STOP_REASONS = new Set(['question.agent', QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
+const STOP_REASONS = new Set([QUESTION_AGENT, QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
 const LINKED_INTO_REVIEW = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, FALLEN_CARD, DEFERRED_CARD])
 const OPENS_A_PULL_REQUEST = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, DEFERRED_CARD])
 const REVIEWED = new Set<CardState>([IN_REVIEW_CARD, CHANGES_CARD, READY_CARD])
@@ -43,7 +43,7 @@ const ENDED = new Set<CardState>([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const NOT_IN_WORK = new Set<CardState>([DROPPED_CARD, DEFERRED_CARD])
 const FAULT = 'fault'
 const LEASED_TASK = 'leased'
-const JOURNAL_MERGE = 'merge'
+export const JOURNAL_MERGE = 'merge'
 
 function lastStopReason(bus: BusContract, db: DatabaseSync, cardId: number, before: number): unknown {
   return bus.latest(db, { types: [CARD_STOPPED], card: cardId, before })?.data?.reason
@@ -176,9 +176,17 @@ function mergedInTheJournalBefore(bus: BusContract, db: DatabaseSync, cardId: nu
   return bus.latest(db, { types: [JOURNAL_MERGE], card: cardId, before, legacy: true }) !== null
 }
 
+export const AMEND_SOURCE = 'amend'
+export const AMENDING_SOURCES: ReadonlySet<unknown> = new Set([AMEND_SOURCE, REVIVE_SOURCE])
+const AN_AMEND_KEEPS_ENDED = new Set<CardState>([CLOSED_CARD, DROPPED_CARD])
+
+function amendOfAnEndedCard(db: DatabaseSync, event: StoredEvent, cardId: number): boolean {
+  return payloadObjectOf(event).source === AMEND_SOURCE && AN_AMEND_KEEPS_ENDED.has(stateOf(db, cardId))
+}
+
 function foldAdmitted(bus: BusContract, db: DatabaseSync, event: StoredEvent): void {
   const cardId = event.card_id ?? reject(`${CARD_ADMITTED} needs a card_id`)
-  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)))
+  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)) || amendOfAnEndedCard(db, event, cardId))
     return
   moveCard(db, cardId, mergedInTheJournalBefore(bus, db, cardId, event.id) ? MERGED_CARD : QUEUED_CARD, event.id)
 }
@@ -212,10 +220,11 @@ function cardReleased(db: DatabaseSync, cardId: number, eventId: number, prs: Ca
   moveCard(db, cardId, backInWork(db, cardId, prs), eventId)
 }
 
-function stoppedOnAnOwnerQuestion(bus: BusContract, db: DatabaseSync, cardId: number, before: number): boolean {
+function stoppedOnAQuestionTheDecisionAnswers(bus: BusContract, db: DatabaseSync, cardId: number, before: number, prs: CardPrReadings): boolean {
   if (stateOf(db, cardId) !== STOPPED_CARD)
     return false
-  return lastStopReason(bus, db, cardId, before) === QUESTION_OWNER
+  const stop = bus.latest(db, { types: [CARD_STOPPED], card: cardId, before })?.data
+  return stop?.reason === QUESTION_OWNER || (stop?.reason === QUESTION_AGENT && stop.code === OPEN_QUESTION && linkedPrState(db, cardId, prs) !== 'open')
 }
 
 function aWaitItDidNotNameStaysOpen(bus: BusContract, db: DatabaseSync, cardId: number, named: readonly string[]): boolean {
@@ -224,7 +233,7 @@ function aWaitItDidNotNameStaysOpen(bus: BusContract, db: DatabaseSync, cardId: 
 
 export function cardsAnswered(bus: BusContract, db: DatabaseSync, cards: readonly number[], named: readonly string[], eventId: number, prs: CardPrReadings): void {
   for (const cardId of cards) {
-    if (stoppedOnAnOwnerQuestion(bus, db, cardId, eventId) && !aWaitItDidNotNameStaysOpen(bus, db, cardId, named))
+    if (stoppedOnAQuestionTheDecisionAnswers(bus, db, cardId, eventId, prs) && !aWaitItDidNotNameStaysOpen(bus, db, cardId, named))
       cardReleased(db, cardId, eventId, prs)
   }
 }
@@ -243,18 +252,36 @@ function reportsAClose(event: BusEventRow): boolean {
   return report !== undefined && report !== null
 }
 
+const NEVER_REVIVED = 0
+
+type CardEvent = Pick<BusEventRow, 'id' | 'card_id' | 'data'>
+
+export function endsSinceTheLastRevive<T extends CardEvent>(ends: readonly T[], admissions: readonly CardEvent[]): T[] {
+  const revives = admissions.filter(admitted => admitted.data?.source === REVIVE_SOURCE)
+  return ends.filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id))
+}
+
+function lastReviveOf(bus: BusContract, db: DatabaseSync, cardId: number): number {
+  return bus.events(db, { types: [CARD_ADMITTED], card: cardId, newestFirst: true }).find(admitted => admitted.data?.source === REVIVE_SOURCE)?.id ?? NEVER_REVIVED
+}
+
 function closedByReport(bus: BusContract, db: DatabaseSync, cardId: number): boolean {
-  return bus.events(db, { types: [CARD_VERIFIED], card: cardId, pr: null }).some(reportsAClose)
+  const revived = lastReviveOf(bus, db, cardId)
+  return bus.events(db, { types: [CARD_VERIFIED], card: cardId, pr: null }).some(verified => verified.id > revived && reportsAClose(verified))
 }
 
 function witnessedOnMain(bus: BusContract, db: DatabaseSync, cardId: number): boolean {
-  return bus.latest(db, { types: [WITNESS_RECORDED], card: cardId, pr: null })?.data?.verdict === GREEN_VERDICT
+  const witnessed = bus.latest(db, { types: [WITNESS_RECORDED], card: cardId, pr: null })
+  return witnessed?.data?.verdict === GREEN_VERDICT && witnessed.id > lastReviveOf(bus, db, cardId)
 }
 
 const SATISFIED_IN_THE_BUS = `SELECT card_id FROM cards WHERE state IN ('${MERGED_CARD}', '${CLOSED_CARD}')`
 
-function closedByReportPerCard(bus: BusContract, db: DatabaseSync): number[] {
-  return [...bus.perCard(db, { types: [CARD_VERIFIED], pr: null })].filter(([, verified]) => verified.some(reportsAClose)).map(([cardId]) => cardId)
+function closedByReportPerCard(bus: BusContract, db: DatabaseSync, satisfied: ReadonlySet<number>): number[] {
+  return [...bus.perCard(db, { types: [CARD_VERIFIED], pr: null })].flatMap(([cardId, verified]) => {
+    const reports = satisfied.has(cardId) ? [] : verified.filter(reportsAClose)
+    return reports.length > 0 && reports.at(-1)!.id > lastReviveOf(bus, db, cardId) ? [cardId] : []
+  })
 }
 
 interface PullRequestValue {
@@ -275,24 +302,44 @@ export interface DependencyReadings {
   journal: () => readonly JournalLine[]
 }
 
+export const SATISFIED_ARCHIVED = [MERGED_CARD, CLOSED_CARD] as const
+
+export interface DependencySources {
+  pullRequests: (db: DatabaseSync) => readonly PullRequestValue[]
+  archivedInState: (db: DatabaseSync, state: typeof SATISFIED_ARCHIVED[number]) => readonly number[]
+  journal: (db: DatabaseSync) => readonly JournalLine[]
+}
+
+export function dependencyReadings(db: DatabaseSync, sources: DependencySources): DependencyReadings {
+  const archivedAsMerged = (): PullRequestValue[] => SATISFIED_ARCHIVED.flatMap(state => sources.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: MERGED_PR }))
+  return { pullRequests: () => [...sources.pullRequests(db), ...archivedAsMerged()], journal: () => sources.journal(db) }
+}
+
 function mergedPullRequestCards(pullRequests: readonly PullRequestValue[]): number[] {
   return pullRequests.flatMap(pr => pr.state === MERGED_PR && pr.card_id !== null ? [pr.card_id] : [])
 }
 
 function satisfiedInTheBus(bus: BusContract, db: DatabaseSync, readings: DependencyReadings): Set<number> {
-  return new Set([...(db.prepare(SATISFIED_IN_THE_BUS).all() as { card_id: number }[]).map(row => Number(row.card_id)), ...mergedPullRequestCards(readings.pullRequests()), ...closedByReportPerCard(bus, db)])
+  const satisfied = new Set([...(db.prepare(SATISFIED_IN_THE_BUS).all() as { card_id: number }[]).map(row => Number(row.card_id)), ...mergedPullRequestCards(readings.pullRequests())])
+  return new Set([...satisfied, ...closedByReportPerCard(bus, db, satisfied)])
 }
 
-function satisfiedInTheJournal(history: readonly JournalLine[]): Set<number> {
+interface JournalSatisfied {
+  merged: ReadonlySet<number>
+  reported: ReadonlySet<number>
+}
+
+function satisfiedInTheJournal(history: readonly JournalLine[]): JournalSatisfied {
   const probeClosedByReport = (entry: JournalLine): boolean => entry.event === 'path' && typeof entry.verification === 'string' && typeof entry.report === 'string' && entry.pr === undefined
-  return new Set(history.filter(entry => typeof entry.task === 'string' && (entry.event === 'merge' || probeClosedByReport(entry))).map(entry => Number(entry.task)))
+  const cardsOf = (counts: (entry: JournalLine) => boolean): ReadonlySet<number> => new Set(history.filter(entry => typeof entry.task === 'string' && counts(entry)).map(entry => Number(entry.task)))
+  return { merged: cardsOf(entry => entry.event === 'merge'), reported: cardsOf(probeClosedByReport) }
 }
 
 export type UnsatisfiedDependencies = (depends: readonly number[]) => number[]
 
 export function unsatisfiedDependencies(bus: BusContract, db: DatabaseSync, readings: DependencyReadings): UnsatisfiedDependencies {
   let inTheBus: Set<number> | undefined
-  let inTheJournal: Set<number> | undefined
+  let inTheJournal: JournalSatisfied | undefined
   return (depends) => {
     if (depends.length === 0)
       return []
@@ -300,8 +347,8 @@ export function unsatisfiedDependencies(bus: BusContract, db: DatabaseSync, read
     const open = depends.filter(dependency => !inTheBus!.has(dependency))
     if (open.length === 0)
       return []
-    inTheJournal ??= satisfiedInTheJournal(readings.journal())
-    return open.filter(dependency => !inTheJournal!.has(dependency))
+    const { merged, reported } = inTheJournal ??= satisfiedInTheJournal(readings.journal())
+    return open.filter(dependency => !merged.has(dependency) && !(reported.has(dependency) && lastReviveOf(bus, db, dependency) === NEVER_REVIVED))
   }
 }
 
@@ -390,4 +437,49 @@ export function appendedOnCard(bus: BusContract, db: DatabaseSync, event: BusEve
     bus.markReduced(db, CARDS_PROJECTION.table, current)
   bus.reduceProjection(db, CARDS_PROJECTION)
   return appended
+}
+
+export const CARD_MOVES: readonly string[] = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, CARD_DROPPED]
+
+export interface QueuedLife {
+  cardId: number
+  admittedAt: number
+  started: boolean
+  closed: boolean
+}
+
+export interface CardSettling {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  latestMove: ReadonlyMap<number, number>
+  projectedQueuedSince: ReadonlyMap<number, number>
+  answeredInASession: ReadonlySet<number>
+}
+
+export interface Settled {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  requeued: ReadonlySet<number>
+  queuedBy: ReadonlyMap<number, number>
+}
+
+export function settledOf(settling: CardSettling): Settled {
+  const movedLast = (cardId: number): number => Math.max(settling.latestMove.get(cardId) ?? 0, settling.latestStartOrClose.get(cardId) ?? 0)
+  const queuedBy = new Map([...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId) && !settling.answeredInASession.has(since)))
+  return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(queuedBy.keys()), queuedBy }
+}
+
+export function generationQueuedBy(bus: BusContract, db: DatabaseSync, generation: string, settled: Settled, cardId: number): string {
+  const since = settled.queuedBy.get(cardId)
+  const queuing = since === undefined ? null : bus.byId(db, since)
+  const decisionId = queuing?.type === DECISION_RECORDED ? queuing.data?.decision_id : undefined
+  return typeof decisionId === 'number' ? `${generation}:decision-${decisionId}` : generation
+}
+
+function admittedAndUntouched(life: QueuedLife, settled: Settled): boolean {
+  return !life.started && !life.closed && (settled.latestStartOrClose.get(life.cardId) ?? 0) <= life.admittedAt
+}
+
+export function isQueued(life: QueuedLife | undefined, settled: Settled): boolean {
+  return life !== undefined && !settled.merged.has(life.cardId) && (settled.requeued.has(life.cardId) || admittedAndUntouched(life, settled))
 }

@@ -1,25 +1,30 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { PR_OBSERVED, SIGNAL_SENT, TASK_EXPIRED, TASK_LEASED, WORKER_RETIRING } from '../../core/events.js'
-import { recordChildStarted, recordWorkerIdentity } from '../../core/handover.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { BusRead } from '../../ports/bus-read.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { busProjections, cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, INLINE_WORKERS, overdueInlineWorkers } from '../../supervisor/generation-handover.js'
+import { livesIn } from '../../supervisor/process-groups.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
-import { busDrain, BusSupervisor, freeLeasesOf, livesIn, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, slicesOnFakeStore, supervisorProcessBusOnFakeStore, taskKey } from '../bus/bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, openBus, queueTask, recordChildStarted, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
@@ -80,16 +85,16 @@ function retiredInline(db: DatabaseSync, node: string, pid: number): string {
 }
 
 function signalsSent(db: DatabaseSync): Record<string, unknown>[] {
-  return new BusRead(db).slice(SIGNAL_SENT, ['pid', 'signal', 'why', 'task_key']).map(each => each.fields)
+  return slicesOf(db).slice(SIGNAL_SENT, ['pid', 'signal', 'why', 'task_key']).map(each => each.fields)
 }
 
 function handover(db: DatabaseSync, nowMs: number, lives: ReturnType<typeof livesIn>): { handover: GenerationHandover, stopped: RunningProcess[] } {
   const stopped: RunningProcess[] = []
   const stop = async (running: RunningProcess): Promise<void> => {
     stopped.push(running)
-    signalLog(db, DRAIN_WHY, () => new Date(nowMs))(running.pid, 'SIGTERM')
+    signalLog(LEASE_HOLDER_BUS, db, DRAIN_WHY, () => new Date(nowMs))(running.pid, 'SIGTERM')
   }
-  return { handover: new GenerationHandover(db, lives, () => nowMs, stop, () => null), stopped }
+  return { handover: new GenerationHandover(LEASE_HOLDER_BUS, db, lives, () => nowMs, stop, () => null), stopped }
 }
 
 describe('generation handover: the drain-limit stop of an inline worker', () => {
@@ -104,14 +109,14 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
     expect(stopped).toEqual([{ pid: OLD_PID, args: actorOf(node) }])
     expect(signalsSent(db)).toEqual([{ pid: OLD_PID, signal: 'SIGTERM', why: DRAIN_WHY, task_key: key }])
     expect(lines).toEqual([`${PREFIX}the retiring worker pid ${OLD_PID} still ran its inline task ${DRAIN_LIMIT_MS / 60_000} min after it began to retire; stopped it with signal.sent why ${DRAIN_WHY}, and its lease is not freed as an expiry`])
-    expect(new BusRead(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
+    expect(slicesOf(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
   })
 
   it('no stop below the drain limit, for a non-inline node or for a dead worker', async () => {
     const below = bus()
     retiredInline(below, 'update', OLD_PID)
-    expect(overdueInlineWorkers(below, RETIRED_AT + DRAIN_LIMIT_MS - 1, living(OLD_PID)())).toEqual([])
-    expect(overdueInlineWorkers(below, RETIRED_AT + DRAIN_LIMIT_MS, living(OLD_PID)())).toEqual([{ pid: OLD_PID, args: actorOf('update') }])
+    expect(overdueInlineWorkers(LEASE_HOLDER_BUS, below, RETIRED_AT + DRAIN_LIMIT_MS - 1, living(OLD_PID)())).toEqual([])
+    expect(overdueInlineWorkers(LEASE_HOLDER_BUS, below, RETIRED_AT + DRAIN_LIMIT_MS, living(OLD_PID)())).toEqual([{ pid: OLD_PID, args: actorOf('update') }])
     const early = handover(below, RETIRED_AT + DRAIN_LIMIT_MS - 1, living(OLD_PID))
     await early.handover.step()
     expect(early.stopped).toEqual([])
@@ -119,7 +124,7 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
 
     const other = bus()
     retiredInline(other, 'answer', OLD_PID)
-    expect(overdueInlineWorkers(other, RETIRED_AT + 10 * DRAIN_LIMIT_MS, living(OLD_PID)())).toEqual([])
+    expect(overdueInlineWorkers(LEASE_HOLDER_BUS, other, RETIRED_AT + 10 * DRAIN_LIMIT_MS, living(OLD_PID)())).toEqual([])
     const round = handover(other, RETIRED_AT + 10 * DRAIN_LIMIT_MS, living(OLD_PID))
     await round.handover.step()
     expect(round.stopped).toEqual([])
@@ -127,8 +132,8 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
 
     const dead = bus()
     retiredInline(dead, 'merge', OLD_PID)
-    expect(overdueInlineWorkers(dead, RETIRED_AT + DRAIN_LIMIT_MS, living()())).toEqual([])
-    expect(overdueInlineWorkers(dead, RETIRED_AT + DRAIN_LIMIT_MS, null)).toEqual([])
+    expect(overdueInlineWorkers(LEASE_HOLDER_BUS, dead, RETIRED_AT + DRAIN_LIMIT_MS, living()())).toEqual([])
+    expect(overdueInlineWorkers(LEASE_HOLDER_BUS, dead, RETIRED_AT + DRAIN_LIMIT_MS, null)).toEqual([])
     const gone = handover(dead, RETIRED_AT + DRAIN_LIMIT_MS, living())
     await gone.handover.step()
     expect(gone.stopped).toEqual([])
@@ -150,11 +155,11 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
     expect(leaseNext(db, pullRequests(db), ts(), 'update', actorOf('update'))?.taskKey).toBe(key)
     inlineChild(db, 'update', OLD_PID, key)
 
-    const { update } = workerLaunches(reviewLaunch(() => []))
+    const { update } = workerLaunches(REVIEW_LAUNCH)
     let alive: RunningProcess[] = [{ pid: OLD_PID, args: `node pnpm.cjs --silent ${launchName(update)}` }]
     const stopped: number[] = []
     let codeHead = OLD_GENERATION
-    const processes = withoutRetiring(() => alive, db)
+    const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, () => alive, db)
     const supervisor = new BusSupervisor({
       known: [update],
       wanted: () => [update],
@@ -166,8 +171,8 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
         stopped.push(instance.pid)
         alive = alive.filter(each => each.pid !== instance.pid)
       },
-      freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
-      drain: busDrain(db, ts),
+      freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
+      drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
       processes,
       mainSince: () => [{ id: 1, sha: NEW_GENERATION }],
       code: {
@@ -193,15 +198,15 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
     for (const lines of [retired, atLimit, pastLimit])
       expect(lines).not.toContain(TASK_EXPIRED)
     expect(stopped).toEqual([])
-    expect(new BusRead(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
+    expect(slicesOf(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
     expect(db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(key)).toEqual({ state: 'leased' })
-    expect(new BusRead(db).slice(TASK_LEASED, ['task_key']).filter(each => each.fields.task_key === key).map(each => each.actor)).toEqual([actorOf('update')])
+    expect(slicesOf(db).slice(TASK_LEASED, ['task_key']).filter(each => each.fields.task_key === key).map(each => each.actor)).toEqual([actorOf('update')])
 
     const drained = handover(db, RETIRED_AT + DRAIN_LIMIT_MS, living(OLD_PID, NEW_PID))
     await drained.handover.step()
     expect(drained.stopped.map(each => each.pid)).toEqual([OLD_PID])
     expect(signalsSent(db)).toEqual([{ pid: OLD_PID, signal: 'SIGTERM', why: DRAIN_WHY, task_key: key }])
-    expect(new BusRead(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
+    expect(slicesOf(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
   })
 })
 
@@ -225,7 +230,7 @@ describe('generation handover: a superseded process with several worker identiti
 
     const lines = await step.step()
 
-    expect(new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => each.fields.worker)).toEqual([holder])
+    expect(slicesOf(db).slice(WORKER_RETIRING, ['worker']).map(each => each.fields.worker)).toEqual([holder])
     expect(stopped).toEqual([])
     expect(lines).toEqual([`${PREFIX}the update process pid ${OLD_PID} of generation ${OLD_GENERATION} runs beside a newer update process and holds ${taskKey(task)}; it takes no new lease, finishes what it holds and is stopped once it holds nothing`])
   })

@@ -1,24 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeContext, NodeStep } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { BgResult, RunningProcess } from '../../supervisor/bg.js'
+import type { FakeNodeTurns, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { REDUCED } from '../../core/events.js'
-import { completeTask, recordWorkerStarted } from '../../core/lease.js'
-import { Node } from '../../core/node.js'
-import { queueTaskWithin } from '../../core/queue.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
-import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+
+const { appendEvent, completeTask, openBus, queueTaskWithin, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -38,15 +43,15 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-class ReviewRounds extends Node<NodeStep> {
+class ReviewRounds extends NodeOnFakeStore {
   readonly taken: string[] = []
   private readonly rounds: (() => void)[] = []
 
   constructor(db: DatabaseSync, clock: () => Date, session: string, private readonly codeOf: string) {
-    super('review', { silentMs: SILENT_MS, db, clock, session, mode: 'live', env: { [slotsVariable('review')]: '3' }, self: { pid: session === 'old' ? OLD_PID : NEW_PID, started: clock().toISOString() }, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session, mode: 'live', env: { [slotsVariable('review')]: '3' }, self: { pid: session === 'old' ? OLD_PID : NEW_PID, started: clock().toISOString() }, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests) })
   }
 
-  override async run(ctx: NodeContext): Promise<void> {
+  override async run(ctx: FakeNodeTurns): Promise<void> {
     return super.run({ ...ctx, codeSha: () => this.codeOf })
   }
 
@@ -84,10 +89,10 @@ async function untilTrue(condition: () => boolean): Promise<void> {
 }
 
 function supervised(db: DatabaseSync, ts: () => string): BusSupervisor {
-  const { review } = workerLaunches(reviewLaunch(() => []))
+  const { review } = workerLaunches(REVIEW_LAUNCH)
   let alive: RunningProcess[] = [{ pid: OLD_PID, args: `node pnpm.cjs --silent ${launchName(review)}` }]
   let head = OLD_MAIN
-  const processes = withoutRetiring(() => alive, db)
+  const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, () => alive, db)
   return new BusSupervisor({
     known: [review],
     wanted: () => [review],
@@ -100,8 +105,8 @@ function supervised(db: DatabaseSync, ts: () => string): BusSupervisor {
     stop: async (instance) => {
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
-    drain: busDrain(db, ts),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
+    drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
     processes,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {

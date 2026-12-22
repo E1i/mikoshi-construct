@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Fold, StoredEvent } from './stored.js'
-import { cardOfPr, linkedPrOf } from './card-readings.js'
+import type { CardBus } from './card-reads.js'
+import type { Fold, StoredEvent } from './stored-event.js'
 import { MAIN_ADVANCED, PR_CLOSED, PR_OBSERVED, PR_OPENED } from './events.js'
-import { payloadOf, reject } from './stored.js'
+import { payloadOf, reject } from './stored-event.js'
 
 const MERGEABLE = new Set(['clean', 'behind', 'dirty', 'blocked'])
 const CI = new Set(['pending', 'green', 'red'])
@@ -31,10 +31,13 @@ export interface PrFieldChecks {
   prOf: (value: unknown) => number | null
 }
 
+export type PrLinkBus = Pick<CardBus, 'linkedPrs' | 'prOf'>
+
 export interface PrFoldParts {
   transitions: CardTransitions
   fields: PrFieldChecks
   cardOfBranch: (db: DatabaseSync, branch: unknown) => number | null
+  links: (db: DatabaseSync) => PrLinkBus
   closed: Fold
 }
 
@@ -56,23 +59,27 @@ export function openedPrOf(event: StoredEvent, fields: PrFieldChecks): number {
   return fields.prOf(payloadOf(event).pr) ?? event.pr ?? reject(`${PR_OPENED} needs a pr`)
 }
 
-export function prRow(db: DatabaseSync, pr: number): PrRow | undefined {
+function prRow(db: DatabaseSync, pr: number): PrRow | undefined {
   return db.prepare('SELECT * FROM prs WHERE pr = ?').get(pr) as PrRow | undefined
 }
 
-export function linkRefusal(db: DatabaseSync, cardId: number): string | null {
-  const linkedPr = linkedPrOf(db, cardId)
+export function linkRefusalOn(bus: PrLinkBus, cardId: number): string | null {
+  const linkedPr = bus.linkedPrs().get(cardId) ?? null
   if (linkedPr === null)
     return null
-  const linked = prRow(db, linkedPr)
-  if (linked === undefined || linked.state === 'open')
+  const linked = bus.prOf(linkedPr)
+  if (linked === null || linked.state === 'open')
     return `card ${cardId} is linked to pr ${linkedPr}, which is still open`
   return linked.state === 'merged' ? `card ${cardId} is linked to pr ${linkedPr}, which is merged` : null
 }
 
+function cardLinkedTo(bus: PrLinkBus, pr: number): number | null {
+  return [...bus.linkedPrs()].find(([, linked]) => linked === pr)?.[0] ?? null
+}
+
 function linkableCardOfBranch(db: DatabaseSync, branch: unknown, parts: PrFoldParts): number | null {
   const only = parts.cardOfBranch(db, branch)
-  return only !== null && linkRefusal(db, only) === null ? only : null
+  return only !== null && linkRefusalOn(parts.links(db), only) === null ? only : null
 }
 
 function prObserved(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): void {
@@ -97,7 +104,7 @@ function prObserved(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): v
     reject(`pr ${pr} is merged`)
   if (known?.card_id != null && event.card_id !== null && known.card_id !== event.card_id)
     reject(`pr ${pr} belongs to card ${known.card_id}, not ${event.card_id}`)
-  const cardId = event.card_id ?? known?.card_id ?? cardOfPr(db, pr) ?? (known === undefined ? linkableCardOfBranch(db, payload.branch, parts) : null)
+  const cardId = event.card_id ?? known?.card_id ?? cardLinkedTo(parts.links(db), pr) ?? (known === undefined ? linkableCardOfBranch(db, payload.branch, parts) : null)
   db.prepare(`
     INSERT INTO prs (pr, card_id, base, head, state, mergeable, ci, verdict_on_head, auto_merge, draft, event_id, body_sha)
     VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?)
@@ -107,10 +114,19 @@ function prObserved(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): v
   `).run(pr, cardId, base, head, mergeable, ci, verdict, autoMerge ? 1 : 0, draft ? 1 : 0, event.id, bodySha)
 }
 
+function mergeOfAnUnobservedPrOfACard(db: DatabaseSync, event: StoredEvent): PrRow | undefined {
+  const pr = requiredPr(event)
+  const cardId = event.card_id
+  if (cardId === null)
+    return undefined
+  db.prepare(`INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, 'open', ?)`).run(pr, cardId, event.id)
+  return prRow(db, pr)
+}
+
 function prClosed(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): void {
   const pr = requiredPr(event)
   const merged = boolean(payloadOf(event), 'merged')
-  const known = prRow(db, pr) ?? reject(`pr ${pr} was never observed`)
+  const known = prRow(db, pr) ?? (merged ? mergeOfAnUnobservedPrOfACard(db, event) : undefined) ?? reject(`pr ${pr} was never observed`)
   if (known.state === 'merged')
     reject(`pr ${pr} is already merged`)
   db.prepare('UPDATE prs SET state = ?, event_id = ? WHERE pr = ?').run(merged ? 'merged' : 'closed', event.id, pr)

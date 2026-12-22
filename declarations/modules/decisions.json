@@ -6,7 +6,9 @@
     "scripts/core/card-decisions.ts",
     "scripts/policy/live-decision.ts",
     "scripts/policy/decisions/",
-    "scripts/owner/"
+    "scripts/owner/",
+    "scripts/cli/decisions-root.ts",
+    "scripts/cli/decisions-add-root.ts"
   ],
   "exclude": [],
   "shared": []

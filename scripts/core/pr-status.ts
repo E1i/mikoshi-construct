@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventDraft, BusEventRow } from './bus-contract.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { appendEvent } from './db.js'
-import { events, lastStatusSetOnHead } from './events-query.js'
 import { CARD_STOPPED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, POLICY_DENIED, PR_OPENED, PR_STATUS_REFUSED, PR_STATUS_SET, REVIEW_RECORDED, TASK_LEASED, WITNESS_RECORDED } from './events.js'
-import { moveCursor, openCursor } from './node.js'
 import { headOf as headOfPr } from './pr-readings.js'
+import { objectOrEmpty, WITHDRAWN } from './stored-event.js'
+import { isTaskEnd, sourceIdsOf, statusTheWithdrawalRestores, TASK_ENDS } from './withdrawn-status.js'
 
 export const PREFIX = '[bus:pr-status] '
 export const STATUS_CURSOR = 'pr-status'
@@ -13,7 +13,7 @@ export const STATUS_BATCH = 20
 export const STATUS_OFF_FILE = 'pr-status.off'
 export const STATUS_CONTEXT = 'mikoshi'
 export const STATUS_ACTOR = 'worker:status:bus'
-export const STEP_EVENTS = [PR_OPENED, TASK_LEASED, REVIEW_RECORDED, 'card.answered', 'update.done', MERGE_DONE, CARD_STOPPED, WITNESS_RECORDED, DECISION_RECORDED, POLICY_DENIED] as const
+export const STEP_EVENTS = [PR_OPENED, TASK_LEASED, REVIEW_RECORDED, 'card.answered', 'update.done', MERGE_DONE, CARD_STOPPED, WITNESS_RECORDED, DECISION_RECORDED, POLICY_DENIED, ...TASK_ENDS] as const
 
 const ALLOW_MERGE_AT = /allow-merge PR #(\d+) at ([0-9a-f]{7,40})(?![0-9a-f])/
 
@@ -39,20 +39,29 @@ export interface StepEvent {
   payload: string
 }
 
-export type GitHubPost = (endpoint: string, fields: Record<string, string>) => { status: number }
-
-function payloadOf(text: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(text) as unknown
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  }
-  catch {
-    return {}
-  }
+export interface StatusEventsQuery {
+  types?: readonly string[]
+  pr?: number | null
+  head?: string
+  since?: number
+  before?: number
+  ids?: readonly number[]
+  legacy?: boolean | 'either'
+  limit?: number
 }
 
+export interface StatusBus {
+  events: (db: DatabaseSync, query: StatusEventsQuery) => BusEventRow[]
+  lastStatusSetOnHead: (db: DatabaseSync, pr: number, head: string) => { step: unknown, state: unknown } | null
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  openCursor: (db: DatabaseSync, kind: string) => number
+  moveCursor: (db: DatabaseSync, kind: string, eventId: number) => void
+}
+
+export type GitHubPost = (endpoint: string, fields: Record<string, string>) => { status: number }
+
 function stepAndState(event: StepEvent): [string, StatusState] | null {
-  const payload = payloadOf(event.payload)
+  const payload = objectOrEmpty(event.payload)
   switch (event.type) {
     case PR_OPENED: return ['opened', 'pending']
     case TASK_LEASED: return typeof payload.queue === 'string' ? [payload.queue, 'pending'] : null
@@ -74,7 +83,7 @@ function mergeDenialStep(payload: Record<string, unknown>): [string, StatusState
 }
 
 function headOf(event: StepEvent): string | null {
-  const head = event.head ?? payloadOf(event.payload).head
+  const head = event.head ?? objectOrEmpty(event.payload).head
   return typeof head === 'string' && head !== '' ? head : null
 }
 
@@ -89,7 +98,7 @@ function isPermanentRefusal(status: number): boolean {
 const OPEN_HEAD_STARTING_WITH = `SELECT head FROM prs WHERE pr = ? AND state = 'open' AND substr(head, 1, ?) = ?`
 
 function withAllowedPrHead(db: DatabaseSync, event: StepEvent): StepEvent {
-  const text = payloadOf(event.payload).text
+  const text = objectOrEmpty(event.payload).text
   const named = typeof text === 'string' ? ALLOW_MERGE_AT.exec(text) : null
   if (named === null)
     return { ...event, pr: null }
@@ -115,45 +124,59 @@ export function stepStatusOf(event: StepEvent): StepStatus | null {
   return { pr: event.pr, head, step: step[0], state: step[1] }
 }
 
+function restoredOnHead(bus: StatusBus, db: DatabaseSync, event: StepEvent): StepStatus | null {
+  const head = headOf(event)
+  if (event.pr === null || head === null)
+    return null
+  const end = { id: event.id, type: event.type, pr: event.pr, head, data: objectOrEmpty(event.payload) }
+  const sets = bus.events(db, { types: [PR_STATUS_SET], pr: event.pr, head })
+  const restored = statusTheWithdrawalRestores(end, WITHDRAWN, sets, bus.events(db, { ids: sourceIdsOf(sets), legacy: 'either' }))
+  return restored === null ? null : { ...restored, state: restored.state as StatusState }
+}
+
+function statusOf(bus: StatusBus, db: DatabaseSync, event: StepEvent): StepStatus | null {
+  return isTaskEnd(event.type) ? restoredOnHead(bus, db, event) : stepStatusOf(event)
+}
+
 export function statusFields(status: StepStatus): Record<string, string> {
   return { state: status.state, context: STATUS_CONTEXT, description: `${STATUS_CONTEXT}: ${status.step}` }
 }
 
 const OPEN_ON_HEAD = `SELECT 1 FROM prs WHERE pr = ? AND head = ? AND state = 'open'`
 
-function nextStepAfter(db: DatabaseSync, id: number): StepEvent | undefined {
-  return events(db, { since: id, types: STEP_EVENTS, limit: 1 })[0]
+function nextStepAfter(bus: StatusBus, db: DatabaseSync, id: number): StepEvent | undefined {
+  return bus.events(db, { since: id, types: STEP_EVENTS, limit: 1 })[0]
 }
 
 function isOnOpenHead(db: DatabaseSync, status: StepStatus): boolean {
   return db.prepare(OPEN_ON_HEAD).get(status.pr, status.head) !== undefined
 }
 
-function isAlreadySet(db: DatabaseSync, status: StepStatus): boolean {
-  const last = lastStatusSetOnHead(db, status.pr, status.head)
+function isAlreadySet(bus: StatusBus, db: DatabaseSync, status: StepStatus): boolean {
+  const last = bus.lastStatusSetOnHead(db, status.pr, status.head)
   return last?.step === status.step && last.state === status.state
 }
 
-function isWitnessLeaseAfterItsVerdict(db: DatabaseSync, event: StepEvent, status: StepStatus): boolean {
-  return event.type === TASK_LEASED && status.step === 'witness' && events(db, { types: [WITNESS_RECORDED], pr: status.pr, head: status.head, before: event.id, limit: 1 }).length > 0
+function isWitnessLeaseAfterItsVerdict(bus: StatusBus, db: DatabaseSync, event: StepEvent, status: StepStatus): boolean {
+  return event.type === TASK_LEASED && status.step === 'witness' && bus.events(db, { types: [WITNESS_RECORDED], pr: status.pr, head: status.head, before: event.id, limit: 1 }).length > 0
 }
 
-export function setStepStatuses(db: DatabaseSync, post: GitHubPost, now: () => Date = () => new Date(), batch = STATUS_BATCH): StepStatus[] {
+export function setStepStatuses(bus: StatusBus, db: DatabaseSync, post: GitHubPost, now: () => Date = () => new Date(), batch = STATUS_BATCH): StepStatus[] {
   const set: StepStatus[] = []
-  for (let event = nextStepAfter(db, openCursor(db, STATUS_CURSOR)); event !== undefined && set.length < batch; event = nextStepAfter(db, event.id)) {
-    const status = stepStatusOf(withPrHead(db, event))
-    if (status === null || !isOnOpenHead(db, status) || isWitnessLeaseAfterItsVerdict(db, event, status) || isAlreadySet(db, status)) {
-      moveCursor(db, STATUS_CURSOR, event.id)
+  for (let event = nextStepAfter(bus, db, bus.openCursor(db, STATUS_CURSOR)); event !== undefined && set.length < batch; event = nextStepAfter(bus, db, event.id)) {
+    const status = statusOf(bus, db, withPrHead(db, event))
+    if (status === null || !isOnOpenHead(db, status) || isWitnessLeaseAfterItsVerdict(bus, db, event, status) || isAlreadySet(bus, db, status)) {
+      bus.moveCursor(db, STATUS_CURSOR, event.id)
       continue
     }
     const endpoint = `repos/{owner}/{repo}/statuses/${status.head}`
     const response = post(endpoint, statusFields(status))
     const ts = now().toISOString()
-    appendEvent(db, { ts, type: COMMAND_EXECUTED, actor: STATUS_ACTOR, cardId: null, pr: status.pr, head: status.head, dedupeKey: `${COMMAND_EXECUTED}:status:${event.id}:${ts}`, payload: { command: 'status', event_id: event.id, endpoint, status: response.status }, legacy: false })
+    bus.appendEvent(db, { ts, type: COMMAND_EXECUTED, actor: STATUS_ACTOR, cardId: null, pr: status.pr, head: status.head, dedupeKey: `${COMMAND_EXECUTED}:status:${event.id}:${ts}`, payload: { command: 'status', event_id: event.id, endpoint, status: response.status }, legacy: false })
     const refused = !isSuccess(response.status)
     if (refused && !isPermanentRefusal(response.status))
       throw new StatusRefusedForNow(`${PREFIX}PR #${status.pr} ${status.head}: GitHub answered ${response.status} to the status ${STATUS_CONTEXT}: ${status.step}; the step is not recorded and is posted again on the next run`)
-    appendEvent(db, {
+    bus.appendEvent(db, {
       ts,
       type: refused ? PR_STATUS_REFUSED : PR_STATUS_SET,
       actor: STATUS_ACTOR,
@@ -164,7 +187,7 @@ export function setStepStatuses(db: DatabaseSync, post: GitHubPost, now: () => D
       payload: { event_id: event.id, step: status.step, state: status.state, status: response.status },
       legacy: false,
     })
-    moveCursor(db, STATUS_CURSOR, event.id)
+    bus.moveCursor(db, STATUS_CURSOR, event.id)
     set.push(refused ? { ...status, refused: response.status } : status)
   }
   return set

@@ -1,17 +1,20 @@
+import type { Reading } from '../core/eddies.js'
 import type { TranscriptCounters as Counters, MeasuredSubagent } from '../ports/client/claude/adapter.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/built-entry.js'
-import { eventsSince } from '../core/events-query.js'
-import { openDatabase } from '../core/sqlite.js'
+import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/eddies.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
+import { GAUGE_UNREAD } from '../ports/client/contract.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
+
+export type { Reading } from '../core/eddies.js'
+export { stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
 
 export const THRESHOLDS = ['context', 'spend'] as const
 export type StopReason = typeof THRESHOLDS[number] | 'done' | 'core'
 
-export const UNKNOWN = 'unknown'
 export const SESSION_EXIT_EVENT = 'session-exit'
 export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 export const LOADED_CORE_VARIABLE = 'MIKO_LOADED_CORE'
@@ -24,10 +27,7 @@ const JOURNAL_VERSION = 1
 const PLAIN_ID = /^[\w-]{1,128}$/
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
-type Unknown = typeof UNKNOWN
-export type Reading<T> = T | Unknown
-
-export const GAUGES_UNREAD = 'unread'
+export const GAUGES_UNREAD = GAUGE_UNREAD
 export const NO_TRANSCRIPT = 'no-transcript'
 
 export interface SessionGauges {
@@ -97,10 +97,6 @@ function attempt<T>(read: () => T | null | undefined): Reading<T> {
   }
 }
 
-function positive(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
 interface JournalLine {
   event?: unknown
   level?: unknown
@@ -138,26 +134,20 @@ export function sessionGauges(home: string, root: string, session: string): Sess
   }
 }
 
-function warnOf(limit: number | null, warnRatio: number | null): Reading<number> {
-  return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
+export function contextOfCounters(counters: Counters | null): number | null {
+  return counters === null ? null : counters.input + counters.cache_write + counters.cache_read
 }
 
 function cardLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   return env[CARD_VARIABLE] ? cardLineOfConfig(config, env[CARD_SIZE_VARIABLE]) : null
 }
 
-function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<number>, contextWarnSource: Reading<string>, spendWarn: Reading<number> } {
+function limitsOf(root: string, env: NodeJS.ProcessEnv, windowStart: number | null = null): { contextWarn: Reading<number>, contextWarnSource: Reading<string>, spendWarn: Reading<number> } {
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
-  const warnRatio = positive(config.warnRatio)
-  const cardLine = cardLineOf(config, env)
-  const contextWarn = cardLine?.line ?? warnOf(positive(config.contextLimit), warnRatio)
-  return {
-    contextWarn,
-    contextWarnSource: contextWarn === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${cardLine?.key ?? 'contextLimit × warnRatio'}`,
-    spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
-  }
+  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), env, windowStart)
+  return { contextWarn, contextWarnSource: contextWarnKey === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${contextWarnKey}`, spendWarn }
 }
 
 export function coreVersionIn(root: string): Reading<number> {
@@ -168,17 +158,15 @@ function coreReadings(env: NodeJS.ProcessEnv, root: string): { coreLoaded: Readi
   return { coreLoaded: attempt(() => positive(Number(env[LOADED_CORE_VARIABLE]))), coreOnMain: coreVersionIn(root) }
 }
 
-function busSince(busPath: string, startedAt: string): { cards: number, busEvents: number } | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true })
-  try {
-    const since = eventsSince(db, startedAt)
-    return { cards: since.cards, busEvents: since.events }
-  }
-  finally {
-    db.close()
-  }
+export interface BusActivity {
+  cards: number
+  busEvents: number
+}
+
+export type BusActivityReader = (busPath: string, startedAt: string) => BusActivity | null
+
+export interface NoOwnSession {
+  ownSession: () => null
 }
 
 function budgetWarnedOf(root: string, session: string): Reading<boolean> {
@@ -186,7 +174,9 @@ function budgetWarnedOf(root: string, session: string): Reading<boolean> {
   return attempt(() => existsSync(journal) && journalLinesOf(readFileSync(journal, 'utf8')).some(line => line.event === BUDGET_WARN_EVENT && line.level === SESSION_CONTEXT_LEVEL && line.session_id === session))
 }
 
-export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string): ExitReadings {
+export function realExitReadings(client: NoOwnSession, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string): ExitReadings
+export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader): ExitReadings
+export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader = () => null): ExitReadings {
   const limits = { ...limitsOf(root, env), ...coreReadings(env, root) }
   const session = client.ownSession(env)
   if (session === null || !PLAIN_ID.test(session))
@@ -198,7 +188,7 @@ export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env:
   const text = attempt(() => readFileSync(transcript, 'utf8'))
   const counters = text === UNKNOWN ? { start: null, end: null, startedAt: null } : transcriptCounters(text)
   const startedAt = counters.startedAt
-  const bus = startedAt === null ? UNKNOWN : attempt(() => busSince(busPath, startedAt))
+  const bus = startedAt === null ? UNKNOWN : attempt(() => busActivitySince(busPath, startedAt))
   const context = text === UNKNOWN ? UNKNOWN : transcriptContext(text) ?? UNKNOWN
   return {
     sessionId: session,
@@ -209,6 +199,7 @@ export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env:
     budgetWarned,
     spent: attempt(() => measuredSpent(root, transcript)),
     ...limits,
+    ...limitsOf(root, env, contextOfCounters(counters.start)),
     cards: bus === UNKNOWN ? UNKNOWN : bus.cards,
     busEvents: bus === UNKNOWN ? UNKNOWN : bus.busEvents,
   }

@@ -1,7 +1,9 @@
 import type { BoardBeatWriter } from '../board-page.js'
+import type { BoardPageBus } from './bus-port.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, workerData } from 'node:worker_threads'
-import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, readOnlyBoardProjection } from '../board-page.js'
+import { readOnlyBoardProjection } from '../board-page.js'
+import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX } from './constants.js'
 
 export class BoardTimer {
   constructor(private readonly project: (now: Date) => void, private readonly clock: () => Date = () => new Date(), private readonly elapsedMs: () => number = () => performance.now()) {}
@@ -32,8 +34,8 @@ export function boardBeatRecorder(clock: () => Date = () => new Date()): (writer
   }
 }
 
-export async function runBoardTimer(busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {
-  const board = readOnlyBoardProjection(busPath, periodMs, boardBeatRecorder())
+export async function runBoardTimer(bus: BoardPageBus, busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {
+  const board = readOnlyBoardProjection(bus, busPath, periodMs, boardBeatRecorder())
   try {
     const timer = new BoardTimer(board.projection.project)
     while (running()) {
@@ -46,6 +48,8 @@ export async function runBoardTimer(busPath: string, periodMs: number, running: 
   }
 }
 
-const started = workerData as Record<string, unknown> | null
-if (!isMainThread && typeof started?.[BOARD_TIMER_BUS_PATH] === 'string')
-  await runBoardTimer(started[BOARD_TIMER_BUS_PATH], Number(started[BOARD_TIMER_PERIOD]))
+export async function runBoardTimerOfThisThread(bus: BoardPageBus): Promise<void> {
+  const started = workerData as Record<string, unknown> | null
+  if (!isMainThread && typeof started?.[BOARD_TIMER_BUS_PATH] === 'string')
+    await runBoardTimer(bus, started[BOARD_TIMER_BUS_PATH], Number(started[BOARD_TIMER_PERIOD]))
+}

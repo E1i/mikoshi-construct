@@ -3,14 +3,19 @@ import type { Status } from '../../window/loop.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { WINDOW_BEAT_MS } from '../../window/window-heartbeat.js'
+import { windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = Date.parse('2026-11-03T03:00:00.000Z')
 const roots: string[] = []
@@ -30,13 +35,13 @@ function ownerQuestionHandoff(): string {
 function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines: string[] } {
   const lines: string[] = []
   const env = { [HANDOFF_DIR_VARIABLE]: dir, CLAUDE_CODE_SESSION_ID: 's-window', [WINDOW_VARIABLE]: TAB_MODE }
-  const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
+  const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
   return { code, lines }
 }
 
 function stopTabHeld(lastBeat: string | null): { code: number, lines: string[] } {
   const dir = ownerQuestionHandoff()
-  const store = OnceStore.open(path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
   try {
     return stopTabIn(dir, lastBeat)
   }

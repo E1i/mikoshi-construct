@@ -24,6 +24,12 @@ export interface Invoker {
 
 export const OWNER_ITSELF: Invoker = { card: null, window: null, session: null }
 
+export const HELP_FLAGS: readonly string[] = ['--help', '-h']
+
+export function asksForHelp(args: readonly string[]): boolean {
+  return args.some(arg => HELP_FLAGS.includes(arg))
+}
+
 function named(value: string | null | undefined): string | null {
   const trimmed = value?.trim() ?? ''
   return trimmed === '' ? null : trimmed

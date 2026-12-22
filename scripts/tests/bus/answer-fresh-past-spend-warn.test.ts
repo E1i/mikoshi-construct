@@ -3,10 +3,16 @@ import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Rejection } from '../../core/stored-event.js'
 import { claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answererBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
+import { cardTransitionsOnTheFake } from './merge-bench.js'
+
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 
 const CARD_SESSION = 'card-session-2395'
 const NEW_SESSION = 'new-session-2415'
@@ -57,7 +63,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
 }
 
 async function nextAnswerRound(request: AnswerRequest) {
-  const real = realAnswererTools(claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'))
+  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null)
   const runs: AnswerRun[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
   const answered = await claudeAnswerer(path.join(path.dirname(request.card.worktree), 'answers'), {

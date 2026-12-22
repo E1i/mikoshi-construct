@@ -15,9 +15,9 @@ whoever changes the thing they describe.
 `mikoshi-construct` is a CLI (`construct`, `miko`, `npx mikoshi-construct`) that materializes a
 construct — architecture policy, an optional OpenAPI contract, a quality harness and agent
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
-and afterwards reads back what that repository has become. The commands `src/program.ts` lists:
+and afterwards reads back what that repository has become. Its commands:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
-`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `run-record`. Pitch and lifecycle:
+`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
 [docs/cli.md](docs/cli.md).
 
@@ -46,7 +46,7 @@ the tree; these top-level modules exist and are not in it.
 | `src/model/` | `construct.model.json`: `schema.ts` (the shape and `modelVersion`), `write.ts` (read and write, refusing a record a later build wrote), `birth.ts` (the model `init` writes), `state.ts` (each claim's and hypothesis's state, derived from the facts under it), `graph.ts` / `page.ts` / `svg.ts` (the picture and the self-contained HTML), `path.ts` (where the chain stops), `ownership.ts` |
 | `src/sync/` | `replay.ts` (re-render today's template groups for the recorded preset), `classify.ts` (every path into one of the eight classes), `variant.ts` (which template variant wrote an append-block target), `ownership.ts`, `write.ts` |
 | `src/commands/` | `init.ts`, `soulkill.ts`, `graph.ts`, `sync/`, and `cost/` (a `CostSource` per runtime — only Claude Code is readable — summing token counts from `~/.claude/projects/<dir>` session files and joining them to the `/implement` ledger record), beside the `doctor/` CLAUDE.md does list |
-| `src/record-ahead.ts`, `src/version.ts` | The shared "this record was written by a later build" error, and the version constant `tsup` stamps into the build |
+| `src/record-ahead.ts`, `src/version.ts` | The shared "this record was written by a later build" error, and the version `tsup` stamps into the build |
 | `scripts/` | The harness this repository materialized for itself and then grew: `composition/` and `model/` (check + render for the two kinds of diagram), `privacy/` (no home path or unlisted domain in a published artifact), `docs/` (every anchored nav link resolves to a rendered heading), `release-notes/`, `release/`, `construct/implement.workflow` (the `/implement` ladder), `tests/` |
 | `architecture/` | Policy, the decision records, the epistemic rules, the observations corpus, and this repository's own composition models and rendered flow docs |
 | `docs/` | The VitePress site `docs:build` publishes; `docs/cli.md` is the per-command reference |
@@ -83,7 +83,7 @@ model:check && privacy:check && lint && typecheck && test && docs:build && docs:
 that edits a composition model, `construct.model.json` or the docs nav and skips the matching render
 fails on the check, not on the render.
 
-The `pnpm dev # run the service locally` line above comes from the construct's generic block and does
+The `pnpm dev # run the service locally` line above is the construct's generic one and does
 not apply here. Acceptance for template changes is in [CLAUDE.md § Commands](CLAUDE.md#commands).
 <!-- /construct:discover:commands -->
 
@@ -101,9 +101,9 @@ here. Before proposing an architecture, answer the questions and name the catego
 
 - *Composition roots.*
   <!-- construct:discover:composition-roots -->
-  `src/program.ts` wires each command and alias — `init`, `attach`/`jack-in`,
+  `program` binds the bus; `src/command-tree.ts` wires each command — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `run-record` — to `src/commands/*` and `src/atlas`, `say` straight to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 
@@ -123,9 +123,9 @@ here. Before proposing an architecture, answer the questions and name the catego
   ([doctor.yaml](architecture/composition/doctor.yaml)) reads `construct.json` and
   `construct.model.json` and writes nothing, including the manifest it just normalised. `soulkill` is a `detect` call followed by a print.
 
-  Adding a command: define it in `src/program.ts`; put the logic in `src/commands/<name>.ts`, or
+  Adding a command: define it in `src/command-tree.ts`; put the logic in `src/commands/<name>.ts`, or
   `<name>/index.ts` once it needs more than one file, as `run<Name>(...)` plus `print<Name>(ui, ...)`
-  taking a `Ui`; add every string to `src/ui/lore.ts` with its `PLAIN_LORE` counterpart; give the module
+  taking a `Ui`; add every string under `src/ui/lore/` with its `PLAIN_LORE` counterpart; give the module
   its row in `ALLOWED_INTERNAL_IMPORTS` in `eslint.config.mjs`; model the flow as
   `architecture/composition/<name>.yaml` with a doc carrying the `<!-- composition:<name> -->` block and
   run `pnpm composition:render`; and test it in `tests/<name>.test.ts` with
@@ -140,7 +140,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   `ui`; `materialize` and `ui` `presets`; `manifest` `client-record`, `detect`, `materialize`, `presets`,
   `record-ahead`; `sync` `manifest`, `materialize`, `presets`; `failure` `record-ahead`, `ui`;
   `commands` `card`, `detect`, `manifest`, `materialize`, `model`, `presets`, `sync`, `ui`, `version`;
-  `program` `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
+  `program` `command-tree` and, like it, `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
   only `program`. Three further blocks narrow it. `doctorReadsThroughOneReader` forbids `readFileSync`
   and `readdirSync` anywhere under `src/commands/doctor/` except `readings.ts`, so every read of an
   inspected repository goes through one reader that reports a path it could not read. `spawnPolicy` forbids importing `node:child_process` under `src/`, and
@@ -214,8 +214,7 @@ Treat as real defects:
 <!-- construct:discover:defects-vs-variance -->
 - A change under `templates/` or `src/materialize` reported done without the acceptance run
   (empty directory → `init` → `pnpm install` → `pnpm run quality`).
-- A user-facing string outside `src/ui/lore.ts` or `src/ui/expect-lore.ts`, or a lore string without
-  its `PLAIN_LORE` twin.
+- A user-facing string outside `src/ui/lore/` or `src/ui/*-lore.ts`, or one without its `PLAIN_LORE` twin.
 - A template version range that only matches a release published this week.
 - A hand edit to a generated artifact: a rendered composition block in `architecture/*.md`, the model
   picture in `architecture/model.md`, `src/contracts/openapi.ts`, a rendered release note under

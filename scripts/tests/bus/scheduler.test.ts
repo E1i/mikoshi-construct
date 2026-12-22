@@ -1,28 +1,51 @@
-import type { Lease } from '../../core/lease.js'
 import type { Reviewer } from '../../nodes/review/reviewer.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Poll } from '../../ports/netwatch.js'
 import type { HeavyRunParts } from '../../supervisor/scheduler.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { runSlot, slotCall, spawnInherited } from '../../cli/slot.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
-import { completeTask, LEASE_MS, leasedCount } from '../../core/lease.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import * as prs from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { startReviewWorkers } from '../../nodes/review/review-worker.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
+import { pollLine } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick, tickOrLocked } from '../../supervisor/run.js'
+import { BusTickOn, tickOrLockedOn } from '../../supervisor/run-process.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
+import { busOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, mergeBench } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { completeTask, leasedCount, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitions(), pullRequests: prs.all, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
+}
+
+const SLOT_FORM = { heavyRuns: ['quality', 'vitest'] as const, usage: 'pnpm bus:slot' }
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
@@ -41,7 +64,7 @@ function scratch(): string {
 }
 
 function scheduler(db: DatabaseSync, clock: Clock, session: string, slots: number, extra: Partial<HeavyRunParts> = {}): SlotScheduler {
-  return new SlotScheduler({ db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
+  return new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
 }
 
 function types(db: DatabaseSync): string[] {
@@ -97,7 +120,7 @@ describe('heavy run scheduler', () => {
   it('bus:slot passes the command exit code through and releases the slot', async () => {
     const busPath = scratch()
     const clock = new Clock()
-    const run = { busPath, cards: cardTransitions(), env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
+    const run = { form: SLOT_FORM, bus: LEASE_HOLDER_BUS, busPath, cards: cardTransitions(), env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
 
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(7)'], { ...run, session: 'red' })).toBe(7)
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(0)'], { ...run, session: 'green' })).toBe(0)
@@ -129,10 +152,8 @@ describe('heavy run scheduler', () => {
   })
 
   it('three PRs with green CI are reviewed at once, each under its own lease, with no double verdict', async () => {
-    const db = openBus(scratch())
-    const gitHub = new FakeGitHub()
-    const clock = new Clock()
-    const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+    const bench = mergeBench()
+    const { db, gitHub, clock } = bench
     const statuses: ReviewStatus[] = []
     const publish: StatusPublisher = (status) => {
       statuses.push(status)
@@ -143,9 +164,8 @@ describe('heavy run scheduler', () => {
     gitHub.open({ number: 961, head: sha('b') })
     gitHub.open({ number: 962, head: sha('c') })
     gitHub.open({ number: 963, head: sha('d') })
-    busTick.run()
+    bench.tick()
     detectReview({ db, gitHub, clock })
-    clock.advance(TICK_MS)
 
     const inFlight: Lease[] = []
     let allIn: () => void = () => {}
@@ -159,7 +179,8 @@ describe('heavy run scheduler', () => {
       await together
       return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
     }
-    const workers = startReviewWorkers({ silentMs: SILENT_MS, db, gitHub: gitHub.client, publish, reviewer, plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'parallel', isolation: sandboxed }, slotsOf('review', {}))
+    expectReplayIdentical(db)
+    const workers = Array.from({ length: slotsOf('review', {}) }, (_, slot) => new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, db, gitHub: gitHub.client, publish, reviewer, plan: () => fullReview('a fixed plan'), clock: clock.now, session: `parallel-${slot + 1}`, isolation: sandboxed }))
 
     const steps = await Promise.all(workers.map(async worker => worker.step()))
 
@@ -170,18 +191,19 @@ describe('heavy run scheduler', () => {
     expect(recorded).toEqual([[961, sha('b')], [962, sha('c')], [963, sha('d')]])
     expect(statuses.map(status => status.commit)).toHaveLength(3)
 
-    busTick.run()
+    bench.tick()
     expect((await Promise.all(workers.map(async worker => worker.step()))).map(step => step.kind)).toEqual(['idle', 'idle', 'idle'])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'review.recorded'`).get()).toEqual({ n: 3 })
     expectReplayIdentical(db)
-    db.close()
+    bench.close()
   })
 
   it('a bus:run tick that hits database is locked prints one line and the next tick runs; any other error still ends bus:run', () => {
     const file = scratch()
     const db = openBus(file)
     const clock = new Clock()
-    const busTick = new BusTick(db, busProjections(), benchNetWatch(db, new FakeGitHub().client, clock.now), clock.now)
+    const tickOrLocked = (tick: Parameters<typeof tickOrLockedOn>[1]): string[] => tickOrLockedOn(TICK_BUS, tick)
+    const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, new FakeGitHub().client, clock.now), clock.now)
     const holder = new DatabaseSync(file)
     db.exec('PRAGMA busy_timeout = 0')
     holder.exec('BEGIN IMMEDIATE')
@@ -214,9 +236,9 @@ describe('heavy run scheduler', () => {
   })
 
   it('bus:slot refuses a call that names no kind, no card or no command', () => {
-    expect(slotCall(['quality', '--card', '812', '--', 'pnpm', 'run', 'quality'])).toEqual({ kind: 'run', run: 'quality', cardId: 812, command: ['pnpm', 'run', 'quality'] })
-    expect(slotCall(['vitest', '--card', '#812', 'pnpm', 'exec', 'vitest'])).toEqual({ kind: 'run', run: 'vitest', cardId: 812, command: ['pnpm', 'exec', 'vitest'] })
+    expect(slotCall(['quality', '--card', '812', '--', 'pnpm', 'run', 'quality'], SLOT_FORM)).toEqual({ kind: 'run', run: 'quality', cardId: 812, command: ['pnpm', 'run', 'quality'] })
+    expect(slotCall(['vitest', '--card', '#812', 'pnpm', 'exec', 'vitest'], SLOT_FORM)).toEqual({ kind: 'run', run: 'vitest', cardId: 812, command: ['pnpm', 'exec', 'vitest'] })
     for (const argv of [['review', '--card', '812', '--', 'true'], ['quality', '--', 'true'], ['quality', '--card', 'x', '--', 'true'], ['quality', '--card', '812', '--']])
-      expect(slotCall(argv)).toMatchObject({ kind: 'refused' })
+      expect(slotCall(argv, SLOT_FORM)).toMatchObject({ kind: 'refused' })
   })
 })

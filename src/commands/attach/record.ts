@@ -1,10 +1,11 @@
-import type { ServeRecord } from '../../presets/index.js'
+import type { ServeRecord, VisualRecord } from '../../presets/index.js'
 import type { FactoryBeside } from './beside.js'
 import type { SettingsHook } from './settings.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { ATTACH_RECORD_FILE } from '../../manifest.js'
 
-export const ATTACH_RECORD_FILE = '.construct/attach.json'
+export { ATTACH_RECORD_FILE }
 export const ATTACH_LEDGER_DIR = '.construct'
 export const ATTACH_RECORD_VERSION = 4
 export const NO_HARNESS = 'none'
@@ -34,6 +35,7 @@ export interface AttachRecord {
   factoryBeside?: FactoryBeside
   push?: PushPolicy
   serve?: ServeRecord
+  visual?: VisualRecord
 }
 
 function isHttpUrl(url: string): boolean {

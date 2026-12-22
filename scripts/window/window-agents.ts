@@ -4,42 +4,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { cardsOfWho } from '../core/card-readings.js'
-import { openBus } from '../core/db.js'
+import { cardBodyLanes, cardsWithTheirLines } from '../core/card-reads.js'
 import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
-import { cardTree } from '../ports/worktree-home.js'
+import { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts } from './agents-journal.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
-export { stoppedTasksOf }
-
-export const AGENTS_FILE = '.construct/window-agents.jsonl'
-
-interface AgentLine {
-  event: string
-  id: string
-  type: string | null
-  session: string | null
-  at: string | null
-}
-
-function stringOrNull(value: unknown): string | null {
-  return typeof value === 'string' ? value : null
-}
-
-export function agentLines(text: string): AgentLine[] {
-  return text.split('\n').flatMap((line) => {
-    try {
-      const entry = JSON.parse(line) as Partial<Record<keyof AgentLine, unknown>> | null
-      if (typeof entry?.event !== 'string' || typeof entry.id !== 'string')
-        return []
-      return [{ event: entry.event, id: entry.id, type: stringOrNull(entry.type), session: stringOrNull(entry.session), at: stringOrNull(entry.at) }]
-    }
-    catch {
-      return []
-    }
-  })
-}
+export { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts, stoppedTasksOf }
 
 const PLAIN_SESSION = /^[\w-]+$/
 
@@ -62,17 +33,6 @@ export function stoppedTasksIn(transcript: string | null): Set<string> {
   }
   catch {
     return new Set()
-  }
-}
-
-export function agentsFileText(root: string): string {
-  try {
-    return readFileSync(path.join(root, AGENTS_FILE), 'utf8')
-  }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return ''
-    throw error
   }
 }
 
@@ -141,19 +101,6 @@ export function skillsOf(text: string): string[] {
     return typeof name === 'string' ? [name.trim()] : []
   }))
   return [...new Set(names)]
-}
-
-export function liveAgentStarts(text: string, session: string): Map<string, { type: string | null, at: string | null }> {
-  const live = new Map<string, { type: string | null, at: string | null }>()
-  for (const line of agentLines(text)) {
-    if (line.session !== session)
-      continue
-    if (line.event === 'start')
-      live.set(line.id, { type: line.type, at: line.at })
-    else if (line.event === 'stop')
-      live.delete(line.id)
-  }
-  return live
 }
 
 function readOrNull(file: string): string | null {
@@ -241,10 +188,15 @@ function dirtinessOf(tree: string): string | null {
   }
 }
 
-export function openCardTreesOf(db: DatabaseSync, env: NodeJS.ProcessEnv, busPath: string): string[] {
+export interface CardTreesOfTheBus {
+  open: (busPath: string) => DatabaseSync
+  treeOf: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
+}
+
+function openCardsOfTheWindow(db: DatabaseSync): number[] {
   const ended = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
-  const open = cardsOfWho(db, WINDOW_WHO).filter(card => card.state !== null && !ended.has(card.state))
-  return open.map(card => cardTree(env, busPath, String(card.id))).filter(tree => existsSync(tree))
+  const ofTheWindow = new Set(cardBodyLanes(db).filter(body => body.who === WINDOW_WHO).map(body => body.card_id))
+  return cardsWithTheirLines(db).filter(card => ofTheWindow.has(card.id) && card.state !== null && !ended.has(card.state)).map(card => card.id)
 }
 
 export function dirtyTreesOf(trees: string[]): string[] {
@@ -254,10 +206,10 @@ export function dirtyTreesOf(trees: string[]): string[] {
   })
 }
 
-export function dirtyOpenCardTrees(env: NodeJS.ProcessEnv, busPath: string): string[] {
-  const db = openBus(busPath)
+export function dirtyOpenCardTrees(bus: CardTreesOfTheBus, env: NodeJS.ProcessEnv, busPath: string): string[] {
+  const db = bus.open(busPath)
   try {
-    return dirtyTreesOf(openCardTreesOf(db, env, busPath))
+    return dirtyTreesOf(openCardsOfTheWindow(db).map(card => bus.treeOf(env, busPath, String(card))).filter(tree => existsSync(tree)))
   }
   finally {
     db.close()

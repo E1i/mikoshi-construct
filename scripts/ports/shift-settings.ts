@@ -1,8 +1,9 @@
 import type { ShiftGate } from '../../src/manifest.js'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/commands/attach/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/process-listing.js'
@@ -13,9 +14,7 @@ const SANDBOX_UID = process.getuid?.() ?? -1
 
 export const TSX_PIPE_DIRECTORY = `/tmp/claude-${SANDBOX_UID}/tsx-${SANDBOX_UID}`
 
-const TRUSTD_MACH_LOOKUP = 'com.apple.trustd*'
-
-export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: [TRUSTD_MACH_LOOKUP] } } as const
+export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: SANDBOX_MACH_LOOKUPS } } as const
 
 const SESSION_BASH_CAP_MS = String(30 * 60 * 1000)
 
@@ -26,6 +25,14 @@ const DAEMON_SOURCE_DIRECTORY = 'scripts/construct'
 const REPOSITORY_SETTINGS_FILES = ['.claude/settings.json', SETTINGS_FILE]
 
 const GITDIR_POINTER = /^gitdir:[ \t]*(\S.*)$/m
+
+const TREE_PACKAGES = 'node_modules'
+
+const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set(['.modules.yaml'])
+
+const PACKAGE_STORE_RECORDS = ['.pnpm', ...PACKAGE_STORE_FILES]
+
+const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache'])
 
 export interface ShiftSettings {
   sandbox: typeof CARD_SESSION_SANDBOX & { excludedCommands?: string[], filesystem?: { allowWrite?: string[], denyWrite?: string[] }, network: { allowedDomains?: string[] } }
@@ -99,12 +106,53 @@ function protectedPaths(tree: string, daemon: InstalledDaemon): { copy: string, 
   return { copy: path.join(tree, DAEMON_SOURCE_DIRECTORY, path.basename(daemon.program)), installed: path.dirname(path.dirname(daemon.program)) }
 }
 
+function realPathOf(file: string): string | null {
+  try {
+    return realpathSync(file)
+  }
+  catch {
+    return null
+  }
+}
+
+function treePackagesRoots(tree: string): string[] {
+  const packages = path.join(tree, TREE_PACKAGES)
+  const real = realPathOf(packages)
+  return unionOf([packages], real === null ? [] : [real])
+}
+
+function storeEntriesOf(modules: string): string[] {
+  const entries = readdirSync(modules).filter(name => !TOOL_SCRATCH.has(name))
+  return unionOf(PACKAGE_STORE_RECORDS, entries).map(name => path.join(modules, name))
+}
+
+function treePackagesOf(tree: string): string[] {
+  const roots = treePackagesRoots(tree)
+  if (!existsSync(roots[0]!))
+    return [roots[0]!]
+  return unionOf(...roots.map(storeEntriesOf))
+}
+
+function isPackageFile(entry: string): boolean {
+  try {
+    return statSync(entry).isFile()
+  }
+  catch {
+    return PACKAGE_STORE_FILES.has(path.basename(entry))
+  }
+}
+
+function treePackagesEdits(tree: string): string[] {
+  return treePackagesOf(tree).map(entry => isPackageFile(entry) ? `Edit(/${entry})` : `Edit(/${entry}/**)`)
+}
+
 function grantedSandbox(card: number | null, home: string, tree: string): ShiftSettings['sandbox'] {
   const grant = grantOf(card)
   const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
   const networked = grant === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [...grant.domains] } }
-  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], [LISTING_COMMAND]) }
-  return allowWrite.length === 0 ? sandbox : { ...sandbox, filesystem: { allowWrite } }
+  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
+  const denyWrite = treePackagesOf(tree)
+  return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }
 }
 
 function unionOf(...lists: readonly (readonly string[])[]): string[] {
@@ -121,12 +169,13 @@ export function shiftSettings(tree: string, gate: ShiftGate, writable: string[] 
     ...grantOf(card)?.allow ?? [],
   ]
   const sandbox = grantedSandbox(card, home, tree)
+  const packagesDeny = treePackagesEdits(tree)
   if (installed.length === 0)
-    return { sandbox, permissions: { allow }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
+    return { sandbox, permissions: { allow, deny: packagesDeny }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
   const guarded = installed.map(daemon => protectedPaths(tree, daemon))
   return {
-    sandbox: { ...sandbox, excludedCommands: unionOf(installed.map(daemon => daemon.command), sandbox.excludedCommands ?? []), filesystem: { ...sandbox.filesystem, denyWrite: guarded.flatMap(paths => [paths.copy, paths.installed]) } },
-    permissions: { allow, deny: guarded.flatMap(paths => [`Edit(/${paths.copy})`, `Edit(/${paths.installed}/**)`]) },
+    sandbox: { ...sandbox, excludedCommands: unionOf(installed.map(daemon => daemon.command), sandbox.excludedCommands ?? []), filesystem: { ...sandbox.filesystem, denyWrite: unionOf(sandbox.filesystem?.denyWrite ?? [], guarded.flatMap(paths => [paths.copy, paths.installed])) } },
+    permissions: { allow, deny: [...packagesDeny, ...guarded.flatMap(paths => [`Edit(/${paths.copy})`, `Edit(/${paths.installed}/**)`])] },
     env: SESSION_BASH_CAP,
     hooks: WIDE_VITEST_HOOKS,
   }

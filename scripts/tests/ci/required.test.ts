@@ -135,24 +135,28 @@ describe('ci.yml wiring', () => {
     expect(workflow.jobs.required!.steps.map(step => step.run ?? '').join('\n')).toContain('scripts/ci/verdict.ts')
   })
 
-  it('gives only the required job a token that reads the run\'s jobs, the workflow statuses read, and the token only to the verdict step and the version pr guard step', () => {
+  it('gives only the required and changes jobs a token that reads the run\'s jobs and artifacts, the workflow statuses read, and the token only to the lane step, the verdict step and the version pr guard step', () => {
     const workflowWide = (YAML.parse(readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')) as { permissions?: Record<string, string> }).permissions
     const required = workflow.jobs.required!
-    const withToken = Object.entries(workflow.jobs).flatMap(([name, job]) => job.steps.filter(step => step.env?.GH_TOKEN !== undefined).map(step => `${name}: ${step.run ?? ''}`))
+    const withToken = Object.entries(workflow.jobs).flatMap(([name, job]) => job.steps.filter(step => step.env?.GH_TOKEN !== undefined).map(step => `${name}: ${step.id === 'lane' ? 'lane' : step.run ?? ''}`))
 
     expect(workflowWide).toEqual({ contents: 'read', statuses: 'read' })
     expect(required.permissions).toEqual({ contents: 'read', actions: 'read' })
-    expect(Object.entries(workflow.jobs).filter(([name, job]) => name !== 'required' && job.permissions !== undefined)).toEqual([])
-    expect(withToken).toEqual(['checks: pnpm exec tsx scripts/release/version-pr-guard.ts', 'required: pnpm exec tsx scripts/ci/verdict.ts'])
+    expect(workflow.jobs[CLASSIFY_JOB]!.permissions).toEqual({ contents: 'read', actions: 'read' })
+    expect(Object.entries(workflow.jobs).filter(([name, job]) => name !== 'required' && name !== CLASSIFY_JOB && job.permissions !== undefined)).toEqual([])
+    expect(withToken).toEqual([`${CLASSIFY_JOB}: lane`, 'checks: pnpm exec tsx scripts/release/version-pr-guard.ts', 'required: pnpm exec tsx scripts/ci/verdict.ts'])
     expect(workflow.jobs.checks!.steps.find(step => step.run === 'pnpm exec tsx scripts/release/version-pr-guard.ts')?.env).toEqual({ GH_TOKEN: GITHUB_TOKEN_EXPRESSION })
     expect(required.steps.find(step => step.run === 'pnpm exec tsx scripts/ci/verdict.ts')?.env?.GH_TOKEN).toBe(GITHUB_TOKEN_EXPRESSION)
   })
 
-  it('skips only the preset matrix on the fast path, and the docs job runs the docs build on every change', () => {
-    const conditional = Object.entries(workflow.jobs).filter(([, job]) => job.if !== undefined).map(([name]) => name)
-    expect(conditional.sort()).toEqual([...SKIPPED_ON_FAST_PATH, 'required'].sort())
+  it('skips only the preset matrix on the fast path, gates every other job on the lane, and the docs job runs the docs build on the full and release lanes', () => {
+    const fastPathOnly = Object.entries(workflow.jobs).filter(([, job]) => job.if?.includes('fast-path') === true).map(([name]) => name)
+    expect(fastPathOnly.sort()).toEqual([...SKIPPED_ON_FAST_PATH].sort())
     for (const job of SKIPPED_ON_FAST_PATH)
-      expect(workflow.jobs[job]!.if).toBe(`needs.${CLASSIFY_JOB}.outputs.fast-path != 'true'`)
+      expect(workflow.jobs[job]!.if).toContain(`needs.${CLASSIFY_JOB}.outputs.fast-path != 'true'`)
+    for (const [name, job] of Object.entries(workflow.jobs).filter(([name]) => name !== CLASSIFY_JOB && name !== 'required'))
+      expect(job.if, name).toContain(`needs.${CLASSIFY_JOB}.outputs.lane == 'full'`)
+    expect(workflow.jobs.docs!.if).toContain(`needs.${CLASSIFY_JOB}.outputs.lane == 'release'`)
     expect(workflow.jobs[CLASSIFY_JOB]!.outputs).toHaveProperty('fast-path')
     expect(workflow.jobs.docs!.steps.map(step => step.run ?? '')).toEqual(expect.arrayContaining(['pnpm docs:build', 'pnpm docs:pending']))
     expect(manifest.scripts['quality:steps']).toContain('pnpm docs:pending')
@@ -160,17 +164,17 @@ describe('ci.yml wiring', () => {
 
   it('starts the preset matrix beside the quality jobs rather than after them', () => {
     const acceptanceNeeds = [workflow.jobs.acceptance!.needs].flat()
-    expect(workflow.jobs.package!.needs).toBeUndefined()
+    expect([workflow.jobs.package!.needs].flat()).toEqual([CLASSIFY_JOB])
     for (const job of ['checks', 'lint', 'typecheck', 'docs']) {
-      expect(workflow.jobs[job]!.needs).toBeUndefined()
+      expect([workflow.jobs[job]!.needs].flat()).toEqual([CLASSIFY_JOB])
       expect(acceptanceNeeds).not.toContain(job)
     }
     expect([workflow.jobs.vitest!.needs].flat()).toEqual([CLASSIFY_JOB])
     expect(acceptanceNeeds).not.toContain('vitest')
   })
 
-  it('names no conditional job by a matrix expression, which a skipped job shows unexpanded', () => {
-    const conditional = Object.values(workflow.jobs).filter(job => job.if !== undefined && job.if !== 'always()')
+  it('names no job the fast path skips by a matrix expression, which a skipped job shows unexpanded', () => {
+    const conditional = Object.values(workflow.jobs).filter(job => job.if?.includes('fast-path') === true)
     expect(conditional.length).toBeGreaterThan(0)
     for (const job of conditional)
       expect(job.name ?? '').not.toContain('matrix.')

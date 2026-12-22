@@ -5,18 +5,20 @@ import { readBodyCard } from '../../src/card/grammar.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
 import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
 import { isChangeWitness, ownerPathsOf } from '../../src/commands/intake/check.js'
+import { WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { mergeRecordOf, ofCard } from '../core/events-query.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
-import { allowedEntry, witnessGrowthAllowances } from './derived-files.js'
+import { listEntriesAddedBy } from './derived-files.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
+import { VERSION_BRANCH } from './version-branch.js'
+
+export { VERSION_BRANCH }
 
 export const OWNER_MERGES = 'architecture/owner-merges.md'
-export const VERSION_BRANCH = /^changeset-release\//
 export const RELEASE_KIND = 'release'
 export const MERGES_UNDER_A_SHARD = 'merges under a shard'
 const MERGES_UNDER_A_SHARD_VALUES: Readonly<Record<string, boolean>> = { yes: true, no: false }
@@ -66,7 +68,7 @@ export interface MergeFacts {
   shardUnder: number | null
   windowShard: string | null
   decisions: readonly InForceDecision[]
-  witnessRuns?: readonly string[]
+  weightsAtHead?: string | null
 }
 
 function delegatedByShard(facts: MergeFacts): number | null {
@@ -172,6 +174,7 @@ const COMMAND_NAMES: ReadonlySet<string> = new Set(['execFileSync', 'execFile', 
 const CALL_SITE = /(?<![\w$.])(?<callee>[\w$]+)\s*(?:\.\s*(?<member>[\w$]+)\s*)?\(/g
 const MODULE_BINDINGS: ReadonlySet<string> = new Set(['*', 'default'])
 const DATA_WITHOUT_COMMANDS = /^(?:contract|declarations)\/.+\.json$/
+const WEIGHTS_TABLE = /^\s*\{(?:\s*"[\w-]+(?:\/[\w-][\w.-]*)*\.test\.ts"\s*:\s*-?\d+(?:\.\d+)?\s*(?:,(?!\s*\})|(?=\})))*\}\s*$/
 
 type PatchSide = '-' | '+'
 
@@ -195,10 +198,17 @@ function callsCommand(text: string, bindings: readonly ImportBinding[]): boolean
 interface CommandCall {
   form: string
   text: string
+  line: string
 }
 
 function callKey(call: CommandCall): string {
   return `${call.form}\u0000${call.text}`
+}
+
+function closesOnItsLine({ line }: CommandCall): boolean {
+  const bare = line.replace(STRING_LITERAL, '')
+  const open = [...bare].reduce((depth, char) => '(['.includes(char) ? depth + 1 : ')]'.includes(char) ? Math.max(0, depth - 1) : depth, 0)
+  return open === 0 && !/["'`]|\/[/*]|[:=]$/.test(bare)
 }
 
 function bracketDepthChange(text: string): number {
@@ -227,9 +237,9 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     const trimmed = text.trim()
     if (own) {
       const importLine = new RegExp(FROM_CHILD_PROCESS.source).test(text) || BARE_CHILD_PROCESS_IMPORT.test(text)
-      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed })))
+      calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed, line: trimmed })))
       if (callsCommand(text, bindings))
-        calls.push({ form: SPAWN_CALL, text: trimmed })
+        calls.push({ form: SPAWN_CALL, text: trimmed, line: trimmed })
     }
     let inside: string | undefined
     if (depth > 0) {
@@ -239,7 +249,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
       const key = text.indexOf(EXCLUDED_COMMANDS)
       if (key !== -1) {
         if (own)
-          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed })
+          calls.push({ form: EXCLUDED_COMMANDS, text: trimmed, line: trimmed })
         const rest = text.slice(key + EXCLUDED_COMMANDS.length)
         const open = rest.indexOf('[')
         keyAwaitsArray = open === -1 && /^["']?\??\s*(?:[:=]\s*)?$/.test(rest)
@@ -256,7 +266,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     if (inside === undefined)
       continue
     if (own)
-      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry })))
+      calls.push(...entriesOf(inside).map(entry => ({ form: EXCLUDED_ENTRY, text: entry, line: trimmed })))
     depth = Math.max(0, depth + bracketDepthChange(inside))
   }
   return calls
@@ -286,8 +296,8 @@ function importBindingsOf(clause: string): ImportBinding[] {
   return bindings
 }
 
-function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): ImportBinding[] {
-  const bindings: ImportBinding[] = []
+function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): (ImportBinding & { clause: string })[] {
+  const bindings: (ImportBinding & { clause: string })[] = []
   for (const hunk of hunks) {
     const text = sideText(hunk, side)
     for (const match of text.matchAll(FROM_CHILD_PROCESS)) {
@@ -295,67 +305,62 @@ function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): Impo
       const start = head.lastIndexOf(IMPORT_KEYWORD)
       const clause = start === -1 ? '' : head.slice(start + IMPORT_KEYWORD.length).trim()
       if (!TYPE_ONLY_CLAUSE.test(clause))
-        bindings.push(...importBindingsOf(clause))
+        bindings.push(...importBindingsOf(clause).map(binding => ({ ...binding, clause })))
     }
   }
   return bindings
 }
 
-function childProcessSymbolsOn(hunks: readonly string[], side: PatchSide): Set<string> {
-  const symbols = new Set(childProcessBindingsOn(hunks, side).map(binding => binding.imported))
-  if (hunks.some(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side))))
-    symbols.add(SIDE_EFFECT_IMPORT)
-  return symbols
+function childProcessImportsOn(hunks: readonly string[], side: PatchSide): CommandCall[] {
+  const named = childProcessBindingsOn(hunks, side).map(({ imported, clause }) => ({ form: CHILD_PROCESS_IMPORT, text: imported, line: clause }))
+  const bare = hunks.filter(hunk => BARE_CHILD_PROCESS_IMPORT.test(sideText(hunk, side)))
+  return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function newChildProcessSymbolIn(hunks: readonly string[]): CommandCall | undefined {
-  const removed = childProcessSymbolsOn(hunks, '-')
-  const added = [...childProcessSymbolsOn(hunks, '+')].find(symbol => !removed.has(symbol))
-  return added === undefined ? undefined : { form: CHILD_PROCESS_IMPORT, text: added }
+function unpairedCalls<Call extends CommandCall>(calls: readonly Call[], others: readonly CommandCall[], keyOf: (call: CommandCall) => string): Call[] {
+  const held = new Map<string, number>()
+  for (const other of others)
+    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
+  return calls.filter((call) => {
+    const left = held.get(keyOf(call)) ?? 0
+    held.set(keyOf(call), left - 1)
+    return left <= 0
+  })
 }
 
-function newCommandCallIn(patch: string): CommandCall | undefined {
+function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
-  const symbol = newChildProcessSymbolIn(hunks)
-  if (symbol !== undefined)
-    return symbol
-  const removed = new Map<string, number>()
-  const removedBindings = childProcessBindingsOn(hunks, '-')
-  const addedBindings = childProcessBindingsOn(hunks, '+')
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '-', removedBindings)))
-    removed.set(callKey(call), (removed.get(callKey(call)) ?? 0) + 1)
-  for (const call of hunks.flatMap(hunk => callsOnSide(hunk, '+', addedBindings))) {
-    const held = removed.get(callKey(call)) ?? 0
-    if (held === 0)
-      return call
-    removed.set(callKey(call), held - 1)
-  }
-  return undefined
+  const otherSide = side === '+' ? '-' : '+'
+  const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
+  const callsOn = (at: PatchSide): CommandCall[] => hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at)))
+  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...unpairedCalls(callsOn(side), callsOn(otherSide), callKey)]
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
-  for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename))
-      continue
-    if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
-      return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
-    const call = patch === undefined ? undefined : newCommandCallIn(patch)
-    if (call !== undefined)
-      return denied('unsandboxed_command', `the diff of ${filename} adds ${call.form} (${call.text}) that its removed lines do not hold: a command outside the sandbox stays the owner's under every shard and every decision`)
-  }
-  return null
+  const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
+  const judged = facts.patched.filter(({ filename }) => !(RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH)))
+  const unread = judged.find(({ filename, patch, additions }) => patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
+  if (unread !== undefined)
+    return denied('unsandboxed_command', `GitHub gives no patch for ${unread.filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
+  const unpairedOn = (side: PatchSide): (CommandCall & { filename: string })[] => judged.flatMap(({ filename, patch = '' }) => unpairedInFile(patch, side).map(call => ({ ...call, filename })))
+  const call = unpairedCalls(unpairedOn('+'), unpairedOn('-').filter(closesOnItsLine), moved => `${callKey(moved)}\u0000${moved.line}`)[0]
+  return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
-const ADDED = 'added'
+const BUS_ADAPTER_SUITE = 'contract/bus-adapter-suite.json'
 const RATCHET_NUMBER = /^[+-]\s*"(?<key>[^"]+)":\s*(?<value>\d+),?\s*$/
-
-function witnessGrowthOf(facts: MergeFacts): string[] {
-  const added = new Set(facts.patched.filter(file => file.status === ADDED).map(file => file.filename))
-  return witnessGrowthAllowances({ underAShard: facts.shardActive || facts.windowShard !== null, witnessRuns: facts.witnessRuns ?? [], added: file => added.has(file) })
+function adapterSuiteGrows(facts: MergeFacts): MergeVerdict | null {
+  if (!facts.files.includes(BUS_ADAPTER_SUITE))
+    return null
+  const patch = facts.patched.find(({ filename }) => filename === BUS_ADAPTER_SUITE)?.patch
+  if (patch === undefined)
+    return denied('ratchet_grows', `GitHub gives no patch for ${BUS_ADAPTER_SUITE}, so whether it admits a file to the adapter-contract suite is unknown, and it stays the owner's`)
+  const added = listEntriesAddedBy(patch)
+  return added.length === 0 ? null : denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision`)
 }
 
-function ratchetGrowthIn(patch: string, allowances: readonly string[] = []): string | undefined {
+function ratchetGrowthIn(patch: string): string | undefined {
   const lines = patch.split('\n')
   const lowered = new Map(lines.filter(line => line.startsWith('-')).flatMap((line) => {
     const groups = RATCHET_NUMBER.exec(line)?.groups
@@ -368,7 +373,7 @@ function ratchetGrowthIn(patch: string, allowances: readonly string[] = []): str
     const held = lowered.get(groups.key!)
     if (held === undefined)
       return `adds ${groups.key}`
-    if (Number(groups.value) > held && !allowedEntry(`${groups.key} (${held} → ${groups.value})`, allowances))
+    if (Number(groups.value) > held)
       return `raises ${groups.key} from ${held} to ${groups.value}`
   }
   return undefined
@@ -380,7 +385,7 @@ function ratchetGrows(facts: MergeFacts): MergeVerdict | null {
   const patch = facts.patched.find(({ filename }) => filename === RATCHET_RECORD)?.patch
   if (patch === undefined)
     return denied('ratchet_grows', `GitHub gives no patch for ${RATCHET_RECORD}, so whether it grows is unknown, and it stays the owner's`)
-  const growth = ratchetGrowthIn(patch, witnessGrowthOf(facts))
+  const growth = ratchetGrowthIn(patch)
   return growth === undefined ? null : denied('ratchet_grows', `the diff of ${RATCHET_RECORD} ${growth}: its growth stays the owner's under every shard and every decision`)
 }
 
@@ -475,7 +480,7 @@ function reserved(facts: MergeFacts): MergeVerdict | null {
   const releaseTitle = kinds.find(kind => kind.kind === RELEASE_KIND)?.title ?? null
   if (VERSION_BRANCH.test(facts.headRef) || (releaseTitle !== null && facts.title === releaseTitle))
     return denied('version_pr', `${facts.headRef} is a version pull request and stays the owner's`)
-  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
+  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? adapterSuiteGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
   if (ownersUnderEveryShard !== null || delegatedByShard(facts) !== null)
     return ownersUnderEveryShard
   if (facts.windowShard !== null)
@@ -680,7 +685,11 @@ export interface WitnessRecord {
   detail: string
 }
 
-export { MERGE_RECORD } from '../core/events-query.js'
+export interface WitnessReads {
+  ofCard: (db: DatabaseSync, cardId: number, query: { types: readonly string[], head?: string, newestFirst: true }) => readonly { data: Record<string, unknown> | null }[]
+  mergeRecordOf: (db: DatabaseSync, pr: number) => Record<string, unknown> | null
+}
+type CardEventReads = Pick<WitnessReads, 'ofCard'>
 
 function commandsOf(item: string): string[] {
   return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')
@@ -713,25 +722,24 @@ export function cardWitnessesOf(body: string): CardWitnesses {
   }
 }
 
-function latestAdmissionWithText(db: DatabaseSync, cardId: number): { bodySha: string, text: string } | null {
-  for (const row of ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
-    const { bodySha, text } = row.data ?? {}
-    if (typeof bodySha === 'string' && typeof text === 'string')
-      return { bodySha, text }
+function latestAdmissionWithText(db: DatabaseSync, reads: CardEventReads, cardId: number): { bodySha: string, text: string } | null {
+  for (const { data } of reads.ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
+    if (typeof data?.bodySha === 'string' && typeof data.text === 'string')
+      return { bodySha: data.bodySha, text: data.text }
   }
   return null
 }
 
-export function witnessSubjectOf(db: DatabaseSync, cardId: number): WitnessSubject | null {
-  const admission = latestAdmissionWithText(db, cardId)
+export function witnessSubjectOf(db: DatabaseSync, reads: CardEventReads, cardId: number): WitnessSubject | null {
+  const admission = latestAdmissionWithText(db, reads, cardId)
   if (admission === null)
     return null
   const witnesses = cardWitnessesOf(admission.text)
   return witnesses.acceptance.length + witnesses.invariants.length === 0 ? null : { cardId, cardBody: admission.bodySha, creates: cardCreatesOf(admission.text), ...witnesses }
 }
 
-export function cardWitnessRunsOf(db: DatabaseSync, cardId: number): string[] {
-  const subject = witnessSubjectOf(db, cardId)
+export function cardWitnessRunsOf(db: DatabaseSync, reads: CardEventReads, cardId: number): string[] {
+  const subject = witnessSubjectOf(db, reads, cardId)
   return subject === null ? [] : [...subject.acceptance, ...subject.invariants].map(witness => witness.command)
 }
 
@@ -740,8 +748,8 @@ export interface WitnessDenial {
   base: string | null
 }
 
-export function witnessRecordOf(db: DatabaseSync, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
-  const payload = ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
+export function witnessRecordOf(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
+  const payload = reads.ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
     .map(row => row.data ?? {})
     .find(data => data.cardBody === cardBody && (base === null || data.base === base))
   if (payload === undefined)
@@ -749,8 +757,8 @@ export function witnessRecordOf(db: DatabaseSync, cardId: number, head: string, 
   return { verdict: storedVerdict(payload.verdict), base: String(payload.base ?? ''), detail: String(payload.detail ?? '') }
 }
 
-function recordDenial(db: DatabaseSync, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
-  const record = witnessRecordOf(db, subject.cardId, head, base, subject.cardBody)
+function recordDenial(db: DatabaseSync, reads: CardEventReads, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
+  const record = witnessRecordOf(db, reads, subject.cardId, head, base, subject.cardBody)
   const where = base === null ? '' : ` on the base ${base}`
   if (record === null)
     return { detail: `no ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head}${where} under card body ${subject.cardBody}: the witness node has not run every card witness red on the base and green on this head`, base }
@@ -765,26 +773,25 @@ function noHeld(cardId: number, what: 'head' | 'base'): WitnessDenial {
   return { detail: `card #${cardId} declares witnesses and the task names no ${what} to hold a witness record for`, base: null }
 }
 
-export function witnessDenial(db: DatabaseSync, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
+export function witnessDenial(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
+  const subject = witnessSubjectOf(db, reads, cardId)
   if (subject === null)
     return null
   if (head === null)
     return noHeld(cardId, 'head')
   if (base === null)
     return noHeld(cardId, 'base')
-  return recordDenial(db, subject, head, base)
+  return recordDenial(db, reads, subject, head, base)
 }
 
-export function closeWitnessDenial(db: DatabaseSync, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
+export function closeWitnessDenial(db: DatabaseSync, reads: WitnessReads, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
+  const subject = witnessSubjectOf(db, reads, cardId)
   if (subject === null)
     return null
   if (head === null)
     return noHeld(cardId, 'head')
-  const merge = pr === null ? null : mergeRecordOf(db, pr)
+  const merge = pr === null ? null : reads.mergeRecordOf(db, pr)
   if (merge === null)
-    return recordDenial(db, subject, head, null)
-  const { witnessBase } = merge
-  return typeof witnessBase === 'string' ? recordDenial(db, subject, head, witnessBase) : null
+    return recordDenial(db, reads, subject, head, null)
+  return typeof merge.witnessBase === 'string' ? recordDenial(db, reads, subject, head, merge.witnessBase) : null
 }

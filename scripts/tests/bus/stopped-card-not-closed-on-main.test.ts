@@ -1,21 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueuedTask } from '../../core/queue.js'
+import type { QueuedTask } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf, witnessExecutorBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+
+const WITNESS_BUS = witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 2349
 const PR = 2350
@@ -39,7 +40,7 @@ interface World { repo: string, db: DatabaseSync, main: string, text: string }
 
 function admit(db: DatabaseSync, text: string, key: string): void {
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:${key}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function greenOnMain(): World {
@@ -61,7 +62,7 @@ interface Mark { legacy?: boolean, at?: number }
 
 function append(w: World, event: Omit<Parameters<typeof appendEvent>[1], 'ts' | 'cardId'>): void {
   appendEvent(w.db, { ts: TS, cardId: CARD, ...event })
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function started(w: World, { legacy = false, at = 1 }: Mark = {}): void {
@@ -97,8 +98,8 @@ async function witnessOnMain(w: World): Promise<void> {
   queueTask(w.db, TS, task)
   const lease = leaseQueued(w.db, TS, keyOf(task), 'worker:witness:stopped-on-main')!
   const turns = new SetupTurns()
-  await new WitnessExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
-  reduce(w.db, 'pending', busProjections())
+  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function closes(db: DatabaseSync): number {

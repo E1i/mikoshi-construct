@@ -1,19 +1,61 @@
 import type { CardAutomaton, CardCondition, ConditionSelection, NodeCandidates } from '../../ci/card-automaton.js'
-import type { BusEvent } from '../../core/db.js'
+import type { derivedQueues } from '../../supervisor/derive-queues.js'
+import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { automatonFindings, conditionKey, selectingNodes } from '../../ci/card-automaton.js'
 import * as cards from '../../core/card-automaton.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
+import { reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
-import { candidateRules, cardAutomaton, cardTransitions, namedQueueSources, nodeCandidates, queuePass, queueSources } from '../../supervisor/composition.js'
-import { reviewCandidates } from '../../supervisor/derive-queues.js'
+import * as prs from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { answerSource } from '../../nodes/answer/answer-candidates.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
+import { updateCandidates, updateSource } from '../../nodes/update/update-candidates.js'
+import { witnessSource } from '../../nodes/witness/witness-candidates.js'
+import { withDecisionsHeldAt } from '../../policy/shards.js'
+import { causeGoneSource, closeCandidates, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
+import { unendedStarts } from '../../supervisor/expected-time.js'
+import { answerPartsOnFakeStore, busOnFakeStore, CARD_AUTOMATON_ON_FAKE, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, namedQueueSourcesOnFake, nodeCandidatesOnFakeStore, windowRequestBusOnFakeStore, witnessBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody } from '../bus/github-fake.js'
-import { cardVerified, mergeBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+import { contract, decisionReadsOnTheCard, decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
+import { UPDATE } from '../bus/update-detection.js'
+
+const { all: pullRequests } = prs
+const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
+const NAMED_QUEUE_SOURCES = namedQueueSourcesOnFake({
+  noCardTree: noCardTreeSource(QUEUES, prs),
+  witness: witnessSource({ bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }),
+  merge: mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }),
+  downgradeParked: downgradeParkedSource(QUEUES, prs),
+  dueAgain: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidates(db, ts, RULES), ...updateCandidates(db, ts, UPDATE)]),
+  update: updateSource(UPDATE),
+  causeGone: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidates(db, ts, RULES), QUEUES.keyOf, key => UPDATE.bus.taskRow(db, key))),
+  stopNoLongerHolds: stopNoLongerHoldsSource(QUEUES, prs, stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`, cardBusOnTheFake),
+  settle: settleSource(QUEUES, prs, cardBusOnTheFake),
+  restart: restartSource(prs, RULES),
+  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard: prs.ofCard, windowWho: WINDOW_WHO })),
+  launch: launchSource(LAUNCH_BUS),
+})
+const nodeCandidates = nodeCandidatesOnFakeStore(Rejection, {
+  review: (db, ts) => reviewCandidates(db, ts, RULES),
+  merge: (db, ts) => mergeCandidates(db, ts, RULES),
+  close: (db, ts) => closeCandidates(db, ts, RULES),
+  unendedStarts: db => unendedStarts(LEASE_HOLDER_READS, db),
+})
+
+function queuePass(): Parameters<typeof derivedQueues>[2] {
+  return { queues: QUEUES, prs, sources: NAMED_QUEUE_SOURCES.map(named => named.source), mayRequeue: RULES.mayRequeue, decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(db, new Date(ts), work), cardBus: cardBusOnTheFake }
+}
 
 const SYNTHETIC: CardAutomaton = {
   states: ['queued', 'running', 'limbo', 'closed'],
@@ -89,7 +131,7 @@ function opened(bench: MergeBench, pull: Parameters<MergeBench['gitHub']['open']
 
 function verdict(bench: MergeBench, said: 'pass' | 'changes'): void {
   const ts = bench.clock.now().toISOString()
-  for (const task of reviewCandidates(bench.db, ts, candidateRules()).filter(task => task.cardId === CARD))
+  for (const task of reviewCandidates(bench.db, ts, RULES).filter(task => task.cardId === CARD))
     queueTask(bench.db, ts, task)
   const actor = 'worker:review:fixture'
   const lease = leaseNext(bench.db, pullRequests(bench.db), ts, 'review', actor)!
@@ -181,7 +223,7 @@ interface PlacedCondition {
 }
 
 function everyConditionPlaced(): PlacedCondition[] {
-  return cardAutomaton().conditions.map(condition => ({ condition, ...placedOnABus(conditionKey(condition)) }))
+  return CARD_AUTOMATON_ON_FAKE.conditions.map(condition => ({ condition, ...placedOnABus(conditionKey(condition)) }))
 }
 
 function selectionsOn(placed: readonly PlacedCondition[], candidates: readonly NodeCandidates[], heldByALiveTask: boolean): ConditionSelection[] {
@@ -216,42 +258,42 @@ describe('the automaton check fails on a synthetic state no node selects', () =>
 
 describe('every reachable card state on main has a mover', () => {
   it('the composed automaton names every state the card folds can reach', () => {
-    expect([...cardAutomaton().states].sort()).toEqual(cardStatesOfTheAutomaton().sort())
+    expect([...CARD_AUTOMATON_ON_FAKE.states].sort()).toEqual(cardStatesOfTheAutomaton().sort())
   })
 
   it('every condition has one fixture, and each fixture places its card in the condition\'s state', () => {
-    expect(Object.keys(CONDITION_FIXTURES).sort()).toEqual(cardAutomaton().conditions.map(conditionKey).sort())
-    for (const condition of cardAutomaton().conditions) {
+    expect(Object.keys(CONDITION_FIXTURES).sort()).toEqual(CARD_AUTOMATON_ON_FAKE.conditions.map(conditionKey).sort())
+    for (const condition of CARD_AUTOMATON_ON_FAKE.conditions) {
       const { bench, card } = placedOnABus(conditionKey(condition))
       expect(stateOf(bench, card), conditionKey(condition)).toBe(condition.state)
     }
   })
 
   it('every condition of every state in work is selected by the candidates of some node, or held by a live task they queued', () => {
-    expect(automatonFindings(cardAutomaton(), selectionsOn(everyConditionPlaced(), nodeCandidates(), true))).toEqual([])
+    expect(automatonFindings(CARD_AUTOMATON_ON_FAKE, selectionsOn(everyConditionPlaced(), nodeCandidates(NAMED_QUEUE_SOURCES), true))).toEqual([])
   })
 
   it('a node that alone selects a condition is load-bearing: leave its candidates out and the check names the dead end', () => {
     const placed = everyConditionPlaced()
-    const selections = selectionsOn(placed, nodeCandidates(), false)
+    const selections = selectionsOn(placed, nodeCandidates(NAMED_QUEUE_SOURCES), false)
     const soleMovers = [...new Set(selections.filter(each => each.nodes.length === 1).map(each => each.nodes[0]!))]
     expect(soleMovers).toEqual(expect.arrayContaining(['answer', 'review', 'close', 'owner', 'supervisor']))
     for (const node of soleMovers) {
-      const without = nodeCandidates().filter(each => each.node !== node)
+      const without = nodeCandidates(NAMED_QUEUE_SOURCES).filter(each => each.node !== node)
       const orphaned = selections.filter(each => each.nodes.length === 1 && each.nodes[0] === node).map(each => `dead end ${conditionKey(each)}: no node's queue candidates select a ${each.state} card on ${each.condition}`)
-      expect(automatonFindings(cardAutomaton(), selectionsOn(placed, without, false)), node).toEqual(expect.arrayContaining(orphaned))
+      expect(automatonFindings(CARD_AUTOMATON_ON_FAKE, selectionsOn(placed, without, false)), node).toEqual(expect.arrayContaining(orphaned))
     }
   })
 
   it('a queue source dropped from the list deriveQueues runs is dropped from the check: the restart source alone is the restart node', () => {
-    const named = namedQueueSources()
+    const named = NAMED_QUEUE_SOURCES
     expect(nodeCandidates(named).filter(each => each.node === 'restart')).toHaveLength(1)
     expect(nodeCandidates(named.filter(each => each.node !== 'restart')).filter(each => each.node === 'restart')).toEqual([])
   })
 
   it('the sources the check reads are the sources deriveQueues runs, one for one and in order', () => {
-    const named = namedQueueSources()
-    expect(queueSources().map(source => source.queue ?? null)).toEqual(named.map(each => each.source.queue ?? null))
+    const named = NAMED_QUEUE_SOURCES
+    expect(queuePass().sources.map(source => source.queue ?? null)).toEqual(named.map(each => each.source.queue ?? null))
     expect(queuePass().sources.map(source => Object.keys(source).sort())).toEqual(named.map(each => Object.keys(each.source).sort()))
   })
 })

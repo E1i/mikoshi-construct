@@ -4,7 +4,7 @@
   "may_use_factory": [
     "core/bus-path.js",
     "core/bus-readings.js",
-    "core/card-readings.js",
+    "core/card-reads.js",
     "core/eddies.js",
     "core/events.js",
     "core/factory-paths.js",
@@ -16,9 +16,9 @@
     "core/verification.js"
   ],
   "may_use_factory_within": {
-    "attach": ["core/process-listing.js"],
+    "attach": ["core/process-listing.js", "policy/decisions/decisions.js"],
     "board": ["core/pr-readings.js", "nodes/restart/role-readings.js", "core/plan-readings.js"],
-    "doctor": ["policy/decisions/decisions.js", "policy/live-decision.js", "policy/touch-scope.js"],
+    "doctor": ["core/handoff-status.js", "policy/decisions/decisions.js", "policy/live-decision.js", "policy/touch-scope.js"],
     "intake": ["policy/decisions/decisions.js", "policy/touch-scope.js"]
   }
 }

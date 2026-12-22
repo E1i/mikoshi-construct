@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SHARD_REVOKED } from '../core/events.js'
 import type { InForceDecision } from './decisions/index.js'
-import { shardUsedByRun, unendedWindowShardRows, unspentShardRows } from '../core/events-query.js'
 import { SHARD_EXPIRED } from '../core/events.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
@@ -16,6 +15,9 @@ export const DROPPED_WITNESS = 'dropped-witness'
 export const WITNESS_MOVED = 'witness-moved'
 export const AGENT_QUESTION = 'agent-question'
 export const RATCHET_GROWTH = 'ratchet-growth'
+export const CARD_RECUT = 'card-recut'
+export const OWNER_KEPT_DECISION = 'owner-kept-decision'
+export const OWNER_PATH = 'owner-path'
 export const OWNER_DECIDES = 'owner'
 export const WINDOW_DECIDES = 'window'
 
@@ -38,6 +40,12 @@ const NEGATES = /\b(?:not|never|no|nor|cannot)\b|n't\b/i
 const WITNESS_ID = /\bW\d+\b/g
 const WITNESS_WORD = /\bwitness(?:es)?\b/gi
 const ASKS_ON_RATCHET_GROWTH = /contract\/ratchet\.json|\bratchet[- ]growth\b|\bgr[eo]w(?:s|n|ing)?\s+(?:the\s+|a\s+)?(?:ratchet|boundary)\b|\b(?:ratchet|boundary)\s+(?:row\s+)?(?:\S+\s+)?gr[eo]w(?:s|n|ing)?\b/i
+const THE_CARD = String.raw`(?:(?:the|this|a)\s+)?(?:(?:card|task)(?:\s+#?\d+)?|#\d+)`
+const ENDS_THE_CARD = String.raw`(?=\s*(?:$|[?.!,;:]\B)|\s+(?:in|into|by|up|along|across|per|to|before|after|first|so|and|or|now|then|is|was|would|will)\b)`
+const RECUTS_THE_CARD = new RegExp(String.raw`(?<![-\w])re-?cut(?:s|ting)?(?![-\w])|\bsplit(?:s|ting)?\s+(?:up\s+)?${THE_CARD}${ENDS_THE_CARD}|${THE_CARD}\s+(?:(?:now|then|also|should|must|could|would|can|may|might|will|shall)\s+|(?:needs?|has|have|ought)\s+to\s+){0,2}be\s+split\b`, 'i')
+const CLAUSE_END = /[,;:—–]|\s-\s/
+const NEGATES_THE_CLAUSE = /\b(?:nothing|none|neither)\b/i
+const LEFT_TO_THE_OWNER = /\bowner\s+(?:has\s+)?(?:kept|keeps|reserved|reserves)\b|\b(?:kept|reserved)\s+(?:by|for)\s+the\s+owner\b|\bowner\s+(?:must|has\s+to|needs\s+to|should)\s+(?:decide|take|choose|approve)\b|\b(?:is|stays|remains)\s+the\s+owner['’]s\b|\bfor\s+the\s+owner\s+to\s+(?:decide|take|choose|approve)\b/i
 
 function namesOneWitness(sentence: string): boolean {
   const ids = new Set(sentence.match(WITNESS_ID) ?? [])
@@ -50,6 +58,10 @@ function sentencesOf(question: string): string[] {
 
 function movesAWitness(sentence: string): boolean {
   return !DROPS_A_WITNESS.test(sentence) && (MOVES_THE_WITNESS.test(sentence) || THE_WITNESS_IS_MOVED.test(sentence)) && !NEGATES.test(sentence) && namesOneWitness(sentence)
+}
+
+function saysPlainly(words: RegExp, question: string): boolean {
+  return sentencesOf(question).flatMap(sentence => sentence.split(CLAUSE_END)).some(clause => words.test(clause) && !NEGATES.test(clause) && !NEGATES_THE_CLAUSE.test(clause))
 }
 
 export function witnessDropped(question: string): boolean {
@@ -95,6 +107,14 @@ export const OWNERS_UNDER_ANY_SHARD = kindsWhere(kind => deciderOf(kind) === OWN
 
 export type WindowScope = typeof WINDOW_SCOPES[number]
 
+export interface ShardReads {
+  unendedWindowShardRows: (db: DatabaseSync) => readonly { id: unknown, by: unknown, scope: unknown, until: unknown }[]
+  unspentShardRows: (db: DatabaseSync, cardId: number, pr: number | null) => readonly { id: unknown, under: unknown }[]
+  shardUsedByRun: (db: DatabaseSync, run: string) => boolean
+}
+
+type WindowShardReads = Pick<ShardReads, 'unendedWindowShardRows'>
+
 export interface UnspentShard {
   id: string
   under: number | null
@@ -111,19 +131,19 @@ export function isWindowScope(value: unknown): value is WindowScope {
   return WINDOW_SCOPES.includes(value as WindowScope)
 }
 
-function unendedWindowShards(db: DatabaseSync): WindowShard[] {
-  return unendedWindowShardRows(db).flatMap(row =>
+function unendedWindowShards(db: DatabaseSync, reads: WindowShardReads): WindowShard[] {
+  return reads.unendedWindowShardRows(db).flatMap(row =>
     typeof row.id === 'string' && typeof row.by === 'string' && isWindowScope(row.scope) && typeof row.until === 'string'
       ? [{ id: row.id, by: row.by, scope: row.scope, until: row.until }]
       : [])
 }
 
-export function activeWindowShards(db: DatabaseSync, now: Date): WindowShard[] {
-  return unendedWindowShards(db).filter(shard => Date.parse(shard.until) > now.getTime())
+export function activeWindowShards(db: DatabaseSync, reads: WindowShardReads, now: Date): WindowShard[] {
+  return unendedWindowShards(db, reads).filter(shard => Date.parse(shard.until) > now.getTime())
 }
 
-export function activeDecisionsShard(db: DatabaseSync, now: Date): WindowShard | null {
-  return activeWindowShards(db, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
+export function activeDecisionsShard(db: DatabaseSync, reads: WindowShardReads, now: Date): WindowShard | null {
+  return activeWindowShards(db, reads, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
 }
 
 function reservedBy(kinds: Readonly<Record<string, StopKind>>, question: string): string | null {
@@ -136,6 +156,17 @@ export function ownersUnderAnyShard(question: string): string | null {
 
 export function ownersOfAStop(question: string): string | null {
   return reservedBy(OWNERS_OF_A_STOP, question)
+}
+
+export function ownerDecisionAsked(question: string, paths: readonly string[], ownsPath: (path: string) => boolean): string | null {
+  const kind = ownersOfAStop(question)
+  if (kind !== null)
+    return kind
+  if (saysPlainly(RECUTS_THE_CARD, question))
+    return CARD_RECUT
+  if (saysPlainly(LEFT_TO_THE_OWNER, question))
+    return OWNER_KEPT_DECISION
+  return paths.some(ownsPath) ? OWNER_PATH : null
 }
 
 export function stopKindOf(question: string): string {
@@ -166,8 +197,8 @@ export function windowShardEnded(type: typeof SHARD_REVOKED | typeof SHARD_EXPIR
   return { ts: now.toISOString(), type, actor, cardId: null, pr: null, head: null, dedupeKey: `${type}:${id}`, payload: { id }, legacy: false }
 }
 
-export function expiredWindowShards(db: DatabaseSync, now: Date, actor: string): WindowShardEnded[] {
-  return unendedWindowShards(db).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
+export function expiredWindowShards(db: DatabaseSync, reads: WindowShardReads, now: Date, actor: string): WindowShardEnded[] {
+  return unendedWindowShards(db, reads).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
 }
 
 interface HeldDecisions {
@@ -204,18 +235,18 @@ export function cardDecisionLines(db: DatabaseSync, cardId: number, now: Date): 
     .map(decision => `D-${decision.decisionId}: ${decision.text}`)
 }
 
-export function shardActive(db: DatabaseSync, run: string | null): boolean {
+export function shardActive(db: DatabaseSync, reads: Pick<ShardReads, 'shardUsedByRun'>, run: string | null): boolean {
   if (run === null)
     return false
-  return shardUsedByRun(db, run)
+  return reads.shardUsedByRun(db, run)
 }
 
 function covers(under: unknown, decisions: readonly InForceDecision[]): under is number | null {
   return under === null || (typeof under === 'number' && decisions.some(decision => decision.decisionId === under))
 }
 
-export function unspentShard(db: DatabaseSync, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
-  for (const row of unspentShardRows(db, cardId, pr)) {
+export function unspentShard(db: DatabaseSync, reads: Pick<ShardReads, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
+  for (const row of reads.unspentShardRows(db, cardId, pr)) {
     if (typeof row.id === 'string' && covers(row.under, decisions))
       return { id: row.id, under: row.under }
   }

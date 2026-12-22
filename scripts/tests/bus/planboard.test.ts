@@ -1,21 +1,53 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { RatchetReading } from '../../../src/commands/board/goal.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { droppedLine, GATE_DUE, GATE_OPEN, goalOf, planLine } from '../../../src/commands/board/goal.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { exportedPlan, printBoard, printPlan, runBoardCli } from '../../cli/board-page.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
+import * as page from '../../cli/board-page.js'
 import { CARD_ADMITTED, CARD_PLANNED, PLAN_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
-import { runBusIntake } from '../../intake/intake.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { boardRequestOf, busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+function exportedPlan(db: DatabaseSync, release: string, now: Date): string | null {
+  return page.exportedPlan(BOARD_PAGE_BUS, db, release, now)
+}
+
+function printPlan(busPath: string, release: string, now: Date, write: (text: string) => void): number {
+  return page.printPlan(BOARD_PAGE_BUS, busPath, release, now, write)
+}
+
+function runBoardCli(busPath: string, args: readonly string[]): number {
+  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+}
 
 const RELEASE = 'factory-0.45.2'
 const GATE = 'VEDETIRUN'
+const RATCHET_AT_ZERO: RatchetReading = { status: 'read', rows: { 'threshold': 800, 'gate:bus': 0 } }
 const SESSION = 'planboard-test'
 const NOW = new Date('2026-11-03T12:00:00.000Z')
 const roots: string[] = []
@@ -68,7 +100,7 @@ function releaseBench(states: Record<number, string>): DatabaseSync {
 }
 
 function releaseOf(db: DatabaseSync): NonNullable<ReturnType<typeof goalOf>>['plans'][number] {
-  const release = goalOf(db, NOW)?.plans.find(plan => plan.id === RELEASE)
+  const release = goalOf(db, NOW, { ...BOARD_BUS, ratchet: () => RATCHET_AT_ZERO })?.plans.find(plan => plan.id === RELEASE)
   expect(release).toBeDefined()
   return release!
 }
@@ -85,7 +117,7 @@ describe('the release board is a filter of cards by their release', () => {
     const release = releaseOf(db)
     expect(release.cards).toEqual([{ card: admitted[0], mark: 'queued' }])
     expect(release).toMatchObject({ total: 1, remainder: 1, stages: { queued: 1 } })
-    expect(goalOf(db, NOW)!.backlog).toBe(0)
+    expect(goalOf(db, NOW, BOARD_BUS)!.backlog).toBe(0)
     db.close()
   })
 
@@ -105,13 +137,13 @@ describe('the release board is a filter of cards by their release', () => {
     const db = releaseBench({ 911: 'merged', 912: 'running', 913: 'in_review', 914: 'queued', 915: 'queued' })
     const release = releaseOf(db)
     expect(release).toMatchObject({ delivered: 1, total: 5, remainder: 4, stages: { delivered: 1, in_progress: 1, review: 1, queued: 2 } })
-    expect(planLine(release, 0)).toBe(`Factory 0.45.2: merged 1 of 5 · in work 1 · review 1 · queue 2 · remainder 4 · gate ${GATE}: ${GATE_OPEN} · +1 in 24 h · backlog: 0`)
+    expect(planLine(release, 0)).toBe(`Factory 0.45.2: merged 1 of 5 · in work 1 · review 1 · queue 2 · remainder 4 · gate ${GATE}: ${GATE_OPEN} · ratchet: every row 0 · +1 in 24 h · backlog: 0`)
     db.close()
   })
 
   it('the gate is the exit criterion: open while the remainder holds a card, due once it is empty', () => {
     const db = releaseBench({ 921: 'merged', 922: 'dropped' })
-    expect(releaseOf(db).gate).toEqual({ word: GATE, status: GATE_DUE })
+    expect(releaseOf(db).gate).toEqual({ word: GATE, status: GATE_DUE, ratchet: { status: 'read', violations: [] } })
     const ungated = openBus(path.join(scratch(), 'bus.db'))
     openRelease(ungated, null)
     reduce(ungated, 'pending', busProjections())
@@ -123,7 +155,7 @@ describe('the release board is a filter of cards by their release', () => {
   it('plan.md is an export of the release from the bus, grouped by stage', () => {
     const db = releaseBench({ 931: 'merged', 932: 'running', 933: 'dropped' })
     const text = exportedPlan(db, RELEASE, NOW)!
-    expect(text.split('\n').slice(0, 5)).toEqual(['# Factory 0.45.2', '', 'vedeti runs without the owner', '', planLine(releaseOf(db), 0)])
+    expect(text.split('\n').slice(0, 5)).toEqual(['# Factory 0.45.2', '', 'vedeti runs without the owner', '', planLine(goalOf(db, NOW, BOARD_BUS)!.plans.find(plan => plan.id === RELEASE)!, 0)])
     expect(text.indexOf('## merged (1)\n\n- #931\n')).toBeLessThan(text.indexOf('## in work (1)\n\n- #932\n'))
     expect(text.indexOf('## in work (1)\n\n- #932\n')).toBeLessThan(text.indexOf('## dropped (1)\n\n- #933\n'))
     expect(text).not.toContain('## review')

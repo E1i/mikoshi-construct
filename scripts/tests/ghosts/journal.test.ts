@@ -1,11 +1,21 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
-import { journalText, recordGhostLine, taskLine } from '../../core/journal.js'
+import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { approvalOf, journalEvents, revocationOf, revokeEvent } from '../../ladder/approval.js'
-import { ownBusPerTest } from './own-bus.js'
+import { busContractOnFakeStore } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
+import { ownBusFilePerTest } from './own-bus.js'
+
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
+const { ghostLinesText } = BUS_CONTRACT
+
+function ghostLines(busPath: string): Record<string, unknown>[] {
+  return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
+}
 
 const BASE_ENTRY = {
   task: 'g1',
@@ -33,7 +43,8 @@ const BASE_ENTRY = {
   actual: { tokens: 100, minutes: 10 / 60 },
 }
 
-const busOf = ownBusPerTest()
+const busOf = ownBusFilePerTest(BUS_CONTRACT)
+const journalOf = () => ghostJournalAt(busOf(), BUS_CONTRACT, ghostLinesText)
 
 describe('taskLine', () => {
   it('builds the task line with the documented keys', () => {
@@ -47,8 +58,8 @@ describe('taskLine', () => {
 
 describe('recordGhostLine', () => {
   it('writes the line to the bus as a ghost.line event and reads it back', () => {
-    recordGhostLine('test', taskLine({ ...BASE_ENTRY, sketch: '0123456789abcdef0123456789abcdef01234567' }), busOf())
-    recordGhostLine('test', taskLine(BASE_ENTRY), busOf())
+    recordGhostLine(journalOf(), 'test', taskLine({ ...BASE_ENTRY, sketch: '0123456789abcdef0123456789abcdef01234567' }))
+    recordGhostLine(journalOf(), 'test', taskLine(BASE_ENTRY))
 
     const rows = ghostLines(busOf())
     expect(rows).toHaveLength(2)
@@ -58,17 +69,17 @@ describe('recordGhostLine', () => {
   })
 
   it('keeps the lines in the order they were written', () => {
-    recordGhostLine('test', taskLine({ ...BASE_ENTRY, task: 'g1' }), busOf())
-    recordGhostLine('test', taskLine({ ...BASE_ENTRY, task: 'g2' }), busOf())
+    recordGhostLine(journalOf(), 'test', taskLine({ ...BASE_ENTRY, task: 'g1' }))
+    recordGhostLine(journalOf(), 'test', taskLine({ ...BASE_ENTRY, task: 'g2' }))
 
     expect(ghostLines(busOf()).map(line => line.task)).toEqual(['g1', 'g2'])
   })
 
   it('gives the same text as journalText when there is no legacy file', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-journal-'))
-    recordGhostLine('test', taskLine(BASE_ENTRY), busOf())
+    recordGhostLine(journalOf(), 'test', taskLine(BASE_ENTRY))
 
-    expect(journalText(path.join(dir, 'ghosts.jsonl'), busOf())).toBe(ghostLinesText(busOf()))
+    expect(journalText(path.join(dir, 'ghosts.jsonl'), journalOf())).toBe(ghostLinesText(busOf()))
   })
 })
 
@@ -78,9 +89,9 @@ describe('journalText', () => {
     const journal = path.join(dir, 'ghosts.jsonl')
     const existing = '{"event":"review","task":"g0","verdict":"changes","ts":"2026-09-27T20:00:00.000Z"}\n'
     writeFileSync(journal, existing)
-    recordGhostLine('test', taskLine(BASE_ENTRY), busOf())
+    recordGhostLine(journalOf(), 'test', taskLine(BASE_ENTRY))
 
-    const text = journalText(journal, busOf())
+    const text = journalText(journal, journalOf())
     expect(text.startsWith(existing)).toBe(true)
     expect(text.split('\n').filter(line => line !== '')).toHaveLength(2)
   })
@@ -89,9 +100,9 @@ describe('journalText', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-journal-'))
     const journal = path.join(dir, 'ghosts.jsonl')
     writeFileSync(journal, '{"event":"note","task":"g0"}')
-    recordGhostLine('test', taskLine(BASE_ENTRY), busOf())
+    recordGhostLine(journalOf(), 'test', taskLine(BASE_ENTRY))
 
-    expect(journalText(journal, busOf()).split('\n').filter(line => line !== '')).toHaveLength(2)
+    expect(journalText(journal, journalOf()).split('\n').filter(line => line !== '')).toHaveLength(2)
   })
 })
 
@@ -101,9 +112,9 @@ describe('journalEvents over both sources', () => {
     const journal = path.join(dir, 'ghosts.jsonl')
     const sha256 = 'c'.repeat(64)
     writeFileSync(journal, `${JSON.stringify({ event: 'approval', by: 'owner', card: 77, sha256, ts: '2026-10-01T00:00:00.000Z' })}\n`)
-    recordGhostLine('test', revokeEvent(sha256, 77, '2026-10-21T00:00:00.000Z'), busOf())
+    recordGhostLine(journalOf(), 'test', revokeEvent(sha256, 77, '2026-10-21T00:00:00.000Z'))
 
-    const events = journalEvents(journal)
+    const events = journalEvents(journal, journalOf())
     expect(events.map(event => event.event)).toEqual(['approval', 'revoke'])
     expect(approvalOf(events, sha256, 77)).toBeDefined()
     expect(revocationOf(events, sha256, 77)).toBeDefined()

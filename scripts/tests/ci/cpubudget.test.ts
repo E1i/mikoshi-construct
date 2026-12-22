@@ -7,11 +7,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanTreeGate, throughQueue } from '../../ci/prepush.js'
-import { printBoard } from '../../cli/board-page.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { budgetDirs, heavyStep, HELD_VARIABLE, joinSession, leaveSession, LOCK_DIR_VARIABLE, LOG_FILE, queueDir, registerRun, runGrant, WORKER_LIMIT_VARIABLE, workerBudget } from '../../quality/lock.js'
+import { printBoardOnTheFake as printBoard } from '../bus/board-on-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busWithCardStarted } from '../ghosts/card-started-bus.js'
 
@@ -139,12 +140,7 @@ describe('one worker budget for the machine', () => {
     const left: string[] = []
     const spawned: (string | undefined)[] = []
     const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-    const review = claudeReviewer(claudeClient, trees, async (params) => {
-      expect(left).toEqual([])
-      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
-      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-      return 0
-    }, () => {}, 50, () => null, {
+    const review = claudeReviewer(claudeClient, trees, {
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: (tree) => {
@@ -152,7 +148,12 @@ describe('one worker budget for the machine', () => {
         return 3
       },
       leaveWorkers: tree => left.push(tree),
-    })
+    }, async (params) => {
+      expect(left).toEqual([])
+      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }, () => {}, 50)
     await review({ taskKey: `review:1050:950:${HEAD}`, queue: 'review', cardId: 1050, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }, fullReview('a fixed plan'))
     expect(spawned).toEqual(['3'])
     expect(joined).toHaveLength(1)
@@ -269,7 +270,7 @@ describe('a clean tree', () => {
   it('a clean tree does not start the pre-push checks', () => {
     const tree = pushedTree()
     const { GIT_DIR: _dir, GIT_WORK_TREE: _work, ...env } = process.env
-    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'scripts/ci/prepush.ts')], { cwd: REPO_ROOT, env: { ...env, GIT_DIR: path.join(tree, '.git'), GIT_WORK_TREE: tree }, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'scripts/ci/prepush-entry.ts')], { cwd: REPO_ROOT, env: { ...env, GIT_DIR: path.join(tree, '.git'), GIT_WORK_TREE: tree }, encoding: 'utf8' })
     expect(run.stdout).toBe('prepush: clean — the tree holds no change and no unpushed commit; no check started.\n')
     expect(run.status).toBe(0)
   })
@@ -304,7 +305,7 @@ describe('the board', () => {
     vi.spyOn(os, 'loadavg').mockReturnValue([92.04, 80, 70])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(CORES)
     const pages: string[] = []
-    expect(printBoard(busWithCardStarted([]).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
+    expect(printBoard(busWithCardStarted([], BUS_CONTRACT).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
     expect(pages.join('')).toContain('<span>load <b><span data-count="92.0">92.0</span> / 16 cores</b></span>')
   })
 })

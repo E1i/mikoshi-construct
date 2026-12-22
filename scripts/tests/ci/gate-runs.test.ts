@@ -7,13 +7,19 @@ import type { LayerMap } from '../../core/layer-map.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionCardRunsOf } from '../../ci/card-runs.js'
-import { modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
-import { gateRecorder, sessionSelection, testStep } from '../../ci/prepush.js'
-import { openBus } from '../../core/db.js'
+import { modeOfArgs, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
+import { gateRecorder, recordGateRun, sessionSelection, testStep } from '../../ci/prepush.js'
 import { GATE_RUN } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContractOnFakeStore, busOnFakeStore } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path
@@ -76,12 +82,12 @@ describe('every session gate and prepush run leaves one gate.run event', () => {
     const prepushArgs = await ranRound(null, run => prepushRuns.push(run))
 
     expect(gateArgs).toContain(SOURCE_TEST)
-    expect(gateRuns).toEqual([{ source: 'gate', mode: modeOfArgs(gateArgs), reason: expect.stringMatching(/\S/), seconds: expect.any(Number), round: ROUND, card: CARD, moduleFiles: true, tests: 1 }])
+    expect(gateRuns).toEqual([{ source: 'gate', mode: modeOfArgs(gateArgs), reason: expect.stringMatching(/\S/), seconds: expect.any(Number), round: ROUND, card: CARD, moduleFiles: true, tests: 1, tree: null }])
     expect(gateRuns[0]!.mode).toBe('layered')
     expect(prepushRuns).toEqual([{ ...gateRuns[0]!, source: 'prepush', mode: modeOfArgs(prepushArgs), seconds: expect.any(Number) }])
 
-    recordGateRun(gateRuns[0]!, AT, busPath)
-    recordGateRun(prepushRuns[0]!, LATER, busPath)
+    recordGateRun(gateRuns[0]!, AT, BUS_CONTRACT, busPath)
+    recordGateRun(prepushRuns[0]!, LATER, BUS_CONTRACT, busPath)
     const events = eventsOf(busPath)
     expect(events.map(event => [event.payload.source, event.payload.mode, event.payload.round, event.payload.moduleFiles, event.card_id, event.head])).toEqual([
       ['gate', 'layered', ROUND, true, CARD, ROUND],
@@ -104,7 +110,7 @@ describe('every session gate and prepush run leaves one gate.run event', () => {
     const root = dir()
     const busPath = path.join(root, 'absent', 'bus.db')
     const run: GateRun = { source: 'prepush', mode: 'layered', reason: 'the layers the change reaches', seconds: 3, round: ROUND, card: null, moduleFiles: false, tests: 0 }
-    const line = recordGateRun(run, AT, busPath)
+    const line = recordGateRun(run, AT, BUS_CONTRACT, busPath)
     expect(line).toContain(`${GATE_RUN} not recorded, no bus is reachable from here`)
     expect(JSON.parse(line.slice(line.indexOf('{')))).toMatchObject({ source: 'prepush', mode: 'layered', round: ROUND })
     expect(existsSync(busPath)).toBe(false)

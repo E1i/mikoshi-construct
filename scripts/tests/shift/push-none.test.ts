@@ -2,13 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { writeAttachRecord } from '../../../src/commands/attach/record.js'
-import { closedWaitIds } from '../../core/card-readings.js'
-import { leaseNext } from '../../core/lease.js'
+import { readAttachRecord, writeAttachRecord } from '../../../src/commands/attach/record.js'
+import { defaultBusPath } from '../../core/bus-path.js'
+import { plans } from '../../core/plan-readings.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { busHeldCards } from '../../intake/bus-intake.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
@@ -16,12 +18,20 @@ import { PrCloser, RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { ghNotePr } from '../../nodes/review/review-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
-import { busContract, candidateRules, cardTransitions, planOfCard, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { benchOverlaps, liveBench, mainMovesPastEveryPr, mergeBench } from '../bus/merge-bench.js'
-import { detectUpdate } from '../bus/update-detection.js'
+import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mainMovesPastEveryPr, mergeBench } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const CLOSER_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
+const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const CARD = {
   branch: 'feat/x',
@@ -109,7 +119,7 @@ describe('push policy none', () => {
       made.tick()
       mainMovesPastEveryPr(made)
       detectUpdate(made)
-      const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, pushPolicy: () => policy })
+      const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, pushPolicy: () => policy })
       const outcome = executor.update(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1')!)
 
       expect({ puts: made.gitHub.puts.length, kind: outcome.kind }).toEqual({ puts, kind })
@@ -146,7 +156,7 @@ describe('push policy none', () => {
     try {
       made.gitHub.open({ number: 960, review: 'success' })
       made.tick()
-      const executor = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, pushPolicy: () => policy, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt() })
+      const executor = new MergeExecutor({ bus: BUS_CONTRACT, cards: cardTransitionsOnTheFake(), rules: RULES, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, pushPolicy: () => policy, overlaps: benchOverlaps, requiredCheck: () => requiredCheckOf(readAttachRecord) })
       const outcome = executor.merge(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'merge', 'worker:merge:worker-1')!)
 
       expect({ puts: made.gitHub.puts.length, kind: outcome.kind }).toEqual({ puts, kind })
@@ -163,7 +173,7 @@ describe('push policy none', () => {
     try {
       made.gitHub.open({ number: 980, head: sha('a'), ref: 'feat/card-1080', body: cardBody(980) })
       made.tick()
-      const outcome = new PrCloser(made.db, made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
+      const outcome = new PrCloser(CLOSER_BUS, made.db, made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
 
       expect({ closes: made.gitHub.closes.length, kind: outcome.kind }).toEqual({ closes, kind })
     }
@@ -180,7 +190,7 @@ describe('push policy none', () => {
         writes.push(endpoint)
         throw new Error('written')
       }
-      const recutter = new RoundLimitRecutter({ db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => busHeldCards(made.db), closedWaits: () => closedWaitIds(made.db), planOfCard, pushPolicy: () => policy })
+      const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => cardBusOnTheFake(made.db).closedWaitIds(), planOfCard: plans.ofCard, pushPolicy: () => policy })
       const outcome = recutter.recut({ cardId: 1080, pr: 980, head: sha('a'), findings: [] })
 
       expect(writes).toEqual([])

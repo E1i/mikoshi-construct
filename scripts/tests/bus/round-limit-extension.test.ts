@@ -1,28 +1,39 @@
 import type { RecutOutcome } from '../../nodes/review/pr-close.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
 import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent, cardBodyText } from '../../core/card-bodies.js'
-import { closedWaitIds } from '../../core/card-readings.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_ISSUED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
-import { busHeldCards } from '../../intake/bus-intake.js'
+import { plans } from '../../core/plan-readings.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-worker.js'
 import { reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { cardWitnessesOf } from '../../policy/policy.js'
 import { changesRoundsOf, closedByRounds, limitRuleOf, mergeDecidedPastRoundLimit, mutationsParkedGrantOf, PARKED_MUTATION_PREFIX, RECUT_ACTOR, REPEAT_FINDINGS, sameFindings } from '../../policy/round-limit-decision.js'
-import { planOfCard } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
+
+const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const REVIEW_ROUNDS = RULE_READS.reviewRounds
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 975
 const CARD = PR + 100
@@ -54,7 +65,7 @@ function cardText(id: number, depends = '—', touches = [FILE, OTHER_FILE], dec
 
 interface Fixture {
   bench: MergeBench
-  worker: ReviewWorker
+  worker: ReviewWorkerOnFakeStore
   outcomes: RecutOutcome[]
   reviewer: { findings: string[], survivingMutations?: string[] }
 }
@@ -78,8 +89,8 @@ function fixture(shard = true, text = cardText(CARD)): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.includes('/issues?') ? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => busHeldCards(bench.db), closedWaits: () => closedWaitIds(bench.db), planOfCard })
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, ...(reviewer.survivingMutations === undefined ? {} : { survivingMutations: reviewer.survivingMutations }), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', recut: { recut: (at) => {
+  const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds(), planOfCard: plans.ofCard })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, ...(reviewer.survivingMutations === undefined ? {} : { survivingMutations: reviewer.survivingMutations }), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', recut: { recut: (at) => {
     const outcome = recutter.recut(at)
     outcomes.push(outcome)
     return outcome
@@ -111,7 +122,7 @@ function ts(fixed: Fixture): string {
 }
 
 function limited(fixed: Fixture, head: string): boolean[] {
-  return (['review', 'answer'] as const).map(queue => closedByRounds(fixed.bench.db, ts(fixed), queue, PR, head))
+  return (['review', 'answer'] as const).map(queue => closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), queue, PR, head))
 }
 
 function waits(fixed: Fixture): number {
@@ -134,7 +145,7 @@ describe('changing findings at the round limit under a decisions shard', () => {
 
     expect(eventsOf(fixed.bench.db, ROUND_EXTENDED)).toEqual([{ pr: PR, findings: [DEFECT], previous: ['an earlier finding'] }])
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(REVIEW_ROUNDS - 1)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS - 1)
     expect(limited(fixed, HEADS.at(-1)!)).toEqual([false, false])
     expect(limited(fixed, NEXT_HEAD)).toEqual([false, false])
     expect(waits(fixed)).toBe(0)
@@ -208,10 +219,10 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
     const parsed = parseParkingFile(`${card!.id}.md`, card!.text)
     expect(parsed).toMatchObject({ kind: 'parked', parked: { task: { touches: [FILE, OTHER_FILE], card: { size: 'XS', depends: [CARD] } } } })
     expect(witnessesOf(card!.text)).toEqual([`${PARKED_MUTATION_PREFIX}${MUTATION}`])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, head)).not.toBeNull()
-    expect(closedByRounds(fixed.bench.db, ts(fixed), 'merge', PR, head)).toBe(false)
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, head)).not.toBeNull()
+    expect(closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), 'merge', PR, head)).toBe(false)
     expect(limited(fixed, head)).toEqual([true, true])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, NEXT_HEAD)).toBeNull()
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, NEXT_HEAD)).toBeNull()
     expect(waits(fixed)).toBe(0)
     expect(fixed.outcomes).toEqual([{ kind: 'parked', pr: PR, card: card!.id }])
     expect(fixed.bench.gitHub.closes).toEqual([])
@@ -253,8 +264,8 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
     expect(eventsOf(fixed.bench.db, ROUND_MUTATIONS_PARKED)).toEqual([])
     expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
     expect(waits(fixed)).toBe(1)
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, head)).toBeNull()
-    expect(closedByRounds(fixed.bench.db, ts(fixed), 'merge', PR, head)).toBe(true)
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, head)).toBeNull()
+    expect(closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), 'merge', PR, head)).toBe(true)
   })
 
   it('no shard leaves a marked mutation with the owner', async () => {
@@ -263,7 +274,7 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
 
     expect(eventsOf(fixed.bench.db, ROUND_MUTATIONS_PARKED)).toEqual([])
     expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, HEADS.at(-1)!)).toBeNull()
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, HEADS.at(-1)!)).toBeNull()
   })
 
   it('a backticked mutation becomes no witness command, and a multi-line one stays one witness', async () => {

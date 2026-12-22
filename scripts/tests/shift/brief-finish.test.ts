@@ -109,7 +109,7 @@ describe('finishBrief', () => {
 describe('the brief-finish CLI', () => {
   it('prints usage and exits 2 without all three arguments', () => {
     const lines: string[] = []
-    expect(runBriefFinish(['only-one'], depsOf({}).deps, line => lines.push(line))).toBe(2)
+    expect(runBriefFinish(['only-one'], depsOf({}).deps, line => lines.push(line), bodies(null))).toBe(2)
     expect(lines[0]).toContain(`${PREFIX}usage:`)
   })
 

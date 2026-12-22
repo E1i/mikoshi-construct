@@ -1,0 +1,9 @@
+{
+  "entry": "busCardReads",
+  "group": null,
+  "path": "scripts/core/card-reads.ts",
+  "layer": null,
+  "lists": [
+    "busShared"
+  ]
+}

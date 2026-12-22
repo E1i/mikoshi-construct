@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 export const MAIN_BRANCH = 'main'
+export const BACKFILL_SOURCE = 'backfill'
 
 const FULL_SHA = /^[0-9a-f]{40}$/
 const LEADING_NUMBER = /^#?(\d+)(?!\d)/
@@ -12,6 +13,10 @@ export function isFullSha(value: unknown): value is string {
 
 export function positiveInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+export function prOf(value: unknown): number | null {
+  return positiveInteger(value)
 }
 
 export function cardIdOf(value: unknown): number | null {

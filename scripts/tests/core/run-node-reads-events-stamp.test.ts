@@ -1,24 +1,30 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { Projections } from '../../core/reducer.js'
 import type { Fold } from '../../core/stored-event.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { closedWaitIds } from '../../core/card-readings.js'
-import { appendEvent, openBus, openBusWait } from '../../core/db.js'
-import { lastEventId } from '../../core/events-query.js'
 import { OWNER_WAIT_OPENED, PROCESS_HEARTBEAT } from '../../core/events.js'
-import { Node, runNode, SWITCH_FLAG } from '../../core/node.js'
-import { reducedThrough } from '../../core/reducer.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
 import { composeReducerPass } from '../../supervisor/run.js'
+import { busOnFakeStore, eventsStampOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { lastEventId } = BUS_CONTRACT
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const { reducedThrough } = reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: busProjections() })
+const REDUCER_BUS = { appendEvent, lastEventId, reduce, reducedThrough }
+const SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+
+type Projections = ReturnType<typeof busProjections>
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50
@@ -40,12 +46,12 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-class IdleNode extends Node<NodeStep> {
+class IdleNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, clock: () => Date) {
-    super('review', { silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: SUPPLY })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -74,7 +80,7 @@ function append(db: DatabaseSync, type: string, ms: number, turn: number): void 
 }
 
 function openWait(db: DatabaseSync, ms: number): void {
-  openBusWait(db, closedWaitIds(db), new Date(ms).toISOString(), OTHER_WORKER, { need: 'command', text: 'folded', command: 'true' })
+  openBusWait(db, cardBusOnTheFake(db).closedWaitIds(), new Date(ms).toISOString(), OTHER_WORKER, { need: 'command', text: 'folded', command: 'true' })
 }
 
 type Arrivals = (db: DatabaseSync, turn: number, ms: number) => void
@@ -102,10 +108,8 @@ async function productionTurns(turns: number, arrivals: Arrivals = HEARTBEATS): 
   const statementsAt: number[] = []
   const controller = new AbortController()
   try {
-    const exit = await runNode([SWITCH_FLAG], 'review', busPath, db => new IdleNode(counted(db, () => statements += 1), clock), {
+    const exit = await runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: [SWITCH_FLAG], kind: 'review', busPath, build: db => new IdleNode(counted(db, () => statements += 1), clock) }, {
       signal: controller.signal,
-      codeSha: () => null,
-      supply: nodeSupply(),
       pause: async (ms) => {
         statementsAt.push(statements)
         nowMs += ms
@@ -183,7 +187,7 @@ describe('the events stamp names only events the reducer has reduced', () => {
         openWait(bus, START)
       requested = false
     }
-    const pass = new ReducerPass(bus, projections, () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
+    const pass = new ReducerPass(REDUCER_BUS, bus, projections, () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
     try {
       pass.run()
       requested = true

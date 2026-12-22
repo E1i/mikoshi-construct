@@ -1,15 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boardProjection, printBoard } from '../../cli/board-page.js'
-import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER, ownerHolds } from '../../cli/board-page/live-cards.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { ownerHolds } from '../../../src/commands/board/screens.js'
+import { boardProjection } from '../../cli/board-page.js'
+import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER } from '../../cli/board-page/live-cards.js'
 import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { projectedBoard } from './projected-board.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-18T12:00:00.000Z')
 const TICK_MS = 10_000
@@ -56,7 +61,7 @@ function seededBus(): { busPath: string, db: DatabaseSync } {
 function projectedRows(busPath: string, db: DatabaseSync): string {
   const texts = new Map<string, string>()
   const files: BoardFiles = { write: (file, text) => texts.set(file, text), rename: (from, to) => texts.set(to, texts.get(from)!) }
-  const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+  const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
   projection.project(NOW)
   return projectedBoard(projection.dataFile, file => texts.get(file)).slots.rows
 }
@@ -142,9 +147,11 @@ describe('the LIVE filter after a reload', () => {
 })
 
 describe('the LIVE set', () => {
-  it('lIVE holds the running card and the open release card, never a card of that release held by an owner decision', () => {
+  it('lIVE holds every card the flow columns count, a card held by an owner decision among them', () => {
     const { busPath, db } = seededBus()
-    expect(liveCards(projectedRows(busPath, db))).toEqual([RUNNING, IN_RELEASE])
+    const rows = projectedRows(busPath, db)
+    expect(liveCards(rows)).toEqual([RUNNING, IN_RELEASE, HELD])
+    expect(rowOf(rows, BACKLOG)).not.toContain('data-stage="planned"')
     db.close()
   })
 
@@ -162,7 +169,7 @@ describe('the LIVE set', () => {
     const { busPath, db } = seededBus()
     db.close()
     let text = ''
-    expect(printBoard(busPath, NOW, (written) => {
+    expect(printBoardOnTheFake(busPath, NOW, (written) => {
       text += written
     }, path.join(path.dirname(busPath), 'handoff.md'), 'text')).toBe(0)
     expect(text).toContain(`planned · release ${RELEASE} · held: ${HOLD_REASON}`)

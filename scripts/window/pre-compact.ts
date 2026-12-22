@@ -6,21 +6,21 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../core/built-entry.js'
-import { defaultBusPath } from '../core/db.js'
+import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
 import { HANDOFF_WRITE_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { FRESH_MS } from './exit.js'
+import { FRESH_MS, windowTreeHomes } from './exit.js'
 import { PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { PREFIX } from './loop.js'
-import { cardTreeHomes, tabWindowIn } from './tab.js'
+import { tabWindowIn } from './tab.js'
 
 export const PRE_COMPACT = 'pre-compact:'
 export const NOT_A_TAB = `${PRE_COMPACT} not a tab window; nothing insured`
 export const FRESH = `${PRE_COMPACT} the handoff was written within ${FRESH_MS / 1000}s; nothing insured`
 export const INSURED = `${PRE_COMPACT} insurance handoff written through ${HANDOFF_WRITE_COMMAND}`
-export const HANDOFF_WRITE_SCRIPT = fileURLToPath(new URL('./handoff-write.ts', import.meta.url))
+export const HANDOFF_WRITE_SCRIPT = fileURLToPath(new URL('./handoff-write-root.ts', import.meta.url))
 const REPO_ROOT = `${repositoryRoot(fileURLToPath(new URL('.', import.meta.url)), '../..')}${path.sep}`
 
 const HANDOFF_WRITE_TIMEOUT_MS = 20_000
@@ -114,7 +114,7 @@ function handoffWriteOf(env: NodeJS.ProcessEnv): (handoff: string, draft: string
 
 export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): PreCompactDeps {
   return {
-    window: tabWindowIn(client, env, dir, cardTreeHomes(env, defaultBusPath())),
+    window: tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busWorktreeHome)),
     handoff: sessionHandoffOf(env, os.homedir(), dir),
     mtime: mtimeOf,
     now: () => Date.now(),

@@ -32,6 +32,24 @@ const HANDS_COPY_PREFIX = 'browser-lab-hands-'
 const STALE_HANDS_COPY_MS = 6 * 60 * 60 * 1000
 const WITHOUT_EXTENSION = new Set(['page', 'hands'])
 const VALUES_OF = { '--extension': 1, '--headed': 0, '--eval': 1, '--for': 1, '--wait': 1, '--page': 1, '--profile': 1, '--route': 2, '--prefix': 1, '--shot': 1, '--profile-from': 1, '--evidence': 1, '--proxy': 1, '--viewport': 1, '--color-scheme': 1, '--press': 1 }
+const SET_OPTION = {
+  '--extension': (options, value) => { options.extension = value },
+  '--headed': (options) => { options.headed = true },
+  '--eval': (options, value) => { options.evaluate = value },
+  '--for': (options, value) => { options.listenMs = positive(value, '--for') },
+  '--wait': (options, value) => { options.wait = value },
+  '--page': (options, value) => { options.page = value },
+  '--profile': (options, value) => { options.profile = value },
+  '--profile-from': (options, value) => { options.profileFrom = value },
+  '--evidence': (options, value) => { options.evidence = value },
+  '--proxy': (options, value) => { options.proxy = value },
+  '--route': (options, value, second) => { options.route.push({ pattern: value, file: second }) },
+  '--prefix': (options, value) => { options.prefix = value },
+  '--shot': (options, value) => { options.shot = value },
+  '--viewport': (options, value) => { options.viewport = parseViewport(value) },
+  '--color-scheme': (options, value) => { options.colorScheme = parseColorScheme(value) },
+  '--press': (options, value) => { options.press = parsePress(value) },
+}
 const PAGE_ONLY = ['prefix', 'shot', 'viewport', 'colorScheme', 'press']
 const COLOR_SCHEMES = ['light', 'dark']
 const VIEWPORT = /^(\d+)(?:x(\d+))?$/
@@ -137,55 +155,7 @@ export function parseArguments(argv, env = process.env) {
       throw new UsageError(`${argument} needs ${VALUES_OF[argument] === 2 ? 'two values' : 'a value'}`)
     const [value, second] = given
     index += 1 + VALUES_OF[argument]
-    switch (argument) {
-      case '--extension':
-        options.extension = value
-        break
-      case '--headed':
-        options.headed = true
-        break
-      case '--eval':
-        options.evaluate = value
-        break
-      case '--for':
-        options.listenMs = positive(value, argument)
-        break
-      case '--page':
-        options.page = value
-        break
-      case '--profile':
-        options.profile = value
-        break
-      case '--profile-from':
-        options.profileFrom = value
-        break
-      case '--evidence':
-        options.evidence = value
-        break
-      case '--proxy':
-        options.proxy = value
-        break
-      case '--route':
-        options.route.push({ pattern: value, file: second })
-        break
-      case '--prefix':
-        options.prefix = value
-        break
-      case '--shot':
-        options.shot = value
-        break
-      case '--viewport':
-        options.viewport = parseViewport(value)
-        break
-      case '--color-scheme':
-        options.colorScheme = parseColorScheme(value)
-        break
-      case '--press':
-        options.press = parsePress(value)
-        break
-      default:
-        options.wait = value
-    }
+    SET_OPTION[argument](options, value, second)
   }
   const [least, most] = POSITIONALS_OF[command]
   if (options.positionals.length < least || options.positionals.length > most)

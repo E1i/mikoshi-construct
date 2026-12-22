@@ -1,16 +1,23 @@
-import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-cli.js'
+import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CARD_PERMISSION_MODE } from '../../nodes/launch/launch-starter.js'
-import { busCardStopped, busPrOpened, claudeResume, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { busCardStopped, busPrOpened, claudeResume, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
+import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -163,7 +170,7 @@ function launchedBus(root: string, cardId: number): PrOpenedBus {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-10-20T04:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId, pr: null, head: null, dedupeKey: START_KEY.replace('951', String(cardId)), payload: {}, legacy: false })
   db.close()
-  return { busPath, pid: 4242, now: () => new Date('2026-10-20T05:00:00.000Z'), err: untouchable }
+  return { bus: TREE_PR_BUS, busPath, pid: 4242, now: () => new Date('2026-10-20T05:00:00.000Z'), err: untouchable }
 }
 
 function stopsOn(busPath: string): Record<string, unknown>[] {
@@ -298,6 +305,23 @@ describe('tree-pr for a finished card session', () => {
     expect(observed).toEqual(Object.fromEntries(Object.entries(PATH_LINES).map(([name, { line }]) => [name, { code: 0, lines: [`${PREFIX}card #951: PR #901`], bodies: [`<card>\n\n${line}\n\n${OPENED}`] }])))
   })
 
+  it('a session stopped at the context warn is pushed by the node when its tree holds a green gate, and left for its handoff when it does not', () => {
+    const diff = PATH_LINES['docs only on a cheap card']!.diff
+    const observed = [null, 'a'.repeat(40)].map((green) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'tree-pr-cli-'))
+      roots.push(root)
+      const bodies: string[] = []
+      const lines: string[] = []
+      const code = runTreePr(['951', root], { ...shiftedPorts(diff, bodies, busCard(diff.contour).cardText), atContextLine: () => true, greenGate: () => green }, line => lines.push(line))
+      return { code, pushed: bodies.length, last: lines.at(-1) }
+    })
+
+    expect(observed).toEqual([
+      { code: 0, pushed: 0, last: expect.stringContaining('no green gate recorded on its tree') },
+      { code: 0, pushed: 1, last: `${PREFIX}card #951: PR #901` },
+    ])
+  })
+
   it('tree-pr returns to its session a body without the matrix count line or the changeset its change requires', () => {
     const observed = Object.fromEntries(Object.entries(FORMAT_GAPS).map(([name, { diff }]) => {
       const root = mkdtempSync(path.join(tmpdir(), 'tree-pr-cli-'))
@@ -345,7 +369,7 @@ describe('tree-pr for a finished card session', () => {
     const busPath = path.join(root, 'bus.db')
     const errors: string[] = []
 
-    const code = runTreePr(['951', root], { ...shiftedPorts(diff, [], busCard(diff.contour).cardText), opened: busPrOpened({ busPath, pid: 4242, now: () => new Date('2026-10-12T07:00:00.000Z'), err: line => errors.push(line) }) }, () => {})
+    const code = runTreePr(['951', root], { ...shiftedPorts(diff, [], busCard(diff.contour).cardText), opened: busPrOpened({ bus: TREE_PR_BUS, busPath, pid: 4242, now: () => new Date('2026-10-12T07:00:00.000Z'), err: line => errors.push(line) }) }, () => {})
 
     const db = openBus(busPath)
     const events = db.prepare(`SELECT type, actor, card_id, pr, dedupe_key, payload FROM events WHERE type = 'pr.opened'`).all()
@@ -362,7 +386,7 @@ describe('tree-pr for a finished card session', () => {
     const errors: string[] = []
     const lines: string[] = []
 
-    const code = runTreePr(['951', root], { ...shiftedPorts(diff, [], busCard(diff.contour).cardText), opened: busPrOpened({ busPath: path.join(blocked, 'bus.db'), pid: 4242, now: () => new Date(), err: line => errors.push(line) }) }, line => lines.push(line))
+    const code = runTreePr(['951', root], { ...shiftedPorts(diff, [], busCard(diff.contour).cardText), opened: busPrOpened({ bus: TREE_PR_BUS, busPath: path.join(blocked, 'bus.db'), pid: 4242, now: () => new Date(), err: line => errors.push(line) }) }, line => lines.push(line))
 
     expect({ code, lines, errors }).toEqual({ code: 0, lines: [`${PREFIX}card #951: PR #901`], errors: [expect.stringContaining(`pr.opened of PR #901 not written to ${path.join(blocked, 'bus.db')}`)] })
   })
@@ -384,7 +408,7 @@ describe('the session a refusal returns the card to', () => {
     writeFileSync(claude, `#!/bin/sh\n${script.replaceAll('SEEN', seen)}\n`)
     chmodSync(claude, 0o755)
     const started = Date.now()
-    const ran = claudeResume(claudeClient, busPath, claude, ceilingMs)(951, root, 'merge a fresh origin/main')
+    const ran = claudeResume(TREE_PR_BUS, claudeClient, busPath, claude, ceilingMs)(951, root, 'merge a fresh origin/main')
     return { ran, seen, ms: Date.now() - started }
   }
 
@@ -401,8 +425,8 @@ describe('the session a refusal returns the card to', () => {
 
     const argv = readFileSync(seen, 'utf8').trim().split('\n')
     expect(JSON.parse(argv[argv.indexOf('--settings') + 1]!)).toEqual({
-      sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [PROCESS_TABLE_COMMAND] },
-      permissions: { allow: [`Bash(${TREE_GATE})`, `Edit(/${tree}/**)`] },
+      sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
+      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf('launch', tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

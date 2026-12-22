@@ -13,6 +13,7 @@ import { outcomesOf, testKey } from './vitest-report.js'
 
 export const SELECTOR_FILES = [
   'scripts/ci/layers.ts',
+  'scripts/ci/prepush-entry.ts',
   'scripts/ci/prepush.ts',
   'scripts/ci/sandbox-failing.jsonl',
   'scripts/ci/sandbox-failing.ts',

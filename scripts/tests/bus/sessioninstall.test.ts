@@ -1,26 +1,28 @@
 import type { Answerer } from '../../nodes/answer/answerer.js'
-import type { DetachedSpawn } from '../../nodes/launch/launch-starter.js'
+import type { DetachedSpawn, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { lacksItsPackages, PREPARE_TREE, prepareTree } from '../../ports/prepare-tree.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { lacksItsPackages, packagesStayBrokenAfterRebuildLine, PREPARE_TREE, prepareTree, readyForSession, TreePackagesBroken } from '../../ports/prepare-tree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, starterPortsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1440
 const LOCKFILE = 'pnpm-lock.yaml'
@@ -45,13 +47,19 @@ function root(): string {
 function treeIn(dir: string, locked: boolean): string {
   const tree = path.join(dir, `mc-${CARD}`)
   mkdirSync(tree)
-  if (locked)
+  if (locked) {
     writeFileSync(path.join(tree, LOCKFILE), 'lockfileVersion: 9.0\n')
+    mkdirSync(path.join(tree, 'node_modules'))
+  }
   return tree
 }
 
 function sessionSpawn(tree: string, dir: string): DetachedSpawn {
   return { command: 'true', args: [], cwd: tree, env: { PATH: process.env.PATH }, input: '', log: path.join(dir, 'launch', `log-${CARD}.txt`) }
+}
+
+function launchPorts(prepare: TreePreparer): StarterPorts {
+  return starterPortsOnFakeStore({ client: claudeClient, spawn: { prepare, ready: readyForSession, detached: spawnDetached } })
 }
 
 describe('the launch worker', () => {
@@ -60,7 +68,7 @@ describe('the launch worker', () => {
     const tree = treeIn(dir, true)
     const spawn = sessionSpawn(tree, dir)
     const prepared: Array<{ tree: string, sessionLogged: boolean }> = []
-    const ports = realStarterPorts(claudeClient, dir, {}, '', () => 'u', () => null, () => [], null, path.join(dir, 'bus.db'), each => prepared.push({ tree: each, sessionLogged: existsSync(spawn.log) }))
+    const ports = launchPorts(each => prepared.push({ tree: each, sessionLogged: existsSync(spawn.log) }))
 
     ports.spawnDetached(spawn)
 
@@ -68,12 +76,12 @@ describe('the launch worker', () => {
     expect(existsSync(spawn.log)).toBe(true)
   })
 
-  it('a card session still starts when the install fails, and the worker says why', () => {
+  it('a card session on a tree whose packages are whole still starts when the install fails, and the worker says why', () => {
     const dir = root()
     const tree = treeIn(dir, true)
     const spawn = sessionSpawn(tree, dir)
     const said = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const ports = realStarterPorts(claudeClient, dir, {}, '', () => 'u', () => null, () => [], null, path.join(dir, 'bus.db'), () => {
+    const ports = launchPorts(() => {
       throw new Error('ERR_PNPM_OUTDATED_LOCKFILE')
     })
 
@@ -87,7 +95,6 @@ describe('the launch worker', () => {
   function lockedTree(dir: string): string {
     const tree = treeIn(dir, true)
     writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ name: 'a-tree', dependencies: { citty: '^0.1.0' }, devDependencies: { vitest: '^1.0.0' } }))
-    mkdirSync(path.join(tree, 'node_modules'))
     writeFileSync(path.join(tree, 'node_modules', '.modules.yaml'), 'layoutVersion: 5\n')
     return tree
   }
@@ -99,7 +106,10 @@ describe('the launch worker', () => {
 
   function preparedArgs(tree: string): (readonly string[])[] {
     const runs: (readonly string[])[] = []
-    prepareTree(tree, (_tree, args) => runs.push(args))
+    try {
+      prepareTree(tree, (_tree, args) => runs.push(args))
+    }
+    catch {}
     return runs
   }
 
@@ -110,6 +120,37 @@ describe('the launch worker', () => {
 
     expect(lacksItsPackages(tree)).toBe(true)
     expect(preparedArgs(tree)).toEqual([[...PREPARE_TREE.slice(1), '--force']])
+  })
+
+  it('a launch on a tree the reinstall cannot restore rebuilds its node_modules from nothing, and starts once the rebuild restores it', () => {
+    const dir = root()
+    const tree = lockedTree(dir)
+    installed(tree, 'citty')
+    const spawn = sessionSpawn(tree, dir)
+    const runs: string[] = []
+    const ports = launchPorts((each) => {
+      runs.push(existsSync(path.join(each, 'node_modules')) ? 'over' : 'from-nothing')
+      if (!existsSync(path.join(each, 'node_modules'))) {
+        installed(each, 'citty')
+        installed(each, 'vitest')
+      }
+    })
+
+    ports.spawnDetached(spawn)
+
+    expect({ runs, started: existsSync(spawn.log), lacks: lacksItsPackages(tree) }).toEqual({ runs: ['over', 'from-nothing'], started: true, lacks: false })
+  })
+
+  it('a launch on a tree still broken after the rebuild starts no session and names the tree', () => {
+    const dir = root()
+    const tree = lockedTree(dir)
+    installed(tree, 'citty')
+    const spawn = sessionSpawn(tree, dir)
+    const ports = launchPorts(() => {})
+
+    expect(() => ports.spawnDetached(spawn)).toThrow(TreePackagesBroken)
+    expect(() => ports.spawnDetached(spawn)).toThrow(packagesStayBrokenAfterRebuildLine(tree, null))
+    expect(existsSync(spawn.log)).toBe(false)
   })
 
   it('a tree whose packages are present is prepared with the plain frozen install', () => {
@@ -125,7 +166,7 @@ describe('the launch worker', () => {
     const dir = root()
     const tree = treeIn(dir, false)
     const prepared: string[] = []
-    const ports = realStarterPorts(claudeClient, dir, {}, '', () => 'u', () => null, () => [], null, path.join(dir, 'bus.db'), each => prepared.push(each))
+    const ports = launchPorts(each => prepared.push(each))
 
     ports.spawnDetached(sessionSpawn(tree, dir))
 
@@ -151,7 +192,7 @@ function answeringCard(prepare: (tree: string) => void, order: string[]): { made
     order.push('session')
     return { session: 'answer-session-1', resumed: true, before: sha('a'), after: sha('b'), owner: null }
   }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare })
   return { made, executor, tree }
 }
 

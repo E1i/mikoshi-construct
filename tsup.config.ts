@@ -4,6 +4,7 @@ import path from 'node:path'
 import { build, defineConfig } from 'tsup'
 import { PACKAGE_SCRIPT_LAUNCHER, packageScriptStarter } from './scripts/core/built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME, GENERATED_FILES } from './scripts/core/factory-paths.js'
+import { FACTORY_CONCEPT_FOLDER } from './scripts/core/generated-files.js'
 
 export const OUT_DIR = 'dist'
 export const FACTORY_DIRECTORIES = FACTORY_FOLDERS.entries
@@ -22,6 +23,7 @@ const SEGMENT = /'([^']*)'/g
 const BESIDE_THE_URL = /new URL\(\s*'(\.{1,2}\/[^']*\.\w+)',\s*import\.meta\.url\s*\)/g
 const ANCHORED_AT_THE_MODULE = /\bimport\.meta\.(?:dirname|url)\b/
 const GENERATED_ROW = /\bGENERATED_FILES\.(\w+)\.path\b/g
+const CONCEPT_FOLDER_NAMED = /\bFACTORY_CONCEPT_FOLDER\b/
 const FOLDER_ROW = '/'
 const TEST_SOURCES = `${FACTORY_FOLDERS.tests[0]}/`
 const INSTALLED_DEPENDENCIES = 'node_modules/'
@@ -31,6 +33,7 @@ const ROOT_FILES_ONLY = '!*/**'
 const NESTED_FILES_ONLY = '!*'
 const PACK_IGNORE = '.npmignore'
 const BUILT_MODULE = '.js'
+export const LOADED_ONLY_AT_RUNTIME = ['node-pty']
 
 function packageScripts(): Record<string, string> {
   return (JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }).scripts
@@ -79,8 +82,9 @@ export function generatedRecordsReadBy(text: string): string[] {
   if (!ANCHORED_AT_THE_MODULE.test(text))
     return []
   const rows: Readonly<Record<string, { path: string }>> = GENERATED_FILES
-  return [...new Set([...text.matchAll(GENERATED_ROW)].flatMap(([, id]) => rows[id!]?.path ?? []))]
+  const records = [...new Set([...text.matchAll(GENERATED_ROW)].flatMap(([, id]) => rows[id!]?.path ?? []))]
     .filter(record => !record.endsWith(TYPESCRIPT) && !record.endsWith(FOLDER_ROW))
+  return CONCEPT_FOLDER_NAMED.test(text) ? [...records, FACTORY_CONCEPT_FOLDER] : records
 }
 
 function reach(entries: readonly string[]): { sources: string[], assets: string[] } {
@@ -164,6 +168,7 @@ export function checkoutBuild(outDir: string = OUT_DIR): Options {
 export const productBuild = {
   ...shared,
   entry: ['src/cli.ts'],
+  external: LOADED_ONLY_AT_RUNTIME,
   clean: [ROOT_FILES_ONLY],
 } satisfies Options
 

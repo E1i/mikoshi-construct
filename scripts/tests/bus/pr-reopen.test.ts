@@ -1,13 +1,20 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_DROPPED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
-import { closedKey, reopeningOf } from '../../core/observations.js'
+import { Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { PrReopener } from '../../nodes/review/pr-reopen.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { closedKey, reopeningOf } = REVIEW_BUS
 
 const PR = 990
 const CARD = PR + 100
@@ -34,8 +41,8 @@ function benchWithOpenPr(pull: { body?: string, ref?: string } = {}): MergeBench
 }
 
 function requests(bench: MergeBench): WindowRequests {
-  const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
-  const reopener = new PrReopener(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const reopener = new PrReopener(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   return new WindowRequests(bench.db, bench.clock.now, {
     treeOf: refuse,
     exists: refuse,
@@ -49,11 +56,11 @@ function requests(bench: MergeBench): WindowRequests {
       const outcome = reopener.reopen(request)
       return { done: outcome.kind === 'reopened', why: outcome.detail }
     },
-  })
+  }, WINDOW_REQUEST_BUS)
 }
 
 function ask(bench: MergeBench, kind: 'close-pr' | 'reopen-pr', card = CARD): number {
-  return requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
+  return requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
 }
 
 function answerType(bench: MergeBench, request: number): string {

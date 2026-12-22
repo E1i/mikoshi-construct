@@ -1,30 +1,59 @@
-import type { DetectionMode, NodeStep } from '../../core/node.js'
 import type { MergeWorkerParts } from '../../nodes/merge/merge-worker.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
 import type { ShardDeps } from '../../policy/shard.js'
+import type { DetectionMode, NodeStep } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_USED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { ownerInbox } from '../../core/inbox.js'
-import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
-import { DRY_RUN_ACTOR, firstLiveVerdict, NoLiveVerdict } from '../../core/node.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
-import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-worker.js'
+import { Rejection } from '../../core/stored-event.js'
+import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
+import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
+import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { runShard } from '../../policy/shard.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_DRY_RUN_ACTOR, FakeNodeRefused, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, runShardCliOnFakeStore, runSwitchedNodeOnFakeStore, shardReadsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { benchOverlaps, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const { appendEvent, failTask, leaseNext, leaseQueued, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { ownerWaits: { closeOwnerWait } } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const LIVE_VERDICT_BUS = { events: BUS_CONTRACT.events, LIVE_REVIEWER: 'worker:review:', DRY_RUN_ACTOR: FAKE_DRY_RUN_ACTOR }
+const runShardCli = runShardCliOnFakeStore(runShard)
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests),
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  declared: MERGE_NODE,
+  scopeOf: mergeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
+  executor: MergeExecutor,
+  bus: BUS_CONTRACT,
+  cards: cardTransitions(),
+  rules: RULES,
+  overlaps: benchOverlaps,
+  requiredCheck: () => requiredCheckOf(readAttachRecord),
+  windowDecision: windowDecisionOfTheCard,
+}
 
 const UNTIL_MS = Date.parse('2026-10-09T13:00:00.000Z')
 const D82 = 'Delegation: where the bus refuses on authority, the bus executor merges under a Shard --under this decision. until 2026-10-09T13:00Z'
@@ -39,7 +68,7 @@ afterEach(() => {
 
 function delegatedBench(): MergeBench {
   const bench = liveBench()
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 82, text: D82, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 82, text: D82, cards: [] }, DECISION_READS)
   reduce(bench.db, 'pending', busProjections())
   return bench
 }
@@ -47,7 +76,7 @@ function delegatedBench(): MergeBench {
 function shardDeps(bench: MergeBench, id: string, out: string[] = []): ShardDeps {
   return {
     record: event => appendEvent(bench.db, event),
-    activeWindows: now => activeWindowShards(bench.db, now),
+    activeWindows: now => activeWindowShards(bench.db, RULE_READS, now),
     inForce: (decisionId, now) => decisionsInForceAt(bench.db, now).some(decision => decision.decisionId === decisionId),
     now: bench.clock.now,
     uuid: () => id,
@@ -58,7 +87,7 @@ function shardDeps(bench: MergeBench, id: string, out: string[] = []): ShardDeps
 }
 
 function shardUnderD82(bench: MergeBench, pr: number): number {
-  return runShard(['--pr', String(pr), '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, `shard-${pr}`))
+  return runShardCli(['--pr', String(pr), '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, `shard-${pr}`))
 }
 
 function mergeTaskState(bench: MergeBench, pr: number): string {
@@ -78,11 +107,16 @@ function parts(bench: MergeBench): MergeWorkerParts {
   return { db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, session: 'worker-1', run: null }
 }
 
-function mergeNode(bench: MergeBench, mode: DetectionMode = 'shadow'): MergeNode {
-  return new MergeNode({ silentMs: SILENT_MS, ...parts(bench), mode, env: {} })
+function mergeNode(bench: MergeBench, mode: DetectionMode = 'shadow'): MergeNodeOnFakeStore {
+  return new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, ...parts(bench), mode, env: {} })
 }
 
-async function step(node: MergeNode): Promise<NodeStep | null> {
+async function runMergeWorker(argv: string[], bench: MergeBench, busPath: string): Promise<number> {
+  const build = (db: DatabaseSync, mode: DetectionMode): MergeNodeOnFakeStore => new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, ...parts(bench), db, mode, env: {} })
+  return runSwitchedNodeOnFakeStore(openBus, STAMP, { argv, kind: 'merge', busPath, build }, { pause: async () => {} })
+}
+
+async function step(node: MergeNodeOnFakeStore): Promise<NodeStep | null> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
   return node.getState().lastStep
@@ -96,11 +130,11 @@ function decidedAndBehind(): MergeBench & { update: () => UpdateOutcome } {
   const bench = liveBench()
   bench.gitHub.open({ number: ROUND_LIMITED_PR, head: DECIDED_HEAD, review: 'failure', mergeable_state: 'behind', files: ['scripts/core/queue.ts'] })
   spendReviewRounds(bench, ROUND_LIMITED_PR, DECIDED_HEAD)
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 168, text: `[owner] allow-merge PR #${ROUND_LIMITED_PR} at ${DECIDED_HEAD} past the round limit`, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 168, text: `[owner] allow-merge PR #${ROUND_LIMITED_PR} at ${DECIDED_HEAD} past the round limit`, cards: [] }, DECISION_READS)
   bench.tick()
   mainMovesPastEveryPr(bench)
   detectUpdate(bench)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  const executor = new UpdateExecutor({ cards: cardTransitions(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
   return { ...bench, update: () => executor.update(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!) }
 }
 
@@ -138,14 +172,14 @@ describe('the merge worker', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
-    await expect(step(mergeNode(bench))).rejects.toThrow(NoLiveVerdict)
+    await expect(step(mergeNode(bench))).rejects.toThrow(FakeNodeRefused)
 
     recorded(bench, 'owner')
-    recorded(bench, DRY_RUN_ACTOR)
-    expect(firstLiveVerdict(bench.db)).toBeNull()
+    recorded(bench, FAKE_DRY_RUN_ACTOR)
+    expect(firstLiveVerdict(LIVE_VERDICT_BUS, bench.db)).toBeNull()
     const before = eventCount(bench.db)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await runMergeWorker(['--on'], { busPath: bench.busPath, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, session: 'worker-1', pause: async () => {} })).toBe(1)
+    expect(await runMergeWorker(['--on'], bench, bench.busPath)).toBe(1)
     expect(error).toHaveBeenCalledWith(expect.stringContaining('refused to switch on'))
     expect(eventCount(bench.db)).toBe(before)
     expect(bench.gitHub.puts).toEqual([])
@@ -163,7 +197,7 @@ describe('the merge worker', () => {
     bench.gitHub.open({ number: 726, review: 'success', body: cardBody(726, 'owner') })
     bench.gitHub.open({ number: 727, review: 'success', body: cardBody(727, 'owner') })
     const out: string[] = []
-    expect(runShard(['--card', '826', '--by', 'Eli'], shardDeps(bench, 'shard-826', out))).toBe(0)
+    expect(runShardCli(['--card', '826', '--by', 'Eli'], shardDeps(bench, 'shard-826', out))).toBe(0)
     bench.tick()
 
     const worker = mergeNode(bench)
@@ -185,7 +219,7 @@ describe('the merge worker', () => {
     bench.tick()
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
-    expect(unspentShard(bench.db, 826, 726)).toBeNull()
+    expect(unspentShard(bench.db, RULE_READS, 826, 726)).toBeNull()
     bench.close()
   })
 
@@ -198,14 +232,14 @@ describe('the merge worker', () => {
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'auto' })
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(unspentShard(bench.db, 826, null)?.id).toBe('shard-826')
+    expect(unspentShard(bench.db, RULE_READS, 826, null)?.id).toBe('shard-826')
     bench.close()
   })
 
   it('a merge step writes shard.expired for a window shard past its term', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     bench.clock.advance(60 * 60_000)
     bench.gitHub.open({ number: 726, review: 'success', body: cardBody(726, 'auto') })
     bench.tick()
@@ -222,20 +256,20 @@ describe('the merge worker', () => {
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority' }, next: 'withdrawn' })
 
-    expect(runShard(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     bench.clock.advance(5 * 60 * 60_000)
     bench.tick()
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
     expect(eventsOf(bench.db, MERGE_DONE)).toEqual([{ commit: expect.any(String) as unknown, rule: 'owner_under_shard', task_key: `merge:826:726:${sha('a')}:pr-body-${prBodySha(cardBody(726, 'owner'))}`, lease_gen: 2 }])
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(activeWindowShards(bench.db, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
+    expect(activeWindowShards(bench.db, RULE_READS, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
     bench.close()
   })
 
   it('after the shard term an R1 owner PR waits for the owner again', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     ownerPulls(bench, [{ number: 725, files: ['scripts/core/queue.ts'] }])
     bench.tick()
     const worker = mergeNode(bench)
@@ -253,8 +287,8 @@ describe('the merge worker', () => {
   it('a version PR is refused under any shard', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--scope', 'merge+decisions', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
-    expect(runShard(['--pr', '726', '--by', 'Eli'], shardDeps(bench, 'shard-726'))).toBe(0)
+    expect(runShardCli(['--window', '--scope', 'merge+decisions', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--pr', '726', '--by', 'Eli'], shardDeps(bench, 'shard-726'))).toBe(0)
     ownerPulls(bench, [
       { number: 725, files: ['scripts/core/queue.ts'] },
       { number: 726, ref: 'changeset-release/main', files: ['package.json'] },
@@ -320,7 +354,7 @@ describe('the merge worker', () => {
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
     expect(bench.gitHub.puts).toEqual([])
     const out: string[] = []
-    expect(runShard(['--pr', '980', '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, 'shard-late', out))).toBe(1)
+    expect(runShardCli(['--pr', '980', '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, 'shard-late', out))).toBe(1)
     expect(out).toEqual([expect.stringContaining('D-82 is not in force')])
     bench.close()
   })
@@ -350,7 +384,7 @@ describe('the merge worker', () => {
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'owner_by_risk' } })
     expect(mergeTaskState(bench, 980)).toBe('withdrawn')
 
-    expect(runShard(['--card', '1080', '--by', 'Eli'], shardDeps(bench, 'shard-plain'))).toBe(0)
+    expect(runShardCli(['--card', '1080', '--by', 'Eli'], shardDeps(bench, 'shard-plain'))).toBe(0)
     bench.tick()
     expect(mergeTaskState(bench, 980)).toBe('queued')
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'owner_by_risk' } })
@@ -381,7 +415,7 @@ describe('the merge worker', () => {
   it('ships switched off: without --on it opens nothing and exits 0', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const bench = liveBench()
-    expect(await runMergeWorker([], { busPath: '/nonexistent/bus.db', gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, session: 'worker-1', pause: async () => {} })).toBe(0)
+    expect(await runMergeWorker([], bench, '/nonexistent/bus.db')).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
     bench.close()
   })

@@ -1,0 +1,1 @@
+{"key":"atlas","value":[{"contract":["src/atlas/**"],"id":"product","owns":["src/atlas/**"]},{"contract":["scripts/atlas/**"],"id":"scripts","owns":["scripts/atlas/**"]}]}

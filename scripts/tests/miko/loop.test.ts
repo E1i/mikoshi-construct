@@ -4,27 +4,34 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, uti
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { PROCESS_ENDED, PROCESS_REFUSED, ROLE_RETURNED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { reduce } from '../../core/reducer.js'
-import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
+import { Rejection } from '../../core/stored-event.js'
+import { observeRoleStop, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { lastProcessBeats, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { lastProcessBeatsOn, recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
-import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
+import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
+import { busOnFakeStore, LEASE_MS, netWatchBusOnFakeStore, roleBusOnFakeStore, watchBusOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from '../client/claude-window.js'
 import { waitFor } from '../wait-for.js'
 
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { inTransaction, heartbeats } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const WINDOW_SESSION_BUS = { ...watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), inTransaction, recordBeat: heartbeats.recordBeat }
+
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop.ts')
+const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop-root.ts')
 const READY_DEADLINE_MS = 15_000
 const WINDOW_PAST_THE_TEST_MS = 60_000
 const TICKS_PAST_THE_DEFAULT_WINDOW = Math.ceil(DOUBLE_CTRL_C_WINDOW_MS / 1000) + 1
+const LOOP_PRESSES = 'loop-presses'
 const PAUSE_LINE = 'next session in'
 const SESSION = 'session-972'
 const LIMITS = { contextLimit: 250000, sessionSpend: 3000000, agentSpend: 2000000, runSpend: 3000000, warnRatio: 0.8 }
@@ -32,6 +39,7 @@ const WINDOW_DOC = path.join(REPO_ROOT, 'architecture', 'window.md')
 const STUB_CLAUDE = `#!/bin/sh
 n=$(( $(cat "$STUB_DIR/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STUB_DIR/count"
+echo "$$" > "$STUB_DIR/session-pid"
 printf '%s|%s\\n' "$#" "$*" >> "$STUB_DIR/calls"
 ps -o pgid= -p $$ | tr -d ' ' >> "$STUB_DIR/groups"
 set -- $(sed -n "\${n}p" "$STUB_DIR/plan")
@@ -58,17 +66,17 @@ case "$1" in
     exit 0 ;;
   hang) echo 'STATUS: CONTINUE' > "$HOME/.construct/handoff/miko.md"; : > "$STUB_DIR/ready"; exec sleep 30 ;;
   threshold)
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit.ts >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write-root.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit-root.ts >> "$STUB_DIR/threshold.log" 2>&1
     exec sleep 30 ;;
   write)
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write-root.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
     : > "$STUB_DIR/survived"
     exit 0 ;;
   done)
     echo 'STATUS: DONE' > "$HOME/.construct/handoff/miko.md"
     touch -t 200001010000 "$HOME/.construct/handoff/miko.md"
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit.ts >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit-root.ts >> "$STUB_DIR/threshold.log" 2>&1
     exec sleep 30 ;;
 esac
 exit 0
@@ -116,7 +124,7 @@ function lines(dir: string, name: string): string[] {
 function startLoop(dir: string, claude = path.join(dir, 'claude'), extraEnv: NodeJS.ProcessEnv = {}): { done: Promise<{ code: number | null, stderr: string }>, pid: number, stderr: NodeJS.ReadableStream } {
   const child = spawn(process.execPath, ['--import', 'tsx', LOOP], {
     cwd: REPO_ROOT,
-    env: { ...process.env, HOME: dir, CONSTRUCT_BUS_DB: path.join(dir, '.construct', 'bus.db'), STUB_DIR: dir, MIKO_CLAUDE: claude, CONSTRUCT_CARD: '', CONSTRUCT_HANDOFF: '', CONSTRUCT_HANDOFF_DIR: '', CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, ...extraEnv },
+    env: { ...process.env, HOME: dir, CONSTRUCT_BUS_DB: path.join(dir, '.construct', 'bus.db'), STUB_DIR: dir, MIKO_CLAUDE: claude, CONSTRUCT_CARD: '', CONSTRUCT_HANDOFF: '', CONSTRUCT_HANDOFF_DIR: '', CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, [CTRL_C_COUNT_FILE_VARIABLE]: path.join(dir, LOOP_PRESSES), ...extraEnv },
     stdio: ['ignore', 'ignore', 'pipe'],
     detached: true,
   })
@@ -153,6 +161,11 @@ async function sessionReady(dir: string): Promise<void> {
 
 async function pauseLine(stderr: () => string, deadlineMs = READY_DEADLINE_MS): Promise<void> {
   await waitFor(() => stderr().includes(PAUSE_LINE), () => `"${PAUSE_LINE}" on stderr (stderr so far: ${JSON.stringify(stderr())})`, deadlineMs)
+}
+
+async function secondCtrlC(dir: string, loopPid: number): Promise<void> {
+  await waitFor(() => lines(dir, LOOP_PRESSES).at(-1) === '1', () => 'the loop itself to count the first Ctrl-C', READY_DEADLINE_MS)
+  process.kill(-loopPid, 'SIGINT')
 }
 
 function writeMikoDraft(dir: string, status: Status): void {
@@ -194,7 +207,7 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     await sessionReady(dir)
     process.kill(-loop.pid, 'SIGINT')
     await pauseLine(() => stderr)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const { code } = await loop.done
     expect({ code, calls: lines(dir, 'calls'), stderr }).toMatchObject({ code: 0, calls: ['0|'], stderr: expect.stringContaining('Ctrl+C in the pause: no next session') })
   }, 20_000)
@@ -231,11 +244,31 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     process.kill(-loop.pid, 'SIGINT')
     await waitFor(() => lines(dir, 'presses').length === 1, () => 'the session to see the first Ctrl-C', READY_DEADLINE_MS)
     await waitFor(() => lines(dir, 'ticks').length >= ticks, () => `the session to live ${ticks} ticks after the first Ctrl-C`, READY_DEADLINE_MS)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const outcome = await loop.done
     expect(lines(dir, 'calls')).toEqual(['0|'])
     expect(outcome).toMatchObject({ code: 0, stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
   }
+
+  it('the second Ctrl-C is sent only after the loop itself has counted the first', async () => {
+    const dir = home(['deaf', 'owner 0'])
+    const loop = startLoop(dir, undefined, { [DOUBLE_CTRL_C_WINDOW_VARIABLE]: String(WINDOW_PAST_THE_TEST_MS) })
+    await sessionReady(dir)
+    process.kill(Number(lines(dir, 'session-pid')[0]), 'SIGINT')
+    let sent = false
+    const second = (async () => {
+      await secondCtrlC(dir, loop.pid)
+      sent = true
+    })()
+    await waitFor(() => lines(dir, 'ticks').length >= 1, () => 'the session to live a tick after the first Ctrl-C', READY_DEADLINE_MS)
+    expect({ sent, session: lines(dir, 'presses'), loop: lines(dir, LOOP_PRESSES) }).toEqual({ sent: false, session: ['1'], loop: [] })
+    process.kill(loop.pid, 'SIGINT')
+    await second
+    const outcome = await loop.done
+    expect(lines(dir, 'calls')).toEqual(['0|'])
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['2'])
+    expect(outcome).toMatchObject({ code: 0, stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
+  }, 20_000)
 
   it('a double Ctrl-C ends the loop', async () => {
     await doubleCtrlCAfter(0)
@@ -251,7 +284,7 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     await sessionReady(dir)
     process.kill(-loop.pid, 'SIGINT')
     await pauseLine(() => stderr)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const { code } = await loop.done
     expect({ code, calls: lines(dir, 'calls'), presses: lines(dir, 'presses'), stderr }).toMatchObject({ code: 0, calls: ['0|'], presses: ['1'], stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
   }, 20_000)
@@ -573,6 +606,22 @@ describe('doubleCtrlCWatcher sees two Ctrl-C within DOUBLE_CTRL_C_WINDOW_MS as a
     expect(watcher.seen()).toBe(true)
   })
 
+  it('writes the count of a press to the file it is given, after the press is counted', () => {
+    const dir = home([])
+    const press = pressCountedIn(path.join(dir, LOOP_PRESSES), doubleCtrlCWatcher(() => 0))
+    expect(lines(dir, LOOP_PRESSES)).toEqual([])
+    press()
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['1'])
+    press()
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['2'])
+  })
+
+  it('counts a press with no file to write it to, as in a live session', () => {
+    const watcher = doubleCtrlCWatcher(() => 0)
+    pressCountedIn(undefined, watcher)()
+    expect(watcher.presses()).toBe(1)
+  })
+
   it.each([
     { value: undefined, windowMs: DOUBLE_CTRL_C_WINDOW_MS },
     { value: '60000', windowMs: 60_000 },
@@ -588,9 +637,9 @@ describe('doubleCtrlCWatcher sees two Ctrl-C within DOUBLE_CTRL_C_WINDOW_MS as a
 function roleWithTheOwner(file: string): void {
   const db = openBus(file)
   const at = (ms: number): string => new Date(Date.parse('2026-10-20T10:00:00.000Z') + ms).toISOString()
-  observeRoleStop(db, at(0), 'worker:miko:7', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
-  reduce(db, 'pending', busProjections())
-  roleToOwner(db, at(10), 'worker:restart:w', THRESHOLDS)
+  observeRoleStop(ROLE_BUS, db, at(0), 'worker:miko:7', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
+  reduce(db, 'pending', projectionsOnTheFake())
+  roleToOwner(ROLE_BUS, db, at(10), 'worker:restart:w', THRESHOLDS)
   db.close()
 }
 
@@ -741,7 +790,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
   })
 
   describe('an exit request ends the session only from a pid that descends from the claude the loop started', () => {
-    const table = [[10, 1, 'node tsx scripts/window/loop.ts'], [11, 10, 'claude'], [12, 11, 'zsh'], [13, 12, 'node exit.ts'], [20, 1, 'zsh'], [21, 20, 'claude'], [22, 21, 'node exit.ts']].map(([pid, ppid, args]) => ({ pid: Number(pid), ppid: Number(ppid), args: String(args) }))
+    const table = [[10, 1, 'node tsx scripts/window/loop-root.ts'], [11, 10, 'claude'], [12, 11, 'zsh'], [13, 12, 'node exit.ts'], [20, 1, 'zsh'], [21, 20, 'claude'], [22, 21, 'node exit.ts']].map(([pid, ppid, args]) => ({ pid: Number(pid), ppid: Number(ppid), args: String(args) }))
 
     it('ends it for a pid under the session', () => {
       expect(requestEndsSession(table, 13, 11)).toBe(true)
@@ -831,7 +880,7 @@ describe('one pnpm miko loop at a time, judged by its heartbeat', () => {
   it('a second loop refuses while one has a live heartbeat', async () => {
     const dir = home(['quiet 0'])
     const db = busOf(dir)
-    recordProcessHeartbeat(db, new Date(Date.now() - 60_000).toISOString(), loopProcess(4242))
+    recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, new Date(Date.now() - 60_000).toISOString(), loopProcess(4242))
     db.close()
 
     const { code, stderr } = await startLoop(dir).done
@@ -856,18 +905,18 @@ describe('one pnpm miko loop at a time, judged by its heartbeat', () => {
     const dir = home([])
     const db = busOf(dir)
     try {
-      recordProcessHeartbeat(db, minutesAgo(1), loopProcess(7))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(SILENT_MS / 60_000 + 1), loopProcess(8))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(2), loopProcess(9))
-      expect(liveLoop(db, 7, NOW)).toEqual({ process: loopProcess(9), lastBeat: minutesAgo(2) })
-      recordLoopEnded(db, 9, new Date(NOW - 60_000))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
-      recordProcessHeartbeat(db, minutesAgo(0.5), 'bus:merge')
-      expect(claimLoop(db, 7, new Date(NOW))).toBeNull()
-      expect(lastProcessBeats(db).find(beat => beat.process === loopProcess(7))?.ts).toBe(new Date(NOW).toISOString())
-      expect(claimLoop(db, 10, new Date(NOW))).toContain(loopProcess(7))
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(1), loopProcess(7))
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(SILENT_MS / 60_000 + 1), loopProcess(8))
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(2), loopProcess(9))
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toEqual({ process: loopProcess(9), lastBeat: minutesAgo(2) })
+      recordLoopEnded(WINDOW_SESSION_BUS, db, 9, new Date(NOW - 60_000))
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, minutesAgo(0.5), 'bus:merge')
+      expect(claimLoop(WINDOW_SESSION_BUS, db, 7, new Date(NOW))).toBeNull()
+      expect(lastProcessBeatsOn(WINDOW_SESSION_BUS, db).find(beat => beat.process === loopProcess(7))?.ts).toBe(new Date(NOW).toISOString())
+      expect(claimLoop(WINDOW_SESSION_BUS, db, 10, new Date(NOW))).toContain(loopProcess(7))
     }
     finally {
       db.close()

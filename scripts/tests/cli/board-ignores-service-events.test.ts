@@ -1,14 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { boardProjection } from '../../cli/board-page.js'
 import { BOARD_STAMP_FILE, BuildCursor, FULL_BUILD_MS, SERVICE_SCAN_LIMIT } from '../../cli/board-page/sections.js'
-import { appendEvent, BOARD_TIMER_PERIOD_MS, inTransaction, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_PULSE, NETWATCH_SKIPPED, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED } from '../../core/events.js'
-import { SERVICE_EVENTS } from '../../core/every.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from '../bus/bus-fake.js'
+
+const { cursorReads: cursorReadsOf, periodMs: BOARD_TIMER_PERIOD_MS } = BOARD_PAGE_BUS
+const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW_MS = Date.parse('2026-11-28T12:00:00.000Z')
 const CARD = 5200
@@ -75,7 +80,7 @@ describe('service events never reproject the board', () => {
   it('a minute of heartbeats, NetWatch ticks and reducer bookkeeping with no viewer writes no board file', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
     projection.project(new Date(NOW_MS))
     const afterStart = files.renamed.length
     for (let ms = BOARD_TIMER_PERIOD_MS; ms <= 2 * FULL_BUILD_MS; ms += BOARD_TIMER_PERIOD_MS) {
@@ -89,7 +94,7 @@ describe('service events never reproject the board', () => {
   it('while viewed, service events between full builds rewrite neither board-data.js nor a section, only the stamp', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     const stampFile = path.join(path.dirname(busPath), BOARD_STAMP_FILE)
     projection.project(new Date(NOW_MS))
     const afterStart = files.renamed.length
@@ -103,7 +108,7 @@ describe('service events never reproject the board', () => {
 
   it('a scan that runs past the service-scan limit builds the whole board, since a shown event may lie beyond it', () => {
     const { db } = seededBus()
-    const cursor = new BuildCursor(db)
+    const cursor = new BuildCursor(cursorReadsOf(db))
     cursor.built(cursor.plan(NOW_MS), NOW_MS)
     inTransaction(db, () => {
       for (let each = 0; each <= SERVICE_SCAN_LIMIT; each += 1)
@@ -114,7 +119,10 @@ describe('service events never reproject the board', () => {
   })
 
   it('every service type the traffic sends is a service event', () => {
+    const { db } = seededBus()
+    const { serviceEvents } = cursorReadsOf(db)
     for (const event of SERVICE_TRAFFIC)
-      expect(SERVICE_EVENTS.has(event.type), event.type).toBe(true)
+      expect(serviceEvents.has(event.type), event.type).toBe(true)
+    db.close()
   })
 })

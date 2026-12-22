@@ -1,18 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { openBus } from '../../../core/db.js'
 import { ANSWER_SOURCE } from '../../../core/inbox.js'
-import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer.js'
-import { requestDecision, requestFromOwnerShell } from '../../../policy/decisions/add.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer-process.js'
+import { sayToOwnerChannel } from '../../../owner/channel.js'
+import { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
+import * as writer from '../../../policy/decisions/writer.js'
+import { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
+import { answerReadsOnFakeStore, busOnFakeStore, decisionDoorOnFakeStore } from '../../bus/bus-fake.js'
 
-const ADD = 'scripts/policy/decisions/add.ts'
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
+const readsOf = answerReadsOnFakeStore(Rejection)
+
+const ADD = 'scripts/cli/decisions-add-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
-const DOOR = 'scripts/policy/decisions/window-door.ts'
+const DOOR = 'scripts/window/window-door.ts'
 const INBOX = 'scripts/core/inbox.ts'
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const MAIN_GUARD = /^if \(process\.argv\[1\] !== undefined/
@@ -56,17 +64,17 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
 })
 
-describe('add.ts and answer.ts take the window runner from their entry block', () => {
+describe('decisions-add-root.ts and answer.ts take the window runner from their entry block', () => {
   it('the door is imported only by the two entry files and is their only way into the window', () => {
     const { graph } = repositoryReport()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
-    expect(sourceImporters).toEqual([ANSWER, ADD])
-    expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/'))).toEqual([])
+    expect(sourceImporters).toEqual([ADD, ANSWER])
+    expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
-  it('the door carries only the window runners, the session variable and the answer source, and answer.ts takes ANSWER_SOURCE from the door', () => {
+  it('the door carries only the window runners, the session variable, the answer source, the observed heads and the owner answer reads, and answer.ts reaches the door and not the inbox', () => {
     const exported = /export \{([^}]*)\}/.exec(readFileSync(path.join(REPO, DOOR), 'utf8'))![1]!.split(',').map(name => name.trim()).sort()
-    expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'requestFromWindow', 'runRequest'])
+    expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'observedHeadsOnTheBus', 'ownerAnswerReads', 'requestFromWindow', 'runRequest'])
     const answerImports = repositoryReport().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
     expect(answerImports).toContain(DOOR)
     expect(answerImports).not.toContain(INBOX)
@@ -130,8 +138,8 @@ describe('add.ts and answer.ts take the window runner from their entry block', (
       return GIVEN_REQUEST
     }
     const out: string[] = []
-    expect(runOwnerAnswer(['Q7', 'go'], db, channel, NOW, line => out.push(line), toWindow)).toBe(0)
-    expect(runOwnerAnswer(['#9', 'stop: wrong path'], db, channel, NOW, line => out.push(line), toWindow)).toBe(0)
+    expect(runOwnerAnswer(['Q7', 'go'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
+    expect(runOwnerAnswer(['#9', 'stop: wrong path'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
     expect(handed).toEqual([
       { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', text: 'go', from: ANSWER_SOURCE } },
       { session: ANSWER_SESSION, request: { kind: 'owner.stop', card: 9, reason: 'wrong path', from: ANSWER_SOURCE } },

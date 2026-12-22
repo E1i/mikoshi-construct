@@ -1,6 +1,6 @@
 import type { Manifest } from '../src/manifest.js'
 import type { PathClassification } from '../src/sync/classify.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -162,6 +162,100 @@ describe('the replay renders with the variables the manifest recorded', () => {
     expect(stamped.map(entry => entry.target)).toEqual(['AGENTS.md'])
     expect(stamped[0].class).toBe('template-moved-on')
     expect(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toContain(`v${VERSION}`)
+  })
+})
+
+describe('the stack rules follow the packages the repository carries', () => {
+  const CSS_RULE = '.claude/rules/css.md'
+  const ESLINT_CONFIG = 'eslint.config.mjs'
+
+  function addPackage(root: string, dir: string, manifest: object): void {
+    mkdirSync(path.join(root, dir), { recursive: true })
+    writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify(manifest))
+  }
+
+  function replayedIn(root: string): PathClassification[] {
+    return replay({ root, manifest: readManifest(root)!, version: VERSION, facts: factsTheRepositoryEstablishes(root) }).classifications
+  }
+
+  it('a monorepo gets .claude/rules/css.md with a web package apps/web and does not get it without one', async () => {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    expect(at(replayedIn(dir), CSS_RULE)).toBeUndefined()
+
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    expect(at(replayedIn(dir), CSS_RULE)?.class).toBe('add')
+  })
+
+  it('a monorepo record without the web packages variable replays, and gets the frontend bans once a web package appears', async () => {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    const written = readManifest(dir)!
+    expect(written.vars).not.toHaveProperty('webPackages')
+    const replayOlder = (): ReturnType<typeof replay> => replay({ root: dir, manifest: written, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+
+    const before = replayOlder()
+    expect(at(before.classifications, ESLINT_CONFIG)?.class).toBe('keep')
+    expect(before.produced[ESLINT_CONFIG]).not.toContain('classList')
+
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    const after = replayOlder()
+    expect(at(after.classifications, ESLINT_CONFIG)?.class).toBe('update')
+    expect(after.produced[ESLINT_CONFIG]).toContain('const WEB_PACKAGES = \'apps/web\'.split')
+    expect(after.produced[ESLINT_CONFIG]).toContain('classList')
+  })
+
+  it('takes the web packages from the tree even when the record names others', async () => {
+    const dir = scratch()
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    const written = readManifest(dir)!
+    const namingOthers = { ...written, vars: { ...written.vars, webPackages: 'apps/web' } }
+
+    rmSync(path.join(dir, 'apps/web'), { recursive: true })
+    const { produced } = replay({ root: dir, manifest: namingOthers, version: VERSION, facts: factsTheRepositoryEstablishes(dir) })
+    expect(produced[ESLINT_CONFIG]).not.toContain('WEB_PACKAGES')
+  })
+
+  it('init writes the rule into a monorepo that already has a web package, and the next replay keeps it', async () => {
+    const dir = scratch()
+    addPackage(dir, 'apps/web', { name: '@scratch/web', dependencies: { vue: '^3.0.0' } })
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    expect(recordedShas(readManifest(dir)!)[CSS_RULE]).toBeDefined()
+    expect(at(replayedIn(dir), CSS_RULE)?.class).toBe('keep')
+  })
+
+  it('a single repository under node-library gets the rule from init and from sync when its root is the web package', async () => {
+    const webFromTheStart = scratch()
+    addPackage(webFromTheStart, '.', { name: 'scratch', dependencies: { vue: '^3.0.0' }, devDependencies: { vite: '^8.0.0' } })
+    await runInit(ui, { dir: webFromTheStart, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })
+    expect(recordedShas(readManifest(webFromTheStart)!)[CSS_RULE]).toBeDefined()
+
+    const webLater = scratch()
+    await runInit(ui, { dir: webLater, preset: 'node-library', name: 'scratch', yes: true, dryRun: false })
+    expect(at(replayedIn(webLater), CSS_RULE)).toBeUndefined()
+    writeFileSync(path.join(webLater, 'index.html'), '')
+    expect(at(replayedIn(webLater), CSS_RULE)?.class).toBe('add')
+  })
+
+  it('a css.md the owner wrote before the web package appeared is a conflict and is never written over', async () => {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    writeFileSync(path.join(dir, CSS_RULE), 'the owner\'s own rules\n')
+    addPackage(dir, 'apps/web', { name: '@scratch/web', devDependencies: { vite: '^8.0.0' } })
+    const entry = at(replayedIn(dir), CSS_RULE)!
+    expect(entry.class).toBe('conflict')
+    expect(isWritable(entry)).toBe(false)
+  })
+
+  it('the rule stays in the tree as orphaned once the last web package is gone', async () => {
+    const dir = scratch()
+    addPackage(dir, 'apps/web', { name: '@scratch/web', dependencies: { vue: '^3.0.0' } })
+    await runInit(ui, { dir, preset: 'monorepo', name: 'scratch', yes: true, dryRun: false })
+    rmSync(path.join(dir, 'apps/web'), { recursive: true })
+    const entry = at(replayedIn(dir), CSS_RULE)!
+    expect(entry.class).toBe('orphaned')
+    expect(isWritable(entry)).toBe(false)
   })
 })
 

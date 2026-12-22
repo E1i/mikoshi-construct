@@ -1,3 +1,4 @@
+import type { GhostJournal } from '../../core/journal.js'
 import type { BuildRunner, MorseApproval } from '../../ladder/hash.js'
 import type { Preflight } from '../../ladder/preflight.js'
 import { spawnSync } from 'node:child_process'
@@ -5,23 +6,35 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { ghostLines } from '../../core/bus-history.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { recordGhostLine } from '../../core/journal.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
+import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
 import { hashBrief, morseApprove } from '../../ladder/hash.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { busWithCardStarted } from './card-started-bus.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ownBusFilePerTest } from './own-bus.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const readOnlyBusPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+
+function ghostLinesText(busPath: string): string {
+  return existsSync(busPath) ? BUS_CONTRACT.ghostLinesText(busPath) : ''
+}
+
+function ghostLines(busPath: string): Record<string, unknown>[] {
+  return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash.ts')
+const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
 const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
 const NOW = new Date(2026, 9, 4, 12)
 const CARD = 901
@@ -52,7 +65,7 @@ function admitBody(busPath: string, text: string): void {
   const db = openBus(busPath)
   try {
     appendEvent(db, { ts: NOW.toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: CARD_LINE, lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()
@@ -61,13 +74,17 @@ function admitBody(busPath: string, text: string): void {
 
 interface World { brief: string, journalPath: string, busPath: string, runBuild: ReturnType<typeof vi.fn<BuildRunner>>, preflight: ReturnType<typeof vi.fn<Preflight>>, approvedPath: string }
 
-ownBusPerTest()
+ownBusFilePerTest(BUS_CONTRACT)
+
+function ghostJournalOf(busPath: string): GhostJournal {
+  return ghostJournalAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 function scenario(options: Scenario = {}): World {
-  const busPath = busWithCardStarted([]).file
+  const busPath = busWithCardStarted([], BUS_CONTRACT).file
   process.env[BUS_DB_VARIABLE] = busPath
   for (const event of options.events ?? [])
-    recordGhostLine('test', event, busPath)
+    recordGhostLine(ghostJournalOf(busPath), 'test', event)
   const root = directory()
   const brief = path.join(root, 'brief-t.md')
   writeFileSync(brief, `# head\n\n---\n\n${briefText(options.expectLine ?? IN_BAND, options.steps ?? 'Print the name.')}\n`)
@@ -77,12 +94,12 @@ function scenario(options: Scenario = {}): World {
   return { brief, journalPath, busPath, runBuild: vi.fn<BuildRunner>(() => ({ status: 0, stderr: '' })), preflight: vi.fn<Preflight>(), approvedPath: `${brief.replace(/\.md$/, '')}.approved-sha256` }
 }
 
-function approveWithSuggestion(world: World): Promise<MorseApproval> {
-  return morseApprove(world.brief, { card: CARD, cardBody: busCardBodies(world.busPath), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
+function approveWithSuggestion(world: World, journalBus: string = world.busPath): Promise<MorseApproval> {
+  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(readOnlyBusPortAt(world.busPath)), journal: ghostJournalOf(journalBus), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
 }
 
-async function approve(world: World): Promise<string> {
-  return (await approveWithSuggestion(world)).line
+async function approve(world: World, journalBus: string = world.busPath): Promise<string> {
+  return (await approveWithSuggestion(world, journalBus)).line
 }
 
 async function expectRefusal(world: World, message: RegExp): Promise<void> {
@@ -198,7 +215,7 @@ describe('the MORSE gate in process', () => {
 
   it('morse refuses a brief whose approval was revoked', async () => {
     const world = scenario()
-    recordGhostLine('test', revokeEvent(hashBrief(world.brief), CARD, NOW.toISOString()), world.busPath)
+    recordGhostLine(ghostJournalOf(world.busPath), 'test', revokeEvent(hashBrief(world.brief), CARD, NOW.toISOString()))
     await expectRefusal(world, /was revoked/)
   })
 
@@ -224,8 +241,7 @@ describe('the MORSE gate in process', () => {
     const world = scenario()
     const notADirectory = path.join(directory(), 'file')
     writeFileSync(notADirectory, '')
-    process.env[BUS_DB_VARIABLE] = path.join(notADirectory, 'bus.db')
-    await expect(approve(world)).rejects.toThrow(/the bus cannot be written .* no approval file was written/)
+    await expect(approve(world, path.join(notADirectory, 'bus.db'))).rejects.toThrow(/the bus cannot be written .* no approval file was written/)
     expect(existsSync(world.approvedPath)).toBe(false)
   })
 
@@ -269,10 +285,10 @@ describe('mORSE suggests a cheaper contour', () => {
 
   it('leaves the contour unchanged', async () => {
     const world = scenario({ cardLine: ladderCard('S'), expectLine: forecastOf(17) })
-    const parkedBefore = busCardBodies(world.busPath)(CARD)
+    const parkedBefore = cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)
     const approval = await approveWithSuggestion(world)
     expect(approval.suggestion).toBeDefined()
-    expect(busCardBodies(world.busPath)(CARD)).toBe(parkedBefore)
+    expect(cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)).toBe(parkedBefore)
     expect(readFileSync(world.approvedPath, 'utf8')).toBe(`${approval.line}\n`)
     expect(journalOf(world).filter(event => event.event === 'approval')).toHaveLength(1)
     expect(approval.suggestion).toContain('the contour stays as the card says')

@@ -1,19 +1,19 @@
 import type { Ui } from '../src/ui/console.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { roleEnvironment } from '../src/commands/attach/index.js'
-import { readOnlyBus } from '../src/commands/cost/bus.js'
 import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { factoryLiveness } from '../src/commands/liveness.js'
 import { applySync, printSync, runSync } from '../src/commands/sync/index.js'
 import { carriesHookSettings, mergeHookSettings } from '../src/materialize/strategies.js'
+import { LIVENESS_BUS } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
@@ -102,14 +102,14 @@ describe('init carries the settings layer the factory runs on', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]!.actor).toBe('worker:window:tab-1')
     expect(JSON.parse(rows[0]!.payload)).toEqual({ session: 'tab-1', mode: 'tab', root: dir, context: 1120, spent: 225 })
-    expect(factoryLiveness(bus, now, readOnlyBus).state).toBe('live')
+    expect(factoryLiveness(bus, now, LIVENESS_BUS).state).toBe('live')
   })
 
   it('a fresh init lets the window edit and write its own repo', async () => {
     const { dir } = await freshInit()
     const permissions = settingsOf(dir).permissions
-    expect(permissions?.allow).toEqual(expect.arrayContaining(['Edit(/**)', 'Write(/**)']))
-    expect(permissions?.ask).toEqual(expect.arrayContaining(['Edit(/.claude/settings*.json)', 'Write(/.claude/settings*.json)', 'Edit(/.claude/eddies.json)', 'Write(/.claude/eddies.json)']))
+    expect(permissions?.allow).toEqual(expect.arrayContaining(['Edit(/**)']))
+    expect(permissions?.ask).toEqual(expect.arrayContaining(['Edit(/.claude/settings*.json)', 'Edit(/.claude/eddies.json)']))
   })
 
   it('a fresh init carries the scan allowlist: WebFetch, WebSearch and mcp__context7', async () => {
@@ -117,9 +117,13 @@ describe('init carries the settings layer the factory runs on', () => {
     expect(settingsOf(dir).permissions?.allow).toEqual(expect.arrayContaining(['WebFetch', 'WebSearch', 'mcp__context7']))
   })
 
-  it('the template commits no sandbox entry, so no home path reaches a clone', () => {
+  it('the template commits no machine sandbox entry, so no home path reaches a clone', () => {
     const template = JSON.parse(readFileSync(path.join(REPO_ROOT, 'templates/ai/claude/_claude/settings.json'), 'utf8')) as Settings
-    expect(template.sandbox).toBeUndefined()
+    const sandbox = JSON.stringify(template.sandbox ?? {})
+    expect(sandbox).not.toContain(homedir())
+    expect(sandbox).not.toContain('~')
+    expect(sandbox).not.toContain('browser-lab')
+    expect(sandbox).not.toContain('ps -')
   })
 
   it('merging hooks into an existing settings.json keeps its sandbox key', () => {

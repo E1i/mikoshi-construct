@@ -1,17 +1,20 @@
 import type { Card } from '../../card/grammar.js'
 import type { WitnessField } from '../../card/witness-fields.js'
-import type { AdmitOptions, AdmitResult } from './admit.js'
+import type { AdmitOptions, AdmitResult, JournalledIntake } from './admit.js'
 import type { CardAdmissionsPort } from './index.js'
+import type { SlicedCard } from './slice.js'
 import process from 'node:process'
-import { cardLine, parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
-import { PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
+import { CARD_ADMITTED } from '../../../scripts/core/events.js'
+import { cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
+import { parseParkingFile, PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
-import { admittedCardFile, blocksTail, CARD_HEADER, runAdmit, withRunsLine } from './admit.js'
+import { admittedCardFile, AMEND_SOURCE, blocksTail, CARD_HEADER, runAdmit, withRunsLine } from './admit.js'
 import { CARD_REFERENCE } from './check.js'
-import { TOUCHES_HEADER } from './confirm.js'
+import { bodySha, confirmationOf, isConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
 import { exportRefusalReason, runExport } from './export.js'
 import { DirectoryFacts } from './facts.js'
+import { admittedRecord, recordIntake } from './index.js'
 import { CARD_NUMBER } from './move.js'
 
 export interface AmendFlags {
@@ -25,6 +28,8 @@ export interface AmendFlags {
   ownerWords?: string
   depends?: string
   priority?: string
+  clearUnclear?: readonly string[]
+  revive?: boolean
 }
 
 export interface AmendOptions extends Omit<AdmitOptions, 'file' | 'body' | 'admissions'> {
@@ -43,9 +48,10 @@ const PRIORITY_VALUES: readonly string[] = [...PRIORITIES, NO_PRIORITY]
 const LIST_SEPARATOR = ','
 const LIST_ENTRY_SEPARATOR = /,|\s+(?=[+-])/
 const PROSE_WITNESS_ID = /^W([1-9]\d*)$/
-const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
+export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
 const ADD = '+'
 const REMOVE = '-'
+const UNCLEAR_REASON_SEPARATOR = ' — '
 const WITNESS_ITEM_PREFIX = '- '
 const WHO_VALUES: readonly string[] = [SHIFT_WHO, WINDOW_WHO]
 
@@ -228,6 +234,16 @@ function withDepends(lines: string[], change: string): string[] | string {
   return lines.map((entry, index) => (index === at ? `${CARD_HEADER}${cardLine({ ...parsed.card, depends })}${blocksTail(parsed.card.line)}` : entry))
 }
 
+function unclearFieldOf(line: string): string | null {
+  return line.startsWith(UNCLEAR_PREFIX) ? line.slice(UNCLEAR_PREFIX.length).split(UNCLEAR_REASON_SEPARATOR)[0]!.trim() : null
+}
+
+function withoutUnclear(lines: string[], field: string): string[] | string {
+  const named = field.trim()
+  const left = lines.filter(line => unclearFieldOf(line) !== named)
+  return left.length === lines.length ? `--clear-unclear ${field}: the card has no ${UNCLEAR_PREFIX.trim()} line that names this field` : left
+}
+
 export function admittedCardOf(text: string): Card | null {
   const lines = text.split('\n')
   const parsed = parseCard(lines[headerIndex(lines, CARD_HEADER)]?.slice(CARD_HEADER.length) ?? '')
@@ -274,6 +290,8 @@ function fieldEditsOf(flags: AmendFlags): Edit[] {
     edits.push(lines => withRemovedWitness(lines, named))
   if (flags.depends !== undefined)
     edits.push(lines => withDepends(lines, flags.depends!))
+  for (const field of flags.clearUnclear ?? [])
+    edits.push(lines => withoutUnclear(lines, field))
   return edits
 }
 
@@ -319,8 +337,8 @@ export function listFlagOf(rawArgs: readonly string[], flag: string, separator: 
 
 export function amendedText(text: string, flags: AmendFlags): Edited {
   const edits = editsOf(flags)
-  if (edits.length === 0)
-    return refused('an amend takes at least one of --touches, --creates, --note, --witness, --who, --add-witness, --remove-witness, --owner-words, --depends, --priority')
+  if (edits.length === 0 && flags.revive !== true)
+    return refused('an amend takes at least one of --touches, --creates, --note, --witness, --who, --add-witness, --remove-witness, --owner-words, --depends, --priority; bus:request amend also takes --clear-unclear and --revive')
   let lines = text.split('\n')
   for (const edit of edits) {
     const next = edit(lines)
@@ -343,6 +361,38 @@ function withoutStaleRuns(before: string, after: string, dir: string): string {
   return withRunsLine(after, runsFieldOf(after).filter(entry => !stale.includes(entry)))
 }
 
+function namesPriorityAlone(flags: AmendFlags): boolean {
+  return flags.priority !== undefined && flags.revive !== true && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0
+}
+
+function journalledEventOf(options: AmendOptions, id: number): unknown {
+  const latest: JournalledIntake | null | undefined = options.admissions?.(id)
+  return latest?.event
+}
+
+function journalledPriority(options: AmendOptions, card: SlicedCard, before: unknown): number | null | undefined {
+  if (options.events === undefined || options.admissions === undefined)
+    return null
+  const latest: JournalledIntake | null = options.admissions(card.id)
+  return latest !== null && latest.bodySha === bodySha(card.text) && typeof latest.event === 'number' && latest.event !== before ? latest.event : undefined
+}
+
+function priorityAmend(options: AmendOptions, id: number, text: string, now: () => Date): AdmitResult {
+  const parsed = parseParkingFile(`${id}.md`, text)
+  if (parsed.kind === 'refused')
+    return { status: 'refused', why: `#${id}: ${parsed.reason}` }
+  const card: SlicedCard = { id, file: `${id}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }
+  const base = { file: `#${id}`, card, autoConfirm: options.autoConfirm, source: AMEND_SOURCE as typeof AMEND_SOURCE, inBus: options.events !== undefined, event: null, windowShard: windowShard() }
+  if (options.dryRun)
+    return { ...base, status: 'dryRun' }
+  const recorded = options.admissions?.(id)?.confirmation
+  const confirmation = isConfirmation(recorded) ? recorded : confirmationOf(card, options.autoConfirm)
+  const before = journalledEventOf(options, id)
+  recordIntake([admittedRecord(card, confirmation, now(), AMEND_SOURCE)], options.events)
+  const event = journalledPriority(options, card, before)
+  return event === undefined ? { status: 'refused', why: `#${id} is not amended: after the write the journal holds no ${CARD_ADMITTED} with this card and text; read the journal and run --amend again` } : { ...base, status: 'admitted', event }
+}
+
 export function runAmend(options: AmendOptions, now: () => Date = () => new Date()): AdmitResult {
   const { card, flags, admissions, ...admit } = options
   const exported = runExport({ card, admissions: admissions ?? (() => null) })
@@ -352,7 +402,9 @@ export function runAmend(options: AmendOptions, now: () => Date = () => new Date
   const edited = amendedText(exported.text, flags)
   if (edited.kind === 'refused')
     return { status: 'refused', why: `#${id}: ${edited.why}` }
+  if (namesPriorityAlone(flags))
+    return priorityAmend(options, id, edited.text, now)
   const body = flags.touches === undefined ? edited.text : withoutStaleRuns(exported.text, edited.text, admit.dir)
-  const result = runAdmit({ ...admit, file: admittedCardFile(id, admit.parkingRoot), body, writeRuns: flags.touches !== undefined, priorityEdited: flags.priority !== undefined, admissions }, now)
+  const result = runAdmit({ ...admit, file: admittedCardFile(id, admit.parkingRoot), body, writeRuns: flags.touches !== undefined, priorityEdited: flags.priority !== undefined, admissions, ...(flags.revive === true ? { source: 'revive' } : {}) }, now)
   return 'file' in result ? { ...result, file: `#${id}` } : result
 }

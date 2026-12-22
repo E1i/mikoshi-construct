@@ -5,13 +5,15 @@ run `pnpm composition:render`; `pnpm composition:check` fails when the diagram a
 apart.
 
 <!-- composition:board -->
-`board` in `src/program.ts` is the composition root. It refuses a flag it cannot honour, then reads the two sources, each through its own reader and joined to nothing: the ladder's own record, `.construct/runs.jsonl`, through `readLedger`, and the pull request list that `gh pr list` wrote, from the file `--prs` names or from stdin. The CLI spawns no `gh`: the list is handed over, so the spawn row of the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the read and the render for each frame and clears the screen between them. Nothing is written: not the board, not a frame, not a record.
+`board` in `src/program.ts` is the composition root. It refuses a flag it cannot honour, then reads the two sources, each through its own reader and joined to nothing: the ladder's own record, `.construct/runs.jsonl`, through `readLedger`, and the pull request list that `gh pr list` wrote, from the file `--prs` names or from stdin. The CLI spawns no `gh`: the list is handed over, so the spawn row of the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the read and the render for each frame and clears the screen between them. Nothing is written: not the board, not a frame, not a record. With `--terminal` the root draws no board: it refuses a window or card session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and render loop. The server refuses a request that carries a window or card session's marks, admits one only with the owner token in `~/.construct-owner`, and asks the shell port for a shell only on an admitted `POST /shell`; the port the board wires reports no shell until the pty lands. The board imports no bus-owned file but one: `src/commands/board/bus-binding.ts` binds the bus reads once, as `BOARD_BUS = boardBusOf(core)`, and `src/program.ts` hands that port to `readBoard`. `pnpm board` starts at `scripts/cli/board-root.ts`, which takes the same `BOARD_BUS` and binds the page port around it.
 
 ```mermaid
 flowchart LR
   subgraph b_entry["Entry"]
     cli["construct board (citty) · refuses a bad flag, loops under --every"]
-    run["readBoard(dir, options)"]
+    port["BOARD_BUS = boardBusOf(core) · the bus reads bound once, injected"]
+    page["pnpm board → board-root · binds the page port around BOARD_BUS"]
+    run["readBoard(dir, board, options)"]
   end
   subgraph b_read["Read · two sources, nothing joined"]
     ledger["readLedger → .construct/runs.jsonl · what the ladder recorded about itself"]
@@ -24,13 +26,23 @@ flowchart LR
   subgraph b_report["Report"]
     print["printBoard / boardJson · the table, the hint, the merged line"]
   end
+  subgraph b_terminal["Terminal · 127.0.0.1, owner token only"]
+    terminal["startBoardTerminal(ownerDirectory, port) · wires the shell port"]
+    server["terminalHandler · refuses session marks (403), admits only the owner token (401)"]
+    shell["ShellPort.open · asked only on an admitted POST /shell · NO_SHELL until the pty"]
+  end
   cli --> run
+  port -.-> run
+  port -.-> page
   run --> ledger
   run --> prs
   ledger -->|"fan-in"| items
   prs -->|"fan-in"| items
   items --> view
   view --> print
+  cli --> terminal
+  terminal -.-> server
+  server --> shell
 ```
 <!-- /composition:board -->
 

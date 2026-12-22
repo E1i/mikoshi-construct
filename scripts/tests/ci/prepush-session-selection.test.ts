@@ -8,19 +8,21 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
-import { LAYERS_WHY } from '../../ci/layers.js'
+import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns } from '../../nodes/answer/answer-executor.js'
+import { Rejection } from '../../core/stored-event.js'
+import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'b'.repeat(40)
@@ -28,8 +30,8 @@ const MAP: LayerMap = { files: {}, folders: { 'scripts/core/': 'core', 'scripts/
 
 const CENTRAL = 'scripts/core/events.ts'
 const SUBJECT = 'scripts/conveyor/handover.ts'
-const K3 = 'scripts/tests/bus/conveyor/k3-handover-predicate.test.ts'
-const K1A = 'scripts/tests/bus/conveyor/k1a-process-records.test.ts'
+const K3 = 'scripts/tests/bus/launch-queue.test.ts'
+const K1A = 'scripts/tests/bus/launch-node.test.ts'
 const PS_TEST = 'scripts/tests/bus/needs-ps.test.ts'
 const QUICK = 'scripts/tests/core/events.test.ts'
 const WITNESS = 'scripts/tests/ci/prepush-session-selection.test.ts'
@@ -84,10 +86,11 @@ function suiteOf(lines: string[], record?: Suite['record']): Suite {
   return { vitest: vi.fn((args: readonly string[]) => passing(args.filter(arg => !arg.startsWith('-')))), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()), log: line => lines.push(line), ...(record === undefined ? {} : { record }) }
 }
 
-function gateRunsOn(busPath: string): number {
+function gateRunsOn(busPath: string, source?: string): number {
   const db = openBus(busPath)
   try {
-    return (db.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ?').get(GATE_RUN) as { n: number }).n
+    const rows = db.prepare('SELECT payload FROM events WHERE type = ?').all(GATE_RUN) as Array<{ payload: string }>
+    return rows.filter(row => source === undefined || (JSON.parse(row.payload) as { source?: unknown }).source === source).length
   }
   finally {
     db.close()
@@ -117,10 +120,10 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(outsideASession.skipped).toBeUndefined()
   })
 
-  it('a central file alone does not pull the conveyor scenario tests into a session selection', async () => {
+  it('a central file alone does not pull the slow launch tests into a session selection', async () => {
     const lists = { failing: [], slow: SESSION_SLOW_TESTS }
     const central = gateSelection([CENTRAL], GRAPH, card(), () => '', MAP, lists)
-    expect(central.why).toBe(LAYERS_WHY)
+    expect(central.why).toBe(NARROW_WHY)
     expect(central.run.tests).not.toContain(K3)
     expect(central.run.tests).not.toContain(K1A)
     expect(central.run.tests).toEqual(expect.arrayContaining([QUICK, WITNESS, ...CENTRAL_READERS]))
@@ -136,6 +139,14 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(gateSelection([CENTRAL], GRAPH, null, () => '', MAP, lists).run.tests).toEqual(expect.arrayContaining([K1A, K3]))
   })
 
+  it('a conveyor bus test reached only through a central file stays in the session selection', () => {
+    const conveyor = 'scripts/tests/bus/conveyor/handover.test.ts'
+    const graph = new Map([...GRAPH, [conveyor, [CENTRAL]]])
+    const central = gateSelection([CENTRAL], graph, card(), () => '', MAP, { failing: [], slow: SESSION_SLOW_TESTS })
+    expect(central.run.tests).toContain(conveyor)
+    expect(central.skipped?.slow).toEqual([K1A, K3])
+  })
+
   it('a session end drains the tree gate-run spool into the bus', () => {
     expect(TREE_GATE_RUN_SPOOL).toBe(GATE_RUN_SPOOL)
     expect(ANSWER_TREE_GATE_RUN_SPOOL).toBe(GATE_RUN_SPOOL)
@@ -146,27 +157,27 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     const tree = freshRoot()
     busFilesMode(busRoot, 0o444)
     const lines: string[] = []
-    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
+    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
     expect(lines[0]).toMatch(/kept in .*the launch or answer node drains it/)
     busFilesMode(busRoot, 0o644)
     expect(gateRunsOn(busPath)).toBe(0)
 
     mkdirSync(path.join(tree, '.construct'), { recursive: true })
     writeFileSync(path.join(tree, '.construct', 'report.md'), 'card line\n')
-    const collected = collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)
+    const collected = collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)
     expect(collected).toMatchObject({ kind: 'collected', gateRuns: { kind: 'drained', count: 1 } })
     expect(existsSync(path.join(tree, GATE_RUN_SPOOL))).toBe(false)
     expect(gateRunsOn(busPath)).toBe(1)
-    expect(collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
+    expect(collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
     expect(gateRunsOn(busPath)).toBe(1)
 
     busFilesMode(busRoot, 0o444)
-    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
+    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(1)
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(0)
+      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(1)
+      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(0)
     }
     finally {
       db.close()
@@ -194,19 +205,20 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(lease).toMatchObject({ cardId: ANSWERED_CARD, pr: ANSWERED_PR })
     const answerer: Answerer = async (request) => {
       busFilesMode(spoolBusRoot, 0o444)
-      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
+      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, BUS_CONTRACT, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
       busFilesMode(spoolBusRoot, 0o644)
       expect(existsSync(path.join(request.card.worktree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(true)
       return { session: 'card-session-1', resumed: true, before: HEAD, after: HEAD, owner: null }
     }
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: () => `feat/card-${ANSWERED_CARD}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
     expect(gateRunsOn(made.busPath)).toBe(0)
 
     await executor.answer(lease).catch(() => null)
 
     expect(existsSync(path.join(tree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(false)
-    expect(gateRunsOn(made.busPath)).toBe(1)
+    expect(gateRunsOn(made.busPath)).toBe(2)
+    expect(gateRunsOn(made.busPath, ROUND_GATE_DECISION)).toBe(1)
   })
 
   it('a file with exactly CENTRAL_REACH readers is not central', () => {
@@ -225,7 +237,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
   it('a test both sandbox-failing and slow is skipped once', async () => {
     const failing: SandboxFailing[] = [{ file: K1A, test: 'process records > reads the process table [needs ps]', refused: 'spawnSync ps EPERM' }]
     const selection = gateSelection([CENTRAL], GRAPH, card(), () => '', MAP, { failing, slow: SESSION_SLOW_TESTS })
-    expect(selection.skipped).toEqual({ sandbox: [K1A], slow: [K3] })
+    expect(selection.skipped).toMatchObject({ sandbox: [K1A], slow: [K3], budget: { trimmed: [] } })
     expect(selection.run.tests).not.toContain(K1A)
     expect(selection.run.tests).not.toContain(K3)
 

@@ -1,17 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { Rejection } from '../../core/stored-event.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-27T22:57:00.000Z'
 const NOW_MS = Date.parse(TS)
@@ -43,13 +45,17 @@ class Bench {
   admit(id: number, touches: readonly string[], priority: string): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
   openPr(id: number, pr: number, diff: readonly string[]): this {
     this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: false }, HEAD)
+  }
+
+  start(id: number): this {
+    return this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
   }
 
   beat(id: number): this {
@@ -65,11 +71,11 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
   }
 
   reasons(): string[] {
-    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
+    return startableCards(LAUNCH_BUS, this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
   }
 
   private machine(): MachineSessions {
@@ -82,7 +88,7 @@ class Bench {
   }
 
   private reduced(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -115,5 +121,15 @@ describe('a held card\'s open pull request holds no files', () => {
     const bench = withHeldPr().beat(HELD_CARD)
 
     expect(bench.candidates()).toEqual([])
+  })
+
+  it('a held sessionless card that runs with no open pull request still holds its files', () => {
+    const bench = new Bench()
+      .admit(HELD_CARD, [SHARED_PATH], 'p1')
+      .start(HELD_CARD)
+      .hold(HELD_CARD)
+      .admit(2310, [SHARED_PATH], 'p1')
+
+    expect(bench.candidates()).not.toContain(2310)
   })
 })

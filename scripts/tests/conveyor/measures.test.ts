@@ -1,13 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { questionClassOf, runMeasures, measures as takeMeasures, USAGE } from '../../conveyor/measures.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { measureLines, measures, namesARegistry, questionClassOf } from '../../conveyor/measures.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../../core/events.js'
-import { RESTART_CUT } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore, measuresOnFakeStore, RESTART_CUT, FAKE_MEASURES_USAGE as USAGE } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { measures: takeMeasures, runMeasures } = measuresOnFakeStore(Rejection, { measures, measureLines, openReadOnly: contract.openReadOnly })
 
 const WINDOW = { from: '2026-11-10T00:00:00.000Z', to: '2026-11-13T12:30:00.000Z' }
 const INSIDE = '2026-11-11T00:00:00.000Z'
@@ -252,5 +256,15 @@ describe('the script', () => {
     const lines: string[] = []
     expect(runMeasures(['--from', WINDOW.from], file, line => lines.push(line))).toBe(2)
     expect(lines).toEqual([USAGE])
+  })
+})
+
+describe('the shared registries a question can name', () => {
+  it.each(['src/ui/lore/index.ts', 'src/ui/lore/lore.ts', 'src/ui/lore/plain.ts'])('a payload naming %s names the lore registry', (file) => {
+    expect(namesARegistry(`the answer left changes to ${file}`)).toBe(true)
+  })
+
+  it('a payload naming no registry names none', () => {
+    expect(namesARegistry('the answer left changes to src/commands/graph.ts')).toBe(false)
   })
 })

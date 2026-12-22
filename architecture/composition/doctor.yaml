@@ -18,9 +18,10 @@ description: >-
   reported, never gated: none sets an exit code, and a replay that cannot run leaves the count
   unestablished rather than failing the command. `doctor` executes nothing from the repository it
   inspects and writes nothing, including the manifest it just normalised. `doctor --factory` takes
-  the other branch at the entry: `factoryChecklist(root)` reads the factory files, the hooks in
+  the other branch at the entry: `factoryChecklist(root, liveness)` reads the factory files, the hooks in
   `.claude/settings.json`, the pinned pnpm and `.gitignore` through `FileReadings`, the window
-  heartbeat through `factoryLiveness` — the one liveness function the board reads too — and the
+  heartbeat through `factoryLiveness` — the one liveness function the board reads too, given the
+  `LivenessBus` port `src/program.ts` injects (`LIVENESS_BUS`), so the SQL stays in the bus — and the
   `allow-live merge` and `allow-live update` decisions in force beside the bus, and
   `printFactoryChecklist` says goes or does not go for each, a red one with the command that turns it
   green; the exit code is red while any item is.
@@ -95,6 +96,10 @@ nodes:
     label: factoryLiveness · the newest window heartbeat on the bus
     path: src/commands/liveness.ts
     boundary: evidence
+  - id: livenessBus
+    label: LIVENESS_BUS · the LivenessBus port src/program.ts injects; the bus keeps its SQL
+    path: src/commands/board/index.ts
+    boundary: evidence
   - id: printFactory
     label: printFactoryChecklist · one line per item, the command under a red one, exit code
     path: src/commands/doctor/report.ts
@@ -102,6 +107,7 @@ nodes:
 edges:
   - {from: cli, to: factory, kind: route, label: --factory}
   - {from: liveness, to: factory, kind: fan-in}
+  - {from: livenessBus, to: liveness, kind: wires, label: LivenessBus}
   - {from: factory, to: printFactory, kind: sequence}
   - {from: cli, to: run, kind: sequence}
   - {from: run, to: manifest, kind: sequence}

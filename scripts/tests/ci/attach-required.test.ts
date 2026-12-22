@@ -1,30 +1,44 @@
 import type { Prompter } from '../../../src/ui/prompts.js'
-import type { Lease } from '../../core/lease.js'
 import type { GhResponse } from '../../ports/github.js'
+import type { Lease } from '../bus/bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readAttachRecord, runAttach } from '../../../src/commands/attach/index.js'
 import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { useIsolatedHome } from '../../../tests/isolated-home.js'
-import { openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { freshDenial } from '../../nodes/review/record-verdict.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { Meter } from '../../ports/meter.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { ciOf } from '../../ports/snapshot.js'
-import { busProjections, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
-import { standaloneRequiredCheck } from '../../supervisor/netwatch-root.js'
+import { ciOf, requiredCheckOf } from '../../ports/snapshot.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 const NETWATCH_ROOT = 'scripts/supervisor/netwatch-root.ts'
+const COMPOSITION = 'scripts/supervisor/composition.ts'
+
+function requiredCheckAt(root?: string): string {
+  return requiredCheckOf(readAttachRecord, root)
+}
+
+function sourceOf(file: string): string {
+  return readFileSync(path.join(REPOSITORY_ROOT, file), 'utf8')
+}
 
 const ui = createUi(resolveTheme({ plain: true }), silentWriter)
 useIsolatedHome()
@@ -105,7 +119,7 @@ describe('attach records the job of the gate candidate and the bus reads it as t
       const db = openBus(path.join(dir, 'bus.db'))
       const gitHub = new FakeGitHub()
       gitHub.open({ number: 900, review: 'success' })
-      new NetWatch(db, gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => requiredCheckAt(root), PR_HISTORY).poll()
+      new NetWatch(NETWATCH_BUS, db, gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => requiredCheckAt(root), PR_HISTORY).poll()
       const row = db.prepare('SELECT payload FROM events WHERE type = ?').get('pr.observed')
       db.close()
       return (JSON.parse(String(row?.payload)) as { ci: unknown }).ci
@@ -149,14 +163,17 @@ describe('the bus reads the recorded job from the root of the repository it watc
   })
 
   it('the standalone bus:netwatch entry runs from a composition root and reads the recorded job of the working directory', async () => {
-    const scripts = (JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
+    const scripts = (JSON.parse(sourceOf('package.json')) as { scripts: Record<string, string> }).scripts
     expect(scripts['bus:netwatch']).toBe(`node --import tsx ${NETWATCH_ROOT}`)
+    expect(sourceOf(NETWATCH_ROOT)).toContain('export function standaloneRequiredCheck(): string {\n  return requiredCheckAt()\n}')
+    expect(sourceOf(NETWATCH_ROOT)).toContain('await watchTheNetwork(NETWATCH_BUS, standaloneRequiredCheck, ')
+    expect(sourceOf(COMPOSITION)).toContain('export function requiredCheckAt(root?: string): string {\n  return requiredCheckOf(readAttachRecord, root)\n}')
 
     watching(await attachedRepository())
-    expect(standaloneRequiredCheck()).toBe('Build and test')
+    expect(requiredCheckAt()).toBe('Build and test')
 
     watching(repository())
-    expect(standaloneRequiredCheck()).toBe('required')
+    expect(requiredCheckAt()).toBe('required')
   })
 
   it('the review verdict freshness check passes on the recorded job and holds on the check named required', async () => {
@@ -179,8 +196,8 @@ describe('the bus reads the recorded job from the root of the repository it watc
       watching(attached)
       const bench = liveBench()
       bench.gitHub.checkName = 'Build and test'
-      recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] })
-      reduce(bench.db, 'pending', busProjections())
+      recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] }, DECISION_READS)
+      reduce(bench.db, 'pending', projectionsOnTheFake())
       bench.gitHub.open({ number: 960, review: 'success' })
       bench.tick()
       const lease = bench.lease()!

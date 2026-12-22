@@ -9,8 +9,8 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const CONFIG_TEXT = readFileSync(path.join(REPO_ROOT, LINT_CONFIG), 'utf8')
 const { HAND_EVENT_READERS_EXCEPTED } = await import(pathToFileURL(path.join(REPO_ROOT, LINT_CONFIG)).href) as { HAND_EVENT_READERS_EXCEPTED: string[] }
 
-const EXCEPTED_FILE = 'scripts/window/watch.ts'
-const EXCEPTED_FILE_TEST = 'scripts/tests/window/watch.test.ts'
+const EXCEPTED_FILE = 'scripts/window/window-requests.ts'
+const EXCEPTED_FILE_TEST = 'scripts/tests/window/window-requests.test.ts'
 const PLAIN_FILE = 'scripts/window/plain.ts'
 const PLAIN_FILE_TEST = 'scripts/tests/window/plain.test.ts'
 

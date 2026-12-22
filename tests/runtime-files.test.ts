@@ -121,7 +121,7 @@ describe('every runtime file and worker path resolves the same from the sources 
     const sources = factoryGraph().map(source => ({ source, text: readFileSync(path.join(ROOT, source), 'utf8') }))
     const sites = sources.flatMap(({ source, text }) => [...text.matchAll(ENTRY_FROM_A_TS_URL)]
       .map(match => ({ source, relative: match[1]!, resolved: text.slice(0, match.index).endsWith(THROUGH_BUILT_ENTRY) })))
-    expect(sites.filter(site => site.source === BOARD_PAGE).map(site => site.relative)).toEqual(['./board-page/timer.ts'])
+    expect(sites.filter(site => site.source === BOARD_PAGE).map(site => site.relative)).toEqual(['./board-root.ts'])
     expect(sites.filter(site => !site.resolved).map(site => `${site.source}: ${site.relative}`)).toEqual([])
     expect(sources.filter(({ text }) => text.includes(WORKER_START) && !IMPORTS_BUILT_ENTRY.test(text)).map(({ source }) => source)).toEqual([])
 
@@ -155,6 +155,20 @@ describe('the closed list of runtime files is what the ladder writes under .cons
     expect(writer).toContain(`RUN_DIRECTORY = ${ATTACH_RUNTIME_RUN_DIRECTORY}`)
     expect(writer).toContain(ATTACH_RUNTIME_BROWSER)
     expect(writer).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
+  })
+
+  it('gives the geometry witness the same browser directory and png suffix, and a run directory detach knows', async () => {
+    const script = 'scripts/construct/geometry-witness.mjs'
+    const { shotsDirectory } = await import(pathToFileURL(path.join(ROOT, script)).href) as { shotsDirectory: (root: string) => string }
+    const shots = mkdtempSync(path.join(tmpdir(), 'geometry-shots-'))
+    try {
+      expect(path.basename(shotsDirectory(shots))).toMatch(ATTACH_RUNTIME_RUN_DIRECTORY)
+    }
+    finally {
+      rmSync(shots, { recursive: true, force: true })
+    }
+    expect(read(script)).toContain(`DEFAULT_SHOTS = '${ATTACH_RUNTIME_BROWSER}'`)
+    expect(read(script)).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
   })
 
   it('lies under .construct/ and overlaps neither what attach writes nor its record', () => {

@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events.js'
 import type { ParkedTask } from './parking.js'
 import { GENERATED_FILES } from '../../scripts/core/factory-paths.js'
-import { isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
+import { createdPaths, isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
 import { runsFieldOf } from './witness-fields.js'
 
 export interface CardEvent {
@@ -119,8 +119,23 @@ export function isLaneName(name: string): boolean {
   return LANE_NAME.test(name)
 }
 
+export const BUS_LANE = /^lane-\d+$/
+const LANE_FOLDER = /^(?:lane|night)(?:-[\w.-]+)?$/
+
+export function isLaneFolder(name: string): boolean {
+  return LANE_FOLDER.test(name)
+}
+
+const DIRECTORY_SUFFIX = '/'
+
+function directoryHeldByTouches(named: string, reach: readonly string[]): boolean {
+  return named.endsWith(DIRECTORY_SUFFIX) && reach.some(entry => entry.startsWith(named) && entry.length > named.length)
+}
+
 export function pathsNamedOutside(parked: ParkedTask, text: string): string[] {
-  return pathsOutside(parked.task.touches, parked.creates, pathsIn(text)).filter(named => named !== GENERATED_FILES.factory.path)
+  const reach = [...parked.task.touches, ...createdPaths(parked.creates)]
+  return pathsOutside(parked.task.touches, parked.creates, pathsIn(text))
+    .filter(named => named !== GENERATED_FILES.factory.path && !directoryHeldByTouches(named, reach))
 }
 
 const DECISIONS_OF_KIND: Record<Kind, readonly Decision[]> = { implement: ['owner', 'auto'], probe: ['none'] }

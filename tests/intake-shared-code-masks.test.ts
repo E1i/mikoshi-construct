@@ -7,7 +7,7 @@ import { printAdmit, runAdmit } from '../src/commands/intake/admit.js'
 import { INTAKE_EXIT, printIntake, runIntake } from '../src/commands/intake/index.js'
 import { contourMapFiles, SHARED_CODE_DIRECTORIES, sharedCodeMaskRefusals } from '../src/commands/intake/shared-code-masks.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const NOW = new Date('2026-10-22T09:00:00.000Z')

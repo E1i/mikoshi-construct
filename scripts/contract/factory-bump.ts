@@ -1,5 +1,8 @@
+import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { UNRECORDED_VERSION } from '../core/bus-version.js'
+import { exportedNumber } from './factory/concepts.js'
+
+const UNRECORDED_VERSION = exportedNumber(path.resolve(import.meta.dirname, '../core/bus-version.ts'), 'UNRECORDED_VERSION')
 
 export const VERSIONED_SECTIONS = { bus: 'busVersion', card: 'cardVersion', ports: 'portsVersion', nodes: 'nodesVersion', laws: 'lawsVersion' } as const
 

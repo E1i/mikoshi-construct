@@ -1,6 +1,6 @@
 import type { DiffFile, WorkType } from '../../../nodes/close/card-calibration.js'
 import { describe, expect, it } from 'vitest'
-import { cardCalibration, numstatFiles, readBeforeEditOf, workTypeOf } from '../../../nodes/close/card-calibration.js'
+import { cardCalibration, numstatFiles, readBeforeEditOf, totalMinutes, workTypeOf } from '../../../nodes/close/card-calibration.js'
 
 const LOGIC_DIFF: DiffFile[] = [
   { path: 'src/card/complexity.ts', added: 120, removed: 40 },
@@ -16,6 +16,7 @@ describe('the calibration record of a merged card', () => {
       heartbeats: [{ step: 'launch', read_before_edit: null }, { step: 'launch', read_before_edit: 18_000 }, { step: 'answer', read_before_edit: 24_000 }],
       diff: LOGIC_DIFF,
       rounds: 2,
+      minutes: 150,
     })
 
     expect(record).toEqual({
@@ -24,9 +25,31 @@ describe('the calibration record of a merged card', () => {
       readBeforeEdit: { value: 24_000, impliedSize: 'S', verdict: 'under' },
       diff: { value: { lines: 250, files: 2 }, impliedSize: 'M', verdict: 'matched' },
       rounds: { value: 2, impliedSize: 'M', verdict: 'matched' },
+      time: { value: 150, impliedSize: 'L', verdict: 'over' },
       workType: 'logic',
       workSize: 'M',
+      costSize: 'L',
     })
+  })
+
+  it('a card closed without its total time sizes its cost by rounds alone and records the time as unknown', () => {
+    const record = cardCalibration({ card: 1, size: 'S', estimatedReading: null, heartbeats: [], diff: LOGIC_DIFF, rounds: 2 })
+
+    expect(record.time).toEqual({ value: null, impliedSize: null, verdict: 'unknown' })
+    expect(record.costSize).toBe('M')
+  })
+
+  it.each([-5, Number.NaN, Number.POSITIVE_INFINITY])('a total time of %s minutes is no measurement: the time is unknown and the cost is sized by rounds', (minutes) => {
+    const record = cardCalibration({ card: 1, size: 'S', estimatedReading: null, heartbeats: [], diff: LOGIC_DIFF, rounds: 1, minutes })
+
+    expect(record.time).toEqual({ value: null, impliedSize: null, verdict: 'unknown' })
+    expect(record.costSize).toBe('XS')
+  })
+
+  it('the total time runs from the first start to the close in minutes, and a card never started has none', () => {
+    expect(totalMinutes('2026-11-30T10:00:00.000Z', '2026-11-30T11:30:30.000Z')).toBe(90.5)
+    expect(totalMinutes(null, '2026-11-30T11:30:00.000Z')).toBeNull()
+    expect(totalMinutes('2026-11-30T12:00:00.000Z', '2026-11-30T11:30:00.000Z')).toBeNull()
   })
 
   it('a card that read little but changed much is not taught to be small: its work size follows the diff and rounds, not the reading', () => {

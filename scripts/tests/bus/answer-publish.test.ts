@@ -1,34 +1,38 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { machineBusPath } from '../../core/bus-path.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, PR_OBSERVED, PR_OPENED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { reportPath, treeReportPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { treePublishing } from '../../nodes/answer/answer-worker.js'
-import { publishedTreePr } from '../../nodes/launch/launch-root.js'
-import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { builtTreePr, launchDirOf, TREE_PR_ENTRY, treePrCommand, treePrOfThisBuild } from '../../ports/tree-publish.js'
+import { BUILD_DIR, BUILT_MODULE } from '../../supervisor/bg.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake as cardTransitions, eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
+const LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD = /export function publishedTreePr\(repo: string, installed: string \| null\): string \{\n {2}if \(installed === null\)\n {4}return treePrCommand\(repo\)\n {2}return builtTreePr\(path\.join\(installed, BUILD_DIR, `\$\{TREE_PR_ENTRY\}\$\{BUILT_MODULE\}`\)\)\n\}/
 
 const CARD = 1495
 const OPENED_PR = 9495
 const SESSION = 'answer-session-1'
 
+function noWaits(): void {}
 const benches: MergeBench[] = []
 const roots: string[] = []
 
@@ -223,7 +227,7 @@ describe('the tree publishing the answer worker wires', () => {
     writeFileSync(saved, 'the saved report')
     const treePr = recordingTreePr(root)
 
-    treePublishing(treePr.command, launchDir, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
+    treePublishing(treePr.command, launchDir, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
 
     expect(readFileSync(treePr.calls, 'utf8')).toBe(`${CARD} ${worktree} ${saved} the saved report\n`)
   })
@@ -238,14 +242,14 @@ describe('the tree publishing the answer worker wires', () => {
     writeFileSync(reportPath(launchDir, String(CARD)), 'the saved report')
     const treePr = recordingTreePr(root)
 
-    treePublishing(treePr.command, launchDir, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
+    treePublishing(treePr.command, launchDir, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)
 
     expect(readFileSync(treePr.calls, 'utf8')).toContain('the answer report')
   })
 
   it('counts commits ahead of origin/main, not of the base the session started on', () => {
     const repo = repositoryWithACommitAhead()
-    const { committed } = treePublishing('true', tempDir(), process.env)
+    const { committed } = treePublishing('true', tempDir(), process.env, noWaits)
     const card = { session: SESSION, worktree: repo, branch: 'main' }
 
     expect(committed(card)).toBe(false)
@@ -254,7 +258,7 @@ describe('the tree publishing the answer worker wires', () => {
   })
 
   it('a tree whose commits cannot be counted is not published', () => {
-    const { committed } = treePublishing('true', tempDir(), process.env)
+    const { committed } = treePublishing('true', tempDir(), process.env, noWaits)
 
     expect(committed({ session: SESSION, worktree: path.join(tempDir(), 'not-a-repository'), branch: 'main' })).toBe(false)
   })
@@ -265,7 +269,7 @@ describe('the tree publishing the answer worker wires', () => {
     mkdirSync(worktree)
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    expect(() => treePublishing('false', root, process.env).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)).not.toThrow()
+    expect(() => treePublishing('false', root, process.env, noWaits).publish({ session: SESSION, worktree, branch: 'feat/x' }, CARD)).not.toThrow()
     expect(log).toHaveBeenCalledWith(expect.stringContaining(`card #${CARD}: tree-pr failed`))
     log.mockRestore()
   })
@@ -275,13 +279,15 @@ describe('the tree-publish port both workers import', () => {
   it('from a source checkout runs the launch node\'s command, a path with a quote in it included', () => {
     const repo = '/work/o\'brien/repo'
 
-    expect(treePrOfThisBuild(repo, 'file:///work/scripts/ports/tree-publish.ts')).toBe(publishedTreePr(repo, null))
+    expect(LAUNCH_ROOT).toMatch(LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD)
+    expect(treePrOfThisBuild(repo, 'file:///work/scripts/ports/tree-publish.ts')).toBe(treePrCommand(repo))
   })
 
   it('from an installed package runs the launch node\'s built entry', () => {
     const installed = '/opt/pkg/'
 
-    expect(treePrOfThisBuild('/unused', `file://${installed}dist/scripts/ports/tree-publish.js`)).toBe(publishedTreePr('/unused', installed))
+    expect(LAUNCH_ROOT).toMatch(LAUNCH_NODE_RUNS_THE_COMMAND_OF_ITS_BUILD)
+    expect(treePrOfThisBuild('/unused', `file://${installed}dist/scripts/ports/tree-publish.js`)).toBe(builtTreePr(path.join(installed, BUILD_DIR, `${TREE_PR_ENTRY}${BUILT_MODULE}`)))
   })
 
   it('finds the saved reports beside the shift on the machine bus and beside the bus elsewhere', () => {

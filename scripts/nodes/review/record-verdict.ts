@@ -1,11 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
+import type { BusEventRow, BusLease } from '../../core/bus-contract.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { NO_ISOLATION } from '../../ports/isolation.js'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
 import { CARD_ANSWERED, CARD_STARTED } from '../../core/events.js'
-import { assertHeld } from '../../core/lease.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { Meter } from '../../ports/meter.js'
 import { ciOf } from '../../ports/snapshot.js'
@@ -19,8 +17,17 @@ export type Denial
 
 export type VerdictOutcome = { kind: 'recorded' } | { kind: 'denied', denial: Denial }
 
-export interface VerdictRequest {
-  lease: Lease
+export interface AuthorBus {
+  EITHER_JOURNAL: 'either'
+  events: (db: DatabaseSync, query: { card: number, legacy: 'either' }) => BusEventRow[]
+}
+
+export interface VerdictBus<Q extends string> extends AuthorBus {
+  assertHeld: (db: DatabaseSync, lease: BusLease<Q>) => void
+}
+
+export interface VerdictRequest<Q extends string> {
+  lease: BusLease<Q>
   verdict: VerdictWord
   reviewerSession: string
 }
@@ -39,8 +46,8 @@ function sessionsIn(payload: Record<string, unknown>): string[] {
   return [payload.session, ...listed].filter((each): each is string => typeof each === 'string' && each !== '')
 }
 
-export function authorSessions(db: DatabaseSync, cardId: number): Set<string> {
-  const rows = events(db, { card: cardId, legacy: EITHER_JOURNAL }).filter(row => row.legacy || AUTHOR_TURNS.includes(row.type))
+export function authorSessions(bus: AuthorBus, db: DatabaseSync, cardId: number): Set<string> {
+  const rows = bus.events(db, { card: cardId, legacy: bus.EITHER_JOURNAL }).filter(row => row.legacy || AUTHOR_TURNS.includes(row.type))
   const sessions = new Set<string>()
   for (const row of rows) {
     try {
@@ -57,7 +64,7 @@ function technical(reason: TechnicalReason, detail: string): Denial {
   return { kind: 'technical', reason, detail }
 }
 
-export function freshDenial(gitHub: GitHub, lease: Lease, nowMs: () => number, requiredCheck: string): Denial | null {
+export function freshDenial(gitHub: GitHub, lease: BusLease, nowMs: () => number, requiredCheck: string): Denial | null {
   const meter = new Meter(gitHub, nowMs)
   try {
     const pull = meter.get(`${REPO}/pulls/${lease.pr}`) as Pull
@@ -73,10 +80,10 @@ export function freshDenial(gitHub: GitHub, lease: Lease, nowMs: () => number, r
   }
 }
 
-export function recordVerdict(db: DatabaseSync, gitHub: GitHub, publish: StatusPublisher, request: VerdictRequest, nowMs: () => number, requiredCheck: string): VerdictOutcome {
+export function recordVerdict<Q extends string>(bus: VerdictBus<Q>, db: DatabaseSync, gitHub: GitHub, publish: StatusPublisher, request: VerdictRequest<Q>, nowMs: () => number, requiredCheck: string): VerdictOutcome {
   const { lease } = request
-  assertHeld(db, lease)
-  if (authorSessions(db, lease.cardId).has(request.reviewerSession))
+  bus.assertHeld(db, lease)
+  if (authorSessions(bus, db, lease.cardId).has(request.reviewerSession))
     return { kind: 'denied', denial: { kind: 'authority', rule: 'reviewer_is_author', detail: `session ${request.reviewerSession} wrote card #${lease.cardId}` } }
   const denial = freshDenial(gitHub, lease, nowMs, requiredCheck)
   if (denial !== null)

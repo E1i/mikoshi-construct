@@ -1,19 +1,26 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { MachineLimitKey } from '../../src/ui/limit-lore.js'
+import type { ProcessExists } from '../ports/session-liveness.js'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { isModelName, LIMIT_FILE_NAME, MACHINE_DIR_NAME_VARIABLE, machineDirOf } from '../ports/machine-limit-file.js'
+import { sessionLiveness } from '../ports/session-liveness.js'
 
-export const MACHINE_DIR_VARIABLE = 'CONSTRUCT_MACHINE_DIR'
-export const MACHINE_LIMIT_FILE = 'limit.json'
+export const MACHINE_DIR_VARIABLE = MACHINE_DIR_NAME_VARIABLE
+export const MACHINE_LIMIT_FILE = LIMIT_FILE_NAME
+export const MACHINE_SMOKE_FILE = 'smoke.json'
 export const MACHINE_POLL_MS = 30_000
 export const MACHINE_VITALS_FILE = 'vitals.json'
 export const VITALS_FRESH_MS = 2 * 60_000
+export const MACHINE_PROCESSES_FILE = 'processes.json'
+export const PROCESSES_FRESH_MS = VITALS_FRESH_MS
 
-const CORES_PER_DEFAULT_SESSION = 4
-const DEFAULT_LOAD_PER_CORE = 1
+export const CORES_PER_DEFAULT_SESSION = 4
+export const DEFAULT_LOAD_PER_CORE = 1
 const CLAIM_PREFIX = 'claim-'
 const WAIT_PREFIX = 'wait-'
 const RECORD_SUFFIX = '.json'
@@ -69,12 +76,6 @@ export type MachineClaim = { kind: 'claimed' } | { kind: 'refused', hold: Machin
 
 export type SessionLive = (record: MachineRecord) => boolean
 
-export type ProcessExists = (pid: number) => boolean
-
-export function sessionLiveness(exists: ProcessExists): SessionLive {
-  return record => exists(record.pgid ?? record.pid)
-}
-
 function readJson<T>(file: string): T | null {
   try {
     return JSON.parse(readFileSync(file, 'utf8')) as T
@@ -98,18 +99,69 @@ function removeQuietly(file: string): void {
   catch {}
 }
 
-function defaultSessionLimit(cores: number): number {
+export function defaultSessionLimit(cores: number): number {
   return Math.max(1, Math.floor(cores / CORES_PER_DEFAULT_SESSION))
 }
 
-interface LimitFile { sessions?: unknown, loadPerCore?: unknown }
+export type LimitKey = MachineLimitKey
+
+export type LimitValues = Partial<Record<LimitKey, number | string>>
+
+export interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown, quiet?: unknown, reviewModel?: unknown }
+
+function limitFileAt(dir: string): LimitFile {
+  const stored = readJson<unknown>(path.join(dir, MACHINE_LIMIT_FILE))
+  return typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored as LimitFile : {}
+}
+
+function quietOf(file: LimitFile): { quiet?: true } {
+  return file.quiet === true ? { quiet: true } : {}
+}
 
 export function setMachineLimit(dir: string, sessions: number, loadPerCore?: number): void {
-  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }) })
+  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }), ...quietOf(limitFileAt(dir)) })
+}
+
+export function machineQuiet(dir: string): boolean {
+  return limitFileAt(dir).quiet === true
 }
 
 function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
+}
+
+function wholeCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+const LIMIT_VALUE_HOLDS: Readonly<Record<LimitKey, (value: unknown) => value is number | string>> = {
+  sessions: wholeCount,
+  workers: wholeCount,
+  loadPerCore: positive,
+  reviewModel: isModelName,
+}
+
+export const LIMIT_KEYS = Object.keys(LIMIT_VALUE_HOLDS) as readonly LimitKey[]
+
+export function holdsLimit(key: LimitKey, value: unknown): value is number | string {
+  return LIMIT_VALUE_HOLDS[key](value)
+}
+
+export interface MachineLimits {
+  present: boolean
+  values: LimitValues
+}
+
+export function machineLimits(dir: string): MachineLimits {
+  const file = readJson<unknown>(path.join(dir, MACHINE_LIMIT_FILE))
+  const stored = typeof file === 'object' && file !== null && !Array.isArray(file) ? file as Record<LimitKey, unknown> : null
+  if (stored === null)
+    return { present: false, values: {} }
+  return { present: true, values: Object.fromEntries(LIMIT_KEYS.flatMap(key => holdsLimit(key, stored[key]) ? [[key, stored[key]]] : [])) }
+}
+
+export function writeMachineLimits(dir: string, changes: LimitValues): void {
+  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { ...limitFileAt(dir), ...changes })
 }
 
 export class MachineSessions {
@@ -117,7 +169,21 @@ export class MachineSessions {
 
   limit(): number {
     const sessions = this.limitFile()?.sessions
-    return typeof sessions === 'number' && Number.isInteger(sessions) && sessions > 0 ? sessions : defaultSessionLimit(this.cores)
+    return wholeCount(sessions) ? sessions : defaultSessionLimit(this.cores)
+  }
+
+  workers(): number | null {
+    const workers = this.limitFile()?.workers
+    return wholeCount(workers) ? workers : null
+  }
+
+  keepsSessions(): boolean {
+    try {
+      return statSync(this.dir).isDirectory()
+    }
+    catch {
+      return false
+    }
   }
 
   overload(): LoadReading | null {
@@ -255,7 +321,11 @@ export class MachineSessions {
 }
 
 export function machineDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
-  return env[MACHINE_DIR_VARIABLE] ?? path.join(home, '.construct', 'machine')
+  return machineDirOf(env, home)
+}
+
+export function machineFileOf(dir: string, name: string): unknown {
+  return readJson<unknown>(path.join(dir, name))
 }
 
 export function machineSessions(exists: ProcessExists, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), load: MachineLoad = MEASURED_LOAD): MachineSessions {
@@ -269,6 +339,19 @@ export function machineVitalsWriter(dir: () => string = machineDir): (at: Date, 
     }
     catch {}
   }
+}
+
+export function machineProcessesWriter(dir: () => string = machineDir): (at: Date, rows: readonly object[]) => void {
+  return (at, rows) => {
+    try {
+      writeAtomically(path.join(dir(), MACHINE_PROCESSES_FILE), { at: at.toISOString(), rows })
+    }
+    catch {}
+  }
+}
+
+export function machineProcesses(dir: () => string = machineDir): { read: () => unknown, freshMs: number } {
+  return { read: () => readJson<unknown>(path.join(dir(), MACHINE_PROCESSES_FILE)), freshMs: PROCESSES_FRESH_MS }
 }
 
 export function busNameOf(busPath: string): string {

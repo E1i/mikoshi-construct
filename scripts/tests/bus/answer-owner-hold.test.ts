@@ -1,32 +1,38 @@
-import type { Lease } from '../../core/lease.js'
 import type { AnswerOutcome, AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { RequestTools } from '../../window/window-requests.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_DOWNGRADE } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { DOWNGRADE_WAIT_OPEN, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, liveSessionIn, refusedOwnerQuestionIn } from '../../nodes/answer/answerer.js'
+import { claudeAnswerer, refusedOwnerQuestionIn } from '../../nodes/answer/answerer.js'
 import { pendingPathsOf } from '../../nodes/answer/duties/index.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { answerParts, busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { liveSessionIn } from '../../ports/session-liveness.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answerPartsOnFakeStore, busOnFakeStore, DOWNGRADE_WAIT_OPEN, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 905
 const PR_OF_THE_CARD = CARD - 100
@@ -85,8 +91,8 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 }
 
 function windowRequests(made: MergeBench, argv: string[]): string[] {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS).run().map(outcome => outcome.kind)
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run().map(outcome => outcome.kind)
 }
 
 interface Run {
@@ -116,7 +122,7 @@ async function answered({ made, trees, lease }: Card, pending: string[] = [TOUCH
     },
     pending: () => pending,
   })
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => liveSession ? `a live session runs in ${trees}` : null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => liveSession ? `a live session runs in ${trees}` : null })
   return { outcome: await executor.answer(lease()), spawned, published }
 }
 
@@ -217,13 +223,13 @@ describe('the answer node and a card held for the owner', () => {
 
 function openDowngradeWait(made: MergeBench): string {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}`, payload: { reason: WITNESS_DOWNGRADE, witnesses: ['w'], actions: [`allow the downgrade of witness w on #${CARD}`] }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return (made.db.prepare(`SELECT id FROM owner_waits WHERE card_id = ? AND state = 'open'`).get(CARD) as { id: string }).id
 }
 
 function closeWait(made: MergeBench, wait: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}`, payload: { id: wait, answer: 'allowed' }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 function stopAgain(made: MergeBench): void {
@@ -252,7 +258,7 @@ async function askedDuringTheSession(card: Card, duringTheSession: () => void = 
     duringTheSession()
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: A_PLAIN_QUESTION }
   }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => '', clock: card.made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => '', clock: card.made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
   return executor.answer(card.lease())
 }
 
@@ -271,7 +277,7 @@ describe('a card with an open witness.downgrade wait', () => {
     const { made } = stoppedCard()
     const wait = openDowngradeWait(made)
     stopAgain(made)
-    const candidatesNow = (): number[] => answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(task => task.cardId)
+    const candidatesNow = (): number[] => answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).map(task => task.cardId)
 
     expect(candidatesNow()).toEqual([])
 

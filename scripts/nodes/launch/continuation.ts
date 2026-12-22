@@ -1,16 +1,16 @@
 import type { ContinueMode } from '../../../src/card/task-file.js'
+import type { ExitReason } from '../../core/places.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
 import { eddiesJournalPath } from '../../core/places.js'
 import { reportRefusals } from '../../window/handoff-check.js'
 
+export { CONTINUE_PROMPT } from '../../core/handoff-fields.js'
+
 export const MAX_RESTARTS = 3
 export const HANDOFF_INVALID = 'handoff-invalid'
-export const CONTINUE_PROMPT = 'Прочитай handoff задачи целиком и продолжай с места остановки'
 export const QUESTION_LINE = /^question:/m
 export const BOUNDARY_LINE = /^boundary:\s*\S/m
-
-export type ExitReason = 'closed' | 'eddies-stop' | 'guard-refusal' | 'owner-question' | 'boundary' | 'eddies-warn' | 'ended'
 
 export interface SessionEvidence {
   exit: number | null
@@ -20,16 +20,6 @@ export interface SessionEvidence {
   question: boolean
   boundary: boolean
   warned: boolean
-}
-
-export const EXIT_REASON_TEXT: Record<ExitReason, string> = {
-  'closed': 'task closed',
-  'eddies-stop': 'eddies stop',
-  'guard-refusal': 'guard refusal',
-  'owner-question': 'question to the owner',
-  'boundary': 'stopped at a boundary',
-  'eddies-warn': 'eddies warn',
-  'ended': 'ended on its own',
 }
 
 export function exitReason(evidence: SessionEvidence): ExitReason {

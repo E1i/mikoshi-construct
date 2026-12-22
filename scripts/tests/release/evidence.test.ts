@@ -1,23 +1,45 @@
-import type { JournalEvent } from '../../core/bus-history.js'
 import type { IntakeAdmission } from '../../intake/bus-intake.js'
 import type { VerifiedClosing } from '../../nodes/close/task-close.js'
 import type { BusMerge } from '../../nodes/close/task-merged.js'
 import type { EvidenceDeps } from '../../release/evidence.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
-import { busHistory } from '../../core/bus-history.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_VERIFIED } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
-import { prClosed } from '../../ports/netwatch.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore, closeBusOnFakeStore, netWatchBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
+
+type JournalEvent = Record<string, unknown>
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const { openReadOnly } = BUS_CONTRACT
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { legacyHistory } = CLOSE_BUS
+const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+
+function busHistory(busPath: string): JournalEvent[] {
+  const db = openReadOnly(busPath)
+  try {
+    return legacyHistory(db)
+  }
+  finally {
+    db.close()
+  }
+}
 
 const BUS = '/construct/bus.db'
 const JOURNAL = `${BUS} legacy line `
@@ -162,7 +184,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       appendEvent(db, { ts: '2026-10-13T11:10:00.000Z', type: CARD_VERIFIED, actor: 'worker:task-close:by-hand', cardId: 7, pr: 70, head: null, dedupeKey: `${CARD_VERIFIED}:7:2026-10-13T11:10:00.000Z`, payload: { path: 'cheap', pr: 70, verification: 'run', ended: '2026-10-13T11:10:00.000Z', sessions: [], actual: { tokens: 1200, minutes: 30 } }, legacy: false })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -201,7 +223,7 @@ describe('release:evidence prints the execution profile of every merged card in 
           appendEvent(db, event)
       })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -240,7 +262,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       const db = openBus(bus)
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -280,7 +302,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       db.close()
       const period = new Set([1, 2, 3, 4].map(commit))
       const fromJournal = journal.filter(line => line.event === 'merge' && period.has(String(line.commit)))
-      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(bus) }, period).map(({ entry }) => entry)
+      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(CLOSE_BUS, bus) }, period).map(({ entry }) => entry)
       const merge = ({ task, pr, by, commit, merged }: Record<string, unknown>): Record<string, unknown> => ({ task, pr, by, commit, merged })
       expect(fromBus.map(merge)).toEqual(fromJournal.map(merge))
       expect(fromBus.map(entry => entry.task)).toEqual(['1', '2', '3', '4'])

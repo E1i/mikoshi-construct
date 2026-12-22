@@ -1,16 +1,16 @@
-import type { QueuedTask } from '../../core/queue.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_CLOSED, POLICY_DENIED } from '../../core/events.js'
-import { failTask, LEASE_MS } from '../../core/lease.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { liveBench, mergeBench, taskState } from './merge-bench.js'
+import { cardTransitionsOnTheFake, liveBench, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+
+const { appendEvent, failTask, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 980
 const CARD = PR + 100
@@ -71,7 +71,7 @@ describe('a merge task on a merged pull request', () => {
 
     expect(stateOf(bench, mergeTask)).toBe('withdrawn')
     const live = projectionDump(bench.db)
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     expect(projectionDump(bench.db)).toBe(live)
     bench.close()
   })
@@ -106,7 +106,7 @@ describe('a merge task on a merged pull request', () => {
   it('a stopped merge task is withdrawn', () => {
     const bench = openedWith([mergeTask])
     for (let failure = 1; failure <= FAILURES_TO_STOP; failure += 1)
-      failTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), bench.lease()!, { reason: 'no_verification', withdraw: false }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), bench.lease()!, { reason: 'no_verification', withdraw: false }, SILENT_MS)
     expect(stateOf(bench, mergeTask)).toBe('stopped')
 
     ownerMerges(bench)

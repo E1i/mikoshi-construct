@@ -19,6 +19,9 @@ in a report and never in a pull request.
    owner's explicit yes.
 3. The scoring key stays with the owner. You get the assignment only; do not look for the key, an earlier probe's
    answer to the same question, or the owner's expected outcome.
+4. A question whose answer is host state — processes, CPU, memory or network — needs the host. Before the probe is
+   sliced into cards, mark each such question as needing the host: the window, or another unsandboxed runner, runs
+   it, and it is never launched as a sandboxed card session, whose sandbox hides the host's processes and sockets.
 
 ## Output
 

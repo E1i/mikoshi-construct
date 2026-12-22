@@ -1,11 +1,12 @@
+import type { EngramPlace } from '../../scripts/core/factory-paths.js'
 import type { CommandReading } from '../detect/git.js'
 import type { ReadModule, ResolveImport } from './channels.js'
 import type { SpecifierTargets } from './imports/specifiers.js'
 import type { ModuleReading } from './scan.js'
 import type { CommandSource, Component, Mechanics, Relation, RepositoryModel } from './schema.js'
-import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { engramFile } from '../../scripts/core/factory-paths.js'
 import { readHead, readTrackedFiles } from '../detect/git.js'
 import { fileChannels } from './channels.js'
 import { discoverContours } from './contours.js'
@@ -13,15 +14,13 @@ import { discoverEntries } from './entries/index.js'
 import { importReaderFor } from './imports/index.js'
 import { readPathAliases } from './imports/path-aliases.js'
 import { readWorkspaces } from './imports/workspaces.js'
-import { MECHANICS_FILE, MODEL_FILE, MODEL_VERSION, parseMechanicsDocument } from './schema.js'
+import { MECHANICS_FILE, MODEL_VERSION, parseMechanicsDocument } from './schema.js'
 import { readModel, writeModel } from './write.js'
 
 export interface GitReadings {
   head: CommandReading
   tracked: CommandReading
 }
-
-export const ENGRAM_HOME_DIR = '.construct/engram'
 
 const RESOLVED_EXTENSIONS: Record<string, string[]> = {
   '.js': ['.ts', '.tsx', '.js', '.jsx'],
@@ -152,24 +151,6 @@ export function discoverMechanics(root: string, readings: GitReadings = readGit(
     components,
     relations: [...unique.entries()].sort(([left], [right]) => compare(left, right)).map(([, relation]) => relation),
   }
-}
-
-export interface EngramPlace {
-  attached: boolean
-  home: string
-}
-
-const ENGRAM_PATH_HASH_LENGTH = 12
-
-export function engramDirectoryName(root: string): string {
-  const real = realpathSync(path.resolve(root))
-  const hash = createHash('sha256').update(real).digest('hex').slice(0, ENGRAM_PATH_HASH_LENGTH)
-  return `${path.basename(real)}-${hash}`
-}
-
-export function engramFile(root: string, place: EngramPlace): string {
-  const resolved = path.resolve(root)
-  return place.attached ? path.join(place.home, ENGRAM_HOME_DIR, engramDirectoryName(resolved), MODEL_FILE) : path.join(resolved, MODEL_FILE)
 }
 
 function emptyModel(): RepositoryModel {

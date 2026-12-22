@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { BusContract } from '../../core/bus-contract.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import { execFileSync } from 'node:child_process'
@@ -18,6 +18,8 @@ const WITNESS_FILE = 'scripts/tests/nodes/card.test.ts'
 const CARD_TITLE = 'the card names this test'
 const BRANCH = 'feat/card'
 const CARD_ID = 7
+
+type TwinLease = Parameters<ReturnType<typeof gitTwins>['commit']>[1]
 
 const roots: string[] = []
 
@@ -90,7 +92,7 @@ function busWithBody(body: string): DatabaseSync {
 function twinPush(tree: string, body: string): string | null {
   const db = busWithBody(body)
   try {
-    return gitTwins(db, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as Lease)
+    return gitTwins({} as BusContract, db, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease)
   }
   finally {
     db.close()

@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { TaskRow } from '../../core/tasks-query.js'
+import type { CardBusTask } from '../../core/card-reads.js'
 import type { CloseOutcome, CloseRequest, DryRunRecord } from './reach.js'
 import path from 'node:path'
 import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
-import { ofCard as tasksOfCard } from '../../core/tasks-query.js'
 import { ANSWER_SOURCE, CARD_PLANNED, CARD_UNPLANNED, CLOSED_CARD, DROPPED_CARD, LEASED, MERGED_CARD, OWNER_MOVE_REQUESTS, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, prOf, QUEUED, USED_WORD } from './reach.js'
 
 export const REQUEST_KINDS = ['tree.cut', 'amend', 'allow-merge', 'close-pr', 'reopen-pr', 'pr.body', 'ci.rerun', 'requeue', 'mode', 'plan', 'owner.wait', 'owner.wait.close', 'decisions:add', 'hold', 'release', 'takeover', 'drop', 'numbers.foreign', 'owner.answer', 'order.move', 'contention.suspend', ...OWNER_MOVE_REQUESTS] as const
@@ -20,8 +18,24 @@ export const OWNER_ANSWER_USAGE = `an owner's word from the channel closes a wai
 export const ENDED_CARDS: ReadonlySet<string | null | undefined> = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const LIVE_STATES: ReadonlySet<string> = new Set([QUEUED, LEASED])
 
-export function liveTaskOf(db: DatabaseSync, cardId: number): TaskRow | null {
-  return tasksOfCard(db, cardId).filter(task => LIVE_STATES.has(task.state)).reduce<TaskRow | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
+export interface RequestTask extends CardBusTask {
+  id: number
+}
+
+function liveAmong(tasksOfTheCard: readonly RequestTask[]): RequestTask[] {
+  return tasksOfTheCard.filter(task => LIVE_STATES.has(task.state))
+}
+
+export function liveTaskOf(tasksOfTheCard: readonly RequestTask[]): RequestTask | null {
+  return liveAmong(tasksOfTheCard).reduce<RequestTask | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
+}
+
+const NEVER_LEASED = 0
+
+export function launchNobodyTookOf(tasksOfTheCard: readonly RequestTask[]): RequestTask | null {
+  const live = liveAmong(tasksOfTheCard)
+  const only = live.length === 1 ? live[0]! : null
+  return only?.queue === 'launch' && only.state === QUEUED && only.lease_gen === NEVER_LEASED ? only : null
 }
 
 export interface CardTask { taskKey: string, cardId: number }
@@ -54,6 +68,10 @@ export type RequestOutcome
 
 export function isRequestKind(kind: unknown): kind is RequestKind {
   return typeof kind === 'string' && (REQUEST_KINDS as readonly string[]).includes(kind)
+}
+
+export function unknownRequestKind(kind: unknown): string {
+  return `unknown request kind ${JSON.stringify(kind ?? null)}: the bus runs only ${REQUEST_KINDS.join(', ')}; refused, nothing moved`
 }
 
 export function text(value: unknown): string | null {

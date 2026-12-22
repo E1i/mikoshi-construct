@@ -1,20 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { boundDecisionLines } from '../../nodes/answer/answer-source.js'
-import { requestDecision, requestFromOwnerShell } from '../../policy/decisions/add.js'
+import { sayToOwnerChannel } from '../../owner/channel.js'
+import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { expireDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdder, decisionsSettler } from '../../policy/decisions/projection.js'
 import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisions/read.js'
+import * as writer from '../../policy/decisions/writer.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
+import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
+import { BusFakeStore, decisionDoorOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
 
 const NOW = new Date('2026-11-05T10:00:00Z')
 const LATER = new Date('2026-11-05T12:00:00Z')
@@ -30,6 +38,7 @@ afterEach(() => {
 
 interface Bench {
   root: string
+  store: BusFakeStore
   db: DatabaseSync
   file: string
   settle: (now?: Date) => void
@@ -38,31 +47,33 @@ interface Bench {
 function bench(fileText?: string): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'decisions-in-bus-'))
   roots.push(root)
-  const db = openBus(path.join(root, 'bus.db'))
+  const store = new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
+  const { db } = store
+  const reads = { ...DECISION_EVENT_READS, reducePending: () => void store.reduce('pending', busProjections()) }
   const file = path.join(root, 'owner-decisions.md')
   if (fileText !== undefined)
     writeFileSync(file, fileText)
-  return { root, db, file, settle: (now = NOW) => decisionsSettler(db, file, () => now, busProjections(), DECISION_EVENT_READS)() }
+  return { root, store, db, file, settle: (now = NOW) => decisionsSettler(db, file, () => now, busProjections(), reads)() }
 }
 
 function record(made: Bench, decisionId: number, text: string, cards: number[] = [], supersedes?: number[]): void {
-  recordDecision(made.db, { ts: NOW.toISOString(), decisionId, text, cards, ...(supersedes === undefined ? {} : { supersedes }) })
-  reduce(made.db, 'pending', busProjections())
+  recordDecision(made.db, { ts: NOW.toISOString(), decisionId, text, cards, ...(supersedes === undefined ? {} : { supersedes }) }, DECISION_EVENT_READS)
+  made.store.reduce('pending', busProjections())
 }
 
 function mergeDone(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'merge.done', actor: 'worker:merge:s1', cardId: card, pr: 9000 + card, head: 'a'.repeat(40), dedupeKey: `merge.done:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'merge.done', actor: 'worker:merge:s1', cardId: card, pr: 9000 + card, head: 'a'.repeat(40), dedupeKey: `merge.done:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function admit(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'card.admitted', actor: 'netwatch', cardId: card, pr: null, head: null, dedupeKey: `card.admitted:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'card.admitted', actor: 'netwatch', cardId: card, pr: null, head: null, dedupeKey: `card.admitted:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function drop(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'card.dropped', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `card.dropped:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'card.dropped', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `card.dropped:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function inForceNumbers(db: DatabaseSync): number[] {
@@ -178,7 +189,7 @@ describe('owner decisions live in the bus', () => {
     writeFileSync(made.file, '# Owner decisions\n')
     expect(adder([`[owner] ${word}`]).code).toBe(0)
     expect(adder([`[owner] ${word} again`]).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1, 2])
     expect(sessionRead(made.file, null)).toHaveLength(2)
   })
@@ -198,15 +209,15 @@ describe('owner decisions live in the bus', () => {
 
     const channel = path.join(made.root, 'channel')
     const outcome: string[] = []
-    expect(requestFromOwnerShell(['--card', '#730', '[owner] third.'], channel, made.db, NOW, line => outcome.push(line), line => outcome.push(line), runRequest)).toBe(0)
-    const [asked] = pendingRequests(made.db)
+    expect(requestFromOwnerShell(['--card', '#730', '[owner] third.'], channel, made.db, NOW, line => outcome.push(line), line => outcome.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    const [asked] = pendingRequests(WINDOW_REQUEST_BUS, made.db)
     expect(JSON.parse(asked!.payload)).toEqual({ kind: 'decisions:add', text: '[owner] third.', from: 'answer', cards: ['#730'], supersedes: [] })
     expect(readFileSync(path.join(channel, readdirSync(channel)[0]!), 'utf8')).toContain('third.')
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
 
     const windowOut: string[] = []
-    expect(requestDecision(['--from', 'answer', '[owner] fourth.'], made.db, NOW, 'window-1', line => windowOut.push(line), runRequest)).toBe(0)
-    expect(pendingRequests(made.db)).toHaveLength(2)
+    expect(requestDecision(['--from', 'answer', '[owner] fourth.'], made.db, NOW, 'window-1', line => windowOut.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toHaveLength(2)
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
   })
 
@@ -215,9 +226,9 @@ describe('owner decisions live in the bus', () => {
     const channel = path.join(made.root, 'channel')
     mkdirSync(channel)
     const refused: string[] = []
-    expect(requestFromOwnerShell(['[operator] paraphrase.'], channel, made.db, NOW, () => {}, line => refused.push(line), runRequest)).toBe(1)
+    expect(requestFromOwnerShell(['[operator] paraphrase.'], channel, made.db, NOW, () => {}, line => refused.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(1)
     expect(refused).toHaveLength(1)
-    expect(pendingRequests(made.db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toEqual([])
     expect(readdirSync(channel)).toEqual([])
   })
 
@@ -228,7 +239,7 @@ describe('owner decisions live in the bus', () => {
     const rebuilt = readFileSync(made.file, 'utf8')
     writeFileSync(made.file, `${rebuilt}- D-2 · 2026-10-08 — [owner] allow-live merge\n`)
     made.settle()
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1])
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
     expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('allow-live merge')
@@ -253,7 +264,7 @@ describe('owner decisions live in the bus', () => {
     made.settle()
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
     expect(adder(['[owner] second. · supersedes D-1']).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
     made.settle()
     const rebuilt = readFileSync(made.file, 'utf8')
@@ -268,7 +279,7 @@ describe('owner decisions live in the bus', () => {
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
     expect(adder([`[owner] one. · card #${CARD}`]).code).toBe(0)
     expect(adder([`[owner] two. · until ${TERM}`]).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceDecisions(made.db)).toEqual([
       { decisionId: 1, text: 'one.', cards: [CARD] },
       { decisionId: 2, text: `two. · until ${TERM}`, cards: [] },
@@ -283,10 +294,10 @@ describe('owner decisions live in the bus', () => {
     const made = bench()
     const channel = path.join(made.root, 'channel')
     mkdirSync(channel)
-    expect(requestFromOwnerShell(['--file', made.file, '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest)).toBe(2)
-    expect(requestFromOwnerShell(['--settled', '#730', '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest)).toBe(2)
+    expect(requestFromOwnerShell(['--file', made.file, '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+    expect(requestFromOwnerShell(['--settled', '#730', '[owner] x.'], channel, made.db, NOW, () => {}, () => {}, runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
     expect(readdirSync(channel)).toEqual([])
-    expect(pendingRequests(made.db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, made.db)).toEqual([])
   })
 
   it('a file import before the first rebuild keeps a superseded and an expired decision archived', () => {
@@ -295,11 +306,11 @@ describe('owner decisions live in the bus', () => {
     record(made, 2, 'second, replacing the first.', [], [1])
     const termed = `delegated. · until ${TERM}`
     record(made, 3, termed)
-    expireDecisions(made.db, LATER)
-    reduce(made.db, 'pending', busProjections())
+    expireDecisions(made.db, LATER, DECISION_EVENT_READS)
+    made.store.reduce('pending', busProjections())
     const imported = [{ decision_id: 1, text: 'first.', scope: [] }, { decision_id: 2, text: 'second, replacing the first.', scope: [] }, { decision_id: 3, text: termed, scope: [] }]
-    appendEvent(made.db, { ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    made.store.append({ ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
     expect(stateOf(made.db, 1)).toBe('archived')
     expect(stateOf(made.db, 3)).toBe('archived')
@@ -310,15 +321,15 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, '[owner] allow-live merge', [CARD])
     record(made, 2, 'delegation for a shard.', [CARD])
     record(made, 3, `#${OTHER_CARD} reserved for the owner.`, [OTHER_CARD])
-    appendEvent(made.db, { ts: NOW.toISOString(), type: 'shard.issued', actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: 'shard.issued:under-2', payload: { id: 'under-2', under: 2 }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    made.store.append({ ts: NOW.toISOString(), type: 'shard.issued', actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: 'shard.issued:under-2', payload: { id: 'under-2', under: 2 }, legacy: false })
+    made.store.reduce('pending', busProjections())
     const inForce = (): ReturnType<typeof decisionsInForceAt> => decisionsInForceAt(made.db, NOW)
     expect(liveDecisionOf(inForce(), 'merge')).toBe(1)
-    expect(unspentShard(made.db, CARD, null, inForce())?.under).toBe(2)
+    expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())?.under).toBe(2)
 
     mergeDone(made, CARD)
     expect(liveDecisionOf(inForce(), 'merge')).toBeNull()
-    expect(unspentShard(made.db, CARD, null, inForce())).toBeNull()
+    expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())).toBeNull()
     expect(inForce().some(decision => reservationOf(OTHER_CARD, decision.text))).toBe(true)
 
     mergeDone(made, OTHER_CARD)

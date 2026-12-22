@@ -1,11 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HEARTBEATS, openBus, RETIRED_FIELD } from '../../core/db.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
-import { recordProcessHeartbeat, retirePreviousGeneration } from '../../supervisor/heartbeat.js'
+import { Rejection } from '../../core/stored-event.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore, HEARTBEATS, leaseHoldersOnFakeStore, RETIRED_FIELD, retirePreviousGenerationOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const recordProcessHeartbeat = (db: DatabaseSync, ts: string, name: string): boolean => recordProcessHeartbeatOn(heartbeats, db, ts, name)
 
 const GENERATION_START = '2026-11-16T09:00:00.000Z'
 const JUST_BEFORE_START = '2026-11-16T08:59:59.999Z'
@@ -36,7 +41,7 @@ function retiredMark(db: DatabaseSync, name: string): unknown {
 }
 
 function restartWithEveryPidGone(db: DatabaseSync): string[] {
-  return retirePreviousGeneration(db, GENERATION_START, RETIRED_AT, () => true)
+  return retirePreviousGenerationOnFakeStore(db, GENERATION_START, RETIRED_AT, () => true)
 }
 
 describe('the generation start bounds the previous generation exclusively', () => {

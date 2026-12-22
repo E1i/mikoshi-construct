@@ -2,17 +2,22 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closedWaitIds } from '../../core/card-readings.js'
-import { appendEvent, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_STOPPED, OWNER_WAIT_CLOSED, QUESTION_OWNER, SHARD_DECIDED, SHARD_ISSUED } from '../../core/events.js'
-import { ANSWER_SOURCE, OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionOnAWait, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { OWNER_WORD_NEEDED, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { openOwnerStopOf } = WINDOW_REQUEST_BUS
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1680
 const WORDS = 'Q: the owner says go'
@@ -40,15 +45,15 @@ function room(): Room {
 
 function plainWait({ made }: Room): string {
   const wait = openOwnerWait(made.db, made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'which path?', card: CARD, request: 7 })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function stoppedWait({ made }: Room): string {
   const ts = made.clock.now().toISOString()
-  const wait = openBusWait(made.db, closedWaitIds(made.db), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: may the retry back off?`, command: cardDecisionCommand(CARD), card: CARD })
+  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: may the retry back off?`, command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_OWNER, detail: 'may the retry back off?' }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
@@ -61,19 +66,19 @@ function closes({ made, channel }: Room, wait: string, ...flags: string[]): { ki
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(['owner.wait.close', '--id', wait, '--answer', WORDS, ...flags], made.db, made.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel).run()
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', WORDS, ...flags], made.db, made.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()
   return outcome!
 }
 
 function stateOf({ made }: Room, wait: string): string {
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return (made.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait) as { state: string }).state
 }
 
 function openStopOf({ made }: Room): number | null {
-  reduce(made.db, 'pending', busProjections())
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  reduce(made.db, 'pending', projectionsOnTheFake())
+  return openOwnerStopOf(made.db, CARD)?.id ?? null
 }
 
 describe('closing an owner wait needs the owner\'s word', () => {
@@ -146,7 +151,7 @@ describe('closing an owner wait needs the owner\'s word', () => {
     const wait = plainWait(open)
     sayToOwnerChannel(open.channel, decisionOnAWait(wait, WORDS), open.made.clock.now())
     expect(closes(open, wait, '--from', ANSWER_SOURCE).kind).toBe('done')
-    reduce(open.made.db, 'pending', busProjections())
+    reduce(open.made.db, 'pending', projectionsOnTheFake())
 
     expect(closes(open, wait)).toMatchObject({ kind: 'refused', detail: `${wait} is closed already` })
   })

@@ -10,10 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { busDirOf } from '../scripts/core/bus-path.js'
 import { appendEvent, openBus, openOwnerWait } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CHILD_STARTED, WORKER_STARTED } from '../scripts/core/events.js'
+import { machineDir, MachineSessions, setMachineLimit } from '../scripts/core/machine-sessions.js'
 import { QUEUE_ACTOR } from '../scripts/core/queue.js'
 import { openDatabase } from '../scripts/core/sqlite.js'
 import { publishedTreePr, taskStartCommand } from '../scripts/nodes/launch/launch-root.js'
-import { PREFIX as ANSWER_PREFIX, answerWord } from '../scripts/owner/answer.js'
+import { PREFIX as ANSWER_PREFIX, answerWord } from '../scripts/owner/answer-process.js'
 import { ownerChannelOfBus } from '../scripts/owner/channel.js'
 import { DISK_FLOOR_BYTES, DISK_LOW, freeBytes, statfsReader } from '../scripts/ports/disk.js'
 import { TREE_PR_ENTRY } from '../scripts/ports/tree-publish.js'
@@ -29,7 +30,7 @@ const CLI_BIN = 'construct'
 const ANSWER_BIN = 'construct-answer'
 const ANSWER_ENTRY = path.join('scripts', 'owner', 'answer.js')
 const BUS_RUN_ENTRY = path.join('scripts', 'supervisor', 'run.js')
-const REDUCER_ENTRY = path.join('scripts', 'core', 'reducer.js')
+const REDUCER_ENTRY = path.join('scripts', 'supervisor', 'reduce-root.js')
 const SUPERVISOR_ENTRY = path.join('scripts', 'supervisor', 'supervisor.js')
 const NEXT_VERSION_TAG = 'next.1'
 const STOPPED_WITHIN_MS = 10_000
@@ -55,6 +56,8 @@ const BUSY_RETRY_WINDOW_MS = 10_000
 const BUSY_RETRY_PAUSE_MS = 25
 const WRITER_HOLDS_LOCK_MS = 500
 const ANOTHER_TESTS_BUS_RUN = 'setInterval(() => {}, 1000)\n'
+const FIXTURE_MACHINE_SESSIONS = 8
+const FIXTURE_LOAD_PER_CORE = 1_000
 const DRAFT = { cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
 
 interface Foreign {
@@ -225,6 +228,7 @@ describe('a factory installed from the packed package', () => {
       stub(bin, name, 'exit 0')
     const bus = path.join(root, 'bus.db')
     const env = { PATH: [bin, path.join(prefix, 'bin'), path.dirname(process.execPath), ...SYSTEM_BIN_DIRS].join(path.delimiter), HOME: home, CONSTRUCT_BUS_DB: bus, CONSTRUCT_WORKTREE_HOME: path.join(root, 'worktrees') }
+    setMachineLimit(machineDir(env, home), FIXTURE_MACHINE_SESSIONS, FIXTURE_LOAD_PER_CORE)
     const repo = foreignRepository(root, prefix, env)
     const draft = path.join(root, 'draft.json')
     const taken = path.join(root, 'taken.txt')
@@ -244,7 +248,7 @@ describe('a factory installed from the packed package', () => {
   describe('the published factory path takes a card from intake to a session', () => {
     it('runs task:start and the pull request step through pnpm in this checkout and through built files from an installed package', () => {
       expect(taskStartCommand(null)).toEqual({ file: 'pnpm', args: ['--silent', 'task:start'] })
-      expect(taskStartCommand(REPOSITORY)).toEqual({ file: process.execPath, args: [path.join(REPOSITORY, OUT_DIR, 'scripts', 'cli', 'task-start.js')] })
+      expect(taskStartCommand(REPOSITORY)).toEqual({ file: process.execPath, args: [path.join(REPOSITORY, OUT_DIR, 'scripts', 'cli', 'task-start-root.js')] })
       expect(publishedTreePr('/repo', null)).toContain('pnpm')
       expect(publishedTreePr('/repo', REPOSITORY)).toBe(`'${process.execPath}' '${path.join(REPOSITORY, OUT_DIR, `${TREE_PR_ENTRY}.js`)}'`)
     })
@@ -262,7 +266,7 @@ describe('a factory installed from the packed package', () => {
 
     it('the published launch path starts a session for an admitted card, or denies it disk_low on a runner under the disk floor', async () => {
       const built = (entry: string): string => path.join(foreign.installed, OUT_DIR, 'scripts', entry)
-      const reduce = boundedSpawn(process.execPath, [built('core/reducer.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      const reduce = boundedSpawn(process.execPath, [built('supervisor/reduce-root.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
       expect(reduce.status, reduce.stderr).toBe(0)
       const underTheFloor = freeBytes(statfsReader(foreign.repo)) < DISK_FLOOR_BYTES
       let worker: ChildProcess | undefined
@@ -358,17 +362,19 @@ describe('a factory installed from the packed package', () => {
       .map(row => ({ type: row.type, ...(JSON.parse(row.payload) as Omit<Start, 'type'>) })))
   }
 
+  function killedPid(pid: number): boolean {
+    try {
+      process.kill(pid, 'SIGKILL')
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+
   function killed(start: Start): boolean {
     const targets = [...start.pgid === start.pid && typeof start.pgid === 'number' ? [-start.pgid] : [], ...typeof start.pid === 'number' ? [start.pid] : []]
-    return targets.map((target) => {
-      try {
-        process.kill(target, 'SIGKILL')
-        return true
-      }
-      catch {
-        return false
-      }
-    }).some(Boolean)
+    return targets.map(killedPid).some(Boolean)
   }
 
   function commandOf(pid: unknown): string {
@@ -386,8 +392,15 @@ describe('a factory installed from the packed package', () => {
     return startsSince(bus, after).filter(ofThisFixture)
   }
 
+  function pidsRunningUnderTheFixtureRoot(): number[] {
+    const listed = boundedSpawn('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' })
+    expect(listed.status, listed.stderr).toBe(0)
+    return listed.stdout.split('\n').filter(line => line.includes(`${foreign.root}${path.sep}`)).map(line => Number.parseInt(line, 10))
+  }
+
   async function stopEverythingStartedSince(after: number): Promise<void> {
-    await waitFor(() => !fixtureStartsSince(foreign.bus, after).map(killed).some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after} gone`, STOPPED_WITHIN_MS)
+    const stoppedNow = (): boolean[] => [...fixtureStartsSince(foreign.bus, after).map(killed), ...pidsRunningUnderTheFixtureRoot().map(killedPid)]
+    await waitFor(() => !stoppedNow().some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after}, and every one running under ${foreign.root}, gone`, STOPPED_WITHIN_MS)
   }
 
   function diskLowSince(bus: string, after: number): boolean {
@@ -472,6 +485,13 @@ describe('a factory installed from the packed package', () => {
   }
 
   describe('the generation of a factory started from the installed package', () => {
+    it('the fixture pins its own machine, so a loaded runner never holds the launch child the generation cases wait for', () => {
+      const runnerCores = 4
+      const loadedRunner = { read: () => ({ busy: runnerCores * runnerCores, cores: runnerCores }) }
+      const machine = new MachineSessions(machineDir(foreign.env, foreign.home), () => true, runnerCores, () => new Date(), loadedRunner)
+      expect(machine.held()).toBeNull()
+    })
+
     it('a bus started from the installed package records the package version as generation in worker.started and child.started', async () => {
       expectGeneration(await restartedFactory('generation-first'), installedVersion())
     }, STARTED_WITHIN_MS * 3)
@@ -502,6 +522,23 @@ describe('a factory installed from the packed package', () => {
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `worker:${LAUNCH_WORKER}:handed`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(true)
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `${adoptedPrefix}${outsideTheFixture}`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(false)
     })
+
+    it('a factory process that has not recorded its start yet does not outlive the fixture\'s stop [needs ps]', async () => {
+      const entry = path.join(foreign.root, `${freshName('still-booting')}.mjs`)
+      writeFileSync(entry, ANOTHER_TESTS_BUS_RUN)
+      const booting = spawn(process.execPath, [entry], { cwd: foreign.root, stdio: 'ignore' })
+      const signalled = new Promise<unknown>(resolve => booting.once('exit', (_code, signal) => resolve(signal)))
+      try {
+        await waitFor(() => commandOf(booting.pid).includes(entry), () => `${entry} listed`, STARTED_WITHIN_MS)
+        const after = lastEventId(foreign.bus)
+        await stopEverythingStartedSince(after)
+        expect(startsSince(foreign.bus, after)).toEqual([])
+        expect(await signalled).toBe('SIGKILL')
+      }
+      finally {
+        booting.kill('SIGKILL')
+      }
+    }, STARTED_WITHIN_MS * 2)
 
     it('a bus:run another test started is never adopted [needs ps]', async () => {
       const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), 'another-test-')))

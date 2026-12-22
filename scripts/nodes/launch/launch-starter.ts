@@ -1,9 +1,9 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { ProcessIdentity } from '../../core/node.js'
 import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
-import type { CardStart, CardStarter, ChildExit, HeldTree, QueuedCard, StartedCard } from './launch-executor.js'
+import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
+import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
 import { spawn } from 'node:child_process'
@@ -14,16 +14,18 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
+import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
-import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
-import { identityOf, OsProcessTable, rowsOf } from '../../ports/process-table.js'
-import { clientInvocation } from '../../ports/session.js'
-import { restoreReport, shellWord } from '../../ports/tree-publish.js'
+import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { clientInvocation, withAccountToken } from '../../ports/session.js'
+import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
+import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
 import { journalDoubt, parseSessionJournal } from './session-journal.js'
 
 export interface DetachedSpawn {
@@ -53,6 +55,8 @@ export interface StarterPorts {
   readTranscript: (worktree: string, session: string) => string | null
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
+  carry?: (session: string, from: string, to: string) => boolean
+  admissionOf?: (cardId: number) => Record<string, unknown> | null
 }
 
 export interface StarterPlaces {
@@ -91,19 +95,14 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
 }
 
 export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string, id: string }, positional: readonly string[] = [...CARD_MCP_FLAGS, '-p', '--session-id', session.id]): string[] {
-  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`, 'shift', ...positional]
+  const treePr = `${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`
+  return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
 
 export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
-  const account = recordedAccount(launching)
-  if (account === null)
-    return onBus
-  const token = accountToken(account)
-  if (token.kind === 'failed')
-    throw new Error(token.reason)
-  return { ...onBus, GH_TOKEN: token.token }
+  return withAccountToken(onBus, launching)
 }
 
 export function staleTreeLine(why: string): string {
@@ -141,6 +140,7 @@ interface SessionTree {
   worktree: string
   base: string
   body: (task: ShiftTask, places: PromptPlaces) => string
+  resume?: string
 }
 
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
@@ -150,10 +150,23 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     if (card.continueIn !== undefined)
       return this.relaunchIn(card, card.continueIn, ended)
     return this.session(card, (task) => {
-      const worktree = this.ports.cut(task)
-      this.handFiles(card.cardId, worktree)
+      const worktree = this.cutTree(card.cardId, task)
       return { worktree, base: this.ports.base(worktree), body: each => each.body }
     }, ended)
+  }
+
+  takeInto(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
+    return this.session(card, (task) => {
+      const worktree = this.cutTree(card.cardId, task)
+      const carried = this.ports.carry?.(from.session, from.worktree, worktree) ?? false
+      return { worktree, base: this.ports.base(worktree), body: each => each.body, ...(carried ? { resume: from.session } : {}) }
+    }, ended)
+  }
+
+  private cutTree(cardId: number, task: ShiftTask): string {
+    const worktree = this.ports.cut(task)
+    this.handFiles(cardId, worktree)
+    return worktree
   }
 
   private handedFiles(cardId: number): string[] {
@@ -170,7 +183,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
   }
 
   identify(pid: number): ProcessIdentity | null {
-    return identityOf(new OsProcessTable().snapshot(), pid)
+    return psIdentity(pid)
   }
 
   continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
@@ -270,13 +283,22 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const parsed = parseParkingFile(`${card.cardId}.md`, text)
     if (parsed.kind === 'refused')
       return { kind: 'refused', denial: technical('card_unreadable', parsed.reason) }
-    const { task, tools } = parsed.parked
+    const { task, tools, creates } = parsed.parked
     try {
-      const { worktree, base, body } = treeOf(task)
-      const session = this.ports.uuid()
+      const verdict = sessionSandbox(card.cardId, { touches: task.touches, creates, closure: recordedClosureIn(this.ports.admissionOf?.(card.cardId)) })
+      if (verdict.kind === 'refused')
+        return { kind: 'refused', denial: { ...technical(SANDBOX_UNMET, verdict.reason), paths: verdict.paths } }
+      const { sandbox } = verdict
+      const { worktree, base, body, resume } = treeOf(task)
+      const session = resume ?? this.ports.uuid()
       const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
-      const prompt = this.ports.prompt({ ...task, body: body(task, places) }, places)
-      const client = chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const ownerPatch = ownerPatchLine(sandbox.ownerPatch)
+      const text = body(task, places)
+      const prompt = this.ports.prompt({ ...task, body: ownerPatch === null ? text : `${text}\n\n${ownerPatch}` }, places)
+      const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
+      if (over !== null)
+        return { kind: 'refused', denial: technical('start_failed', over) }
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy([...places.gate.prepush, ...sandbox.commands], tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
@@ -293,6 +315,23 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     }
   }
 
+  private startOver(cardId: number, worktree: string, size: string, prompt: string): string | null {
+    const line = cardLineIn(worktree, size)
+    if (line === null)
+      return null
+    const tokens = startContextOver(prompt, line.line, this.startOverhead(cardId, worktree))
+    return tokens === null ? null : startOverLineDetail(cardId, tokens, `${line.line} (${line.key})`, size)
+  }
+
+  private startOverhead(cardId: number, worktree: string): number {
+    for (const session of [...this.ports.cardSessions(cardId)].reverse()) {
+      const transcript = this.ports.readTranscript(worktree, session)
+      if (transcript !== null)
+        return startOverheadOf(transcript)
+    }
+    return 0
+  }
+
   private groupOrKill(pid: number): number {
     try {
       return this.ports.pgidOf(pid)
@@ -305,6 +344,63 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
 
   stop(card: StartedCard): void {
     this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid)
+  }
+}
+
+export const FREED_SESSION_MS = 10 * 60 * 1000
+
+export type NextCardOf = (ending: StartedCard, endingCardId: number) => NextCardDecision | null
+
+interface FreedSession {
+  cardId: number
+  card: StartedCard
+  at: number
+}
+
+export class SessionTaking implements CardStarter, SessionContinuer {
+  private freed: FreedSession[] = []
+
+  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number = Date.now) {}
+
+  start(card: QueuedCard, ended?: ChildExit): CardStart {
+    const taker = card.continueIn === undefined ? this.takerOf(card.cardId) : null
+    if (taker === null)
+      return this.watched(card.cardId, ended, watch => this.starter.start(card, watch))
+    this.freed = this.freed.filter(each => each !== taker)
+    return this.watched(card.cardId, ended, watch => this.starter.takeInto(card, taker.card, watch))
+  }
+
+  continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
+    return this.watched(card.cardId, ended, watch => this.starter.continueFrom(card, from, watch))
+  }
+
+  stop(card: StartedCard): void {
+    this.starter.stop(card)
+  }
+
+  identify(pid: number): ProcessIdentity | null {
+    return this.starter.identify(pid)
+  }
+
+  private takerOf(cardId: number): FreedSession | null {
+    const since = this.now() - FREED_SESSION_MS
+    this.freed = this.freed.filter(each => each.at >= since)
+    return [...this.freed].reverse().find((each) => {
+      const decision = this.nextCard(each.card, each.cardId)
+      return decision?.kind === 'continue' && decision.cardId === cardId
+    }) ?? null
+  }
+
+  private watched(cardId: number, ended: ChildExit | undefined, begin: (watch: ChildExit) => CardStart): CardStart {
+    const held: { card: StartedCard | null } = { card: null }
+    const begun = begin((exit, signal) => {
+      if (exit === 0 && held.card !== null)
+        this.freed.push({ cardId, card: held.card, at: this.now() })
+      ended?.(exit, signal)
+    })
+    if (begun.kind === 'started')
+      held.card = { ...begun.card, contour: 'cheap' }
+    return begun
   }
 }
 
@@ -349,9 +445,10 @@ export function gitChangedPaths(worktree: string): string[] {
   return paths.filter(each => each !== '')
 }
 
-export function psPgid(pid: number, table: ProcessTable = new OsProcessTable()): number {
-  const row = rowsOf(table.snapshot()).find(candidate => candidate.pid === pid)
-  if (row === undefined)
-    throw new Error(`no process ${pid} in the process table, so its group cannot be read`)
-  return row.pgid
+function psIdentity(pid: number, table: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessIdentity {
+  return spawnedIdentity(table, 'leads-its-group')(pid)!
+}
+
+export function psPgid(pid: number, table?: ProcessTable): number {
+  return psIdentity(pid, table).pgid
 }

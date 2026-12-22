@@ -296,6 +296,31 @@
     "jack-out": {
       "aliasOf": "detach"
     },
+    "limit": {
+      "flags": {
+        "johnny": {
+          "type": "boolean"
+        },
+        "load-per-core": {
+          "type": "string"
+        },
+        "plain": {
+          "type": "boolean"
+        },
+        "quiet": {
+          "type": "string"
+        },
+        "review-model": {
+          "type": "string"
+        },
+        "sessions": {
+          "type": "string"
+        },
+        "workers": {
+          "type": "string"
+        }
+      }
+    },
     "mutate apply": {
       "flags": {
         "dir": {
@@ -473,6 +498,11 @@
       "failed": 1,
       "refused": 1,
       "waiting": 3,
+      "written": 0
+    },
+    "limit": {
+      "failed": 1,
+      "refused": 2,
       "written": 0
     },
     "mutate apply": {
@@ -1333,6 +1363,7 @@
         "scripts/construct/daemon-run.mjs",
         "scripts/construct/daemon.mjs",
         "scripts/construct/daemon.workflow",
+        "scripts/construct/geometry-witness.mjs",
         "scripts/construct/implement.workflow"
       ]
     },
@@ -1416,6 +1447,7 @@
         "scripts/construct/browser-witness.mjs",
         "scripts/construct/check-acceptance.mjs",
         "scripts/construct/check-baseline.mjs",
+        "scripts/construct/codex-read-only.mjs",
         "scripts/construct/daemon-adapter.schema.json",
         "scripts/construct/daemon-run.mjs",
         "scripts/construct/daemon.mjs",
@@ -1423,6 +1455,7 @@
         "scripts/construct/eddies-measure.mjs",
         "scripts/construct/eddies.mjs",
         "scripts/construct/environment-print.mjs",
+        "scripts/construct/geometry-witness.mjs",
         "scripts/construct/implement.workflow",
         "scripts/construct/shell-parser.mjs",
         "scripts/construct/window-heartbeat.mjs",
@@ -1496,6 +1529,7 @@
         "scripts/construct/browser-witness.mjs",
         "scripts/construct/check-acceptance.mjs",
         "scripts/construct/check-baseline.mjs",
+        "scripts/construct/codex-read-only.mjs",
         "scripts/construct/daemon-adapter.schema.json",
         "scripts/construct/daemon-run.mjs",
         "scripts/construct/daemon.mjs",
@@ -1503,6 +1537,7 @@
         "scripts/construct/eddies-measure.mjs",
         "scripts/construct/eddies.mjs",
         "scripts/construct/environment-print.mjs",
+        "scripts/construct/geometry-witness.mjs",
         "scripts/construct/implement.workflow",
         "scripts/construct/shell-parser.mjs",
         "scripts/construct/window-heartbeat.mjs",
@@ -1589,6 +1624,7 @@
         "scripts/construct/browser-witness.mjs",
         "scripts/construct/check-acceptance.mjs",
         "scripts/construct/check-baseline.mjs",
+        "scripts/construct/codex-read-only.mjs",
         "scripts/construct/daemon-adapter.schema.json",
         "scripts/construct/daemon-run.mjs",
         "scripts/construct/daemon.mjs",
@@ -1596,6 +1632,7 @@
         "scripts/construct/eddies-measure.mjs",
         "scripts/construct/eddies.mjs",
         "scripts/construct/environment-print.mjs",
+        "scripts/construct/geometry-witness.mjs",
         "scripts/construct/implement.workflow",
         "scripts/construct/shell-parser.mjs",
         "scripts/construct/window-heartbeat.mjs",
@@ -1667,6 +1704,7 @@
         "scripts/construct/browser-witness.mjs",
         "scripts/construct/check-acceptance.mjs",
         "scripts/construct/check-baseline.mjs",
+        "scripts/construct/codex-read-only.mjs",
         "scripts/construct/daemon-adapter.schema.json",
         "scripts/construct/daemon-run.mjs",
         "scripts/construct/daemon.mjs",
@@ -1674,6 +1712,7 @@
         "scripts/construct/eddies-measure.mjs",
         "scripts/construct/eddies.mjs",
         "scripts/construct/environment-print.mjs",
+        "scripts/construct/geometry-witness.mjs",
         "scripts/construct/implement.workflow",
         "scripts/construct/shell-parser.mjs",
         "scripts/construct/window-heartbeat.mjs",
@@ -1701,7 +1740,7 @@
   "scripts": {
     "approve": {
       "entries": [
-        "scripts/ladder/approve.ts"
+        "scripts/ladder/approve-entry.ts"
       ],
       "exits": [
         1
@@ -1715,7 +1754,7 @@
     },
     "board": {
       "entries": [
-        "scripts/cli/board-page.ts"
+        "scripts/cli/board-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1726,6 +1765,23 @@
         "plan"
       ],
       "json": true,
+      "unknownFlag": "not read"
+    },
+    "board:bench": {
+      "entries": [
+        "scripts/cli/board-page/bench.ts"
+      ],
+      "exits": [
+        2
+      ],
+      "flags": [
+        "against",
+        "bus",
+        "measured",
+        "out",
+        "runs"
+      ],
+      "json": false,
       "unknownFlag": "not read"
     },
     "build": {
@@ -1740,22 +1796,19 @@
         "scripts/supervisor/launchd/install.ts"
       ],
       "exits": [
-        0,
-        1,
         2
       ],
       "flags": [
         "apply",
         "factory-dir",
-        "label",
         "token-source"
       ],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "bus:answer": {
       "entries": [
-        "scripts/nodes/answer/answer-worker.ts"
+        "scripts/nodes/answer/answer-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1766,38 +1819,40 @@
       "entries": [
         "scripts/supervisor/supervisor.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [
-        "ff-only",
-        "is-ancestor",
         "live",
-        "name-only",
         "off",
         "on",
-        "quiet",
         "shadow",
-        "silent",
-        "supervise",
-        "verify"
+        "supervise"
       ],
       "json": false,
       "unknownFlag": "not read"
     },
     "bus:close": {
       "entries": [
-        "scripts/nodes/close/close-worker.ts"
+        "scripts/nodes/close/close-root.ts"
       ],
       "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
+    "bus:copy": {
+      "entries": [
+        "scripts/window/bus-copy.ts"
+      ],
+      "exits": [],
+      "flags": [
+        "help"
+      ],
+      "json": false,
+      "unknownFlag": "not read"
+    },
     "bus:import": {
       "entries": [
-        "scripts/intake/import.ts"
+        "scripts/cli/import-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1806,7 +1861,7 @@
     },
     "bus:inbox": {
       "entries": [
-        "scripts/owner/inbox.ts"
+        "scripts/owner/inbox-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1829,7 +1884,7 @@
     },
     "bus:merge": {
       "entries": [
-        "scripts/nodes/merge/merge-worker.ts"
+        "scripts/nodes/merge/merge-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1849,7 +1904,7 @@
     },
     "bus:reduce": {
       "entries": [
-        "scripts/core/reducer.ts"
+        "scripts/supervisor/reduce-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1858,7 +1913,7 @@
     },
     "bus:report": {
       "entries": [
-        "scripts/core/report.ts"
+        "scripts/supervisor/report-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1869,7 +1924,7 @@
     },
     "bus:request": {
       "entries": [
-        "scripts/window/window-requests.ts"
+        "scripts/window/window-requests-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1891,6 +1946,7 @@
         "pr",
         "priority",
         "reason",
+        "revive",
         "set",
         "supersedes",
         "task",
@@ -1903,7 +1959,7 @@
     },
     "bus:restart": {
       "entries": [
-        "scripts/nodes/restart/restart-worker.ts"
+        "scripts/nodes/restart/restart-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1914,26 +1970,21 @@
     },
     "bus:review": {
       "entries": [
-        "scripts/nodes/review/review-worker.ts"
+        "scripts/nodes/review/review-root.ts"
       ],
       "exits": [],
       "flags": [
-        "body-file",
         "dry-run",
-        "json",
-        "on",
-        "plan"
+        "on"
       ],
-      "json": true,
+      "json": false,
       "unknownFlag": "not read"
     },
     "bus:review:bg": {
       "entries": [
         "scripts/supervisor/review-bg.ts"
       ],
-      "exits": [
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
@@ -1942,17 +1993,14 @@
       "entries": [
         "scripts/supervisor/run.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
     "bus:slot": {
       "entries": [
-        "scripts/cli/slot.ts"
+        "scripts/supervisor/slot-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1963,7 +2011,7 @@
     },
     "bus:update": {
       "entries": [
-        "scripts/nodes/update/update-worker.ts"
+        "scripts/nodes/update/update-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1972,7 +2020,7 @@
     },
     "bus:witness": {
       "entries": [
-        "scripts/nodes/witness/witness-worker.ts"
+        "scripts/nodes/witness/witness-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1981,7 +2029,7 @@
     },
     "bus:witness-backfill": {
       "entries": [
-        "scripts/intake/witness-fields-backfill.ts"
+        "scripts/intake/witness-fields-backfill-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1990,7 +2038,7 @@
     },
     "card": {
       "entries": [
-        "scripts/cli/card.ts"
+        "scripts/cli/card-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2003,7 +2051,7 @@
     },
     "card:measure": {
       "entries": [
-        "scripts/window/card-measure.ts"
+        "scripts/window/card-measure-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2065,8 +2113,10 @@
         "name-only",
         "others",
         "output-type",
+        "size",
         "stdin",
-        "window"
+        "window",
+        "witness"
       ],
       "json": false,
       "unknownFlag": "not read"
@@ -2161,7 +2211,7 @@
     },
     "conveyor:measures": {
       "entries": [
-        "scripts/conveyor/measures.ts"
+        "scripts/cli/measures-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2175,7 +2225,7 @@
     },
     "decisions": {
       "entries": [
-        "scripts/policy/decisions/read.ts"
+        "scripts/cli/decisions-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2184,7 +2234,7 @@
     },
     "decisions:add": {
       "entries": [
-        "scripts/policy/decisions/add.ts"
+        "scripts/cli/decisions-add-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2270,7 +2320,7 @@
     },
     "done:check": {
       "entries": [
-        "scripts/done/check.ts"
+        "scripts/done/check-entry.ts"
       ],
       "exits": [],
       "flags": [
@@ -2287,19 +2337,16 @@
         "scripts/supervisor/start.ts"
       ],
       "exits": [
-        0,
-        1,
         2
       ],
       "flags": [
+        "gh-account",
         "hold",
         "hours",
         "live",
         "miko",
         "mode",
-        "shadow",
-        "supersedes",
-        "until"
+        "shadow"
       ],
       "json": false,
       "unknownFlag": "not read"
@@ -2316,15 +2363,28 @@
         "name-only",
         "others",
         "output-type",
+        "size",
         "stdin",
-        "window"
+        "window",
+        "witness"
       ],
+      "json": false,
+      "unknownFlag": "not read"
+    },
+    "generated:update": {
+      "entries": [
+        "scripts/core/generated-update.ts"
+      ],
+      "exits": [
+        1
+      ],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
     "ghosts:cleanup": {
       "entries": [
-        "scripts/ladder/cleanup.ts"
+        "scripts/ladder/cleanup-entry.ts"
       ],
       "exits": [
         1
@@ -2363,7 +2423,7 @@
     },
     "ghosts:hash": {
       "entries": [
-        "scripts/ladder/hash.ts"
+        "scripts/ladder/hash-entry.ts"
       ],
       "exits": [
         1
@@ -2378,7 +2438,7 @@
     },
     "ghosts:launch": {
       "entries": [
-        "scripts/ladder/launch.ts"
+        "scripts/ladder/launch-entry.ts"
       ],
       "exits": [
         1
@@ -2411,7 +2471,7 @@
     },
     "ghosts:verdict": {
       "entries": [
-        "scripts/ladder/verdict.ts"
+        "scripts/ladder/verdict-entry.ts"
       ],
       "exits": [
         1
@@ -2433,7 +2493,7 @@
     },
     "ghosts:watch": {
       "entries": [
-        "scripts/ladder/watch.ts"
+        "scripts/ladder/watch-entry.ts"
       ],
       "exits": [
         1
@@ -2447,7 +2507,7 @@
     },
     "handoff:check": {
       "entries": [
-        "scripts/window/handoff-check.ts"
+        "scripts/window/handoff-check-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2456,7 +2516,7 @@
     },
     "handoff:write": {
       "entries": [
-        "scripts/window/handoff-write.ts"
+        "scripts/window/handoff-write-root.ts"
       ],
       "exits": [
         1
@@ -2469,7 +2529,7 @@
     },
     "intake": {
       "entries": [
-        "scripts/intake/intake.ts"
+        "scripts/cli/intake-root.ts"
       ],
       "exits": [
         1
@@ -2521,7 +2581,7 @@
     },
     "miko:exit": {
       "entries": [
-        "scripts/window/exit.ts"
+        "scripts/window/exit-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2543,7 +2603,7 @@
     },
     "miko:watch": {
       "entries": [
-        "scripts/window/watch.ts"
+        "scripts/window/watch-root.ts"
       ],
       "exits": [
         1,
@@ -2579,7 +2639,7 @@
     },
     "morse:approve": {
       "entries": [
-        "scripts/ladder/morse-approve.ts"
+        "scripts/ladder/morse-approve-entry.ts"
       ],
       "exits": [
         1
@@ -2608,7 +2668,7 @@
     },
     "mutate": {
       "entries": [
-        "scripts/cli/mutate.ts"
+        "scripts/cli/mutate-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2626,7 +2686,7 @@
     },
     "owner:command": {
       "entries": [
-        "scripts/window/owner-command.ts"
+        "scripts/window/owner-command-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2723,7 +2783,7 @@
     },
     "release:evidence": {
       "entries": [
-        "scripts/release/evidence.ts"
+        "scripts/cli/release-evidence-root.ts"
       ],
       "exits": [
         0,
@@ -2744,7 +2804,7 @@
     },
     "shard": {
       "entries": [
-        "scripts/policy/shard.ts"
+        "scripts/cli/shard-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2762,29 +2822,18 @@
     },
     "task:close": {
       "entries": [
-        "scripts/nodes/close/task-close.ts"
+        "scripts/cli/task-close-root.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [
-        "comment",
-        "json",
-        "limit",
-        "override-report",
-        "pr",
-        "report",
-        "shared-by",
-        "state",
-        "verification"
+        "comment"
       ],
-      "json": true,
+      "json": false,
       "unknownFlag": "not read"
     },
     "task:start": {
       "entries": [
-        "scripts/cli/task-start.ts"
+        "scripts/cli/task-start-root.ts"
       ],
       "exits": [
         0,
@@ -2864,6 +2913,7 @@
     "graph": 1,
     "init": 1,
     "intake": 1,
+    "limit": 1,
     "mutate apply": 1,
     "mutate judge": 1,
     "run-record": 1,

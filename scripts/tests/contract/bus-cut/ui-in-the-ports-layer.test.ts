@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../../contract/factory/by-concept.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const REPORT_SCRIPT = path.join(REPO_ROOT, 'scripts/contract/module-graph/report.ts')
-const FACTORY_CONTRACT = 'contract/factory.json'
 const RATCHET_RECORD = 'contract/ratchet.json'
 const REPORT_TIMEOUT = 180_000
 const REPORT_OUTPUT_LIMIT = 1 << 30
@@ -35,7 +35,7 @@ function declaredLayer(module: string): string {
 }
 
 function mayUseOf(module: string): string[] | undefined {
-  return readJson<{ modules: { modules: Record<string, { may_use: string[] }> } }>(FACTORY_CONTRACT).modules.modules[module]?.may_use
+  return (recordedFactory(REPO_ROOT) as { modules: { modules: Record<string, { may_use: string[] }> } }).modules.modules[module]?.may_use
 }
 
 function measuredBoundaryRows(): Record<string, number> {

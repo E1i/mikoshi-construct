@@ -1,17 +1,17 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answered, Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { ShardDecider } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_ANSWERED, CARD_STARTED, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor, findingsGivenByAReview, unprovedFindingsLine } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, proofsIn, proofsPath, proofsRule, unprovedFindings } from '../../nodes/answer/answerer.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
@@ -20,12 +20,17 @@ import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
-import { cardTransitions, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench, spendReviewRounds } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, spendReviewRounds } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 1742
 const CARD = PR + 100
@@ -76,7 +81,7 @@ function windowAtTheLimit(): Window {
   bench.gitHub.open({ number: PR, head: HEAD, review: 'failure' })
   spendReviewRounds(bench, PR, HEAD)
   bench.tick()
-  const closer = (): PrCloser => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = (): PrCloser => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   const requests = new WindowRequests(bench.db, bench.clock.now, {
     treeOf: cardId => path.join(root, 'worktrees', `mc-${cardId}`),
     exists: existsSync,
@@ -86,12 +91,12 @@ function windowAtTheLimit(): Window {
     causeHolds: () => null,
     closePr: request => closer().close(request),
     closeDropped: () => closer().closeDropped(),
-  }, path.join(root, 'owner-answers'), () => '0.47.0', root, bench.gitHub.client)
+  }, WINDOW_REQUEST_BUS, path.join(root, 'owner-answers'), () => '0.47.0', root, bench.gitHub.client)
   return { bench, root, requests, decisions: () => readFileSync(decisions, 'utf8') }
 }
 
 function asked(window: Window, request: Record<string, unknown>): number {
-  return requestFromWindow(window.bench.db, window.bench.clock.now().toISOString(), SESSION, request)
+  return requestFromWindow(WINDOW_REQUEST_BUS, window.bench.db, window.bench.clock.now().toISOString(), SESSION, request)
 }
 
 function ownerSaid(window: Window, words: string): void {
@@ -122,7 +127,7 @@ function changesOnTheHead(underAShard = false): Changes {
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: pr => `feat/card-${pr + 100}`, recreate: () => {}, bringTo: () => {} }
   return {
     bench,
-    executor: (answerer, shardDecider) => new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => OWNER_MERGES, clock: bench.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'inside', files: [] }), ...(shardDecider === undefined ? {} : { shardDecider, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }) }) }),
+    executor: (answerer, shardDecider) => new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => OWNER_MERGES, clock: bench.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'inside', files: [] }), ...(shardDecider === undefined ? {} : { shardDecider, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }) }) }),
     lease: () => leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:answer-1')!,
   }
 }

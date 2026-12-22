@@ -1,20 +1,44 @@
 import type { ExitReadings } from '../../window/eddies-measure.js'
+import type { MikoExitDeps, ProcessRow } from '../../window/exit.js'
 import type { HandoffWriteDeps } from '../../window/handoff-write.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { printBoard } from '../../cli/board-page.js'
-import { TASK_START_FLAGS } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { openBus } from '../../core/db.js'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { statusOfFile } from '../../core/handoff-status.js'
+import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { OsProcessTable } from '../../ports/process-table.js'
 import { gitIn, runTaskStart } from '../../ports/task-start.js'
-import { realMikoExitDeps, runMikoExit, SANDBOX_REFUSAL, stopReasonOf } from '../../window/exit.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
+import { chainRowsOf, endSession, loopRequestOf, mtimeOf, runMikoExit, SANDBOX_REFUSAL, sessionClaudeOf, stopReasonOf } from '../../window/exit.js'
 import { runHandoffWrite } from '../../window/handoff-write.js'
-import { productionDeps, tick, watchState } from '../../window/watch.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watchModule from '../../window/watch.js'
+import { tick, watchState } from '../../window/watch.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
+import { printBoardOnTheFake as printBoard } from '../bus/board-on-fake.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const EXIT_ROOT = path.resolve(import.meta.dirname, '../../window/exit-root.ts')
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()
@@ -54,6 +78,30 @@ function git(cwd: string, args: string[]): string {
 function draftOf(): string {
   const values: Record<string, string> = { ...Object.fromEntries(HANDOFF_FIELDS.filter(field => field.id !== 'stop-reason').map(field => [field.label, field.id === 'decisions' ? import.meta.filename : `${field.id} value`])), 'queue': '#650 → #652', 'in-flight': '#650 brief', 'owner waits': 'none', 'next task': '#650 brief' }
   return `# Handoff\n\nrole: window\nsession: 2\n${Object.entries(values).map(([label, value]) => `${label}: ${value}`).join('\n')}\n\nSTATUS: CONTINUE\n`
+}
+
+function exitDepsOf(handoff: string): MikoExitDeps {
+  const table = (): ProcessRow[] => chainRowsOf(new OsProcessTable())
+  return {
+    client: claudeClient.processes,
+    pid: process.pid,
+    table,
+    handoffMtime: () => mtimeOf(handoff),
+    now: () => Date.now(),
+    kill: endSession,
+    loopRequest: loopRequestOf(process.env),
+    requestEnd: request => writeFileSync(request, `${sessionClaudeOf(claudeClient.processes, table, process.pid) ?? ''}\n`),
+    err: () => {},
+    readings: () => AT_CONTEXT_WARN,
+    recordExit: () => {},
+    handoff,
+    status: () => statusOfFile(handoff) ?? null,
+    raised: false,
+    tab: false,
+    liveAgents: () => [],
+    dirtyTrees: () => [],
+    ownerMessages: () => null,
+  }
 }
 
 function handoffWriteDeps(dir: string, out: string[], err: string[]): HandoffWriteDeps {
@@ -108,12 +156,13 @@ describe('the window commands under the sandbox law', () => {
     const handoff = path.join(dir, 'miko.md')
     const lines: string[] = []
     writeFileSync(handoff, 'STATUS: CONTINUE\n')
-    const outside = runMikoExit({ ...realMikoExitDeps(claudeClient, handoff), loopRequest: undefined, readings: () => AT_CONTEXT_WARN, recordExit: () => {}, endWindow: undefined, observeStop: undefined, err: line => lines.push(line) })
+    expect(readFileSync(EXIT_ROOT, 'utf8')).toContain('const table = (): ProcessRow[] => chainRowsOf(new OsProcessTable())')
+    const outside = runMikoExit({ ...exitDepsOf(handoff), loopRequest: undefined, readings: () => AT_CONTEXT_WARN, recordExit: () => {}, endWindow: undefined, observeStop: undefined, err: line => lines.push(line) })
     expect(outside).toBe(1)
     expect(lines).toEqual([`[miko] ${SANDBOX_REFUSAL}`])
 
     const request = path.join(dir, 'miko-exit.request')
-    const underLoop = runMikoExit({ ...realMikoExitDeps(claudeClient, handoff), loopRequest: request, readings: () => AT_CONTEXT_WARN, recordExit: () => {}, endWindow: undefined, observeStop: undefined, err: () => {}, handoffMtime: () => Date.now(), now: () => Date.now(), status: () => 'CONTINUE' })
+    const underLoop = runMikoExit({ ...exitDepsOf(handoff), loopRequest: request, readings: () => AT_CONTEXT_WARN, recordExit: () => {}, endWindow: undefined, observeStop: undefined, err: () => {}, handoffMtime: () => Date.now(), now: () => Date.now(), status: () => 'CONTINUE' })
     expect(underLoop).toBe(0)
     expect(existsSync(request)).toBe(true)
 
@@ -140,7 +189,7 @@ describe('the window commands under the sandbox law', () => {
     const worktreeHome = path.join(world.root, 'worktrees')
     const calls: string[][] = []
     const result = runTaskStart(['feat/x', '--card', CARD, '--without-intake', 'sandbox law'], {
-      contract: BUS_CONTRACT,
+      contract: TASK_START_CONTRACT,
       flags: TASK_START_FLAGS,
       cwd: world.repo,
       git: (cwd, args) => {

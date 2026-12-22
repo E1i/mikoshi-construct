@@ -1,10 +1,14 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { eventsOf, liveBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const VERSION_PR = 981
 const VERSION_REF = 'changeset-release/main'

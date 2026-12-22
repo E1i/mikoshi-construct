@@ -1,33 +1,53 @@
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep } from '../../core/node.js'
 import type { CloseOutcome } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { TaskCloseDeps } from '../../nodes/close/task-close.js'
+import type { Lease } from './bus-fake.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, TASK_REQUEUED, WITNESS_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { ownerInbox } from '../../core/inbox.js'
-import { expireLeases, failTask, LEASE_MS, leaseNext } from '../../core/lease.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, REVIVE_SOURCE, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
-import { writeLaneJson } from '../../intake/lane-json.js'
-import { CloseExecutor } from '../../nodes/close/close-executor.js'
-import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
+import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf, closingVerification } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, cardTransitions, deriveQueuesOfTheBus } from '../../supervisor/composition.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, LEASE_MS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore, taskKey } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { MAIN_2, sha } from './github-fake.js'
-import { cardVerified, eventCount, eventsOf, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, cardVerified, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+
+const { appendEvent, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: CLOSE_BUS,
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
+const CLOSE_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/close/close-root.ts'), 'utf8')
+
+interface NodeStep {
+  kind: string
+  taskKey?: string
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -41,12 +61,12 @@ function closeBench(reported: Record<number, string> = {}) {
   const bench = mergeBench()
   const root = mkdtempSync(path.join(tmpdir(), 'bus-close-cycle-'))
   const parking = path.join(root, 'parking')
-  const executor = new CloseExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
+  const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
   return {
     ...bench,
     root,
     parking,
-    park: (cardId: number, lane = 'lane-bus-1'): string => {
+    park: (cardId: number, lane = '.'): string => {
       mkdirSync(path.join(parking, lane), { recursive: true })
       const file = path.join(parking, lane, `${cardId}.md`)
       writeFileSync(file, `card: #${cardId}\n`)
@@ -95,6 +115,7 @@ function windowStartLine(cardId: number): string {
 
 function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11T18:00:00.000Z')): TaskCloseDeps {
   return {
+    bus: CLOSE_BUS,
     cwd: root,
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => now,
@@ -109,11 +130,11 @@ function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11
   }
 }
 
-function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNode {
-  return new CloseNode({ ...parts, mode: 'shadow', env: {} })
+function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNodeOnFakeStore {
+  return new CloseNodeOnFakeStore(CLOSE_WIRING, { ...parts, mode: 'shadow', env: {} })
 }
 
-async function step(node: CloseNode): Promise<NodeStep | null> {
+async function step(node: CloseNodeOnFakeStore): Promise<NodeStep | null> {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
@@ -128,6 +149,42 @@ describe('the close queue', () => {
     expect(taskState(bench.db, close(990))).toEqual({ state: 'queued', lease_gen: 0, failures: 0 })
     expect(bench.lease()).toBeNull()
     expect(bench.leaseClose()).toMatchObject({ taskKey: close(990), queue: 'close', cardId: 1090, pr: 990, head: sha('a'), leaseGen: 1 })
+    bench.close()
+  })
+
+  it('a card closed on its report and revived is closed again when its PR merges', () => {
+    const bench = closeBench({ 1094: 'run' })
+    const recorded = (type: string, payload: Record<string, unknown>): void => {
+      appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type, actor: 'worker:fixture:revive', cardId: 1094, pr: null, head: null, dedupeKey: `${type}:1094`, payload, legacy: false })
+    }
+    recorded(CARD_VERIFIED, { report: 'report.md', verification: 'measurement' })
+    recorded(CARD_CLOSED, { report: 'report.md', verification: 'measurement' })
+    recorded(CARD_ADMITTED, { card: '#1094', lane: 'lane-1', source: REVIVE_SOURCE })
+    reduce(bench.db, 'pending', busProjections())
+
+    bench.merged(994)
+    bench.tick()
+    expect(taskState(bench.db, close(994))).toMatchObject({ state: 'queued' })
+    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed' })
+    expect(eventsOf(bench.db, CARD_CLOSED)).toHaveLength(2)
+    bench.close()
+  })
+
+  it('a card dropped after its report and revived is offered to close only on a report newer than the revive', () => {
+    const bench = closeBench()
+    const recorded = (type: string, label: string, payload: Record<string, unknown>): void => {
+      appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type, actor: 'worker:fixture:revive', cardId: 1095, pr: null, head: null, dedupeKey: `${type}:1095:${label}`, payload, legacy: false })
+    }
+    recorded(CARD_ADMITTED, 'first', { card: '#1095', lane: 'lane-1' })
+    recorded(CARD_VERIFIED, 'first', { report: 'first.md', verification: 'measurement' })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
+
+    recorded(CARD_DROPPED, 'first', { lane: 'dropped', reason: 'superseded' })
+    recorded(CARD_ADMITTED, 'revive', { card: '#1095', lane: 'lane-1', source: REVIVE_SOURCE })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([])
+
+    recorded(CARD_VERIFIED, 'second', { report: 'second.md', verification: 'measurement' })
+    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
     bench.close()
   })
 
@@ -162,7 +219,7 @@ describe('the close queue', () => {
     bench.tick()
     detectClose(bench.db, bench.clock.now)
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(988), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     bench.close()
@@ -179,7 +236,7 @@ describe('the close queue', () => {
     admitted(1123)
     bench.tick()
     expect(bench.db.prepare('SELECT state FROM cards WHERE card_id = 1121').get()).toEqual({ state: 'running' })
-    expect(launchCandidates(bench.db, () => false).map(candidate => candidate.cardId)).not.toContain(1123)
+    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(candidate => candidate.cardId)).not.toContain(1123)
     const parked = bench.park(1121)
     appendEvent(bench.db, { ts, type: CARD_VERIFIED, actor: 'worker:task-close:window', cardId: 1121, pr: 1020, head: null, dedupeKey: `${CARD_VERIFIED}:1121:1020`, payload: { path: 'cheap', pr: 1020, sharedBy: 'D-189', verification: 'code-reading' }, legacy: false })
     bench.merged(1020)
@@ -192,7 +249,7 @@ describe('the close queue', () => {
       expect.objectContaining({ kind: 'closed', taskKey: shared, verification: 'code-reading', cycle: expect.objectContaining({ cardFile: 'moved' }) }),
     ]))
     expect(bench.db.prepare(`SELECT card_id, pr FROM events WHERE type = '${CARD_CLOSED}' ORDER BY card_id`).all()).toEqual([{ card_id: 1120, pr: 1020 }, { card_id: 1121, pr: 1020 }])
-    expect(launchCandidates(bench.db, () => false).map(candidate => candidate.cardId)).toContain(1123)
+    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(candidate => candidate.cardId)).toContain(1123)
     expect(existsSync(parked)).toBe(false)
     expect(existsSync(path.join(bench.parking, 'archive', '1121.md'))).toBe(true)
     bench.close()
@@ -261,15 +318,15 @@ describe('the close queue', () => {
       appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:witness-1', cardId: 1096, pr: 996, head, dedupeKey: `${WITNESS_RECORDED}:1096:${head}:${base}:${cardBody}`, payload: { head, base, cardBody, verdict: 'green', detail: 'green' }, legacy: false })
     }
     witnessed(sha('b'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.leaseClose()).toBeNull()
 
     witnessed(sha('a'), sha('d'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.leaseClose()).toBeNull()
 
     witnessed(sha('a'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.closeCard(bench.leaseClose()!)).toEqual(expect.objectContaining({ kind: 'closed', verification: 'run' }))
     bench.close()
   })
@@ -442,32 +499,16 @@ describe('the close queue', () => {
     bench.close()
   })
 
-  it('an empty lane disappears once its last card is closed', () => {
-    const bench = closeBench({ 1105: 'run', 1106: 'run' })
+  it('close neither reads nor removes a lane folder: a card file left in one is not archived and the folder stays', () => {
+    const bench = closeBench({ 1105: 'run' })
     const lane = path.join(bench.parking, 'lane-01')
     bench.park(1105, 'lane-01')
-    bench.park(1106, 'lane-01')
-    bench.park(1107, 'lane-bus-1')
-    writeLaneJson(lane, { purpose: 'p', touches: ['a.ts'], createdBy: 'owner', createdAt: '2026-10-11', status: 'open' })
+    writeFileSync(path.join(lane, 'lane.json'), '{}')
     bench.merged(1005)
-    bench.merged(1006)
 
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(readdirSync(lane).sort()).toEqual(['1106.md', 'lane.json'])
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(existsSync(lane)).toBe(false)
-    expect(readdirSync(path.join(bench.parking, 'archive')).sort()).toEqual(['1105.md', '1106.md'])
-    expect(readdirSync(path.join(bench.parking, 'lane-bus-1'))).toEqual(['1107.md'])
-    bench.close()
-  })
-
-  it('a directory without lane.json stays when its last card is closed', () => {
-    const bench = closeBench({ 1108: 'run' })
-    bench.park(1108, 'lane-bus-2')
-    bench.merged(1008)
-
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(readdirSync(path.join(bench.parking, 'lane-bus-2'))).toEqual([])
+    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'absent' } })
+    expect(readdirSync(lane).sort()).toEqual(['1105.md', 'lane.json'])
+    expect(existsSync(path.join(bench.parking, 'archive', '1105.md'))).toBe(false)
     bench.close()
   })
 
@@ -498,7 +539,7 @@ describe('the close queue', () => {
     bench.merged(1002)
     const crashed = [bench.leaseClose('worker:close:crashed')!, bench.leaseClose('worker:close:crashed')!]
     mkdirSync(path.join(bench.parking, 'archive'), { recursive: true })
-    renameSync(path.join(bench.parking, 'lane-bus-1', '1102.md'), path.join(bench.parking, 'archive', '1102.md'))
+    renameSync(path.join(bench.parking, '1102.md'), path.join(bench.parking, 'archive', '1102.md'))
     bench.clock.advance(LEASE_MS + 1)
     expect(expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)).toEqual(crashed.map(lease => lease.taskKey))
 
@@ -539,7 +580,7 @@ describe('the close queue', () => {
     bench.merged(1014, false)
     reviewed(bench, 1014, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1014), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     expect(reduce(bench.db, 'pending', busProjections()).rejected).toBe(0)
@@ -560,7 +601,7 @@ describe('the close queue', () => {
     bench.merged(1016, false)
     reviewed(bench, 1016, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1016), verification: 'code-reading' })
     bench.close()
   })
@@ -568,7 +609,7 @@ describe('the close queue', () => {
   it('gets the closing check of a PR from before the cutoff from the legacy lines of the bus', () => {
     const bench = closeBench()
     bench.journalLine(JSON.stringify({ event: 'path', task: '1117', path: 'cheap', pr: 1017, verification: 'code-reading', ts: '2026-10-11T18:00:00.000Z' }))
-    const reported = closingVerification(bench.busPath)
+    const reported = closingVerification(CLOSE_BUS, bench.busPath)
     expect(reported(1117, 1017)).toBe('code-reading')
     expect(reported(1117, 1099)).toBeNull()
     bench.close()
@@ -581,7 +622,7 @@ describe('the close queue', () => {
     bench.merged(1015, false)
     reviewed(bench, 1015, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()
@@ -609,7 +650,7 @@ describe('the close queue', () => {
     reviewed(bench, 1012, sha('a'), 'changes')
     reviewed(bench, 1012, sha('b'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'none', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'none', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()
@@ -617,7 +658,9 @@ describe('the close queue', () => {
 
   it('the close worker is switched off without --on', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    expect(await runCloseWorker([], { busPath: '/nonexistent/bus.db', reported: () => null, session: 's', parking: '/nonexistent/parking', pause: async () => {} })).toBe(0)
+    const build = (db: DatabaseSync): CloseNodeOnFakeStore => closeNode({ silentMs: SILENT_MS, db, reported: () => null, clock: () => new Date(), session: 's', parking: '/nonexistent/parking' })
+    expect(CLOSE_ROOT).toMatch(/export async function runCloseWorker\(argv: string\[\], run: CloseRun\): Promise<number> \{\n {2}return runNode\(argv, 'close', run\.busPath, /)
+    expect(await runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: [], kind: 'close', busPath: '/nonexistent/bus.db', build }, { pause: async () => {} })).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
   })
 })

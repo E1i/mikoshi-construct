@@ -6,6 +6,7 @@ const REPO_RUN_TIMEOUT = 180_000
 
 const ADAPTERS = [
   'scripts/ports/git.ts',
+  'scripts/ports/gh-account.ts',
   'scripts/ports/disk.ts',
   'scripts/ports/prompt-store.ts',
   'scripts/ports/client/contract.ts',
@@ -19,7 +20,6 @@ const ADAPTERS = [
 const CONTOUR_READER = 'scripts/contract/contours.ts'
 
 const DECLARED_IN_BUS = [
-  'scripts/ports/bus-read.ts',
   'scripts/ports/worktree-home.ts',
 ]
 

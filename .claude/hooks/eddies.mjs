@@ -27,6 +27,7 @@ const JOURNAL_VERSION = 1
 const THRESHOLDS = ['contextLimit', 'sessionSpend', 'agentSpend', 'runSpend', 'warnRatio']
 const CARD_LINE = 'cardContextLine'
 const CARD_LINE_BY_SIZE = 'cardContextLineBySize'
+const WINDOW_LINE = 'windowContextLine'
 const CARD_SIZE_VARIABLE = 'CONSTRUCT_CARD_SIZE'
 const CONTEXT_LINE_EVENT = 'context-line'
 const CARD_LINE_ACTION = 'write the handoff and stop — the bus continues this card in a fresh session from it and pushes nothing'
@@ -106,6 +107,8 @@ function readConfig(root) {
   }
   if (config[CARD_LINE] !== undefined && !positiveNumber(config[CARD_LINE]))
     throw new Unread(`config-${CARD_LINE}-invalid`)
+  if (config[WINDOW_LINE] !== undefined && !positiveNumber(config[WINDOW_LINE]))
+    throw new Unread(`config-${WINDOW_LINE}-invalid`)
   if (config[CARD_LINE_BY_SIZE] !== undefined && !isLineBySize(config[CARD_LINE_BY_SIZE]))
     throw new Unread(`config-${CARD_LINE_BY_SIZE}-invalid`)
   if (config.warnRatio > 1)
@@ -218,11 +221,16 @@ function cardLineOf(config) {
   return config[CARD_LINE] === undefined ? null : { limit: config[CARD_LINE], limitName: CARD_LINE, absolute: true }
 }
 
-function contextThresholdOf(root, config, caller) {
-  const { isCardSession, isTabWindowIn, worktreeHomesOf } = tabWindow
-  const cardLine = isCardSession(process.env) ? cardLineOf(config) : null
+function contextThresholdOf(root, config, caller, parent, contextOf) {
+  const { isCardSession, isTabWindowIn, underTheLoop, worktreeHomesOf } = tabWindow
+  const inCardSession = isCardSession(process.env)
+  const cardLine = inCardSession ? cardLineOf(config) : null
   if (cardLine != null)
     return cardLine
+  if (!inCardSession && underTheLoop(process.env) && config[WINDOW_LINE] !== undefined) {
+    const start = parent.first == null ? 0 : contextOf(parent.first)
+    return { limit: start + config[WINDOW_LINE], limitName: start === 0 ? WINDOW_LINE : `start ${start} + ${WINDOW_LINE}`, atLine: true }
+  }
   const point = caller.session_id != null && isTabWindowIn(process.env, root, worktreeHomesOf(process.env)) ? compactionPointOf(root) : null
   return point == null ? { limit: config.contextLimit, limitName: 'contextLimit' } : { ...point, compacts: true }
 }
@@ -233,7 +241,7 @@ function sessionGauges({ addTokens, agentTranscriptsUnder, CONTEXT_BASIS, contex
   const spend = addTokens({ ...parent.tokens }, others)
   const recipient = `${caller.session_id}.${caller.agent_id ?? WINDOW}`
   return [
-    { level: 'session-context', key: recipient, name: 'context', value: contextOf(parent.last), ...contextThresholdOf(root, config, caller), tokens: parent.last, basis: CONTEXT_BASIS, action: SESSION_ACTION },
+    { level: 'session-context', key: recipient, name: 'context', value: contextOf(parent.last), ...contextThresholdOf(root, config, caller, parent, contextOf), tokens: parent.last, basis: CONTEXT_BASIS, action: SESSION_ACTION },
     { level: 'session-spend', key: recipient, name: 'spent', value: spentOf(spend), limitName: 'sessionSpend', limit: config.sessionSpend, tokens: spend, basis: SPEND_BASIS, action: SESSION_ACTION },
   ]
 }
@@ -265,7 +273,11 @@ function agentGauges({ agentTranscriptsUnder, readTranscript, SPEND_BASIS, spent
 }
 
 function crossesWarning(gauge, config) {
-  return gauge.value >= (gauge.absolute ? gauge.limit : gauge.limit * config.warnRatio)
+  return gauge.value >= warnThresholdOf(gauge, config)
+}
+
+function warnThresholdOf(gauge, config) {
+  return gauge.absolute || gauge.atLine ? gauge.limit : gauge.limit * config.warnRatio
 }
 
 function measurementOf(gauge, caller) {
@@ -305,7 +317,7 @@ function warnOnce(root, gauge, caller, config) {
 }
 
 function warningOf(gauge, config) {
-  return `eddies: ${gauge.level} warn — ${gauge.name} ${Math.round(gauge.value)} / warn threshold ${Math.round(gauge.limit * config.warnRatio)} (limit ${gauge.limit}, ${gauge.limitName} in ${gauge.source ?? CONFIG_FILE}); ${gauge.compacts ? TAB_WARN_ACTION : WARN_ACTION}\n`
+  return `eddies: ${gauge.level} warn — ${gauge.name} ${Math.round(gauge.value)} / warn threshold ${Math.round(warnThresholdOf(gauge, config))} (limit ${gauge.limit}, ${gauge.limitName} in ${gauge.source ?? CONFIG_FILE}); ${gauge.compacts ? TAB_WARN_ACTION : WARN_ACTION}\n`
 }
 
 function shellQuoted(text) {

@@ -1,19 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runExport } from '../../../src/commands/intake/export.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { admittedBodyText, cardBodyText } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardAdmissions } from '../../intake/bus-intake.js'
-import { busIntakePorts } from '../../intake/intake.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1784
 const LINE = `#${CARD} card-${CARD} [implement/ghosts/S/cheap/owner] · depends — · blocks —`
@@ -46,6 +51,7 @@ function newWorld(): World {
   git(repo, ['commit', '-q', '-m', 'world'])
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
+  mkdirSync(path.join(root, 'bus'))
   const parked = path.join(parking, `${CARD}.md`)
   writeFileSync(parked, `card: ${LINE}\nbranch: feat/card-${CARD}\ntouches: src/a.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`)
   return { repo, parked, bus: path.join(root, 'bus', 'bus.db') }
@@ -69,7 +75,7 @@ function intakeOf(w: World, db: DatabaseSync) {
 function admitThenWidenUnfolded(w: World, db: DatabaseSync): void {
   const intake = intakeOf(w, db)
   expect(runAdmit({ ...intake, file: w.parked }, () => AT).status).toBe('admitted')
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   expect(runAmend({ ...intake, card: `#${CARD}`, flags: { note: WIDENED } }, () => WIDENED_AT).status).toBe('admitted')
   expect(cardBodyText(db, CARD)).not.toContain(WIDENED)
 }
@@ -83,7 +89,7 @@ describe('--amend and --export read the body from the latest card.admitted, not 
       const latest = admittedBodyText(BUS_CONTRACT, db, CARD)
       expect(latest).toContain(WIDENED)
       expect(latest).toContain(SECOND)
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(cardBodyText(db, CARD)).toBe(latest)
     })
   })

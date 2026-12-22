@@ -1,4 +1,4 @@
-import type { ModuleGraphSpec } from '../factory/modules.js'
+import type { ModuleGraphSpec, ModulePart } from '../factory/modules.js'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
 import { CARVED_OUT, heldBy, isTool, matchesGlob, SOURCE_TREES } from '../factory/modules.js'
@@ -13,6 +13,11 @@ export type OwnershipFault
     | { kind: 'unknown-may-use', module: string, target: string }
     | { kind: 'composition-import-not-root', root: string }
     | { kind: 'composition-importer-missing', root: string, importer: string }
+    | { kind: 'parts-of-no-module', module: string }
+    | { kind: 'part-unplaced', module: string, file: string }
+    | { kind: 'part-twice', module: string, file: string, parts: string[] }
+    | { kind: 'part-glob-matches-nothing', module: string, part: string, glob: string }
+    | { kind: 'part-contract-outside-owns', module: string, part: string, glob: string }
 
 export function sourceFiles(root: string, trees: readonly string[] = SOURCE_TREES): string[] {
   return trees
@@ -72,8 +77,33 @@ function compositionImportFaults(spec: ModuleGraphSpec, files: readonly string[]
   ])
 }
 
+function placementFaults(module: string, parts: readonly ModulePart[], held: readonly string[]): OwnershipFault[] {
+  return held.flatMap((file): OwnershipFault[] => {
+    const holding = parts.filter(({ owns }) => heldBy(owns, file)).map(({ id }) => id)
+    if (holding.length === 0)
+      return [{ kind: 'part-unplaced', module, file }]
+    return holding.length > 1 ? [{ kind: 'part-twice', module, file, parts: holding }] : []
+  })
+}
+
+function partGlobFaults(module: string, parts: readonly ModulePart[], held: readonly string[]): OwnershipFault[] {
+  return parts.flatMap(({ id, owns, contract }) => [
+    ...owns.filter(glob => !glob.startsWith(CARVED_OUT) && !held.some(file => matchesGlob(glob, file))).map((glob): OwnershipFault => ({ kind: 'part-glob-matches-nothing', module, part: id, glob })),
+    ...contract.filter(glob => !glob.startsWith(CARVED_OUT) && !held.some(file => matchesGlob(glob, file) && heldBy(owns, file))).map((glob): OwnershipFault => ({ kind: 'part-contract-outside-owns', module, part: id, glob })),
+  ])
+}
+
+function partFaults(spec: ModuleGraphSpec, files: readonly string[]): OwnershipFault[] {
+  return Object.entries(spec.parts ?? {}).flatMap(([module, parts]): OwnershipFault[] => {
+    if (spec.modules[module] === undefined)
+      return [{ kind: 'parts-of-no-module', module }]
+    const held = files.filter(file => ownerOf(spec, file)[0] === module)
+    return [...placementFaults(module, parts, held), ...partGlobFaults(module, parts, held)]
+  })
+}
+
 export function ownershipFaults(spec: ModuleGraphSpec, files: readonly string[]): OwnershipFault[] {
-  return [...fileFaults(spec, files), ...staleGlobs(spec, files), ...contractFaults(spec, files), ...mayUseFaults(spec), ...compositionImportFaults(spec, files)]
+  return [...fileFaults(spec, files), ...staleGlobs(spec, files), ...contractFaults(spec, files), ...mayUseFaults(spec), ...compositionImportFaults(spec, files), ...partFaults(spec, files)]
 }
 
 export function faultLine(fault: OwnershipFault): string {
@@ -92,5 +122,15 @@ export function faultLine(fault: OwnershipFault): string {
       return `composition_imports: ${fault.root} is not a composition root`
     case 'composition-importer-missing':
       return `composition_imports: ${fault.root} lists ${fault.importer}, which matches no file`
+    case 'parts-of-no-module':
+      return `parts: ${fault.module} is not a module`
+    case 'part-unplaced':
+      return `${fault.module}: ${fault.file} is in none of its parts`
+    case 'part-twice':
+      return `${fault.module}: ${fault.file} is in the parts ${fault.parts.join(', ')}`
+    case 'part-glob-matches-nothing':
+      return `${fault.module}: part ${fault.part} names ${fault.glob}, which matches no file of the module`
+    case 'part-contract-outside-owns':
+      return `${fault.module}: the contract ${fault.glob} of part ${fault.part} is not inside the part`
   }
 }

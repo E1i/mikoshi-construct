@@ -5,7 +5,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { MODULE_GRAPH } from '../factory/modules.js'
-import { boundaryReport, graphModules, stronglyConnected, VIOLATION_REASONS } from './boundary.js'
+import { boundaryReport, graphModules, partIndex, partsOfModule, stronglyConnected, VIOLATION_REASONS } from './boundary.js'
 import { byText } from './imports.js'
 import { ownerOf } from './ownership.js'
 
@@ -138,6 +138,32 @@ export function sourceCycles(spec: ModuleGraphSpec, graph: readonly ImportEdge[]
 
 export function cyclesReport(spec: ModuleGraphSpec, graph: readonly ImportEdge[]): CyclesReport {
   return { mayUse: mayUseCycles(spec), source: sourceCycles(spec, graph) }
+}
+
+export interface PartCycle {
+  module: string
+  parts: string[]
+}
+
+function partEdges(spec: ModuleGraphSpec, module: string, graph: readonly ImportEdge[]): Edges {
+  const parts = partsOfModule(spec, module)
+  const edges = new Map<string, Set<string>>(parts.map(({ id }) => [id, new Set<string>()]))
+  for (const { from, to } of graph) {
+    if (holderOf(spec, from) !== module || holderOf(spec, to) !== module)
+      continue
+    const [source, target] = [parts[partIndex(parts, from)], parts[partIndex(parts, to)]]
+    if (source !== undefined && target !== undefined && source !== target)
+      edges.get(source.id)!.add(target.id)
+  }
+  return new Map([...edges].map(([id, targets]) => [id, [...targets].sort(byText)]))
+}
+
+export function partCycles(spec: ModuleGraphSpec, graph: readonly ImportEdge[]): PartCycle[] {
+  return Object.keys(spec.parts ?? {}).sort(byText).flatMap(module => components(partEdges(spec, module, graph)).map(parts => ({ module, parts })))
+}
+
+export function partCycleLine({ module, parts }: PartCycle): string {
+  return `part cycle in ${module}: ${parts.join(', ')}`
 }
 
 export function mayUseCycleLine(cycle: readonly string[]): string {

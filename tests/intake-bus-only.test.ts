@@ -1,20 +1,38 @@
 import type { CommandDef } from 'citty'
-import type { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type { LimitEvent } from '../scripts/window/requests/limit.js'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { CARD_ADMITTED, CARD_MOVED } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busIntakePorts, runBusIntake } from '../scripts/intake/intake.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { CARD_ADMITTED, CARD_MOVED, MACHINE_LIMIT_CHANGED } from '../scripts/core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir } from '../scripts/core/machine-sessions.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
+import { BusDecisions } from '../scripts/policy/decisions/index.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
+import { claudeClient } from '../scripts/tests/client/claude-client.js'
+import { limitEventKey, limitPortOf } from '../scripts/window/requests/limit.js'
+import { tabWindowOf } from '../scripts/window/tab.js'
+import { windowSessionOf } from '../scripts/window/window-heartbeat.js'
+import { createMain } from '../src/command-tree.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
-import { runExport } from '../src/commands/intake/export.js'
+import { printExport, runExport } from '../src/commands/intake/export.js'
 import { INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { runMove } from '../src/commands/intake/move.js'
 import { parkingTree } from '../src/commands/intake/parking-tree.js'
-import { main } from '../src/program.js'
+import { createUi } from '../src/ui/console.js'
+import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const INTAKE_ROOT = path.resolve(import.meta.dirname, '../scripts/cli/intake-root.ts')
+const LIMIT_ACTOR = 'worker:intake:limit'
 
 const roots: string[] = []
 
@@ -61,6 +79,19 @@ function admittedTexts(w: World, cardId: number): string[] {
   return (w.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events WHERE type = ? AND card_id = ? ORDER BY id`).all(CARD_ADMITTED, cardId) as { text: string }[]).map(row => row.text)
 }
 
+function rootSource(): string {
+  return readFileSync(INTAKE_ROOT, 'utf8')
+}
+
+async function runLimitOn(db: DatabaseSync, rawArgs: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  const record = (event: LimitEvent): void => {
+    appendEvent(db, { ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
+  }
+  const inSession = windowSessionOf(claudeClient, env) !== null || tabWindowOf(claudeClient, env) !== null
+  const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record })
+  await runMain(createMain(() => BOARD_PAGE_BUS.board, { machineLimit }), { rawArgs })
+}
+
 async function exportThroughEntry(w: World, card: string): Promise<{ exit: typeof process.exitCode, output: string }> {
   const written: string[] = []
   const write = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
@@ -69,7 +100,9 @@ async function exportThroughEntry(w: World, card: string): Promise<{ exit: typeo
   })
   const previousExit = process.exitCode
   try {
-    await runBusIntake(w.db, ['--plain', '--export', card])
+    expect(rootSource()).toContain(`const exportAt = argv.indexOf(EXPORT_FLAG)`)
+    expect(rootSource()).toContain(`process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(db) }), text => process.stdout.write(text))`)
+    process.exitCode = printExport(createUi(resolveTheme({ plain: true })), runExport({ card, admissions: INTAKE.busCardAdmissions(w.db) }), text => process.stdout.write(text))
     return { exit: process.exitCode, output: written.join('') }
   }
   finally {
@@ -156,16 +189,63 @@ describe('construct intake reads the bus its caller wires in and no journal file
   }
 
   it('construct intake has no journal option and reads closed and merged cards from the bus alone', () => {
-    const intake = (main.subCommands as Record<string, CommandDef>).intake!
+    const intake = (createMain(() => BOARD_PAGE_BUS.board).subCommands as Record<string, CommandDef>).intake!
     expect(Object.keys(intake.args as Record<string, unknown>)).not.toContain('journal')
 
     const w = world()
     journalOnlyMerges(w, '77')
-    expect(dependsLine(w, new Map())).toContain('· depends #77 ·')
+    expect(dependsLine(w, new Map())).toBe('refused')
+    expect(dependsLine(w, new Map([['77', 'running']]))).toContain('· depends #77 ·')
     expect(dependsLine(w, new Map([['77', 'merged']]))).toContain('· depends — ·')
     expect(dependsLine(w, new Map([['77', 'closed']]))).toContain('· depends — ·')
     expect(admitted(w, new Map([['77', 'running']]))).toContain('· depends #77 ·')
     expect(admitted(w, new Map([['77', 'merged']]))).toContain('· depends — ·')
+    w.db.close()
+  })
+})
+
+describe('construct-intake limit', () => {
+  it('writes the four limits into limit.json and logs each change on the bus as the owner', async () => {
+    expect(rootSource()).toContain(`const LIMIT_SUBCOMMAND = 'limit'`)
+    expect(rootSource()).toContain(`const LIMIT_ACTOR = \`\${INTAKE_ACTOR_PREFIX}\${LIMIT_SUBCOMMAND}\``)
+    expect(rootSource()).toContain('actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false')
+    expect(rootSource()).toContain('limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(db) })')
+    const w = world()
+    const machine = path.join(w.root, 'machine')
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    const previousExit = process.exitCode
+    try {
+      await runLimitOn(w.db, ['limit', '--plain', '--sessions', '3', '--workers', '2', '--load-per-core', '1.5', '--review-model', 'claude-sonnet-5-5'], { [MACHINE_DIR_VARIABLE]: machine })
+      expect(process.exitCode ?? 0).toBe(0)
+    }
+    finally {
+      process.exitCode = previousExit
+      vi.unstubAllEnvs()
+    }
+    expect(JSON.parse(readFileSync(path.join(machine, MACHINE_LIMIT_FILE), 'utf8'))).toEqual({ sessions: 3, workers: 2, loadPerCore: 1.5, reviewModel: 'claude-sonnet-5-5' })
+    const logged = (w.db.prepare('SELECT actor, payload FROM events WHERE type = ? ORDER BY id').all(MACHINE_LIMIT_CHANGED) as { actor: string, payload: string }[]).map(row => ({ actor: row.actor, ...JSON.parse(row.payload) as Record<string, unknown> }))
+    expect(logged).toEqual([
+      { actor: 'worker:intake:limit', who: 'owner', key: 'sessions', was: null, became: 3 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'workers', was: null, became: 2 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'loadPerCore', was: null, became: 1.5 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'reviewModel', was: null, became: 'claude-sonnet-5-5' },
+    ])
+    w.db.close()
+  })
+
+  it('with --quiet on and an invalid --sessions writes nothing and logs nothing', async () => {
+    const w = world()
+    const machine = path.join(w.root, 'machine')
+    const previousExit = process.exitCode
+    try {
+      await runLimitOn(w.db, ['limit', '--plain', '--quiet', 'on', '--sessions', 'abc'], { [MACHINE_DIR_VARIABLE]: machine })
+      expect(process.exitCode).toBe(2)
+    }
+    finally {
+      process.exitCode = previousExit
+    }
+    expect(existsSync(path.join(machine, MACHINE_LIMIT_FILE))).toBe(false)
+    expect(w.db.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ?').get(MACHINE_LIMIT_CHANGED)).toEqual({ n: 0 })
     w.db.close()
   })
 })

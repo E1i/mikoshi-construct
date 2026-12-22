@@ -1,45 +1,55 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
+import type { MergeBench } from './merge-bench.js'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { importJournal } from '../../intake/import.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as legacy from '../../intake/import.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
+import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { AMEND_KEEPS_CHANGES, earlierVerdict } from '../../nodes/review/review-executor.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
+import { AMEND_KEEPS_CHANGES, earlierVerdict, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { answerParts, busProjections, candidateRules, cardTransitions, witnessParts } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
-import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
-import { benchNetWatch } from './net-watch-bench.js'
-import { detectReview } from './review-detection.js'
+import { answerPartsOnFakeStore, busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey, witnessBusOnFakeStore } from './bus-fake.js'
+import { cardBody, sha } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { contract, RULES } from './merge-detection.js'
+
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const OWNER_QUESTION = 'may the card also touch .claude/settings.json?'
@@ -64,20 +74,22 @@ function scratch(prefix: string): string {
   return root
 }
 
-function reviewBus(): { db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, tick: () => void } {
-  const db = openBus(path.join(scratch('bus-reviewloop-'), 'bus.db'))
-  const gitHub = new FakeGitHub()
-  const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
-  let first = true
-  const tick = (): void => {
-    if (!first)
-      clock.advance(TICK_MS)
-    first = false
-    busTick.run()
-    detectReview({ db, gitHub, clock })
-  }
-  return { db, gitHub, clock, tick }
+type ReviewBench = Pick<MergeBench, 'db' | 'gitHub' | 'clock' | 'tick'>
+
+function reviewBus(): ReviewBench {
+  const bench = liveBench()
+  roots.push(path.dirname(bench.busPath))
+  return bench
+}
+
+function importJournal(db: DatabaseSync, journal: string): void {
+  legacy.importJournal(IMPORT_BUS, db, journal)
+}
+
+function memoryBus(): DatabaseSync {
+  const db = openBus(':memory:')
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  return db
 }
 
 function intakeLine(cardId: number, bodySha: string): string {
@@ -88,8 +100,8 @@ function leaseOf(pr: number, head: string, taskKeyText: string): Lease {
   return { taskKey: taskKeyText, queue: 'review', cardId: pr + 100, pr, head, leaseGen: 1, actor: 'worker:review:worker-1' }
 }
 
-function reviewWorker(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, pr: number, review: () => { verdict: 'changes' | 'pass', findings: string[] }): ReviewWorker {
-  return new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+function reviewWorker({ db, gitHub, clock }: ReviewBench, pr: number, review: () => { verdict: 'changes' | 'pass', findings: string[] }): ReviewWorkerOnFakeStore {
+  return new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
     gitHub.pulls.get(pr)!.review = status.state
   }, reviewer: async () => ({ ...review(), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
 }
@@ -127,7 +139,7 @@ function questionUnderShard(made: ReturnType<typeof mergeBench>, answerer: Answe
   const stop = Number((made.db.prepare(`SELECT max(id) AS id FROM events WHERE type = ?`).get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: 905, stop })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
+  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
   return async () => executor.answer(leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!)
 }
 
@@ -140,8 +152,8 @@ describe('the review loop', () => {
     appendEvent(db, { ts: NOW, type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: 1150, pr: 1050, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${first}:1`, payload: { head: sha('a'), verdict: 'changes', reviewer_session: 'reviewer-1', findings: [finding] }, legacy: false })
 
     const lease = leaseOf(1050, sha('a'), again)
-    expect(earlierVerdict(db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
-    expect(earlierVerdict(db, leaseOf(1050, sha('a'), first))).toBeNull()
+    expect(earlierVerdict(REVIEW_BUS, db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
+    expect(earlierVerdict(REVIEW_BUS, db, leaseOf(1050, sha('a'), first))).toBeNull()
     const prompt = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'a re-review', since: sha('a'), reviewed: sha('a'), findings: [finding] }, '/tree', '/verdict.json')
     expect(prompt).toContain('Report no new finding against the code')
     expect(prompt).toContain(`Earlier finding: ${finding}`)
@@ -160,7 +172,7 @@ describe('the review loop', () => {
     made.tick()
 
     expect(answerTasksOf(made.db, 1160)).toEqual([{ task_key: leased.taskKey, state: 'leased' }])
-    expect(answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).filter(task => task.cardId === 1160)).toEqual([])
+    expect(answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).filter(task => task.cardId === 1160)).toEqual([])
     made.close()
   })
 
@@ -202,7 +214,7 @@ describe('the review loop', () => {
   it('a card on review when the cycle changes finishes without intervention', async () => {
     const { db, gitHub, clock, tick } = reviewBus()
     const verdicts: ('changes' | 'pass')[] = ['changes', 'pass']
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db, gitHub: gitHub.client, publish: (status) => {
       gitHub.pulls.get(931)!.review = status.state
     }, reviewer: async () => ({ verdict: verdicts.shift()!, findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1' })
     gitHub.open({ number: 931, body: cardBody(931) })
@@ -218,8 +230,9 @@ describe('the review loop', () => {
   })
 
   it('a pass on the same head under the same pull request and card bodies keeps the changes verdict', async () => {
-    const { db, gitHub, clock, tick } = reviewBus()
-    const worker = reviewWorker(db, gitHub, clock, 931, () => ({ verdict: 'pass', findings: [] }))
+    const bench = reviewBus()
+    const { db, gitHub, tick } = bench
+    const worker = reviewWorker(bench, 931, () => ({ verdict: 'pass', findings: [] }))
     gitHub.open({ number: 931, body: cardBody(931) })
     tick()
     earlierRound(db, queuedReviewKey(db), 0, 'changes', ['a finding'])
@@ -230,9 +243,10 @@ describe('the review loop', () => {
   })
 
   it('a finding closed on a head is not reopened on that same head', async () => {
-    const { db, gitHub, clock, tick } = reviewBus()
+    const bench = reviewBus()
+    const { db, gitHub, tick } = bench
     const reviews = [{ verdict: 'changes' as const, findings: ['closed earlier'] }, { verdict: 'changes' as const, findings: ['closed earlier', 'still open'] }]
-    const worker = reviewWorker(db, gitHub, clock, 931, () => reviews.shift()!)
+    const worker = reviewWorker(bench, 931, () => reviews.shift()!)
     gitHub.open({ number: 931, body: cardBody(931) })
     tick()
     const other = taskKey({ queue: 'review', cardId: 1031, pr: 931, head: sha('a'), input: { prBody: prBodySha(cardBody(931)), cardBody: 'eeee5555' } })
@@ -288,7 +302,7 @@ describe('the review loop', () => {
       },
     })
     const cardTrees: CardTreeTools = { home: worktree, exists: existsSync, branchOf: () => `feat/card-${cardId}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${cardId}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${cardId}`, base: sha('1') }, legacy: false })
     made.gitHub.open({ number: pr, required: 'failure', failed: ['vitest 4/4'], ...review })
     const answer = async (): Promise<AnswerOutcome> => {
@@ -336,23 +350,23 @@ describe('the review loop', () => {
     made.tick()
     made.tick()
 
-    expect(changesRoundsOf(made.db, 1062)).toBe(0)
+    expect(changesRoundsOf(made.db, RULE_READS, 1062)).toBe(0)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
-    expect(mergeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
+    expect(mergeCandidates(made.db, made.clock.now().toISOString(), RULES).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
     made.close()
   })
 
   it('a card with no PR gets a witness task on main', () => {
-    const db = openBus(':memory:')
+    const db = memoryBus()
     const text = parkingFileText({ card: '#1170 done-on-main [implement/netwatch/S/cheap/auto] · depends — · blocks —', branch: 'feat/done-on-main', touches: ['done.txt'], continue: 'stop', who: 'shift', body: 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main' })
     appendEvent(db, { ts: NOW, type: 'main.advanced', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'main.advanced:m', payload: { sha: sha('d'), touches_mechanics: false }, legacy: false })
     appendEvent(db, { ts: NOW, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1170`, payload: { card: '#1170', lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, witnessParts()).filter(task => task.cardId === 1170)).toEqual([])
+    expect(witnessCandidates(db, NOW, WITNESS_READS).filter(task => task.cardId === 1170)).toEqual([])
 
     appendEvent(db, { ts: NOW, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1170`, payload: { session: 's', worktree: '/tree', branch: 'feat/done-on-main', base: sha('1') }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, witnessParts()).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
+    expect(witnessCandidates(db, NOW, WITNESS_READS).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
     db.close()
   })
 
@@ -403,5 +417,114 @@ describe('the review loop', () => {
     expect(await asked()).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'answer_failed' } })
     expect(answerTasksOf(made.db, 905)).toEqual([expect.objectContaining({ state: 'queued' })])
     made.close()
+  })
+})
+
+describe('the review executor records the verdict its findings carry', () => {
+  const CARRIED_PR = 2506
+  const GOAL_FILE = 'src/commands/board/goal.ts'
+  const FIRST_ROUND = `${GOAL_FILE}: planLine prints the wrong count for a card with no witness`
+  const COUNTED = `${GOAL_FILE}: the fix for planLine now divides by zero when the plan has no card`
+  const DRIP = 'scripts/core/queue.ts: the answer candidates query reads tasks without the generation filter'
+  const FINDINGS = [COUNTED, DRIP]
+  const DRIP_SOURCES = { changed: () => [GOAL_FILE], files: () => [GOAL_FILE, 'scripts/core/queue.ts'] }
+
+  interface Round { head: string, verdict: 'pass' | 'changes', findings: string[] }
+
+  async function rounds(cardDiff: (head: string) => string, played: readonly Round[]): Promise<{ recorded: Record<string, unknown>, drips: Record<string, unknown>[] }> {
+    const bench = liveBench()
+    const session: { verdict: 'pass' | 'changes', findings: string[] } = { verdict: 'pass', findings: [] }
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: sandboxed, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: session.verdict, findings: session.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', cardDiff, dripSources: DRIP_SOURCES })
+    try {
+      for (const round of played) {
+        session.verdict = round.verdict
+        session.findings = round.findings
+        bench.gitHub.open({ number: CARRIED_PR, head: round.head })
+        bench.tick()
+        expect(await worker.step()).toMatchObject({ kind: 'recorded' })
+      }
+      return { recorded: eventsOf(bench.db, REVIEW_RECORDED).at(-1)!, drips: eventsOf(bench.db, REVIEW_DRIP) }
+    }
+    finally {
+      bench.close()
+    }
+  }
+
+  const unchanged = (): string => 'the same card diff'
+
+  it('records the earlier pass and its own list of findings when the re-review on an unchanged card diff lists the same findings in another order', async () => {
+    const { recorded } = await rounds(unchanged, [{ head: sha('a'), verdict: 'pass', findings: FINDINGS }, { head: sha('b'), verdict: 'changes', findings: [...FINDINGS].reverse() }])
+
+    expect(recorded).toMatchObject({ head: sha('b'), verdict: 'pass', findings: FINDINGS, rules_version: REVIEW_RULES_VERSION, depth_why: carriedVerdictLine({ head: sha('a'), verdict: 'pass' }) })
+  })
+
+  it('records the session verdict when the card diff changed', async () => {
+    const { recorded } = await rounds(head => `the card diff at ${head}`, [{ head: sha('a'), verdict: 'pass', findings: FINDINGS }, { head: sha('b'), verdict: 'changes', findings: FINDINGS }])
+
+    expect(recorded).toMatchObject({ head: sha('b'), verdict: 'changes', depth_why: 'a fixed plan' })
+  })
+
+  it('carries the earlier pass on the session\'s own findings when marking a drip changes the judged list, and records no drip for it', async () => {
+    const { recorded, drips } = await rounds(unchanged, [
+      { head: sha('a'), verdict: 'changes', findings: [FIRST_ROUND] },
+      { head: sha('b'), verdict: 'pass', findings: FINDINGS },
+      { head: sha('c'), verdict: 'changes', findings: [...FINDINGS].reverse() },
+    ])
+
+    expect(recorded).toMatchObject({ head: sha('c'), verdict: 'pass', findings: FINDINGS })
+    expect(recorded).not.toHaveProperty('drip')
+    expect(drips).toEqual([])
+  })
+
+  it('carries the earlier pass on the judged findings once the drip is marked off them, and records no drip for it', async () => {
+    const { recorded, drips } = await rounds(unchanged, [
+      { head: sha('a'), verdict: 'changes', findings: [FIRST_ROUND] },
+      { head: sha('b'), verdict: 'pass', findings: [COUNTED] },
+      { head: sha('c'), verdict: 'changes', findings: FINDINGS },
+    ])
+
+    expect(recorded).toMatchObject({ head: sha('c'), verdict: 'pass', findings: [COUNTED] })
+    expect(drips).toEqual([])
+  })
+})
+
+describe('the card diff is the card\'s own diff from its merge-base', () => {
+  function gitIn(repo: string): (args: string[]) => string {
+    return args => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' } })
+  }
+
+  function commit(run: (args: string[]) => string, repo: string, file: string, text: string): string {
+    writeFileSync(path.join(repo, file), text)
+    run(['add', file])
+    run(['commit', '-q', '-m', file])
+    return run(['rev-parse', 'HEAD']).trim()
+  }
+
+  it('hashes the same for a head whose main moved on, and for the merge of that main, and differently once the card changes', () => {
+    const repo = scratch('card-diff-')
+    const run = gitIn(repo)
+    run(['init', '-q', '-b', 'main'])
+    commit(run, repo, 'base.txt', 'base\n')
+    run(['checkout', '-q', '-b', 'card'])
+    const head = commit(run, repo, 'card.txt', 'card\n')
+    run(['update-ref', 'refs/remotes/origin/main', 'main'])
+    const cardDiff = gitCardDiff(repo, (_repo, args) => run(args))
+    const before = cardDiff(head)
+
+    run(['checkout', '-q', 'main'])
+    commit(run, repo, 'main.txt', 'main moved\n')
+    run(['update-ref', 'refs/remotes/origin/main', 'main'])
+
+    expect(cardDiff(head)).toBe(before)
+
+    run(['checkout', '-q', 'card'])
+    run(['merge', '-q', '--no-edit', 'main'])
+    const merged = run(['rev-parse', 'HEAD']).trim()
+
+    expect(cardDiff(merged)).toBe(before)
+
+    const changed = commit(run, repo, 'card.txt', 'card changed\n')
+
+    expect(cardDiff(changed)).not.toBe(before)
   })
 })

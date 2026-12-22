@@ -8,10 +8,10 @@ import type { CardTransitions, HolderStart, Lease, LeaseOrder, PullHead } from '
 import type { QueuedTask } from './queue.js'
 import type { StoredEvent } from './stored.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { BUS_VERSION, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, recordBusVersion, UNRECORDED_VERSION } from './bus-version.js'
+import { LIVE_FLAG, SWITCH_FLAG } from '../ports/bus-process-flags.js'
+import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, recordBusVersion, UNRECORDED_VERSION } from './bus-version.js'
 import { appendEvent, inTransaction, openBus } from './db.js'
-import { EITHER_JOURNAL, events } from './events-query.js'
-import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED } from './events.js'
+import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE } from './events.js'
 import { readEventsStamp } from './every.js'
 import { INLINE_QUEUES } from './executor-holds.js'
 import { aliveBy, instanceOf, leaseHandedOver, provenIdentity, prTree, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
@@ -21,10 +21,8 @@ import { STORED_COLUMNS } from './stored.js'
 import { mustWait } from './task-must-wait.js'
 import { lastEventId } from './watermark.js'
 
-export { GENERATION_VARIABLE, INSTANCE_VARIABLE, instanceOf, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity, UNHANDED } from './handover.js'
-
-export const SWITCH_FLAG = '--on'
-export const LIVE_FLAG = '--live'
+export { GENERATION_VARIABLE, INSTANCE_VARIABLE, LIVE_FLAG, SWITCH_FLAG, UNHANDED } from '../ports/bus-process-flags.js'
+export { instanceOf, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity } from './handover.js'
 export const TREE_LEFT = 'tree_left'
 export const LIVE_REVIEWER = 'worker:review:'
 export const DRY_RUN_ACTOR = 'worker:review:dry-run'
@@ -201,17 +199,6 @@ export class ForeignVersion extends NodeRefused {}
 
 export class QueueHeld extends NodeRefused {}
 
-export class NoLiveVerdict extends NodeRefused {
-  constructor(worker = 'merge') {
-    super(`no ${REVIEW_RECORDED} written by ${LIVE_REVIEWER}<session> yet; the ${worker} worker switches on after the review worker's first live verdict`)
-  }
-}
-
-export function firstLiveVerdict(db: DatabaseSync): number | null {
-  const [first] = events(db, { types: [REVIEW_RECORDED], actorPrefix: LIVE_REVIEWER, exceptActor: DRY_RUN_ACTOR, legacy: EITHER_JOURNAL, limit: 1 })
-  return first === undefined ? null : first.id
-}
-
 const FOREIGN_CARD = 'foreign-card-version'
 
 const FOREIGN_CARD_STOP = 'fault'
@@ -224,7 +211,7 @@ export interface NodeDeclaration {
 
 export type VersionedRecord = keyof Understood
 
-export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION] }
+export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
 
 export function foreignVersion(understands: Understood, record: VersionedRecord, version: number, whose: string): string | null {
   if (understands[record].includes(version))

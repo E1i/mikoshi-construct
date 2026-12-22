@@ -1,13 +1,17 @@
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { runInbox } from '../core/inbox.js'
-import { openComposedBus } from '../supervisor/composition.js'
+import type { DatabaseSync } from 'node:sqlite'
+import type { InboxPrReadings, OwnerInboxBus } from '../core/inbox.js'
+import { runInboxOn } from '../core/inbox.js'
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const db = openComposedBus()
+export interface OwnerInboxParts {
+  open: () => DatabaseSync
+  cardBusOf: (db: DatabaseSync) => OwnerInboxBus
+  prs: InboxPrReadings
+}
+
+export function runOwnerInbox(parts: OwnerInboxParts, write: (line: string) => void): number {
+  const db = parts.open()
   try {
-    process.exitCode = runInbox(db, line => console.log(line))
+    return runInboxOn(parts.cardBusOf(db), cardId => parts.prs.mergedAt(db, cardId), write)
   }
   finally {
     db.close()

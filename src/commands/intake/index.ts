@@ -1,10 +1,12 @@
 import type { WaitKind, WaitLifter } from '../../../scripts/core/events.js'
 import type { BusCardStates } from '../../card/closed.js'
+import type { PastCard } from '../../card/complexity.js'
 import type { CardEvent } from '../../card/grammar.js'
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
-import type { PlanLink } from './check.js'
+import type { Lore } from '../../ui/lore/index.js'
+import type { CheckedCard, PlanLink } from './check.js'
 import type { Confirmation } from './confirm.js'
+import type { DraftCard } from './draft.js'
 import type { CardsOfTheBus } from './numbers.js'
 import type { SlicedCard } from './slice.js'
 import { Buffer } from 'node:buffer'
@@ -13,13 +15,17 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../../../scripts/core/events.js'
+import { BUS_REQUEST_COMMAND } from '../../../scripts/core/owner-commands.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
-import { parseCard } from '../../card/grammar.js'
+import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
+import { visualLineOf } from '../../card/visual-only.js'
+import { isWitnessFieldLine } from '../../card/witness-fields.js'
+import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
-import { checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
+import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
 import { parseDraft } from './draft.js'
 import { DirectoryFacts } from './facts.js'
@@ -81,12 +87,15 @@ export const INTAKE_EXIT = {
 export type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void }
 
 export type CardStatesPort = () => CardsOfTheBus
+export type CardHistoryPort = () => readonly PastCard[]
 
 export interface RecordedWitnessVerdict { verdict: string, detail: string }
 
 export interface RecordedIntake { card: string, bodySha: unknown, ts: unknown, confirmation: unknown, source: unknown, text?: string, witnessRecords?: readonly RecordedWitnessVerdict[] }
 
-export type CardAdmissionsPort = (cardId: number) => RecordedIntake | null
+export interface EverAdmitted { id: number, card: string, text: string, archived: string | null }
+
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[] }
 
 export interface IntakeWait {
   kind: WaitKind
@@ -197,6 +206,8 @@ export interface IntakeOptions {
   readStdin: () => string
   events?: CardEventPort
   cardStates?: CardStatesPort
+  cardHistory?: CardHistoryPort
+  admissions?: CardAdmissionsPort
 }
 
 type Refusal = 'admitWithDraft' | 'noDraft' | 'noTaken' | 'bothFromStdin' | 'unreadable' | 'invalid' | 'invalidTestPattern' | 'sharedCodeMask'
@@ -236,6 +247,55 @@ function parkingsSharingNumbers(parking: string, root: string): string[] {
   return isWithin(root, parking) ? [...new Set([parking, ...parkingTree(root)])] : [parking]
 }
 
+const ADMITTED_WITHOUT_STATE = 'held'
+const RUNS_AND_WITNESSES = 2
+const ANY_NAME = '<any>'
+const DERIVED_VISUAL_LINE = visualLineOf({ name: ANY_NAME, styles: ['**'], markup: [], logic: [] }, ['any'], [`\`${ANY_NAME} geometry-witness.mjs\``])!
+
+interface AdmittedCard { id: number, state: string, line: string, body: string }
+
+function bodyUnderTheHeader(text: string): string {
+  const lines = text.split('\n')
+  return lines.slice(lines.findIndex(line => line.trim() === '') + 1).join('\n').trim()
+}
+
+function admittedCards(cards: BusCardStates | undefined, ever: readonly EverAdmitted[]): AdmittedCard[] {
+  return ever.map(({ id, card, text, archived }) => ({ id, state: archived ?? cards?.get(String(id)) ?? ADMITTED_WITHOUT_STATE, line: card, body: bodyUnderTheHeader(text) }))
+}
+
+function archivedNumbers(cards: CardsOfTheBus | undefined, ever: readonly EverAdmitted[]): number[] {
+  return ever.filter(({ id, archived }) => archived !== null && cards?.foreign?.has(id) !== true).map(({ id }) => id)
+}
+
+function isDerivedVisualLine(line: string): boolean {
+  const [opening, middle] = DERIVED_VISUAL_LINE.split(ANY_NAME)
+  return line.startsWith(opening!) && line.includes(middle!)
+}
+
+function withoutTheVisualLine(paragraphs: string, at: 'first' | 'last'): string {
+  const lines = paragraphs.trim().split('\n')
+  const derived = lines.at(at === 'first' ? 0 : -1)!
+  if (!isDerivedVisualLine(derived))
+    return lines.join('\n')
+  return (at === 'first' ? lines.slice(1) : lines.slice(0, -1)).join('\n').trim()
+}
+
+function opensWithItsOnlyWitnessBlock(text: string): boolean {
+  const openings = text.split('\n').flatMap((line, index) => isWitnessFieldLine(line) || line.trim() === WITNESSES_HEADING ? [index] : [])
+  return openings.length > 0 && openings.length <= RUNS_AND_WITNESSES && openings.every((line, index) => line === index)
+}
+
+function carriesTheTask(body: string, task: string): boolean {
+  const goal = withoutTheVisualLine(task, 'last')
+  return body.startsWith(`${goal}\n\n`) && opensWithItsOnlyWitnessBlock(withoutTheVisualLine(body.slice(goal.length), 'first'))
+}
+
+function alreadyAdmitted(drafted: readonly Pick<DraftCard, 'name' | 'task'>[], admitted: readonly AdmittedCard[]): string[] {
+  return drafted.flatMap(card => admitted
+    .filter(known => known.line.startsWith(`#${known.id} ${card.name} `) && carriesTheTask(known.body, card.task))
+    .map(known => `${card.name}: already admitted as #${known.id} (${known.state}) with the same task text; edit that card with ${BUS_REQUEST_COMMAND} amend --card ${known.id}`))
+}
+
 export function runIntake(options: IntakeOptions): IntakeResult {
   if (options.admit !== undefined)
     return refused('admitWithDraft')
@@ -249,6 +309,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   let takenText: string
   let ownerMerges: string | null
   let published: string[] | undefined
+  let milestones: string[] | undefined
   if (!isDirectory(options.dir))
     return refused('unreadable', [`${options.dir} is not a directory`])
   try {
@@ -258,6 +319,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
+    milestones = readMilestones(options.dir)
   }
   catch (error) {
     return refused('unreadable', [error instanceof Error ? error.message : String(error)])
@@ -279,8 +341,13 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   if (taken.kind === 'refused')
     return refused('invalid', [taken.reason])
   const cards = options.cardStates?.()
+  const everAdmitted = options.admissions?.everAdmitted?.() ?? []
+  const admittedBefore = admittedCards(cards, everAdmitted)
+  const repeated = alreadyAdmitted(draft.cards, admittedBefore)
+  if (repeated.length > 0)
+    return refused('invalid', repeated)
   const parked = cards === undefined ? parkingsSharingNumbers(options.parking, options.parkingRoot ?? defaultParking()).flatMap(dir => parkedNumbers(parkedFiles(dir))) : []
-  const outsideTheBus = [...taken.numbers, ...parked]
+  const outsideTheBus = [...taken.numbers, ...parked, ...archivedNumbers(cards, everAdmitted)]
   const numbers = nextCardNumbers(cards, outsideTheBus, draft.cards.length)
   const ended = endedCards(cards)
   const checked = checkDraft(draft.cards, numbers, {
@@ -292,21 +359,31 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
     ...(published === undefined ? {} : { published }),
   })
+  const absent = absentInDraft(checked, numbers, cards, options.admissions)
+  if (absent.length > 0)
+    return refused('invalid', absent)
   const contourMap = readContourMap(options.contourMap ?? defaultContourMap())
   const masks = checked.flatMap(card => sharedCodeMaskRefusals(card.touches, createdPaths(card.creates), contourMap))
   if (masks.length > 0)
     return refused('sharedCodeMask', masks)
-  const slice = sliceCards(checked, numbers, repository)
+  const history = options.cardHistory?.() ?? []
+  const slice = sliceCards(checked, numbers, repository, [], history)
   if (slice.kind === 'refused')
     return refused('invalid', slice.reasons)
+  const unlisted = unlistedMilestones(slice.cards, milestones)
+  if (unlisted.length > 0)
+    return refused('invalid', unlisted)
+  const cutBySlices = slice.cards.some(card => card.slices.length > 0)
+  const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
+  const repeatedAsWritten = alreadyAdmitted(cut, admittedBefore)
+  if (repeatedAsWritten.length > 0)
+    return refused('invalid', repeatedAsWritten)
   if (options.dryRun)
     return { status: 'dryRun', parking: options.parking, cards: slice.cards }
   const token = confirmationToken(slice.cards)
   if (!options.autoConfirm && awaitsConfirmation(slice.cards) && options.confirm !== token)
     return { status: 'awaiting', parking: options.parking, cards: slice.cards, token, stale: options.confirm !== undefined }
-  const cutBySlices = slice.cards.some(card => card.slices.length > 0)
-  const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
-  const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards)) : slice
+  const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
   const at = new Date()
@@ -317,8 +394,40 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   return { status: 'written', parking: options.parking, cards: written, autoConfirm: options.autoConfirm, inBus: options.events !== undefined, windowShard: windowShard() }
 }
 
+function unlistedMilestones(cards: readonly SlicedCard[], milestones: readonly string[] | undefined): string[] {
+  return cards.flatMap((card) => {
+    const parsed = parseCard(card.line, milestones)
+    return parsed.kind === 'refused' ? [parsed.reason] : []
+  })
+}
+
 export function knownCards(parked: Iterable<number>, bus: BusCardStates | undefined): Set<number> {
   return new Set([...parked, ...admittedNumbers(bus)])
+}
+
+export function absentDepends(depends: readonly number[], cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): number[] {
+  const unheld = cards === undefined ? [] : depends.filter(id => !cards.has(String(id)))
+  if (unheld.length === 0)
+    return []
+  const archived = new Set(admissions?.archivedCards?.() ?? [])
+  return unheld.filter(id => !archived.has(id))
+}
+
+export function dependsOnAbsent(card: string, absent: readonly number[]): string {
+  const named = absent.map(id => `#${id}`).join(', ')
+  return `${card} depends on ${named}, which the bus holds no card for, so it would wait for ever; admit ${named} first, or take ${named} out of its depends`
+}
+
+function absentInDraft(checked: readonly CheckedCard[], numbers: readonly number[], cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string[] {
+  return checked.flatMap((card, at) => {
+    const outsideTheDraft = card.depends.flatMap((reference) => {
+      const id = CARD_REFERENCE.exec(reference)?.[1]
+      const drafted = numbers.some((number, other) => other !== at && number === Number(id))
+      return id === undefined || drafted ? [] : [Number(id)]
+    })
+    const absent = absentDepends(outsideTheDraft, cards, admissions)
+    return absent.length === 0 ? [] : [dependsOnAbsent(card.name, absent)]
+  })
 }
 
 function withPlan(record: CardEvent, link: PlanLink | undefined, item: string | undefined): CardEvent {

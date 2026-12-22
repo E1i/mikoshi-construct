@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { scanText } from '../../privacy/scan.js'
-import { SUPERVISE_FLAG } from '../../supervisor/supervisor.js'
+import { SUPERVISE_FLAG } from '../../supervisor/worker-keeper.js'
 
 const PLIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../supervisor/launchd/dev.mikoshi.bus.plist')
 const RAISED_WITHIN_S = 30

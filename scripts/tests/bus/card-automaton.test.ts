@@ -1,20 +1,20 @@
-import type { Lease } from '../../core/lease.js'
 import type { CardStarter } from '../../nodes/launch/launch-executor.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, PR_OPENED, REJECTED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
-import { failTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { mergeBench } from './merge-bench.js'
+import { busOnFakeStore, FAILURES_TO_STOP } from './bus-fake.js'
+import { cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, failTask, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 
@@ -41,9 +41,9 @@ function stoppedByFault(made: MergeBench, cardId: number): number {
   for (let failure = 0; failure < FAILURES_TO_STOP; failure += 1) {
     const lease = leaseNext(made.db, pullRequests(made.db), ts(), 'launch', 'worker:launch:worker-1')!
     leaseGen = lease.leaseGen
-    failTask(made.db, cardTransitions(), ts(), lease, { reason: 'start_failed', withdraw: false }, SILENT_MS)
+    failTask(made.db, cardTransitionsOnTheFake(), ts(), lease, { reason: 'start_failed', withdraw: false }, SILENT_MS)
   }
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   expect(stateOf(made, cardId)).toBe('stopped')
   return leaseGen
 }
@@ -70,10 +70,10 @@ const sessionStarter: CardStarter = {
 
 function launchedUnder(made: MergeBench, actor: string): Lease {
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'launch', actor)!
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
   const outcome = executor.launch(lease)
   expect(outcome.kind === 'denied' ? outcome.denial : outcome.kind).toBe('started')
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return lease
 }
 
@@ -86,7 +86,7 @@ function requeuedAfterFaultStop(made: MergeBench, cardId: number): Lease {
   appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:shift:1', cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:fault-${cardId}`, payload: { reason: 'fault', detail: 'the session died' }, legacy: false })
   appendEvent(made.db, { ts: ts(), type: TASK_SUPERSEDED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${TASK_SUPERSEDED}:${first.taskKey}`, payload: { task_key: first.taskKey, queue: 'launch', generation: `admission-${cardId}` }, legacy: false })
   appendEvent(made.db, { ts: ts(), type: TASK_REQUEUED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${TASK_REQUEUED}:${first.taskKey}:request-1`, payload: { task_key: first.taskKey, queue: 'launch', generation: `admission-${cardId}`, request: 1 }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   expect(stateOf(made, cardId)).toBe('stopped')
   const second = launchedUnder(made, 'worker:launch:worker-2')
   expect(second.taskKey).toBe(first.taskKey)
@@ -106,7 +106,7 @@ function stoppedByQuestion(made: MergeBench, cardId: number): void {
   const ts = made.clock.now().toISOString()
   appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:shift:1', cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${cardId}`, payload: { reason: 'question.owner', detail: 'which pull request' }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   expect(stateOf(made, cardId)).toBe('stopped')
 }
 
@@ -124,7 +124,7 @@ function verifiedOn(made: MergeBench, cardId: number, pr: number, shared: Record
 function closedOn(made: MergeBench, cardId: number, pr: number): string {
   const dedupeKey = `${CARD_CLOSED}:${cardId}`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_CLOSED, actor: 'worker:close:worker-1', cardId, pr, head: null, dedupeKey, payload: { verification: 'run' }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return dedupeKey
 }
 
@@ -168,7 +168,7 @@ describe('a card never admitted', () => {
   it('a card never admitted is dropped', () => {
     const made = bench()
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_DROPPED, actor: 'worker:intake:s1', cardId: 1304, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:1304`, payload: { lane: 'dropped' }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(stateOf(made, 1304)).toBe('dropped')
     expect(made.db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_ADMITTED}' AND card_id = 1304`).get()).toEqual({ n: 0 })
@@ -180,7 +180,7 @@ describe('a card stopped by fault', () => {
     const made = bench()
     const started = startedUnder(made, 1201, stoppedByFault(made, 1201))
     const opened = openedUnder(made, 1202, 9202, stoppedByFault(made, 1202))
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(stateOf(made, 1201)).toBe('running')
     expect(stateOf(made, 1202)).toBe('in_review')
@@ -192,7 +192,7 @@ describe('a card stopped by fault', () => {
     const made = bench()
     const started = startedUnder(made, 1203, stoppedByFault(made, 1203) - 1)
     const opened = openedUnder(made, 1204, 9204, stoppedByFault(made, 1204) - 1)
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(stateOf(made, 1203)).toBe('stopped')
     expect(stateOf(made, 1204)).toBe('stopped')
@@ -205,7 +205,7 @@ describe('a card stopped by fault', () => {
     stoppedByFault(made, 1205)
     const dedupeKey = `${CARD_STARTED}:earlier-1205`
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:earlier', cardId: 1205, pr: null, head: null, dedupeKey, payload: { session: 'earlier' }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(stateOf(made, 1205)).toBe('stopped')
     expect(rejected(made, dedupeKey)).toBe(true)
@@ -224,7 +224,7 @@ describe('a card stopped by fault', () => {
     requeuedAfterFaultStop(made, 1208)
     const opened = `${PR_OPENED}:1208:9208`
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId: 1208, pr: 9208, head: null, dedupeKey: opened, payload: { pr: 9208 }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(rejected(made, opened)).toBe(false)
     expect(stateOf(made, 1208)).toBe('in_review')
@@ -235,9 +235,9 @@ describe('a card stopped by fault', () => {
     const made = bench()
     const lease = requeuedAfterFaultStop(made, 1209)
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:shift:1', cardId: 1209, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:fault-again-1209`, payload: { reason: 'fault', detail: 'the session died again' }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
     const opened = openedUnder(made, 1209, 9209, lease.leaseGen - 1)
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(rejected(made, opened)).toBe(true)
     expect(stateOf(made, 1209)).toBe('stopped')
@@ -248,7 +248,7 @@ describe('a card stopped by fault', () => {
     const leaseGen = stoppedByFault(made, 1206)
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:shift:1', cardId: 1206, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:question-1206`, payload: { reason: 'question.owner', detail: 'which lane' }, legacy: false })
     const started = startedUnder(made, 1206, leaseGen)
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     expect(stateOf(made, 1206)).toBe('stopped')
     expect(rejected(made, started)).toBe(true)

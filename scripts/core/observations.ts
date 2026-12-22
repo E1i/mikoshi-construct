@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ClosedPr } from '../ports/snapshot.js'
+import type { BusEvent } from './db.js'
 import type { StoredEvent } from './stored.js'
 import { CI_RERUN_REQUESTED, declaredPart, PR_CLOSED, PR_OBSERVED } from './events.js'
 import { payloadOf } from './stored.js'
@@ -42,6 +44,17 @@ export function reopeningOf(db: DatabaseSync): ReopeningOf {
 
 export function closedKey(pr: number, reopening: number | null): string {
   return reopening === null ? `pr:${pr}:closed` : `pr:${pr}:closed:after-${reopening}`
+}
+
+export function prClosed(ts: string, closed: ClosedPr, reopening: number | null = null): BusEvent {
+  const payload = {
+    merged: closed.merged,
+    ...(closed.branch == null ? {} : { branch: closed.branch }),
+    ...(closed.commit === null ? {} : { commit: closed.commit }),
+    ...(closed.mergedBy === null ? {} : { merged_by: closed.mergedBy }),
+    ...(closed.mergedAt === null ? {} : { merged_at: closed.mergedAt }),
+  }
+  return { ts, type: PR_CLOSED, actor: NETWATCH, legacy: false, cardId: closed.cardId, pr: closed.pr, head: null, dedupeKey: closedKey(closed.pr, reopening), payload }
 }
 
 export interface PreviousObservation {

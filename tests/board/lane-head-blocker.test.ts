@@ -1,22 +1,27 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StartableHold } from '../../scripts/nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson } from '../../scripts/cli/board-page.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../scripts/core/events.js'
-import { reduce } from '../../scripts/core/reducer.js'
-import { busCardEvents } from '../../scripts/intake/bus-intake.js'
-import { currentLane, laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import * as intake from '../../scripts/intake/bus-intake.js'
+import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
+import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { screenLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const TS = '2026-11-17T10:00:00.000Z'
 const NOW = new Date(TS)
@@ -53,7 +58,7 @@ class FixtureBus {
   admit(id: number, touches: string, depends: number[] = []): this {
     const text = cardText(id, touches, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.settle()
   }
 
@@ -68,14 +73,14 @@ class FixtureBus {
   }
 
   tick(): this {
-    launchCandidates(this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   private settle(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, LANES, TS, 'policy')
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -95,11 +100,11 @@ function heldBus(): FixtureBus {
 
 function expectedHeads(bus: FixtureBus): { lane: string, card: number, reason: string }[] {
   const heads: [number, StartableHold][] = [[PR_HELD, { kind: 'open-pr', pr: OPEN_PR, cardId: PR_CARD, path: SHARED_PATH }], [DROP_HELD, { kind: 'dropped-depends', dropped: DROPPED }]]
-  return heads.map(([card, hold]) => ({ lane: currentLane(bus.db, card)!, card, reason: holdReason(hold) }))
+  return heads.map(([card, hold]) => ({ lane: LAUNCH_BUS.currentLane(bus.db, card)!, card, reason: holdReason(hold) }))
 }
 
-describe('the board prints no lane head, though the bus still reads what holds each one', () => {
-  it('the facts carry the held heads while the text board and the page JSON print none', () => {
+describe('the board prints no lane head outside QUEUE, though the bus still reads what holds each one', () => {
+  it('the facts carry the held heads, the QUEUE tree reads the card and the file from the launch node\'s own reason, and the text board and the page JSON print none', () => {
     const bus = heldBus()
     const expected = expectedHeads(bus)
     expect(new Set(expected.map(head => head.lane)).size).toBe(2)
@@ -115,7 +120,10 @@ describe('the board prints no lane head, though the bus still reads what holds e
     for (const head of expected)
       expect(text.filter(line => line.includes(head.lane))).toEqual([])
 
-    const json = JSON.parse(busJson(bus.db, NOW)) as { laneHeads?: unknown }
+    const waits = laneTree(reading.facts, { priorityOf: () => null, cardOfPr: pr => pr === OPEN_PR ? PR_CARD : null }).chains.flatMap(chain => chain.rows).filter(row => row.card.id === PR_HELD).map(row => row.wait)
+    expect(waits).toEqual([{ kind: 'card', card: PR_CARD, file: SHARED_PATH }])
+
+    const json = JSON.parse(busJson(BOARD_PAGE_BUS, bus.db, NOW)) as { laneHeads?: unknown }
     expect(json.laneHeads).toBeUndefined()
   })
 })

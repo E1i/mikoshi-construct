@@ -1,15 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { Buffer } from 'node:buffer'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boardProjection, DISK_FILES, printBoard } from '../../cli/board-page.js'
+import { boardProjection, DISK_FILES } from '../../cli/board-page.js'
 import { BOARD_STAMP_FILE, CARD_BUILD_EVENT_LIMIT, CardCache, DIALOG_FILE_PREFIX, dialogFileOf, SECTION_FILE_PREFIX, sectionFileOf } from '../../cli/board-page/sections.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-28T12:00:00.000Z')
 const TICK_MS = 10_000
@@ -104,7 +108,7 @@ describe('the board projects only what changed', () => {
   it('no projection runs on a tick with no new events, and an unchanged section is not rewritten', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     const stampFile = path.join(path.dirname(busPath), BOARD_STAMP_FILE)
     projection.project(NOW)
     const firstSections = files.sections()
@@ -141,7 +145,7 @@ describe('the board projects only what changed', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
     projection.project(NOW)
     const window: { BOARD?: { slots: Record<string, string>, hashes: Record<string, string> } } = {}
     vm.runInNewContext(files.texts.get(projection.dataFile)!, { window })
@@ -159,7 +163,7 @@ describe('the board projects only what changed', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
     const stampFile = path.join(dir, BOARD_STAMP_FILE)
     bookkeeping(db, 0, null, `${BOOKKEEPING}:seen`)
     projection.project(NOW)
@@ -175,7 +179,7 @@ describe('the board projects only what changed', () => {
   it('a card that leaves the board takes its dialog file with it', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     const gone = dialogFileOf(path.dirname(busPath), `card-${CARDS[2]}`)
     projection.project(NOW)
     expect(files.texts.has(gone)).toBe(true)
@@ -197,7 +201,7 @@ describe('the board projects only what changed', () => {
     files.write(leftOver, '(window.BOARD_DIALOGS = window.BOARD_DIALOGS || {})["left"] = ""\n')
     files.write(olderBuild, 'window.BOARD_SECTION("dialog-card", "0", "")\n')
     files.write(other, 'kept')
-    boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md')).project(NOW)
+    boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(dir, 'handoff.md')).project(NOW)
     expect(files.texts.has(leftOver)).toBe(false)
     expect(files.texts.has(olderBuild)).toBe(false)
     expect(files.texts.get(other)).toBe('kept')
@@ -208,7 +212,7 @@ describe('the board projects only what changed', () => {
   it('a quiet bus is projected again once a minute so time readings stay current', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     const header = sectionFileOf(path.dirname(busPath), 'kv')
     projection.project(NOW)
     projection.project(at(MINUTE_MS - 1))
@@ -223,7 +227,7 @@ describe('the board projects only what changed', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
     const dialog = dialogFileOf(dir, `card-${CARDS[0]}`)
     projection.project(NOW)
     db.prepare('UPDATE card_bodies SET text = text || ? WHERE card_id = ?').run(`\n${EDITED_PROSE}\n`, CARDS[0])
@@ -243,7 +247,7 @@ describe('the board projects only what changed', () => {
   it('as many new events as the card-build limit build the cards, and one more builds the whole board', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     projection.project(NOW)
     const burst = (ms: number, count: number): void => {
       for (let event = 0; event < count; event += 1)
@@ -263,7 +267,7 @@ describe('the board projects only what changed', () => {
   it('the NetWatch ticks between full builds rewrite no section, the stamp stays current, and the minute build reads the snapshot as fresh', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
-    const projection = boardProjection(db, busPath, TICK_MS, DISK_FILES, path.join(dir, 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, DISK_FILES, path.join(dir, 'handoff.md'))
     const pulse = (ms: number): void => {
       appendEvent(db, { ts: at(ms).toISOString(), type: BUS_PULSE, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `${BUS_PULSE}:${ms}`, payload: {}, legacy: false })
     }
@@ -283,7 +287,7 @@ describe('the board projects only what changed', () => {
     db.close()
     writeFileSync(busPath, 'not a database')
     let text = ''
-    expect(printBoard(busPath, at(MINUTE_MS + TICK_MS), (chunk) => {
+    expect(printBoardOnTheFake(busPath, at(MINUTE_MS + TICK_MS), (chunk) => {
       text += chunk
     }, path.join(dir, 'handoff.md'), 'json')).toBe(1)
     expect(JSON.parse(text)).toMatchObject({ stoppedAt: at(MINUTE_MS - 1).toISOString(), snapshot: { written: at(MINUTE_MS).toISOString(), stale: false } })

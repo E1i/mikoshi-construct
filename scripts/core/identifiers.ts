@@ -1,4 +1,6 @@
-import { isFullSha, positiveInteger } from '../ports/identifier-shapes.js'
+import { isFullSha, positiveInteger, prOf } from '../ports/identifier-shapes.js'
+
+export { prOf }
 
 export const HEAVY_RUNS = ['quality', 'vitest'] as const
 export type HeavyRun = typeof HEAVY_RUNS[number]
@@ -7,7 +9,6 @@ export const QUEUES = ['review', 'update', 'merge', 'answer', 'launch', 'restart
 export type Queue = typeof QUEUES[number]
 
 export const REVIEW_ROUNDS = 3
-export const BACKFILL_SOURCE = 'backfill'
 export const A_CARD_DECISION_REOPENS = 'card_decision'
 
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/
@@ -77,10 +78,6 @@ export interface TaskIdentity {
 
 export function isActor(value: string): boolean {
   return FIXED_ACTORS.has(value) || WORKER_ACTOR.test(value)
-}
-
-export function prOf(value: unknown): number | null {
-  return positiveInteger(value)
 }
 
 export function taskKey(task: TaskIdentity): string {

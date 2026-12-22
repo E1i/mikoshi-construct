@@ -5,25 +5,52 @@ import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { MergeBench } from './merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events.js'
+import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
+import { Rejection } from '../../core/stored-event.js'
 import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, MAX_RESTARTS, QUESTION_LINE, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
-import { handoffBuilder, HEADER_FILE, realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { pathTokens } from '../../nodes/launch/launch-starter.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { gitChangedPaths, pathTokens } from '../../nodes/launch/launch-starter.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { transcriptFile } from '../../nodes/launch/session-journal.js'
 import { reportClosingOf } from '../../nodes/launch/tree-pr.js'
+import { clientLastSteps } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { processGit } from '../../ports/git.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { HANDOFF_LIMIT } from '../../window/handoff-check.js'
 import { claudeClient } from '../client/claude-client.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, handoffBuilderOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, starterPortsOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
+const HEADER_FILE = path.join(REPOSITORY_ROOT, FACTORY_RUNTIME.shiftHeader)
+
+function treeFile(file: string): { content: string, mtimeMs: number } | null {
+  return existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null
+}
+
+const handoffBuilder = handoffBuilderOnFakeStore({
+  reportPath,
+  treeFile,
+  built: builtHandoff,
+  write: (file, text) => {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  },
+  changedPaths: gitChangedPaths,
+  diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
+  lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
+})
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -53,7 +80,7 @@ interface LineOptions {
 }
 
 interface AtLine {
-  node: LaunchNode
+  node: LaunchNodeOnFakeStore
   made: MergeBench
   order: string[]
   published: string[]
@@ -77,9 +104,9 @@ async function sessionAtLine(cardId: number, options: LineOptions = {}): Promise
     },
   }
   const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, warned: () => true, committed: () => true, collected: () => options.missing ?? null, reportOf: () => options.report ?? null, spendStopped: () => options.spendStopped ?? false, buildHandoff: () => order.push('built'), publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, warned: () => true, committed: () => true, collected: () => options.missing ?? null, reportOf: () => options.report ?? null, spendStopped: () => options.spendStopped ?? false, buildHandoff: () => order.push('built'), publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { node, made, order, published }
 }
@@ -235,7 +262,7 @@ describe('the handoff the bus builds', () => {
 
     const file = path.join(tempRoot(), 'report.md')
     writeFileSync(file, built)
-    const { readReport } = realStarterPorts(claudeClient, '/repo', {}, '', () => 'uuid')
+    const { readReport } = starterPortsOnFakeStore({ client: claudeClient, report: { treeFile, written: sessionWrittenPart } })
     expect(pathTokens(readReport(file) ?? '').has(touched)).toBe(false)
   })
 
@@ -306,6 +333,7 @@ describe('the spend stop at the line', () => {
 
 describe('the header', () => {
   it('states the form the bus reads at the context warn, with the limit the check holds', () => {
+    expect(readFileSync(path.join(REPOSITORY_ROOT, 'scripts/nodes/launch/launch-root.ts'), 'utf8')).toContain(`export const HEADER_FILE = path.join(import.meta.dirname, '..', '..', '..', FACTORY_RUNTIME.shiftHeader)`)
     expect(existsSync(HEADER_FILE)).toBe(true)
     const header = readFileSync(HEADER_FILE, 'utf8')
 

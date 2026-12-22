@@ -1,20 +1,25 @@
 import type * as ChildProcess from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
 import type { VitalsProbe } from '../../supervisor/host-vitals.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
 import { BOARD_ALARM } from '../../core/events.js'
 import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
+import { busOnFakeStore, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS } from '../bus/merge-bench.js'
 
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { events } = BUS_CONTRACT
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const recordProcessHeartbeat = (db: DatabaseSync, at: string, name: string, capacity: { queue: string, slots: number }): boolean => recordProcessHeartbeatOn(LEASE_HOLDER_BUS.heartbeats, db, at, name, capacity)
 const host = vi.hoisted(() => ({ nowMs: 0, pressure: 0, spawns: [] as { program: string, at: number }[] }))
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -82,12 +87,12 @@ function bus(): Bus {
   return {
     db,
     machine: new MachineSessions(machineDir, () => false, 16, () => new Date(host.nowMs), idleLoad(16)),
-    judge: new LivenessJudge(db, () => host.nowMs, () => () => false, async () => [], undefined, () => sampler.sample()),
+    judge: new LivenessJudge(LEASE_HOLDER_BUS, db, () => host.nowMs, () => () => false, async () => [], undefined, () => sampler.sample()),
   }
 }
 
 function launchGate(made: Bus): HostGate {
-  return new HostGate(made.db, made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
+  return new HostGate(LAUNCH_BUS, made.db, made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
 }
 
 function spawnsOf(program: string): number[] {

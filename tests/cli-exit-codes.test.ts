@@ -146,7 +146,7 @@ describe.concurrent('every command exits with the code it exits with today, as a
 
   it('board: shown 0, an unreadable --prs 0', async () => {
     const w = world()
-    expect(await run(w, 'board')).toBe(0)
+    expect(await run(w, 'board', '--all')).toBe(0)
     expect(await run(w, 'board', '--json')).toBe(0)
     expect(await run(w, 'board', '--prs', path.join(w.dir, 'missing.json'))).toBe(0)
     expect(await run(w, 'board', '--every', '0')).toBe(1)
@@ -169,6 +169,13 @@ describe.concurrent('every command exits with the code it exits with today, as a
     const say = async (...words: string[]): Promise<number | null> => (await runCli(['say', ...words], w.home, { CONSTRUCT_BUS_DB: path.join(w.home, 'no-bus.db') })).status
     expect(await say('the', 'owner', 'words')).toBe(0)
     expect(await say()).toBe(2)
+  })
+
+  it('limit: written 0, refused 2', async () => {
+    const w = world()
+    const limit = async (...args: string[]): Promise<number | null> => (await runCli(['limit', ...args], w.home, { CONSTRUCT_MACHINE_DIR: path.join(w.home, 'machine') })).status
+    expect(await limit('--quiet', 'on')).toBe(0)
+    expect(await limit('--quiet', 'maybe')).toBe(2)
   })
 
   it('run-record: recorded 0, refused 2', async () => {

@@ -4,19 +4,23 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closedWaitIds } from '../../core/card-readings.js'
-import { openBusWait } from '../../core/db.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1943
 const PR = 1717
@@ -62,20 +66,20 @@ function refuse(): never {
 }
 
 function tools(at: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, busProjections(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
 function mergeWait(at: Room): string {
-  const wait = openBusWait(at.bench.db, closedWaitIds(at.bench.db), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
-  reduce(at.bench.db, 'pending', busProjections())
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function ownerCloses(at: Room, wait: string, answer: string): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
@@ -128,7 +132,7 @@ describe('an owner\'s refusal of a merge reaches an answer round', () => {
     const wait = mergeWait(at)
     at.bench.gitHub.close(PR, false)
     at.bench.tick()
-    reduce(at.bench.db, 'pending', busProjections())
+    reduce(at.bench.db, 'pending', projectionsOnTheFake())
 
     expect(ownerCloses(at, wait, REFUSAL)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('is closed already') })
     expect(answerTasks(at)).toEqual([])
@@ -136,8 +140,8 @@ describe('an owner\'s refusal of a merge reaches an answer round', () => {
 
   it('a decision wait on the same card queues no answer round of its own', () => {
     const at = room()
-    const wait = openBusWait(at.bench.db, closedWaitIds(at.bench.db), at.bench.clock.now().toISOString(), 'policy', { need: 'decision', text: 'which path?', card: CARD, pr: PR })
-    reduce(at.bench.db, 'pending', busProjections())
+    const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need: 'decision', text: 'which path?', card: CARD, pr: PR })
+    reduce(at.bench.db, 'pending', projectionsOnTheFake())
 
     expect(ownerCloses(at, wait, 'take the second path').kind).toBe('done')
     expect(answerTasks(at)).toEqual([])

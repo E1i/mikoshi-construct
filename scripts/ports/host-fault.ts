@@ -26,6 +26,8 @@ const OS_CALL_IN_TEXT = /\buv_os_\w+ returned (?:ENOENT|EAGAIN|EMFILE)\b|\bspawn
 const NETWORK_FAILURE = /could not resolve host|failed to connect to|connection (?:timed out|reset|refused)|the remote end hung up unexpectedly|early eof|operation timed out|network is unreachable|temporary failure in name resolution/i
 const GITHUB_SERVER_ERROR = /\bHTTP 5\d\d\b|\bstatus(?: code)?:? 5\d\d\b|returned error: 5\d\d\b|\b5\d\d (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout)\b/i
 const HOUR_OF_TS = 13
+const KILL_SIGNAL = 'SIGKILL'
+const KILLED_STATUS = 137
 
 function pauseSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)), 0, 0, ms)
@@ -76,6 +78,10 @@ export function hostFaultOf(error: unknown): HostFault | null {
   if (code !== null)
     return { source: 'os', detail: `${code}: ${textOf(error).trim().split('\n')[0] ?? ''}` }
   return hostFaultInText(textOf(error))
+}
+
+export function killedByTheHost(status: number | null, signal: string | null): boolean {
+  return status === KILLED_STATUS || signal === KILL_SIGNAL
 }
 
 export function backoffDelay(backoff: Backoff, attempt: number): number {

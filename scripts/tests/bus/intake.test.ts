@@ -6,23 +6,33 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { createMain } from '../../../src/program.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
+import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
-import { parkingLane } from '../../intake/admissions.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
-import { busIntakePorts } from '../../intake/intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { BOARD_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardEvents } = INTAKE_BUS
+const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const NOW = new Date('2026-10-12T16:00:00.000Z')
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
@@ -111,8 +121,8 @@ function setMode(w: World, mode: string): void {
     throw new Error('a mode request uses no tool')
   }
   try {
-    requestFromWindow(db, NOW.toISOString(), 's1', { kind: 'mode', mode })
-    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+    requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 's1', { kind: 'mode', mode })
+    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
   }
   finally {
     db.close()
@@ -196,30 +206,21 @@ describe('pnpm intake writes card events to bus.db', () => {
     expect(later!.payload).toMatchObject({ text: second, textSha: sha256(second), prevAdmissionId: earlier!.id, prevTextSha: sha256(first) })
   })
 
-  it('a move into a lane admits the moved text as a version with the same textSha and no lane', () => {
-    const w = world()
-    vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    const text = readFileSync(park(w, ''), 'utf8')
-    expect(admitThroughThePorts(w, path.join(w.parking, '90.md'))).toBe('admitted')
-    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
-    const [admitted, moved] = admissions(w)
-    expect(moved!.payload).toMatchObject({ text, textSha: sha256(text), prevAdmissionId: admitted!.id, prevTextSha: sha256(text) })
-    expect(moved!.payload).not.toHaveProperty('lane')
-  })
-
-  it('a move whose card.admitted append fails leaves no card.moved: the move and its admission are one transaction', () => {
+  it('a move into a lane admits no new version of the card', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
-    const db = openBus(w.bus)
-    try {
-      db.exec(`CREATE TRIGGER refuse_admission BEFORE INSERT ON events WHEN NEW.type = '${CARD_ADMITTED}' BEGIN SELECT RAISE(ABORT, 'admission refused'); END`)
-      expect(() => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: busCardEvents(db, 's1') }, () => AFTER_THE_CUTOFF)).toThrow('admission refused')
-      expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_MOVED}'`).get()).toEqual({ n: 0 })
-    }
-    finally {
-      db.close()
-    }
+    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
+    expect(admissions(w)).toHaveLength(1)
+  })
+
+  it('a move into a lane leaves the parked file where it is and makes no lane folder', () => {
+    const w = world()
+    vi.stubEnv(BUS_DB_VARIABLE, w.bus)
+    const file = park(w, '')
+    expect(admitThroughThePorts(w, file)).toBe('admitted')
+    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
+    expect([existsSync(file), existsSync(path.join(w.parking, 'lane-8'))]).toEqual([true, false])
   })
 
   it('an admission after one that carries no textSha names it as prevAdmissionId with prevTextSha null', () => {
@@ -238,21 +239,21 @@ describe('pnpm intake writes card events to bus.db', () => {
     expect(later!.payload).toMatchObject({ prevAdmissionId: earlier!.id, prevTextSha: null })
   })
 
-  it('a move into a lane writes card.moved and a card.admitted that carries the card and no lane', () => {
+  it('a move into a lane writes card.moved naming the lane id alone', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => NOW)).status).toBe('moved')
-    const [, moved, admitted] = cardEvents(w)
-    expect(moved).toMatchObject({ type: CARD_MOVED, cardId: 90, payload: { to: path.join(w.parking, 'lane-8') } })
-    expect(admitted).toMatchObject({ type: CARD_ADMITTED, actor: 'worker:intake:s1', cardId: 90, payload: { card: CARD, depends: [], decision: 'auto', contour: 'cheap' } })
-    expect([moved!.payload, admitted!.payload]).toEqual([expect.not.objectContaining({ lane: expect.anything() }), expect.not.objectContaining({ lane: expect.anything() })])
+    const [, moved, after] = cardEvents(w)
+    expect(moved).toMatchObject({ type: CARD_MOVED, cardId: 90 })
+    expect(moved!.payload).toEqual({ lane: 'lane-8' })
+    expect(after).toBeUndefined()
   })
 
   it('a move into a directory that is no lane takes the card off the queue with card.dropped alone', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    expect(admitThroughThePorts(w, park(w, 'lane-7'))).toBe('admitted')
+    expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'notes', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => NOW)).status).toBe('moved')
     expect(cardEvents(w).map(event => event.type)).toEqual([CARD_ADMITTED, CARD_DROPPED])
   })
@@ -323,7 +324,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
-    expect(admitThroughThePorts(w, path.join(w.parking, 'lane-8', '90.md'))).toBe('alreadyAdmitted')
+    expect(admitThroughThePorts(w, path.join(w.parking, '90.md'))).toBe('alreadyAdmitted')
   })
 
   it('the one-time import does not admit a second time a card the port admitted', () => {
@@ -333,7 +334,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     mkdirSync(path.dirname(w.journal), { recursive: true })
     writeFileSync(w.journal, `${JSON.stringify({ event: 'intake', task: '90', card: CARD, confirmation: 'none', corrections: [], bodySha: bodySha(readFileSync(file, 'utf8')), source: 'admit', ts: NOW.toISOString() })}\n`)
     const db = openBus(w.bus)
-    expect(importJournalFile(db, w.journal, parkingLane(w.parking), () => NOW)).toMatchObject({ imported: 1, admitted: 0 })
+    expect(importJournalFile(IMPORT_BUS, db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
     db.close()
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED)).toHaveLength(1)
   })
@@ -344,7 +345,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const file = park(w, '')
     const db = openBus(w.bus)
     try {
-      await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+      await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -361,7 +362,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const db = openBus(w.bus)
     try {
       for (let run = 0; run < 2; run++)
-        await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+        await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -388,7 +389,7 @@ describe('pnpm intake writes card events to bus.db', () => {
       writeFileSync(w.journal, `${JSON.stringify({ event: 'merge', task: '81', pr: 181, by: 'E1i', commit: 'c0ffee', ts: '2026-10-12T18:00:00.000Z' })}\n`)
       const ended = parkAs(91, '#80')
       const late = parkAs(92, '#81')
-      const main = createMain(busIntakePorts(db))
+      const main = createMain(() => BOARD_BUS, busIntakePorts(db))
       await runMain(main, { rawArgs: ['intake', '--admit', ended, '--dir', w.repo, '--plain', '--auto-confirm'] })
       await runMain(main, { rawArgs: ['intake', '--admit', late, '--dir', w.repo, '--plain'] })
     }
@@ -455,7 +456,7 @@ describe('a card event written to the bus', () => {
 })
 
 describe('the bus the built intake opens', () => {
-  const INTAKE = fileURLToPath(new URL('../../intake/intake.ts', import.meta.url))
+  const INTAKE = fileURLToPath(new URL('../../cli/intake-root.ts', import.meta.url))
 
   function repositoryWorld(): World {
     const w = world()

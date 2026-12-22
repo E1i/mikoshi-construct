@@ -2,15 +2,22 @@ import type { TaskStartDeps } from '../scripts/ladder/brief-finish.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
-import { openBus } from '../scripts/core/db.js'
-import { CARD_ADMITTED } from '../scripts/core/events.js'
-import { cardStartedLines } from '../scripts/core/tasks.js'
-import { busCardEvents } from '../scripts/intake/bus-intake.js'
+import { CARD_ADMITTED, writtenBeforeHistoryEnds } from '../scripts/core/events.js'
+import { ghostJournalAt } from '../scripts/core/journal.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore, intakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
+const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#61 door-card [implement/ghosts/S/cheap/owner] · depends — · blocks —'
@@ -36,15 +43,15 @@ interface World {
 
 function world(journal: string[], admitted?: string): World {
   const bus = path.join(mkdtempSync(path.join(tmpdir(), 'intake-door-')), 'bus.db')
-  journalInBus(bus, journal)
+  journalInBus(bus, journal, BUS_CONTRACT)
   if (admitted !== undefined)
     admitInBus(bus, admitted)
   const gitCalls: string[][] = []
   return {
-    starts: () => cardStartedLines(bus),
+    starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     gitCalls,
     deps: {
-      contract: BUS_CONTRACT,
+      contract: TASK_START_CONTRACT,
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

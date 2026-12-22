@@ -1,32 +1,39 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { realDeps } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { busAdmittedBodies } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busIntakePorts } from '../../intake/intake.js'
-import { busCardBodies, busParkedDepends } from '../../intake/parking-reads.js'
+import { CARD_STARTED, CARD_STOPPED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
-import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { catalogOfTheBus, gitDepthSources } from '../../nodes/review/depth-sources.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answererBusOnFakeStore, busOnFakeStore, cardTreeOf, intakeOnFakeStore, intakePortsOnFakeStore, readOnlyPortOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+const TASK_START_BUS = { ...taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds }), cardTree: cardTreeOf }
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const RUNTIME_ROOTS = ['scripts', 'src']
 const TESTS_ROOT = 'scripts/tests'
 
 const INTAKE_SIDE = new Set([
-  'src/program.ts',
+  'src/command-tree.ts',
   'src/commands/intake/index.ts',
   'src/commands/intake/admit.ts',
   'src/commands/intake/move.ts',
@@ -44,6 +51,19 @@ const PARKING_DIRECTORY_READS = [
   /\bparkedCardFile\(/,
   /['"]--parking['"]/,
   /\bPARKING_FLAG\b/,
+]
+
+const LANE_FOLDER_HANDLING = [
+  /\bparkingLane\b/,
+  /\bLaneOnDisk\b/,
+  /\bremoveEmptyLane\b/,
+  /\b(?:read|write)LaneJson\b/,
+  /\bisLane\(/,
+  /\badmitFromJournal\b/,
+  /\bparkedAcrossLanes\b/,
+  /\bmovedLane\(/,
+  /\bparkedText\(/,
+  /\bparking\w*,\s*['"`]lane-/,
 ]
 
 const CARD = '#90 port-card [implement/netwatch/S/cheap/auto] · depends — · blocks —'
@@ -80,8 +100,8 @@ function world(name: string): World {
   mkdirSync(path.join(repo, 'src'), { recursive: true })
   writeFileSync(path.join(repo, 'src', 'a.ts'), '')
   const parking = path.join(root, 'parking')
-  mkdirSync(path.join(parking, 'lane-1'), { recursive: true })
-  writeFileSync(path.join(parking, 'lane-1', '90.md'), TEXT)
+  mkdirSync(parking, { recursive: true })
+  writeFileSync(path.join(parking, '90.md'), TEXT)
   return { root, parking, repo, bus: path.join(root, 'bus.db') }
 }
 
@@ -89,7 +109,7 @@ function admitAndMove(w: World, between: () => void = () => {}): void {
   const db = openBus(w.bus)
   try {
     const ports = busIntakePorts(db, 's1')
-    expect(runAdmit({ file: path.join(w.parking, 'lane-1', '90.md'), dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions }, () => ADMITTED_AT).status).toBe('admitted')
+    expect(runAdmit({ file: path.join(w.parking, '90.md'), dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions }, () => ADMITTED_AT).status).toBe('admitted')
     reduce(db, 'pending', busProjections())
     between()
     expect(runMove({ move: '#90', to: 'lane-2', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: ports.cardEvents }, () => MOVED_AT).status).toBe('moved')
@@ -110,8 +130,8 @@ function unreadable(file: string): void {
 function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
-    for (const task of launchTasks(db))
-      queueTask(db, MOVED_AT.toISOString(), task)
+    for (const task of launchTasks(LAUNCH_BUS, db))
+      queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())
   }
@@ -133,7 +153,15 @@ describe('no runtime reader opens the parking directory; the card body comes fro
       expect(statSync(path.join(REPO_ROOT, file)).isFile()).toBe(true)
   })
 
-  it('a card file moved to another lane mid-session does not stop the card and no reader opened it', () => {
+  it('no runtime module under src/ or scripts/ creates, lists, renames into or deletes a parking lane folder', () => {
+    const offenders = RUNTIME_ROOTS.flatMap(runtimeModules).flatMap((file) => {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+      return LANE_FOLDER_HANDLING.filter(pattern => pattern.test(text)).map(pattern => `${file}: ${pattern.source}`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('a card moved to another lane mid-session does not stop the card and no reader opened its file', () => {
     const w = world('moved')
     admitAndMove(w, () => {
       const db = openBus(w.bus)
@@ -145,12 +173,12 @@ describe('no runtime reader opens the parking directory; the card body comes fro
         db.close()
       }
     })
-    unreadable(path.join(w.parking, 'lane-2', '90.md'))
+    unreadable(path.join(w.parking, '90.md'))
 
-    expect(busCardBodies(w.bus)(90)).toBe(TEXT)
-    expect(realAnswererTools(claudeClient, w.bus).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), busCardBodies(w.bus)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(busParkedDepends(w.bus).get(90)).toEqual([])
+    expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(busPortAt(w.bus))).cardText(90)).toBe(TEXT)
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })
@@ -167,18 +195,18 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     try {
       const ports = busIntakePorts(db, 's1')
       const intake = { dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions }
-      expect(runAdmit({ ...intake, file: path.join(w.parking, 'lane-1', '90.md') }, () => ADMITTED_AT).status).toBe('admitted')
+      expect(runAdmit({ ...intake, file: path.join(w.parking, '90.md') }, () => ADMITTED_AT).status).toBe('admitted')
       reduce(db, 'pending', busProjections())
       expect(runAmend({ ...intake, card: '#90', flags: { note: AMENDED_NOTE } }, () => MOVED_AT).status).toBe('admitted')
     }
     finally {
       db.close()
     }
-    const parked = path.join(w.parking, 'lane-1', '90.md')
+    const parked = path.join(w.parking, '90.md')
     writeFileSync(parked, TEXT.replace('Do the thing.', 'A parking body nobody admitted.'))
     unreadable(parked)
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    const body = realDeps(claudeClient).cardBody!(90)
+    const body = realDeps(TASK_START_BUS, TASK_START_FLAGS, claudeClient).cardBody!(90)
     expect(body).toContain(AMENDED_NOTE)
     expect(body).not.toContain('A parking body nobody admitted.')
     expect(body).toBe(busAdmittedBodies(BUS_CONTRACT, w.bus)(90))

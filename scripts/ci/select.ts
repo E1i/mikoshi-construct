@@ -1,5 +1,7 @@
+import type { LayerMap } from '../core/layer-map.js'
 import type { CiRuns } from '../ports/ci-reading.js'
-import type { BaseText, Graph, Run } from './layers.js'
+import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
+import type { TestWeights } from './shard.js'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -7,9 +9,11 @@ import process from 'node:process'
 import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
-import { processGit } from '../ports/git.js'
-import { selectRun, windowGate } from './layers.js'
+import { baseRead, processGit, requireBase } from '../ports/git.js'
+import { narrowRun, selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
+import { weightOf } from './shard.js'
+import { WEIGHTS_PATH } from './weights-law.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
@@ -59,8 +63,8 @@ export function changedPathsOf(diff: string, untracked: string): string[] {
   return [...new Set([...diff.split('\n'), ...untracked.split('\n')].filter(entry => entry !== ''))].sort()
 }
 
-export function windowLines(run: Run): string {
-  const tests = run.kind === 'layers' ? pnpmCommand('exec', 'vitest', 'run', ...run.tests) : pnpmCommand('test')
+export function windowLines(run: LayeredRun): string {
+  const tests = run.tests.length === 0 ? 'no test file' : pnpmCommand('exec', 'vitest', 'run', ...run.tests)
   return `${runSummary(run)}\nWindow gate (D-194): the card's witnesses, then ${tests}, ${pnpmCommand('typecheck')} and ${pnpmCommand('lint')}, each as its own command.`
 }
 
@@ -81,8 +85,15 @@ function inHistory(read: Git, sha: string): boolean {
   }
 }
 
+export const MAIN_BASE = 'origin/main'
+
+export function mergeBaseWithMain(read: Git): string {
+  requireBase(read, MAIN_BASE)
+  return baseRead(read, `the merge-base of HEAD and ${MAIN_BASE}`, ['merge-base', 'HEAD', MAIN_BASE]).trim()
+}
+
 export function lastGreenMain(read: Git, ci: GreenRuns): GateBase {
-  const mergeBase = read(['merge-base', 'HEAD', 'origin/main']).trim()
+  const mergeBase = mergeBaseWithMain(read)
   const runs = ci.successfulRunsOnMain(GREEN_RUNS_READ)
   if (runs.kind === 'failed')
     return { sha: mergeBase, why: `the merge-base with origin/main, because the last green main could not be read: ${runs.reason}` }
@@ -121,16 +132,125 @@ export function readTest(test: string): string {
   return readFileSync(path.join(REPO_ROOT, test), 'utf8')
 }
 
+export const SESSION_BUDGET_SECONDS = 300
+export const SIZE_BUDGET_SECONDS: Readonly<Record<string, number>> = { XS: SESSION_BUDGET_SECONDS, S: SESSION_BUDGET_SECONDS, M: 480, L: 720 }
+export const UNSIZED_BUDGET_SECONDS = SIZE_BUDGET_SECONDS.L!
+export const NARROW_GATE_SIZES: readonly string[] = ['XS', 'S']
+
+export function hasNarrowGate(size: string | undefined): boolean {
+  return size !== undefined && NARROW_GATE_SIZES.includes(size)
+}
+
+export function budgetOf(size: string | undefined): number {
+  return (size === undefined ? undefined : SIZE_BUDGET_SECONDS[size]) ?? UNSIZED_BUDGET_SECONDS
+}
+
+export interface BudgetPlan {
+  kept: string[]
+  trimmed: string[]
+  seconds: number
+}
+
+export interface SizedBudget {
+  trimmed: readonly string[]
+  seconds: number
+  limit: number
+  size?: string
+}
+
+export function budgetLine(gate: string, budget: SizedBudget): string {
+  const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
+  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept; ${over}`
+}
+
+function secondsOf(tests: readonly string[], weights: TestWeights): number {
+  return tests.reduce((sum, test) => sum + weightOf(test, weights), 0)
+}
+
+function tenths(seconds: number): number {
+  return Math.round(seconds * 10) / 10
+}
+
+export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS): BudgetPlan {
+  const kept = tests.filter(test => always.includes(test))
+  let seconds = secondsOf(kept, weights)
+  const rank = (test: string): number => preferred.includes(test) ? 0 : 1
+  const rest = tests.filter(test => !always.includes(test)).sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+  const trimmed: string[] = []
+  for (const test of rest) {
+    const weight = weightOf(test, weights)
+    if (seconds + weight > budget) {
+      trimmed.push(test)
+      continue
+    }
+    kept.push(test)
+    seconds += weight
+  }
+  return { kept: kept.sort(), trimmed: trimmed.sort(), seconds: tenths(seconds) }
+}
+
+export function readTestWeights(root: string = REPO_ROOT): TestWeights {
+  return JSON.parse(readFileSync(path.join(root, WEIGHTS_PATH), 'utf8')) as TestWeights
+}
+
+interface WindowChange { changed: string[], graph: Graph, run: Run }
+
+function windowChange(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string): WindowChange {
+  const base = lastGreenMain(read, ci).sha
+  const changed = changedPathsOf(read(['diff', '--name-only', base]), read(['ls-files', '--others', '--exclude-standard']))
+  if (changed.length === 0)
+    return { changed, graph: new Map(), run: windowGate([], new Map(), () => '') }
+  const cruised = graph()
+  return { changed, graph: cruised, run: windowGate(changed, cruised, testText, baseTextOf(read, base)) }
+}
+
+export interface WindowCard { size?: string, witnesses: readonly string[] }
+
+export const UNREAD_WINDOW_CARD: WindowCard = { witnesses: [] }
+
+export const SIZE_FLAG = '--size'
+export const WITNESS_FLAG = '--witness'
+
+function valuesAfter(args: readonly string[], flag: string): string[] {
+  return args.flatMap((arg, at) => arg === flag && args[at + 1] !== undefined ? [args[at + 1]!] : [])
+}
+
+export function windowCardOf(args: readonly string[]): WindowCard {
+  const size = valuesAfter(args, SIZE_FLAG).at(-1)
+  const witnesses = valuesAfter(args, WITNESS_FLAG)
+  if (size === undefined)
+    return { witnesses }
+  if (SIZE_BUDGET_SECONDS[size] === undefined)
+    throw new Error(`${SIZE_FLAG} ${size} is not a card size; the sizes are ${Object.keys(SIZE_BUDGET_SECONDS).join(', ')}`)
+  return { size, witnesses }
+}
+
+export interface WindowPlan { run: LayeredRun, budget: SizedBudget }
+
+export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap): WindowPlan {
+  const near = narrowRun(changed, graph, map)
+  const reached = run.kind === 'layers' ? run : near
+  const witnesses = card.witnesses.filter(test => graph.has(test))
+  const limit = budgetOf(card.size)
+  const plan = budgetPlan([...new Set([...reached.tests, ...witnesses])], witnesses, near.tests, weights, limit)
+  return { run: { kind: 'layers', layers: reached.layers, tests: plan.kept }, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
+}
+
+export function windowGatePlan(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string, card: WindowCard, weights: TestWeights): WindowPlan {
+  const change = windowChange(read, ci, graph, testText)
+  return windowPlan(change.run, change.changed, change.graph, card, weights)
+}
+
 function windowMain(): void {
-  const base = lastGreenMain(git, new GhCiRuns()).sha
-  const changed = changedPathsOf(git(['diff', '--name-only', base]), git(['ls-files', '--others', '--exclude-standard']))
-  console.log(windowLines(reportedRun(changed.length === 0 ? windowGate([], new Map(), () => '') : windowGate(changed, cruise(), readTest, baseTextOf(git, base)))))
+  const plan = windowGatePlan(git, new GhCiRuns(), cruise, readTest, windowCardOf(process.argv.slice(2)), readTestWeights())
+  console.log(`${windowLines(plan.run)}\n${budgetLine('window', plan.budget)}`)
 }
 
 function main(): void {
   if (process.argv.includes('--window'))
     return windowMain()
   const { rev, rest } = baseRevOf(process.argv.slice(2))
+  requireBase(git, rev)
   const changed = pathsOf(rest, () => readFileSync(0, 'utf8'))
   const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))

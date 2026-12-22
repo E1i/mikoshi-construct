@@ -1,9 +1,13 @@
+import type { GhostJournal } from '../../core/journal.js'
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
 import { openBus } from '../../core/db.js'
 import { GHOST_ROW } from '../../core/events.js'
+import { ghostJournalAt } from '../../core/journal.js'
 import { freeRow, ghostRowSessionId, ghostRowState, ghostRowSupervisor, installFailedOutcome, installUnspawnableOutcome, rowTimestamp, sessionOutcome, sessionUnspawnableOutcome, upsertGhostRow, writeGhostRow, writingRow } from '../../ladder/status.js'
 
 const STATUS = `# Ghosts — window status
@@ -19,6 +23,10 @@ Machine-readable.
 |---|---|---|---|
 | release-gate | the next release follows the merge of the whole chain | Eli | 2026-09-27 20:41 |
 `
+
+function ghostJournalOf(busPath: string): GhostJournal {
+  return ghostJournalAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 describe('upsertGhostRow', () => {
   it('inserts a new row at the end of the window table, leaving everything else byte-identical', () => {
@@ -134,8 +142,8 @@ describe('writeGhostRow', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(dir, 'bus.db')
 
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(busPath, 1036, 'g1', FREE, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', FREE, ACTOR)
 
     expect(ghostRowEvents(busPath)).toEqual([
       { card_id: 1036, payload: { id: 'g1', state: 'writing', row: WRITING } },
@@ -148,7 +156,7 @@ describe('writeGhostRow', () => {
     const handoff = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    expect(() => writeGhostRow(busPath, null, 'g1', WRITING, ACTOR)).not.toThrow()
+    expect(() => writeGhostRow(ghostJournalOf(busPath), null, 'g1', WRITING, ACTOR)).not.toThrow()
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
     expect(readdirSync(handoff)).toEqual([])
@@ -159,14 +167,14 @@ describe('writeGhostRow', () => {
     const blocker = path.join(dir, 'blocker')
     writeFileSync(blocker, '')
 
-    expect(() => writeGhostRow(path.join(blocker, 'bus.db'), null, 'g1', WRITING, ACTOR)).toThrow()
+    expect(() => writeGhostRow(ghostJournalOf(path.join(blocker, 'bus.db')), null, 'g1', WRITING, ACTOR)).toThrow()
   })
 
   it('writing the same row twice yields one event', () => {
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
   })

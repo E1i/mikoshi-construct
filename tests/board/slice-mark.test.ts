@@ -6,9 +6,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../scripts/core/events.js'
-import { busFacts } from '../../src/commands/board/index.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { boardFacts } from '../../src/commands/board/bus.js'
 import { screenLines, tallyLine } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-13T10:00:00.000Z')
@@ -81,7 +82,7 @@ function page(facts: BusFacts): string {
 
 describe('a slice card is told apart from a whole card on the board', () => {
   it('reads the parent from the admission, and from the one-time transfer for a card cut before the field', () => {
-    const parents = readBus(db => busFacts(db, NOW)).cards.map(each => [each.id, each.parent ?? null])
+    const parents = readBus(db => boardFacts(BOARD_PAGE_BUS.board, db, NOW)).cards.map(each => [each.id, each.parent ?? null])
     expect(parents).toEqual([
       [WHOLE, null],
       [FIRST_SLICE, { card: CUT_PARENT, part: 1, of: 2 }],
@@ -92,7 +93,7 @@ describe('a slice card is told apart from a whole card on the board', () => {
   })
 
   it('marks each slice in text and counts cards apart from tasks', () => {
-    const lines = readBus(db => screenLines(busFacts(db, NOW), PLAIN_LORE))
+    const lines = readBus(db => screenLines(boardFacts(BOARD_PAGE_BUS.board, db, NOW), PLAIN_LORE))
     const text = lines.join('\n')
     expect(text).toContain(`#${FIRST_SLICE} ${FIRST_MARK}`)
     expect(text).toContain(`#${SECOND_SLICE} ${SECOND_MARK}`)
@@ -104,14 +105,14 @@ describe('a slice card is told apart from a whole card on the board', () => {
   })
 
   it('marks each slice in --json and counts cards apart from tasks', () => {
-    const json = JSON.parse(readBus(db => busJson(db, NOW))) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null, parent: unknown }[] }
+    const json = JSON.parse(readBus(db => busJson(BOARD_PAGE_BUS, db, NOW))) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null, parent: unknown }[] }
     expect(json.tally).toEqual({ cards: 5, tasks: 4 })
     expect(json.cards.map(each => [each.id, each.mark])).toEqual([[WHOLE, null], [FIRST_SLICE, FIRST_MARK], [SECOND_SLICE, SECOND_MARK], [BACKFILLED_SLICE, BACKFILLED_MARK], [OTHER_WHOLE, null]])
     expect(json.cards.find(each => each.id === FIRST_SLICE)!.parent).toEqual({ card: CUT_PARENT, part: 1, of: 2 })
   })
 
   it('marks each slice on the page and counts cards apart from tasks in its header', () => {
-    const html = readBus(db => page(busFacts(db, NOW)))
+    const html = readBus(db => page(boardFacts(BOARD_PAGE_BUS.board, db, NOW)))
     expect(html).toContain(`<td class="id">#${FIRST_SLICE} ${FIRST_MARK}</td>`)
     expect(html).toContain(`<td class="id">#${SECOND_SLICE} ${SECOND_MARK}</td>`)
     expect(html).toContain(`<td class="id">#${BACKFILLED_SLICE} ${BACKFILLED_MARK}</td>`)

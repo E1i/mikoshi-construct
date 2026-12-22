@@ -8,6 +8,6 @@ export default antfu(
     },
   },
   {
-    ignores: ['**/dist/**', '**/node_modules/**', 'pnpm-lock.yaml'],
+    ignores: ['**/dist/**', '**/node_modules/**', '**/coverage/**', '**/.pnpm-store/**', '**/.playwright-cli/**', '**/playwright-report/**', '**/test-results/**', 'pnpm-lock.yaml'],
   },
 )

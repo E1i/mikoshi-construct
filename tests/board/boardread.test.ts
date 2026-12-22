@@ -1,21 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { currentLane, withReadOnlyBus } from '../../scripts/core/bus-readings.js'
-import { openOwnerWaits } from '../../scripts/core/card-readings.js'
-import { closeOwnerWait, openBus, openOwnerWait } from '../../scripts/core/db.js'
-import { reduce } from '../../scripts/core/reducer.js'
-import { busCardEvents } from '../../scripts/intake/bus-intake.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { layLanes } from '../../scripts/nodes/launch/lane-assign.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, openOwnerWaitOnFakeStore, readOnlyPortOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { busCardEvents } from '../../scripts/tests/bus/intake-on-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
-import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { currentLane } = LAUNCH_BUS
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const ADMITTED_LANE = 'lane-window'
@@ -62,7 +66,7 @@ function openTwoWaits(db: DatabaseSync): [string, string] {
   const ts = NOW.toISOString()
   const first = openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'which path for #1500?', card: 1500, request: 1 })
   const second = openOwnerWait(db, ts, 'policy', { need: 'command', text: 'run the release check', command: 'pnpm release:verify', request: 2 })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return [first, second]
 }
 
@@ -80,10 +84,10 @@ describe('the board reads the bus through the bus readers', () => {
       for (const card of cards)
         expect(runAdmit({ file: parkedCard(parking, card, `src/${card}.ts`), dir: repo, dryRun: false, autoConfirm: true, parkingRoot: parking, events }, () => NOW).status).toBe('admitted')
       expect(runMove({ move: '#1504', to: 'lane-2', draft: undefined, taken: undefined, admit: undefined, parking, events }, () => NOW).status).toBe('moved')
-      layLanes(db, LANES, NOW.toISOString(), 'worker:launch:by-hand')
-      reduce(db, 'pending', busProjections())
+      layLanes(LAUNCH_BUS, db, LANES, NOW.toISOString(), 'worker:launch:by-hand')
+      reduce(db, 'pending', projectionsOnTheFake())
       const board = factsOf(file).cards
-      const bus = withReadOnlyBus(openReadOnlyBus, file, read => cards.map(card => [card, currentLane(read, card)]))
+      const bus = busPortAt(file)([], read => cards.map(card => [card, currentLane(read, card)]))
       expect(board.map(card => [card.id, card.lane])).toEqual(bus)
       expect(board.every(card => card.lane !== null && card.lane !== ADMITTED_LANE)).toBe(true)
     })
@@ -93,8 +97,8 @@ describe('the board reads the bus through the bus readers', () => {
     withBus((db, file) => {
       const [first, second] = openTwoWaits(db)
       closeOwnerWait(db, NOW.toISOString(), 'owner', first, 'the first path', 3)
-      reduce(db, 'pending', busProjections())
-      const bus = withReadOnlyBus(openReadOnlyBus, file, openOwnerWaits)
+      reduce(db, 'pending', projectionsOnTheFake())
+      const bus = busPortAt(file)([], read => cardBusOnTheFake(read).openOwnerWaits())
       expect(bus.map(wait => wait.id)).toEqual([second])
       expect(factsOf(file).waits).toEqual(bus)
     })
@@ -106,7 +110,7 @@ describe('the board reads the bus through the bus readers', () => {
       expect(factsOf(file).waits.map(wait => wait.id)).toEqual([first, second])
       expect(closeOwnerWait(db, NOW.toISOString(), 'owner', first, 'the first path', 3)).toBe(true)
       expect(factsOf(file)).toMatchObject({ waits: [{ id: second }], waitsStale: expect.stringMatching(/^owner_waits shows the last reduced list, behind by \d+ events and 0 s: reduced through event \d+, behind owner\.wait\.closed \d+$/) })
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(factsOf(file).waits.map(wait => wait.id)).toEqual([second])
     })
   })

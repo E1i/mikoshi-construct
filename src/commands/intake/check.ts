@@ -7,15 +7,17 @@ import type { DraftCard, DraftPlan, UnclearField } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
-import { constructCommand } from '../../../scripts/core/owner-commands.js'
-import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
-import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
+import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
+import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
+import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FACTORY_CONCEPT_FOLDER, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOfConcepts, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
+import { CONTOURS, COVERING_REASON, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { RISK_LEVELS, riskOf, riskReading, touchedOrCreated } from '../../card/risk.js'
 import { touchError } from '../../card/task-file.js'
-import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness } from '../../card/witness-fields.js'
+import { visualLineOf, withVisualLine } from '../../card/visual-only.js'
+import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness, unjudgedCommand } from '../../card/witness-fields.js'
 import { detectEntryPoints, entryPointKindOf, importReach, isProductSource, packageDirOf } from '../../detect/entry-points.js'
+import { declaredVisual } from '../../manifest.js'
 import { globToRegExp } from '../../model/glob.js'
 import { bashSyntaxProblem } from './bash-syntax.js'
 import { commandArguments, commandWord, HOME_REFERENCE, namesATest, pathsNamedBy, TEST_NAME_ARGUMENT } from './command-word.js'
@@ -29,7 +31,6 @@ export const LADDER_GRAMMAR = `a line '${LADDER_PREFIX}owner <where the owner ga
 export const CONTOUR_NOT_FROM_RISK = 'the risk table sets the review depth and who merges, never the contour'
 export const CARD_REFERENCE = /^#(\d+)$/
 const BACKTICKED = /`([^`]+)`/g
-const MOVING_REF = /\borigin\/main\b/
 const PROSE_STEP = /→|->|\b(?:PR body|by hand|manually)\b/i
 const DEVICE_ROOT = '/dev/'
 const INFORMATION_FLAGS = new Set(['-v', '-V', '--version', '-h', '--help'])
@@ -86,8 +87,6 @@ export function cardRiskOf(cardId: number, card: string | null): RiskLevel | nul
   return reached.length === 0 ? null : riskReading(reached, false).level
 }
 
-export { COVERING_REASON } from '../../card/grammar.js'
-
 export function admittedReachOf(cardId: number, cardBody: string | null): AdmittedReach {
   return admittedReachWith(cardId, cardBody, runsOf)
 }
@@ -105,13 +104,6 @@ export interface Correction {
 export interface CheckedCard extends DraftCard {
   corrections: Correction[]
   covering: string[]
-}
-
-export interface NamedCommand { criterion: string, command: string }
-
-export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | null {
-  const named = witnesses.find(witness => MOVING_REF.test(witness.command))
-  return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
 }
 
 export interface CheckFacts {
@@ -313,14 +305,14 @@ function nonPathShape(entry: string, repository: RepositoryFacts, created: reado
 export function nonPathTouchRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
   return cards.flatMap((card) => {
     const created = createdPaths(card.creates)
-    return card.touches.flatMap((entry) => {
+    return [...card.touches.flatMap((entry) => {
       const shape = nonPathShape(entry, repository, created)
       return shape === null ? [] : [`${card.name}: touches entry '${entry}' reads as ${shape}, not a repository path; touches hold only paths from the repository root, and a path the change makes is listed under creates`]
-    })
+    }), ...placementRefusals(card, repository)]
   })
 }
 
-export { FACTORY_TWIN }
+export { COVERING_REASON, FACTORY_TWIN, isChangeWitness, unjudgedCommand }
 export const FACTORY_TWIN_SOURCE = 'scripts/contract/factory/*.ts'
 export const FACTORY_TWIN_REASON = `${FACTORY_TWIN} is a generated twin: its source is ${FACTORY_TWIN_SOURCE}, the session neither reads nor edits it, and the bus rebuilds it with pnpm ${GENERATED_FILES.factory.rebuild.join(' ')} and commits it with the sources that changed it`
 
@@ -499,9 +491,6 @@ function headIndependentUnclear(commands: readonly string[], witness: string, re
   return commands.some(command => readsTheTree(command, reach)) ? [] : [{ field: 'witnesses', reason: `witness "${witness.trim()}" reads nothing the tree under test can change; its result does not depend on the head` }]
 }
 
-export { isChangeWitness }
-export { unjudgedCommand } from '../../card/witness-fields.js'
-
 function baseGreenUnclear(card: DraftCard, commands: readonly string[], witness: string, reach: WitnessReach): UnclearField[] {
   if (card.kind !== IMPLEMENT_KIND || !isChangeWitness(witness) || commands.some(command => namesATest(command) || namedPaths(command, reach).length > 0))
     return []
@@ -607,7 +596,18 @@ function patternError(pattern: string): string | null {
   }
 }
 
-function filterSelectsNothing(command: string, reach: WitnessReach): string | null {
+const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
+
+function isTestName(pattern: string): boolean {
+  const literal = pattern.replace(/\\(.)/g, '$1').trim()
+  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
+}
+
+function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
+  return redOnTheBase && isTestName(pattern)
+}
+
+function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean): string | null {
   const patterns = commandTestPatterns(command)
   const files = commandArguments(command).filter(token => TEST_FILE_ARGUMENT.test(token)).map(token => token.replace(/^\.\//, ''))
   if (!VITEST_WORD.test(command) || patterns.length !== 1 || files.length !== 1 || patternError(patterns[0]!) !== null)
@@ -620,12 +620,12 @@ function filterSelectsNothing(command: string, reach: WitnessReach): string | nu
     return null
   const fullNames = calls.filter(call => !call.suite).map(call => calls.filter(other => other.suite && other.open < call.open && call.open < other.close).concat(call).map(each => each.name).join(FULL_NAME_JOINER))
   const declared = [...new Set(calls.map(call => call.name))]
-  return fullNames.some(name => new RegExp(pattern).test(name)) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
+  return fullNames.some(name => new RegExp(pattern).test(name)) || newTestOfTheHead(pattern, redOnTheBase) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
 }
 
 export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
 export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
@@ -651,21 +651,31 @@ function readerOf(repository: RepositoryFacts): RecordReader | undefined {
   return typeof read === 'function' ? relative => (read as RecordReader).call(repository, relative) : undefined
 }
 
+const WITNESS_FILE = /\.(?:test|spec)\.ts$/
+
+function placementRecords(card: DraftCard, repository: RepositoryFacts) {
+  const [read, listed] = [readerOf(repository), (repository as Partial<{ filesUnder: (directory: string) => string[] }>).filesUnder?.call(repository, FACTORY_CONCEPT_FOLDER) ?? []]
+  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined || listed.length === 0 ? [null] : [read(RATCHET_FILE.path), ...listed.map(file => read(file))]
+  return texts.includes(null) ? null : { graph: placementGraphOfConcepts(Object.fromEntries(listed.map((file, at) => [path.posix.basename(file), texts[at + 1]!]))), recorded: boundaryRowsOf(texts[0]!) }
+}
+
 function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
-  const read = readerOf(repository)
-  if (card.imports === undefined || card.imports.length === 0 || read === undefined)
-    return []
-  const [factoryText, ratchetText] = [read(GENERATED_FILES.factory.path), read(RATCHET_FILE.path)]
-  if (factoryText === null || ratchetText === null)
-    return []
-  const graph = placementGraphOf(factoryText)
-  const recorded = boundaryRowsOf(ratchetText)
-  if (graph === null || recorded === null)
-    return [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${graph === null ? `${GENERATED_FILES.factory.path} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
-  return placementGrowth(card.imports, graph, recorded).map(grown => ({
-    field: 'touches',
-    reason: `the placement grows ${grown.row} from ${grown.now} to ${grown.after} over ${RATCHET_FILE.path}: ${grown.imports.map(placed => `${placed.from} imports ${placed.to}`).join('; ')}; growth is the owner's, so a person re-places the card inside a recorded row`,
-  }))
+  const records = placementRecords(card, repository)
+  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${FACTORY_CONCEPT_FOLDER} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
+}
+
+function nearestHome(graph: Parameters<typeof placementGrowth>[1], row: string, to: string): string {
+  const from = row.slice(row.indexOf(':') + 1, row.indexOf('->'))
+  const usable = graph.modules[from]?.may_use ?? []
+  const beside = row.endsWith('->composition-root') ? Object.entries(graph.modules).filter(([name, held]) => usable.includes(name) && held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\/\*\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name) : []
+  return beside.length > 0 ? `a non-root module of the same owner as ${to} that ${from} may use: ${beside.join(', ')}` : `${from} itself${usable.length === 0 ? '' : ` or a module it may use (${usable.join(', ')})`}, or move the constant to a leaf`
+}
+
+export function placementRefusals(card: DraftCard, repository: RepositoryFacts): string[] {
+  const { graph = null, recorded = null } = placementRecords(card, repository) ?? {}
+  const core = (card.imports ?? []).filter(placed => WITNESS_FILE.test(placed.from) && BUS_CORE.test(placed.to)).map(placed => `${card.name}: the witness ${placed.from} imports ${placed.to} of the bus core, and gate:bus only shrinks (D-1002, D-1019): run the witness on the bus fake`)
+  const grown = graph === null || recorded === null ? [] : placementGrowth(card.imports!, graph, recorded).map(row => `${card.name}: the placement grows ${row.row} from ${row.now} to ${row.after} over ${RATCHET_FILE.path}: ${row.imports.map(placed => `${placed.from} imports ${placed.to}`).join('; ')}; every row of it only falls (D-1019), so intake admits no card that grows one: re-place the import in the nearest allowed home, ${nearestHome(graph, row.row, row.imports[0]!.to)}`)
+  return [...core, ...grown]
 }
 
 function byFieldOrder(corrections: Correction[]): Correction[] {
@@ -682,8 +692,10 @@ function checkCard(card: DraftCard, assigned: number, facts: CheckFacts): Checke
   const contour = contourCorrection(card)
   const decided = touchedOrCreated(touched.touches, createdPaths(card.creates))
   const decision = decisionCorrection(card, decided, facts.ownerMerges)
+  const visual = declaredVisual(file => readerOf(facts.repository)?.(file) ?? null)
   return {
     ...card,
+    task: withVisualLine(card.task, visualLineOf(visual, decided, card.witnesses)),
     contour: contour[0]?.now ?? card.contour,
     decision: decision[0]?.now ?? card.decision ?? unstatedDecision(card, decided, facts.ownerMerges),
     ...(runs.length === 0 ? {} : { runs: [...new Set([...(card.runs ?? []), ...runs])] }),

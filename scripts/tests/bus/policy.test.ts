@@ -2,13 +2,18 @@ import type { CloseFacts, MergeFacts } from '../../policy/policy.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { GENERATED_PATHS } from '../../core/generated-files.js'
-import { ownerInbox } from '../../core/inbox.js'
+import { Rejection } from '../../core/stored-event.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
+import { decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
-import { liveBench } from './merge-bench.js'
+import { liveBench, ownerInbox } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const D77 = [
@@ -19,7 +24,7 @@ const D77 = [
 function underDecisions(decisions: readonly { decisionId: number, text: string }[]): MergeBench {
   const bench = liveBench()
   for (const decision of decisions)
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] }, DECISION_EVENT_READS)
   return bench
 }
 
@@ -311,6 +316,21 @@ describe('the merge policy', () => {
     expect(mergePolicy(facts({ files: ['contract/factory.json'], patched: [{ filename: 'contract/factory.json', patch: '@@ -1 +1,2 @@\n x\n+execFileSync(\'pnpm\')' }] }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
   })
 
+  it('a generated factory part whose CardGrant text names excludedCommands is judged by its source, and a source that adds a command stays the owner\'s', () => {
+    const part = 'contract/factory/ports.modules~c.jsonl'
+    const cardGrant = '+{"key":"scripts/ports/card-grants.ts","value":{"types":{"CardGrant":"interface CardGrant { card: number; allow: readonly string[]; excludedCommands: readonly string[]; }"}}}'
+    const patched = [
+      { filename: part, patch: `@@ -0,0 +1 @@\n${cardGrant}`, additions: 1 },
+      { filename: 'contract/factory/files.entries~+7e.jsonl', additions: 50 },
+      { filename: 'scripts/contract/factory/by-concept.ts', patch: '@@ -0,0 +1 @@\n+export const CONCEPT_FILE_SUFFIX = \'.json\'', additions: 1 },
+    ]
+    expect(mergePolicy(facts({ files: patched.map(file => file.filename), patched }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
+    const sourceAddsACommand = [...patched, { filename: 'scripts/contract/factory/spawner.ts', patch: '@@ -0,0 +1,2 @@\n+import { execFileSync } from \'node:child_process\'\n+execFileSync(\'gh\')', additions: 2 }]
+    expect(mergePolicy(facts({ files: sourceAddsACommand.map(file => file.filename), patched: sourceAddsACommand }))).toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+    const composition = [{ filename: 'architecture/composition/init.yaml', patch: '@@ -1 +1,2 @@\n x\n+excludedCommands: [gh]', additions: 1 }]
+    expect(mergePolicy(facts({ files: ['scripts/a.ts', 'architecture/composition/init.yaml'], patched: composition }))).toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+  })
+
   it('the word excludedCommands in a context line with an added line outside its array stays auto', () => {
     const patch = '@@ -3,3 +3,4 @@\n type ShiftSettings = {\n   excludedCommands?: string[]\n+  allowUnixSockets?: string[]\n }'
     expect(mergePolicy(facts({ patched: [{ filename: ORDINARY, patch }] }))).toMatchObject({ kind: 'allowed', rule: 'auto' })
@@ -348,6 +368,54 @@ describe('the merge policy', () => {
   it('a contract json GitHub gives no patch for stays auto', () => {
     for (const filename of ['contract/module-files.json', 'declarations/module/bus.json'])
       expect(mergePolicy(facts({ files: [filename], patched: [{ filename, additions: 4000 }] })), filename).toMatchObject({ kind: 'allowed', rule: 'auto' })
+  })
+
+  const WEIGHTS_TABLE = '{\n  "scripts/tests/bus/policy.test.ts": 1.8,\n  "tests/card/closed.test.ts": 0.1,\n  "tests/board/zero.test.ts": 0\n}\n'
+  const ownerUnderShard = { description: cardBody(942, 'owner'), shardActive: true, files: [WEIGHTS_PATH], patched: [{ filename: WEIGHTS_PATH, additions: 4000 }] }
+
+  function weightsBench(table: string): MergeBench {
+    const bench = liveBench()
+    bench.gitHub.open({ number: 990, review: 'success', body: cardBody(990, 'owner'), files: [WEIGHTS_PATH], unpatched: [WEIGHTS_PATH], contents: { [WEIGHTS_PATH]: table } })
+    bench.issueShard()
+    bench.tick()
+    return bench
+  }
+
+  it('a PR changing only a valid test weights table merges under the shard without the owner', () => {
+    for (const weightsAtHead of [WEIGHTS_TABLE, readFileSync(WEIGHTS_PATH, 'utf8')])
+      expect(mergePolicy(facts({ ...ownerUnderShard, weightsAtHead }))).toMatchObject({ kind: 'allowed', rule: 'owner_under_shard' })
+    const bench = weightsBench(WEIGHTS_TABLE)
+
+    expect(bench.merge(bench.lease()!)).toMatchObject({ kind: 'merged' })
+    expect(ownerInbox(bench.db)).toEqual([])
+    bench.close()
+  })
+
+  it('a test weights table holding a string or an extra key stays with the owner', () => {
+    const notATable = {
+      'a string weight': '{\n  "tests/card/closed.test.ts": "0.1"\n}\n',
+      'an extra key': '{\n  "tests/card/closed.test.ts": 0.1,\n  "version": 2\n}\n',
+      'a nested value': '{\n  "tests/card/closed.test.ts": { "weight": 0.1 }\n}\n',
+      'an array': '[\n  0.1\n]\n',
+      'a trailing comma': '{\n  "tests/card/closed.test.ts": 0.1,\n}\n',
+      'two entries with no comma': '{\n  "tests/card/closed.test.ts": 0.1\n  "tests/card/open.test.ts": 0.2\n}\n',
+      'an infinite weight': '{\n  "tests/card/closed.test.ts": 1e999\n}\n',
+      'a command after the table': '{\n  "tests/card/closed.test.ts": 0.1\n}\nexecSync("x")\n',
+      'a command before the table': 'execSync("x")\n{\n  "tests/card/closed.test.ts": 0.1\n}\n',
+      'a trailing comma with no space': '{"tests/card/closed.test.ts": 0.1,}',
+      'no text': '',
+    }
+    for (const [shape, weightsAtHead] of Object.entries(notATable))
+      expect(mergePolicy(facts({ ...ownerUnderShard, weightsAtHead })), shape).toMatchObject({ kind: 'denied', rule: 'unsandboxed_command', detail: expect.stringContaining(`no patch for ${WEIGHTS_PATH}`) as unknown })
+    expect(mergePolicy(facts({ ...ownerUnderShard, weightsAtHead: null })), 'unread').toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+    expect(mergePolicy(facts({ ...ownerUnderShard, files: [WEIGHTS_PATH, 'scripts/ci/x.ts'], weightsAtHead: WEIGHTS_TABLE })), 'with another file').toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+    expect(mergePolicy(facts({ ...ownerUnderShard, files: ['scripts/ci/other-weights.json'], patched: [{ filename: 'scripts/ci/other-weights.json', additions: 4000 }], weightsAtHead: WEIGHTS_TABLE })), 'another path').toMatchObject({ kind: 'denied', rule: 'unsandboxed_command' })
+    const bench = weightsBench(notATable['an extra key'])
+
+    expect(bench.merge(bench.lease()!)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'unsandboxed_command' } })
+    expect(bench.gitHub.puts).toEqual([])
+    expect(ownerInbox(bench.db).map(line => [line.pr, JSON.parse(line.payload).rule])).toEqual([[990, 'unsandboxed_command']])
+    bench.close()
   })
 
   it('the merge executor reads the diff of the pull request: an excludedCommands line is denied with authority, reaches the inbox and puts no merge', () => {

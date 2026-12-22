@@ -1,4 +1,6 @@
 import type { GeneratedFile } from './generated-files.js'
+import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { GENERATED_FILES } from './generated-files.js'
 
@@ -7,7 +9,7 @@ export { GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from './generated-files.j
 export const FACTORY_ROOT = 'scripts'
 
 export const BUS_CORE = /^scripts\/core\/(?:db|reducer|sqlite|stored|identifiers)\.ts$/
-export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter)\.ts$/
+export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter|root)\.ts$/
 
 function generatedPath(id: string): string {
   const row = (GENERATED_FILES as Readonly<Record<string, GeneratedFile>>)[id]
@@ -19,26 +21,26 @@ function generatedPath(id: string): string {
 export const FACTORY_RUNTIME = {
   busRunEntry: 'scripts/supervisor/run.ts',
   busSupervisor: 'scripts/supervisor/supervisor.ts',
-  busWindow: 'scripts/window/window.ts',
+  busWindow: 'scripts/window/window-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.known.json',
   layerMap: generatedPath('layer-map'),
   livenessJudge: 'scripts/supervisor/liveness-judge.ts',
-  mikoLoopEntry: 'scripts/window/loop.ts',
-  shiftBriefFinish: 'scripts/ladder/brief-finish-cli.ts',
+  mikoLoopEntry: 'scripts/window/loop-root.ts',
+  shiftBriefFinish: 'scripts/ladder/brief-finish-entry.ts',
   shiftHeader: 'scripts/nodes/launch/header.md',
   shiftTreePr: 'scripts/nodes/launch/tree-pr-cli.ts',
   windowMcpConfig: 'scripts/window/window-mcp.json',
 } as const
 
 export const FACTORY_WORKERS = {
-  answer: 'scripts/nodes/answer/answer-worker.ts',
-  close: 'scripts/nodes/close/close-worker.ts',
+  answer: 'scripts/nodes/answer/answer-root.ts',
+  close: 'scripts/nodes/close/close-root.ts',
   launch: 'scripts/nodes/launch/launch-root.ts',
-  merge: 'scripts/nodes/merge/merge-worker.ts',
-  restart: 'scripts/nodes/restart/restart-worker.ts',
-  review: 'scripts/nodes/review/review-worker.ts',
-  update: 'scripts/nodes/update/update-worker.ts',
-  witness: 'scripts/nodes/witness/witness-worker.ts',
+  merge: 'scripts/nodes/merge/merge-root.ts',
+  restart: 'scripts/nodes/restart/restart-root.ts',
+  review: 'scripts/nodes/review/review-root.ts',
+  update: 'scripts/nodes/update/update-root.ts',
+  witness: 'scripts/nodes/witness/witness-root.ts',
 } as const
 
 export const FACTORY_NAMED = {
@@ -82,18 +84,18 @@ export const FACTORY_NAMED = {
 
 export const FACTORY_FORMER_FOLDERS = {
   ghosts: ['scripts/ladder', 'scripts/core/entry.ts', 'scripts/core/every.ts', 'scripts/core/journal.ts', 'scripts/core/tasks.ts', 'scripts/nodes/close/task-close.ts', 'scripts/nodes/close/task-merged.ts', 'scripts/nodes/update/review-carry.ts', 'scripts/ports/task-start.ts', 'scripts/window/handoff-check.ts'],
-  shift: ['scripts/core/places.ts', 'scripts/ladder/brief-finish-cli.ts', 'scripts/ladder/brief-finish.ts', 'scripts/ladder/ladder.ts', 'scripts/nodes/launch/continuation.ts', 'scripts/nodes/launch/header.md', 'scripts/nodes/launch/overlap.ts', 'scripts/nodes/launch/prompt.ts', 'scripts/nodes/launch/tree-pr-cli.ts', 'scripts/nodes/launch/tree-pr.ts', 'scripts/policy/shard.ts', 'scripts/window/day-archive.ts', 'scripts/window/handoff-write.ts', 'scripts/window/operator-boundary.ts', 'scripts/window/owner-command.ts', 'scripts/window/role-bus.ts'],
+  shift: ['scripts/cli/shard-root.ts', 'scripts/core/places.ts', 'scripts/ladder/brief-finish-cli.ts', 'scripts/ladder/brief-finish-entry.ts', 'scripts/ladder/brief-finish.ts', 'scripts/ladder/ladder.ts', 'scripts/nodes/launch/continuation.ts', 'scripts/nodes/launch/header.md', 'scripts/nodes/launch/overlap.ts', 'scripts/nodes/launch/prompt.ts', 'scripts/nodes/launch/tree-pr-cli.ts', 'scripts/nodes/launch/tree-pr.ts', 'scripts/window/day-archive.ts', 'scripts/window/handoff-write.ts', 'scripts/window/operator-boundary.ts', 'scripts/window/owner-command.ts', 'scripts/window/role-bus.ts'],
 } as const satisfies Record<string, readonly string[]>
 
 export const FACTORY_FOLDERS = {
   busTests: ['scripts/tests/bus'],
-  entries: ['cli', 'core', 'intake', 'ladder', 'nodes', 'owner', 'policy', 'supervisor', 'window'],
+  entries: ['cli', 'intake', 'ladder', 'nodes', 'owner', 'supervisor', 'window'],
   sharedCode: ['scripts/cli', 'scripts/core', 'scripts/intake', 'scripts/ladder', 'scripts/nodes', 'scripts/policy', 'scripts/ports', 'scripts/supervisor', 'scripts/window'],
   tests: ['scripts/tests'],
 } as const satisfies Record<string, readonly string[]>
 
 export const FACTORY_LISTS = {
-  busShared: ['scripts/core/card-automaton.ts', 'scripts/core/card-readings.ts', 'scripts/core/db.ts', 'scripts/core/errors.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/reducer.ts', 'scripts/core/stored.ts', 'scripts/ports/git.ts', 'scripts/supervisor/composition.ts', 'scripts/supervisor/stamp.ts'],
+  busShared: ['scripts/core/bus-contract.ts', 'scripts/core/card-automaton.ts', 'scripts/core/card-reads.ts', 'scripts/core/errors.ts', 'scripts/core/reducer.ts', 'scripts/core/stored-event.ts', 'scripts/nodes/node-rows.ts', 'scripts/ports/git.ts', 'scripts/supervisor/composition.ts', 'scripts/supervisor/stamp.ts'],
   changesetReaders: ['tests/changesets-one-line.test.ts'],
 } as const satisfies Record<string, readonly string[]>
 
@@ -113,10 +115,31 @@ export function inScopes(file: string, entries: readonly string[]): boolean {
   return entries.map(scopeOf).some(scope => scope.endsWith('/') ? file.startsWith(scope) : file === scope)
 }
 
+export const ENGRAM_HOME_DIR = '.construct/engram'
+export const ENGRAM_FILE_NAME = 'construct.model.json'
+
+const ENGRAM_PATH_HASH_LENGTH = 12
+
+export interface EngramPlace {
+  attached: boolean
+  home: string
+}
+
+export function engramDirectoryName(root: string): string {
+  const real = realpathSync(path.resolve(root))
+  const hash = createHash('sha256').update(real).digest('hex').slice(0, ENGRAM_PATH_HASH_LENGTH)
+  return `${path.basename(real)}-${hash}`
+}
+
+export function engramFile(root: string, place: EngramPlace): string {
+  const resolved = path.resolve(root)
+  return place.attached ? path.join(place.home, ENGRAM_HOME_DIR, engramDirectoryName(resolved), ENGRAM_FILE_NAME) : path.join(resolved, ENGRAM_FILE_NAME)
+}
+
 export const FACTORY_PATH_ROOTS = [FACTORY_ROOT] as const
 
 export const FACTORY_PATH_EXCLUSIONS = {
-  modelEvidence: ['construct.model.json'],
+  modelEvidence: [ENGRAM_FILE_NAME],
   fixtures: ['tests/**', 'scripts/tests/**'],
   history: ['docs/release-notes/**', 'architecture/decisions/**'],
   productTwins: ['scripts/construct/**', 'templates/**'],

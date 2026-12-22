@@ -235,7 +235,7 @@ describe('the bus panel motion', () => {
 
   it('every new keyframe is a dashed animation ident and stops under reduced motion', () => {
     const reduced = STYLE.slice(STYLE.indexOf('@media (prefers-reduced-motion: reduce)'))
-    for (const selector of ['.flow-bars.flow-shift', '.flow-bar.flow-new', '.bus-families li:is(.rank-in, .rank-out)', '.bus-families li, .family-bar::before { transition: none; }', '.pulse-dot', '.svc-state::before', '.crawler-chip::before', '.bus-health li > span::before'])
+    for (const selector of ['.flow-bars.flow-shift', '.flow-bar.flow-new', '.bus-families li:is(.rank-in, .rank-out)', '.bus-families li, .family-bar::before { transition: none; }', '.pulse-dot', '.svc-state::before', '.mtree .chipd::before', '.bus-health li > span::before'])
       expect(reduced).toContain(selector)
     expect([...STYLE.matchAll(/@keyframes (\S+)/g)].map(match => match[1]).every(name => name!.startsWith('--animation-'))).toBe(true)
   })

@@ -10,10 +10,14 @@ import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
-import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
-import { BUS_PULSE } from '../../core/events.js'
+import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
+import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
+import { overheadReadingOf } from '../../window/board.js'
 import { STALL_MS } from '../../window/watch.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+
+const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 
 const BY_LAYERS = { BUS_RERUN: 'by-layers' }
 const NOTHING_TO_WARN: WarningReadings = {
@@ -111,7 +115,7 @@ describe('the sources the warnings read', () => {
     roots.push(root)
     const db = new DatabaseSync(writeBus(path.join(root, 'bus.db'), { cards: [] }))
     try {
-      expect(openPrCountOf(db)).toBe(0)
+      expect(openPrCountOf(BOARD_BUS, db)).toBe(0)
     }
     finally {
       db.close()
@@ -136,11 +140,54 @@ describe('the sources the warnings read', () => {
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      const lines = stallLines(db, ago(30_000), now)
+      const lines = stallLines(BOARD_BUS, db, ago(30_000), now)
       expect(lines).toHaveLength(1)
       expect(lines[0]).toContain('stall card 7: no new event for 21 minutes')
-      expect(stallLines(db, ago(STALL_MS), now)).toEqual([])
-      expect(stallLines(db, null, now)).toEqual([])
+      expect(stallLines(BOARD_BUS, db, ago(STALL_MS), now)).toEqual([])
+      expect(stallLines(BOARD_BUS, db, null, now)).toEqual([])
+    }
+    finally {
+      db.close()
+    }
+  })
+})
+
+describe('the overhead the board reads from the bus', () => {
+  it('an in-flight card whose pipeline is over twice its work warns amber, and its shape and today\'s summary come from its events', () => {
+    const now = new Date('2026-12-01T12:00:00.000Z')
+    const ago = (minutes: number): string => new Date(now.getTime() - minutes * 60_000).toISOString()
+    const root = mkdtempSync(path.join(tmpdir(), 'bus-board-warnings-'))
+    roots.push(root)
+    const file = writeBus(path.join(root, 'bus.db'), {
+      cards: [
+        { id: 7, state: 'running', lane: null, line: null, since: ago(60) },
+        { id: 9, state: 'merged', lane: null, line: null, since: ago(30) },
+      ],
+      events: [
+        { ts: ago(61), type: CARD_ADMITTED, card: 7, payload: JSON.stringify({ text: '#7 slow-card [implement/x/S/cheap/auto] · depends —' }) },
+        { ts: ago(60), type: CARD_STARTED, card: 7, payload: '{}' },
+        { ts: ago(50), type: CARD_SESSION_ENDED, card: 7, payload: '{}' },
+        { ts: ago(49), type: PR_OPENED, card: 7, pr: 77, payload: JSON.stringify({ pr: 77 }) },
+        { ts: ago(48), type: PR_OBSERVED, card: null, pr: 77, payload: JSON.stringify({ ci: 'pending' }) },
+        { ts: ago(45), type: GATE_RUN, card: 7, payload: JSON.stringify({ seconds: 600 }) },
+        { ts: ago(43), type: PR_OBSERVED, card: null, pr: 77, payload: JSON.stringify({ ci: 'green' }) },
+        { ts: ago(40), type: REVIEW_RECORDED, card: 7, payload: JSON.stringify({ review_ms: 900_000 }) },
+        { ts: ago(35), type: OWNER_WAIT_OPENED, card: 7, payload: JSON.stringify({ id: 'Q5', card: 7 }) },
+        { ts: ago(25), type: OWNER_WAIT_CLOSED, card: null, payload: JSON.stringify({ id: 'Q5' }) },
+        { ts: ago(91), type: CARD_ADMITTED, card: 9, payload: JSON.stringify({ text: '#9 done-card [probe/x/XS/cheap/auto]' }) },
+        { ts: ago(90), type: CARD_STARTED, card: 9, payload: '{}' },
+        { ts: ago(80), type: GATE_RUN, card: 9, payload: JSON.stringify({ seconds: 300 }) },
+        { ts: ago(60), type: CARD_SESSION_ENDED, card: 9, payload: '{}' },
+        { ts: ago(30), type: MERGE_DONE, card: 9, payload: '{}' },
+      ],
+    })
+    const db = new DatabaseSync(file, { readOnly: true })
+    try {
+      expect(plannedStallLines(BOARD_BUS, LAUNCH_STALLS, db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      const reading = overheadReadingOf(BOARD_BUS, db, now)
+      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, gatesMs: 600_000, reviewMs: 900_000, answerMs: 0, waitMs: 600_000, ciMs: 300_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
+      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, normMs: 900_000, workMs: 1_500_000, gatesMs: 300_000, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 300_000, totalMs: 3_600_000 }])
+      expect(overheadBusFacts(BOARD_BUS, db, now).overhead).toEqual(reading)
     }
     finally {
       db.close()
@@ -308,20 +355,20 @@ describe('the age of a board', () => {
   })
 })
 
-describe('the warnings strip', () => {
+describe('the warnings tab', () => {
   const WRITTEN = '2026-11-04T12:00:00.000Z'
 
-  it('with nothing to warn about the strip renders nothing and its slot collapses', () => {
+  it('with nothing to warn about and no wait the waits block renders nothing and its slot collapses', () => {
     const html = renderBoard(pageWritten(WRITTEN, 60_000))
-    expect(html).toContain('<div class="warnings" id="slot-warnings"></div>')
-    expect(html).not.toContain('class="warning-strip bevel"')
-    expect(html).toContain('.warnings:empty { display: none; }')
+    expect(html).toContain('<div class="waits" id="slot-waits"></div>')
+    expect(html).not.toContain('class="waits-block bevel')
+    expect(html).toContain('.waits:empty { display: none; }')
   })
 
   it('a warning stands above SERVICES, at its level and escaped', () => {
     const html = renderBoard(pageWritten(WRITTEN, 60_000, [{ level: 'red', text: 'ctx <285k>' }, { level: 'amber', text: 'other' }]))
     expect(html).toContain('<span class="warning" data-level="red">ctx &lt;285k&gt;</span>')
     expect(html).toContain('<span class="warning" data-level="amber">other</span>')
-    expect(html.indexOf('class="warning-strip bevel"')).toBeLessThan(html.indexOf('id="slot-services"'))
+    expect(html.indexOf('class="waits-block bevel')).toBeLessThan(html.indexOf('id="slot-services"'))
   })
 })

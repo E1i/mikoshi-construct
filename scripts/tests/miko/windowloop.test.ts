@@ -3,16 +3,21 @@ import type { MikoExitDeps } from '../../window/exit.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { doneWaitsForTheOwner, ownerMessagesOf, runMikoExit } from '../../window/exit.js'
 import { TAB_MODE } from '../../window/loop.js'
 import { AGENTS_FILE, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn, stoppedTasksOf } from '../../window/window-agents.js'
 import { WINDOW_BEAT_MS, windowBeat, windowOf } from '../../window/window-heartbeat.js'
 import { SESSION_VARIABLE } from '../../window/window-requests.js'
+import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const BELOW = { context: 1000, contextWarn: 200000, spent: 0, spendWarn: 2400000 } as unknown as ExitReadings
 const SESSION = 's-window'
@@ -102,11 +107,11 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const say = (line: string): void => {
       lines.push(line)
     }
-    windowBeat(bus, first, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, first, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    windowBeat(bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    const second = windowBeat(bus, { session: 'second', mode: 'loop', root: '/repo' }, () => START + 1, () => ({}), say)
+    const second = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'second', mode: 'loop', root: '/repo' }, () => START + 1, () => ({}), say)
     second()
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('/repo')
@@ -116,7 +121,7 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const written = db.prepare(`SELECT json_extract(payload, '$.session') AS session, json_extract(payload, '$.root') AS root FROM events WHERE type = ? ORDER BY id`).all(WINDOW_HEARTBEAT)
     db.close()
     expect(written.map(row => ({ ...row }))).toEqual([{ session: 'first', root: '/repo' }, { session: 'elsewhere', root: '/other' }, { session: 'second', root: '/repo' }])
-    const later = windowBeat(bus, { session: 'third', mode: 'loop', root: '/repo' }, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
+    const later = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'third', mode: 'loop', root: '/repo' }, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
     later()
     expect(lines).toHaveLength(1)
   })

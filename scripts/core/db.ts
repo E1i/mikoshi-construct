@@ -1,19 +1,26 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { OwnerWaitNeed } from './bus-readings.js'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import type { BusEvent } from '../ports/bus-shapes.js'
+import type { BoundReadOnlyBus } from './bus-readings.js'
+import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
-import { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS } from './bus-readings.js'
+import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
 import { events } from './events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events.js'
 import { isActor, prOf } from './identifiers.js'
 import { openDatabase } from './sqlite.js'
+import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
 export { BUS_DB_VARIABLE, defaultBusPath } from './bus-path.js'
-export const BUSY_TIMEOUT_MS = 30_000
-export const DECISION_IN_FORCE = 'in-force'
-export const DECISION_ARCHIVED = 'archived'
+export { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE }
+export type { BusEvent }
+
+export function readOnlyBusPortAt(busPath: string): BoundReadOnlyBus {
+  return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }))
+}
 
 const IN_MEMORY = ':memory:'
 export const CACHE_KIB = 262_144
@@ -254,21 +261,12 @@ function addMissingColumns(db: DatabaseSync): void {
   }
 }
 
-export interface BusEvent {
-  ts: string | null
-  type: string
-  actor: string | null
-  cardId: number | null
-  pr: number | null
-  head: string | null
-  dedupeKey: string
-  payload: unknown
-  legacy: boolean
-}
-
 export function openBus(file: string): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
+  const reclaimableFromBirth = !existsSync(file)
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
+  if (reclaimableFromBirth)
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL;')
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
   db.exec(SCHEMA)
   addMissingColumns(db)
@@ -313,37 +311,11 @@ export function appendEvent(db: DatabaseSync, event: BusEvent): boolean {
   return Number(result.changes) === 1
 }
 
-export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS }
-export type { OwnerWaitNeed }
-export const WAIT_ID = /^Q(\d+)$/
-
-export const WAIT_LIFT_KINDS = ['new-head', 'amend', 'passed-on-head', 'decision', 'pr-merged', 'dependency-merged', 'card-merged', 'touches-cover', 'owner-answer'] as const
-
-export type WaitLiftKind = typeof WAIT_LIFT_KINDS[number]
-
-export interface WaitLift {
-  on: readonly WaitLiftKind[]
-  head?: string
-  card?: number
-  paths?: readonly string[]
-}
-
-function namesCardAndPathsAsData(card: unknown, paths: unknown): boolean {
-  const aCard = card === undefined || (typeof card === 'number' && Number.isInteger(card) && card > 0)
-  const somePaths = paths === undefined || (Array.isArray(paths) && paths.length > 0 && paths.every(each => typeof each === 'string'))
-  return aCard && somePaths
-}
-
+export { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS, WAIT_ID }
+export type { OwnerWaitNeed, WaitLift, WaitLiftKind }
 export const OWNER_ANSWER_LIFT: WaitLift = { on: ['owner-answer'] }
 
 const HELD_AT_OPEN: readonly WaitLiftKind[] = ['passed-on-head', 'pr-merged']
-
-export function isWaitLift(value: unknown): value is WaitLift {
-  if (typeof value !== 'object' || value === null)
-    return false
-  const { on, head, card, paths } = value as Record<string, unknown>
-  return Array.isArray(on) && on.length > 0 && on.every(kind => (WAIT_LIFT_KINDS as readonly unknown[]).includes(kind)) && (head === undefined || typeof head === 'string') && namesCardAndPathsAsData(card, paths)
-}
 
 export interface OwnerWaitAsk {
   need: OwnerWaitNeed
@@ -354,10 +326,6 @@ export interface OwnerWaitAsk {
   pr?: number
   request?: number
   decision?: string
-}
-
-export function isOwnerWaitNeed(value: unknown): value is OwnerWaitNeed {
-  return typeof value === 'string' && (OWNER_WAIT_NEEDS as readonly string[]).includes(value)
 }
 
 const UNCLOSED_WAIT_OF = `

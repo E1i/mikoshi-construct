@@ -10,6 +10,7 @@ import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, boardProjection, DISK_FILES } from '../../cli/board-page.js'
 import { dialogFileOf } from '../../cli/board-page/sections.js'
 import { BOARD_FILE } from '../../window/board.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 
 const LAB = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
 const LAB_CACHE = path.join(homedir(), '.construct', 'browser-lab', 'npm-cache')
@@ -61,7 +62,7 @@ function projectedBoard(): string {
   writeFileSync(handoff, `${HANDOFF_PROSE}\n`)
   const read = new DatabaseSync(busPath, { readOnly: true })
   try {
-    boardProjection(read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
+    boardProjection(BOARD_PAGE_BUS, read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
   }
   finally {
     read.close()

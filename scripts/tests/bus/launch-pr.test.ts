@@ -3,20 +3,25 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { Rejection } from '../../core/stored-event.js'
+import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { sessionEnv } from '../../ports/session.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from './merge-bench.js'
+
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ARRIVAL_GUARD_MS = 25_000
 
@@ -60,8 +65,12 @@ function alive(pid: number): boolean {
   }
 }
 
-async function settledFile(file: string): Promise<string> {
-  await waitFor(() => existsSync(file) && readFileSync(file, 'utf8') !== '', () => `the gh stub to write ${file}`, ARRIVAL_GUARD_MS)
+function launchLogText(log: string): string {
+  return existsSync(log) ? readFileSync(log, 'utf8') : `no launch log at ${log}`
+}
+
+async function settledFile(file: string, log: string): Promise<string> {
+  await waitFor(() => existsSync(file) && readFileSync(file, 'utf8') !== '', () => `the gh stub to write ${file}; the launch log:\n${launchLogText(log)}`, ARRIVAL_GUARD_MS)
   return readFileSync(file, 'utf8')
 }
 
@@ -92,7 +101,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
   const db = openBus(busPath)
   try {
     appendEvent(db, { ts: '2026-10-21T00:00:00.000Z', type: CARD_ADMITTED, actor: 'policy', cardId: CARD_ID, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { lane: 'lane-x', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD_ID}`, text: cardText, textSha: textSha(cardText) }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()
@@ -113,7 +122,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
     { launchDir, claude, treePr },
     {
       client: claudeClient,
-      read: busCardBodies(busPath),
+      read: cardBodyReaderOf(busPortAt(busPath)),
       cut: () => worktree,
       base: tree => git(tree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: (run) => {
@@ -133,7 +142,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
       treeFile: () => null,
     },
   )
-  return { origin, worktree, ghArgs, start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
+  return { origin, worktree, ghArgs, log: path.join(launchDir, `log-${CARD_ID}.txt`), start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
 }
 
 describe('a card the bus launches', () => {
@@ -141,7 +150,7 @@ describe('a card the bus launches', () => {
     const world = launchWorld(0)
     expect(world.start()).toMatchObject({ kind: 'started' })
 
-    const args = (await settledFile(world.ghArgs)).split('\n')
+    const args = (await settledFile(world.ghArgs, world.log)).split('\n')
     expect(args.slice(0, 2)).toEqual(['pr', 'create'])
     expect(args[args.indexOf('--body') + 1]).toBe(CARD_LINE)
     expect(git(world.origin, ['show', `${BRANCH}:x.txt`])).toBe('green\n')
@@ -152,7 +161,7 @@ describe('a card the bus launches', () => {
     const world = launchWorld(0, 'verification: run\n\n■ 2 □ 0 · 1')
     expect(world.start()).toMatchObject({ kind: 'started' })
 
-    const args = await settledFile(world.ghArgs)
+    const args = await settledFile(world.ghArgs, world.log)
     expect(args.split('\n').slice(0, 2)).toEqual(['pr', 'create'])
     const body = args.slice(args.indexOf('--body\n') + '--body\n'.length).trimEnd().split('\n')
     expect({ first: body[0], last: body.slice(-2) }).toEqual({ first: CARD_LINE, last: ['', '■ 2 □ 0 · 1'] })

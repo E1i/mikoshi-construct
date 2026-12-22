@@ -1,19 +1,8 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
-import type { Projections } from './reducer.js'
+import type { EitherJournal } from './card-reads.js'
 import { Buffer } from 'node:buffer'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { busProjections, pullRequests } from '../supervisor/composition.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
-import { defaultBusPath, openBus } from './db.js'
-import { EITHER_JOURNAL, eventLog, events } from './events-query.js'
 import { BUS_PULSE, CHAIN_OBSERVED, REDUCED, REJECTED, TASK_ENQUEUED, TASK_SUPERSEDED } from './events.js'
-import { LEASE_FOLDS } from './lease.js'
-import { TASK_FOLDS } from './queue.js'
-import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from './reducer.js'
-import * as tasks from './tasks-query.js'
-import { watermarkOf } from './watermark.js'
 
 export const PREFIX = '[bus:report] '
 
@@ -36,15 +25,47 @@ interface Row {
   payload: string
 }
 
+interface ReportEventsQuery {
+  types: readonly string[]
+  from?: string
+  since?: number
+  before?: number
+  legacy?: EitherJournal
+}
+
+type ProjectionKeys = Readonly<Record<string, string>>
+
+export interface ReportBus {
+  allTasks: (db: DatabaseSync) => readonly { task_key: string, pr: number | null, head: string | null, state: string }[]
+  archivedInState: (db: DatabaseSync) => readonly number[]
+  EITHER_JOURNAL: EitherJournal
+  eventLog: (db: DatabaseSync) => Record<string, SQLOutputValue>[]
+  events: (db: DatabaseSync, query: ReportEventsQuery) => Row[]
+  LEASE_FOLDS: object
+  openBus: (file: string) => DatabaseSync
+  projectionDump: (db: DatabaseSync) => string
+  projectionKeys: () => ProjectionKeys
+  pullRequests: (db: DatabaseSync) => readonly { pr: number, head: string | null, state: string | null }[]
+  reducedThrough: (db: DatabaseSync) => number
+  reducePending: (db: DatabaseSync) => void
+  TASK_FOLDS: object
+  watermarkOf: (db: DatabaseSync, table: string) => number
+}
+
+interface Projections {
+  incremental: readonly { table: string, folds: object }[]
+  report: ReportBus
+}
+
 class Period {
-  constructor(private readonly db: DatabaseSync, private readonly since: string) {}
+  constructor(private readonly bus: ReportBus, private readonly db: DatabaseSync, private readonly since: string) {}
 
   events(type: string): Row[] {
-    return events(this.db, { types: [type], from: this.since })
+    return this.bus.events(this.db, { types: [type], from: this.since })
   }
 
   ticksBetween(fromId: number, toId: number): number {
-    return events(this.db, { types: [BUS_PULSE], since: fromId, before: toId, legacy: EITHER_JOURNAL }).length
+    return this.bus.events(this.db, { types: [BUS_PULSE], since: fromId, before: toId, legacy: this.bus.EITHER_JOURNAL }).length
   }
 }
 
@@ -60,8 +81,8 @@ function median(values: number[]): number {
 
 const PR_STATES = ['open', 'merged', 'closed'] as const
 
-function prsLine(db: DatabaseSync, period: Period): string {
-  const projected = pullRequests(db).map(row => row.state)
+function prsLine(bus: ReportBus, db: DatabaseSync, period: Period): string {
+  const projected = bus.pullRequests(db).map(row => row.state)
   const counts = PR_STATES.map(state => `${state} ${projected.filter(each => each === state).length}`).join(', ')
   const closings = period.events('pr.closed').map(row => payload(row).merged === true)
   return `${EXIT_CRITERIA.prs}: ${projected.length} in the projection (${counts}); `
@@ -94,9 +115,9 @@ function latencyLine(period: Period): string {
   return `${EXIT_CRITERIA.latency}: ${summary}; green with no verdict and not queued: ${waiting.join(', ') || 'none'}`
 }
 
-function supersededLine(db: DatabaseSync, period: Period): string {
-  const heads = new Map(pullRequests(db).map(row => [row.pr, row.head]))
-  const stale = tasks.all(db).filter((task) => {
+function supersededLine(bus: ReportBus, db: DatabaseSync, period: Period): string {
+  const heads = new Map(bus.pullRequests(db).map(row => [row.pr, row.head]))
+  const stale = bus.allTasks(db).filter((task) => {
     const head = task.pr === null ? undefined : heads.get(task.pr)
     return task.state === 'queued' && typeof head === 'string' && task.head !== null && task.head !== head
   }).map(task => task.task_key).sort()
@@ -130,28 +151,115 @@ function rejectedLine(period: Period): string {
   return `${EXIT_CRITERIA.rejected}: ${rejections.length}${detail === '' ? '' : ` (${detail})`}`
 }
 
-export const FOLDED_ON_APPEND: ReadonlySet<string> = new Set([...Object.keys(TASK_FOLDS), ...Object.keys(LEASE_FOLDS), ...CARD_FOLDED_ON_APPEND, CHAIN_OBSERVED])
+export function foldedOnAppend({ TASK_FOLDS, LEASE_FOLDS }: Pick<ReportBus, 'TASK_FOLDS' | 'LEASE_FOLDS'>): ReadonlySet<string> {
+  return new Set([...Object.keys(TASK_FOLDS), ...Object.keys(LEASE_FOLDS), ...CARD_FOLDED_ON_APPEND, CHAIN_OBSERVED])
+}
 
 type ProjectionRow = Record<string, unknown>
 type Projection = Record<string, ProjectionRow[]>
 
 const NO_REDUCE_MARKER = 0
 
-function replayCutOff(db: DatabaseSync): number {
-  const through = reducedThrough(db)
+function replayCutOff(bus: ReportBus, db: DatabaseSync): number {
+  const through = bus.reducedThrough(db)
   return through === NO_REDUCE_MARKER ? Number.POSITIVE_INFINITY : through
 }
 
 function incrementalCutOffs(db: DatabaseSync, through: number, projections: Projections): Map<string, number> {
   return new Map(projections.incremental.flatMap((projection) => {
-    const watermark = Math.max(watermarkOf(db, projection.table), through)
+    const watermark = Math.max(projections.report.watermarkOf(db, projection.table), through)
     return Object.keys(projection.folds).map(type => [type, watermark] as const)
   }))
 }
 
-function rowsByKey(table: string, rows: ProjectionRow[]): Map<string, ProjectionRow> {
-  const key = PROJECTION_KEYS[table]
-  return new Map(rows.map(row => [key === undefined ? JSON.stringify(row) : String(row[key]), row]))
+function keyOf(row: ProjectionRow, key: string | undefined): string {
+  return key === undefined ? JSON.stringify(row) : key.split(',').map(column => String(row[column.trim()])).join(', ')
+}
+
+function rowsByKey(keys: ProjectionKeys, table: string, rows: ProjectionRow[]): Map<string, ProjectionRow> {
+  const key = keys[table]
+  return new Map(rows.map(row => [keyOf(row, key), row]))
+}
+
+type EventLog = Record<string, SQLOutputValue>[]
+
+const CARD_LIST_COLUMNS = ['cards', 'scope'] as const
+const ROWID_THE_ARCHIVE_RENUMBERS: Readonly<Record<string, string>> = { tasks: 'id' }
+
+function cardListOf(value: unknown): number[] {
+  if (typeof value !== 'string')
+    return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.map(Number) : []
+  }
+  catch {
+    return []
+  }
+}
+
+function cardsNamedBy(row: ProjectionRow): number[] {
+  const own = row.card_id === null || row.card_id === undefined ? [] : [Number(row.card_id)]
+  return [...own, ...CARD_LIST_COLUMNS.flatMap(column => cardListOf(row[column]))]
+}
+
+function namesAnArchivedCard(row: ProjectionRow, archived: ReadonlySet<number>): boolean {
+  return cardsNamedBy(row).some(card => archived.has(card))
+}
+
+type ArchivedRows = ReadonlyMap<string, ReadonlySet<string>>
+
+function archivedRowsOf(keys: ProjectionKeys, live: Projection, archived: ReadonlySet<number>): ArchivedRows {
+  return new Map(Object.entries(live).map(([table, rows]) => [table, new Set(rows.filter(row => namesAnArchivedCard(row, archived)).map(row => keyOf(row, keys[table])))]))
+}
+
+function withoutRenumberedRowid(table: string, row: ProjectionRow): ProjectionRow {
+  const rowid = ROWID_THE_ARCHIVE_RENUMBERS[table]
+  if (rowid === undefined)
+    return row
+  const { [rowid]: _renumbered, ...kept } = row
+  return kept
+}
+
+function openCardsOnly(keys: ProjectionKeys, projection: Projection, archived: ReadonlySet<number>, archivedRows: ArchivedRows): string {
+  return JSON.stringify(Object.fromEntries(Object.entries(projection).map(([table, rows]) => {
+    const key = keys[table]
+    const open = rows.filter(row => !namesAnArchivedCard(row, archived) && archivedRows.get(table)?.has(keyOf(row, key)) !== true)
+    return [table, open.map(row => withoutRenumberedRowid(table, row))]
+  })))
+}
+
+function ofAnOpenCard(row: EventLog[number], archived: ReadonlySet<number>): boolean {
+  return row.card_id === null || !archived.has(Number(row.card_id))
+}
+
+function pullRequestsOpenCardsName(log: EventLog, archived: ReadonlySet<number>): ReadonlySet<number> {
+  return new Set(log.filter(row => row.card_id !== null && row.pr !== null && ofAnOpenCard(row, archived)).map(row => Number(row.pr)))
+}
+
+function openCardEvents(log: EventLog, archived: ReadonlySet<number>): EventLog {
+  const read = pullRequestsOpenCardsName(log, archived)
+  return log.filter(row => ofAnOpenCard(row, archived) || (row.pr !== null && read.has(Number(row.pr))))
+}
+
+interface ReplayInput {
+  liveDump: string
+  log: EventLog
+  comparable: (replayDump: string) => string
+}
+
+function replayInputOf(bus: ReportBus, db: DatabaseSync, snapshot: Snapshot): ReplayInput {
+  const archived: ReadonlySet<number> = new Set(bus.archivedInState(db))
+  if (archived.size === 0)
+    return { liveDump: snapshot.liveDump, log: snapshot.events, comparable: dump => dump }
+  const keys = bus.projectionKeys()
+  const live = JSON.parse(snapshot.liveDump) as Projection
+  const archivedRows = archivedRowsOf(keys, live, archived)
+  return {
+    liveDump: openCardsOnly(keys, live, archived, archivedRows),
+    log: openCardEvents(snapshot.events, archived),
+    comparable: dump => openCardsOnly(keys, JSON.parse(dump) as Projection, archived, archivedRows),
+  }
 }
 
 function shown(value: unknown): string {
@@ -168,11 +276,11 @@ export interface ReplayDifference {
   line: string
 }
 
-function rowDifferences(live: Projection, replayed: Projection): ReplayDifference[] {
+function rowDifferences(keys: ProjectionKeys, live: Projection, replayed: Projection): ReplayDifference[] {
   const differences: ReplayDifference[] = []
   for (const table of [...new Set([...Object.keys(live), ...Object.keys(replayed)])]) {
-    const liveRows = rowsByKey(table, live[table] ?? [])
-    const replayRows = rowsByKey(table, replayed[table] ?? [])
+    const liveRows = rowsByKey(keys, table, live[table] ?? [])
+    const replayRows = rowsByKey(keys, table, replayed[table] ?? [])
     for (const [key, row] of liveRows) {
       const other = replayRows.get(key)
       if (other === undefined)
@@ -192,42 +300,47 @@ interface Snapshot {
   liveDump: string
   through: number
   incremental: Map<string, number>
-  events: Record<string, SQLOutputValue>[]
+  events: EventLog
 }
 
 function oneSnapshot(db: DatabaseSync, projections: Projections): Snapshot {
+  const bus = projections.report
   db.exec('BEGIN')
   try {
-    const liveDump = projectionDump(db)
-    const through = replayCutOff(db)
+    const liveDump = bus.projectionDump(db)
+    const through = replayCutOff(bus, db)
     const incremental = incrementalCutOffs(db, through, projections)
-    return { liveDump, through, incremental, events: eventLog(db) }
+    return { liveDump, through, incremental, events: bus.eventLog(db) }
   }
   finally {
     db.exec('COMMIT')
   }
 }
 
-export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, differences: ReplayDifference[] } {
-  const { liveDump, through, incremental, events: log } = oneSnapshot(db, projections)
+export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, replayed: number, differences: ReplayDifference[] } {
+  const bus = projections.report
+  const snapshot = oneSnapshot(db, projections)
+  const { through, incremental } = snapshot
+  const { liveDump, log, comparable } = replayInputOf(bus, db, snapshot)
   const live = Buffer.from(liveDump)
-  const replay = openBus(':memory:')
+  const replay = bus.openBus(':memory:')
   try {
     const insert = replay.prepare(`INSERT INTO events (${ALL_EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const row of log) {
-      if (Number(row.id) <= (incremental.get(String(row.type)) ?? through) || FOLDED_ON_APPEND.has(String(row.type)))
-        insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
-    }
-    reduce(replay, 'pending', projections)
-    const replayDump = projectionDump(replay)
-    const replayed = Buffer.from(replayDump)
-    if (replayed.equals(live))
-      return { live: live.length, differences: [] }
-    const differences = rowDifferences(JSON.parse(liveDump) as Projection, JSON.parse(replayDump) as Projection)
+    const onAppend = foldedOnAppend(bus)
+    const replayed = log.filter(row => Number(row.id) <= (incremental.get(String(row.type)) ?? through) || onAppend.has(String(row.type)))
+    for (const row of replayed)
+      insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
+    bus.reducePending(replay)
+    const replayDump = comparable(bus.projectionDump(replay))
+    const replayBytes = Buffer.from(replayDump)
+    const counts = { live: live.length, replayed: replayed.length }
+    if (replayBytes.equals(live))
+      return { ...counts, differences: [] }
+    const differences = rowDifferences(bus.projectionKeys(), JSON.parse(liveDump) as Projection, JSON.parse(replayDump) as Projection)
     if (differences.length > 0)
-      return { live: live.length, differences }
-    const at = [...live].findIndex((byte, index) => byte !== replayed[index])
-    return { live: live.length, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayed.length) : at} (live ${live.length} bytes, replay ${replayed.length})` }] }
+      return { ...counts, differences }
+    const at = [...live].findIndex((byte, index) => byte !== replayBytes[index])
+    return { ...counts, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayBytes.length) : at} (live ${live.length} bytes, replay ${replayBytes.length})` }] }
   }
   finally {
     replay.close()
@@ -257,35 +370,16 @@ export function shadowReading(db: DatabaseSync, projections: Projections, readSe
 }
 
 export function shadowReport(db: DatabaseSync, since: string, projections: Projections): string[] {
-  const period = new Period(db, since)
+  const period = new Period(projections.report, db, since)
   const ticks = period.events(BUS_PULSE).length
   const skipped = period.events('netwatch.skipped').length
   return [
     `${since === '' ? 'over the whole log' : `since ${since}`}: ${ticks} ticks, ${skipped} skipped polls`,
-    prsLine(db, period),
+    prsLine(projections.report, db, period),
     latencyLine(period),
-    supersededLine(db, period),
+    supersededLine(projections.report, db, period),
     lagLine(period),
     rejectedLine(period),
     replayLine(db, projections),
   ].map(line => `${PREFIX}${line}`)
 }
-
-function sinceOf(argv: string[]): string {
-  const index = argv.indexOf('--since')
-  return index === -1 ? '' : argv[index + 1] ?? ''
-}
-
-function main(): number {
-  const db = openBus(defaultBusPath())
-  try {
-    console.log(shadowReport(db, sinceOf(process.argv), busProjections()).join('\n'))
-    return 0
-  }
-  finally {
-    db.close()
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main()

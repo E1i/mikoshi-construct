@@ -2,20 +2,31 @@ import type { GitHub } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, REVIEW_RECORDED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
+import { BusTailIntake } from '../../nodes/review/bus-tail-intake.js'
 import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewWorker } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { PR_BODY_NOTES_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
-import { BusTailIntake, mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
-import { cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
+
+const TAIL_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const PR = 978
 const CARD = 1078
@@ -58,8 +69,8 @@ async function reviewed(findings: string[], marks: Marks, returned: 'pass' | 'ch
     throw new Error(parsed.reason)
   appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
   bench.tick()
-  const tail = new BusTailIntake({ db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(bench.db) })
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: returned, findings, ...marks, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail })
+  const tail = new BusTailIntake({ bus: TAIL_BUS, db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(TAIL_BUS, bench.db) })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: returned, findings, ...marks, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail })
   bench.gitHub.open({ number: PR, head: sha('c'), ref: `feat/card-${CARD}`, body: cardBody(PR) })
   bench.tick()
   await worker.step()
@@ -69,23 +80,23 @@ async function reviewed(findings: string[], marks: Marks, returned: 'pass' | 'ch
 }
 
 describe('a review whose findings are only surviving mutations and pull request body notes', () => {
-  it.each(['changes', 'pass'] as const)('returned %s, records pass and admits one p1 tail card carrying both word for word', async (returned) => {
+  it.each(['changes', 'pass'] as const)('returned %s, records pass and admits one p1 tail card carrying the mutation word for word and not the body note', async (returned) => {
     const { bench, verdict, findings, tails, tailCard } = await reviewed([MUTATION, BODY_NOTE], { survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] }, returned)
     expect({ verdict, findings }).toEqual({ verdict: 'pass', findings: [MUTATION, BODY_NOTE] })
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0])
     bench.tick()
-    const card = cardContract(bench.db, tails[0]!)
+    const card = cardContract(bench.db, cardBusOnTheFake(bench.db), tails[0]!)
     expect(card).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, depends: [CARD] })
     expect(card!.text).toContain(`\n- ${MUTATION}\n`)
-    expect(card!.text).toContain(`\n- ${BODY_NOTE}\n`)
+    expect(card!.text).not.toContain(BODY_NOTE)
   })
 
-  it('with only pull request body notes records pass and admits one tail card', async () => {
+  it('with only pull request body notes records pass and admits no tail card', async () => {
     const { verdict, tails, tailCard } = await reviewed([BODY_NOTE], { survivingMutations: [], prBodyNotes: [BODY_NOTE] }, 'changes')
     expect(verdict).toBe('pass')
-    expect(tails).toHaveLength(1)
-    expect(tailCard).toBe(tails[0])
+    expect(tails).toEqual([])
+    expect(tailCard ?? null).toBeNull()
   })
 
   it('with one behaviour finding beside them records changes and admits nothing', async () => {
@@ -100,14 +111,18 @@ describe('the pull request body notes of a verdict', () => {
   it('are read from the verdict file as their own list beside survivingMutations', () => {
     const review = reviewOf(JSON.stringify({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] }), 's')
     expect(review).toMatchObject({ survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] })
-    expect(mutationOnlyFindings(review)).toEqual([MUTATION, BODY_NOTE])
+    expect(mutationOnlyFindings(review)).toEqual([MUTATION])
     expect(reviewOf('{"verdict":"changes","findings":["a"]}', 's').prBodyNotes).toBeUndefined()
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"prBodyNotes":"a"}', 's')).toThrow(/prBodyNotes/)
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"prBodyNotes":[1]}', 's')).toThrow(/prBodyNotes/)
   })
 
+  it('a mark with surrounding whitespace still matches its finding', () => {
+    expect(mutationOnlyFindings({ findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `] })).toEqual([MUTATION])
+  })
+
   it('a note that is not a finding of the verdict clears nothing', () => {
-    expect(mutationOnlyFindings({ verdict: 'changes', findings: [DEFECT], prBodyNotes: [BODY_NOTE], session: 's' })).toBeNull()
+    expect(mutationOnlyFindings({ findings: [DEFECT], prBodyNotes: [BODY_NOTE] })).toBeNull()
   })
 
   it('are asked for in the prompt', () => {

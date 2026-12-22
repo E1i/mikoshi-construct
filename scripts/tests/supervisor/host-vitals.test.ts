@@ -1,26 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ThermalLevel } from '../../ports/host-thermal.js'
 import type { VitalsProbe } from '../../supervisor/host-vitals.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { HEARTBEATS } from '../../core/db.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT } from '../../core/events.js'
 import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { ghPort } from '../../ports/gh.js'
 import { syncThroughPort } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_DEGRADED, HOST_FAILURES } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { recordProcessHeartbeat, SUPERVISOR_BEAT } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn, SUPERVISOR_BEAT } from '../../supervisor/heartbeat.js'
 import { sampleVitals } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_PROCESS } from '../../supervisor/liveness-judge.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { HEARTBEATS, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
+import { eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
+type HeartbeatArgs = Parameters<typeof recordProcessHeartbeatOn> extends [unknown, ...infer Rest] ? Rest : never
+
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const recordProcessHeartbeat = (...beat: HeartbeatArgs): boolean => recordProcessHeartbeatOn(LEASE_HOLDER_BUS.heartbeats, ...beat)
 const benches: MergeBench[] = []
 const roots: string[] = []
 
@@ -74,7 +79,7 @@ function passwdLookupFailed(): Error {
 function launchGate(made: MergeBench): HostGate {
   const dir = mkdtempSync(path.join(tmpdir(), 'host-vitals-machine-'))
   roots.push(dir)
-  return new HostGate(made.db, new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
+  return new HostGate(LAUNCH_BUS, made.db, new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
 }
 
 const beat = (made: MergeBench, busy: number, thermal: ThermalLevel = 'nominal'): boolean => recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(busy, thermal)))
@@ -149,11 +154,11 @@ describe('the host vitals of the supervisor heartbeat', () => {
 
   it('the liveness judge beats with the vitals its root hands it, and a judge handed none samples no host', async () => {
     const sampled = bench()
-    await new LivenessJudge(sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'))).step()
+    await new LivenessJudge(LEASE_HOLDER_BUS, sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'))).step()
     expect(beatOf(sampled.db, SUPERVISOR_PROCESS)).toMatchObject({ vitals: { thermal: 'heavy' } })
 
     const unsampled = bench()
-    await new LivenessJudge(unsampled.db, () => unsampled.clock.now().getTime(), () => () => false).step()
+    await new LivenessJudge(LEASE_HOLDER_BUS, unsampled.db, () => unsampled.clock.now().getTime(), () => () => false).step()
     expect(beatOf(unsampled.db, SUPERVISOR_PROCESS)).toEqual({ process: SUPERVISOR_PROCESS })
     expect(eventsOf(unsampled.db, BOARD_ALARM)).toEqual([])
   })

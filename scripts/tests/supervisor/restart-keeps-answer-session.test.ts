@@ -1,25 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeContext, NodeStep } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
+import type { FakeNodeTurns, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { CARD_ANSWERED, TASK_EXPIRED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
-import { completeTask, leaseWhileFree, recordWorkerStarted, RESTART_CUT } from '../../core/lease.js'
-import { ChildLog, INSTANCE_VARIABLE, Node } from '../../core/node.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
+import { INSTANCE_VARIABLE, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { RESTART_WHY, signalLog } from '../../supervisor/signal-sent.js'
-import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, RESTART_CUT, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../bus/merge-bench.js'
+
+const { ChildLog } = LAUNCH_BUS
+const { completeTask, leaseWhileFree, openBus, queueTaskWithin, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -43,15 +49,15 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-class AnswerSession extends Node<NodeStep> {
+class AnswerSession extends NodeOnFakeStore {
   readonly taken: string[] = []
   private readonly rounds: (() => void)[] = []
 
   constructor(db: DatabaseSync, clock: () => Date, private readonly commit: (lease: Lease) => void) {
-    super('answer', { silentMs: SILENT_MS, db, clock, session: 'old', mode: 'live', env: { [slotsVariable('answer')]: '2' }, self: { pid: ANSWER_PID, started: clock().toISOString() }, supply: nodeSupply() })
+    super('answer', { rejection: Rejection, silentMs: SILENT_MS, db, clock, session: 'old', mode: 'live', env: { [slotsVariable('answer')]: '2' }, self: { pid: ANSWER_PID, started: clock().toISOString() }, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests) })
   }
 
-  override async run(ctx: NodeContext): Promise<void> {
+  override async run(ctx: FakeNodeTurns): Promise<void> {
     return super.run({ ...ctx, codeSha: () => OLD_MAIN })
   }
 
@@ -89,17 +95,17 @@ function bench() {
   const clock = { now: 0 }
   const date = (): Date => new Date(MERGED_AT + clock.now)
   const ts = (): string => date().toISOString()
-  const { answer, close } = workerLaunches(reviewLaunch(() => []))
+  const { answer, close } = workerLaunches(REVIEW_LAUNCH)
   let alive: RunningProcess[] = [
     { pid: CLOSE_PID, args: `node pnpm.cjs --silent ${launchName(close)}` },
     { pid: ANSWER_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` },
-    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-worker.ts --on` },
+    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-root.ts --on` },
   ]
   const stopped: number[] = []
   const freedFor: string[] = []
   const whileStopping: { close: () => Promise<void> } = { close: async () => {} }
   let head = OLD_MAIN
-  const processes = withoutRetiring(() => alive, db)
+  const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, () => alive, db)
   const known: DetachedLaunch[] = [close, answer]
   const supervisor = new BusSupervisor({
     known,
@@ -116,9 +122,9 @@ function bench() {
     },
     freeLeases: (list) => {
       freedFor.push(...list.map(launchName))
-      return freeLeasesOf(db, cardTransitions(), ts(), list)
+      return freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list)
     },
-    drain: busDrain(db, ts),
+    drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
     processes,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {
@@ -175,7 +181,7 @@ describe('a restart after merge.done keeps a live answer session', () => {
     const log = new ChildLog(write => write(db), pid => ({ pid, pgid: ANSWER_PID, lstart: ts() }), date, { [INSTANCE_VARIABLE]: 'old' })
     expect(log.started({ actor: lease.actor, taskKey: lease.taskKey, kind: 'answer', tree: null }, ANSWER_SESSION_PID)).toBe(true)
     await supervisor.step()
-    signalLog(db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
+    signalLog(LEASE_HOLDER_BUS, db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
 
     const outcome = outcomesOn(db, date).denied(lease, { kind: 'technical', reason: 'answer_failed', detail: 'the session exited 143' })
 

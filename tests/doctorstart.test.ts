@@ -2,12 +2,16 @@ import type { FactoryChecklist, FactoryItemName } from '../src/commands/doctor/i
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { OWNER_AGENT_FILE } from '../scripts/core/bus-path.js'
-import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { statusOf } from '../scripts/core/handoff-status.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { sessionHandoffOf } from '../scripts/window/handoff-write.js'
 import { HANDOFF_VARIABLE, OWNER_COMMANDS, PACKAGE_COMMANDS } from '../scripts/window/loop.js'
 import { browserLabExcludedCommand, PROCESS_TABLE_COMMAND } from '../src/commands/attach/settings.js'
@@ -15,8 +19,11 @@ import { SYNC_APPLY } from '../src/commands/doctor/factory.js'
 import { DOCTOR_EXIT, factoryChecklist, printFactoryChecklist } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const LIVENESS_BUS = BOARD_PAGE_BUS.board.readOnly
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const EDIT_LOCAL_SETTINGS = '$EDITOR .claude/settings.local.json'
@@ -63,7 +70,7 @@ function localSettings(factory: Factory, settings: string): void {
 }
 
 function check(factory: Factory): FactoryChecklist {
-  return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
+  return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
 }
 
 function red(checklist: FactoryChecklist): Partial<Record<FactoryItemName, string | null>> {
@@ -152,7 +159,7 @@ describe('doctor --factory checks that the factory can start without the owner',
       mkdirSync(path.dirname(file), { recursive: true })
       const at = (text: string): FactoryChecklist => {
         writeFileSync(file, text)
-        return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, ...env }, home: factory.home, now: NOW })
+        return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, ...env }, home: factory.home, now: NOW })
       }
       for (const text of ['STATUS: CONTINUE\n', 'STATUS: OWNER\nSTATUS: CONTINUE\n', 'STATUS: CONTINUE\nSTATUS: OWNER\n', 'STATUS: CONTINUE\nSTATUS: LATER\n', ' STATUS: CONTINUE\n', 'STATUS:CONTINUE\n', 'STATUS: CONTINUED\n', 'no status\n'])
         expect(red(at(text))['window-continue'] === undefined, JSON.stringify({ env, text })).toBe(statusOf(text) === 'CONTINUE')
@@ -163,7 +170,7 @@ describe('doctor --factory checks that the factory can start without the owner',
     const owned = sessionHandoffOf({}, factory.home, factory.dir)!
     mkdirSync(path.dirname(owned), { recursive: true })
     writeFileSync(owned, 'STATUS: OWNER\n')
-    expect(red(factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus }, home: factory.home, now: NOW }))['window-continue']).toBe(`${OWNER_COMMANDS.write} ${owned} <draft ending STATUS: CONTINUE>`)
+    expect(red(factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus }, home: factory.home, now: NOW }))['window-continue']).toBe(`${OWNER_COMMANDS.write} ${owned} <draft ending STATUS: CONTINUE>`)
   })
 
   it('every new item names in both lores what would make it go', () => {

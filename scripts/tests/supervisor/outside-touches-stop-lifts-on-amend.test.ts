@@ -1,25 +1,35 @@
-import type { Lease } from '../../core/lease.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
+import type { Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { busProjections, cardTransitions, nodeSupply, waitLiftsTick } from '../../supervisor/composition.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_WIRING = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+
+function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
+  return new WaitLifts(db, clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+}
 
 const CARD = 2324
 const TOUCHED = 'scripts/a.ts'
@@ -49,7 +59,7 @@ function body(touches: readonly string[]): string {
 function admit(made: MergeBench, key: string, touches: readonly string[], source?: string): void {
   const text = body(touches)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${key}`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: key, text, textSha: textSha(text), ...(source === undefined ? {} : { source }) }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 class OneStarter implements CardStarter, SessionContinuer {
@@ -77,11 +87,11 @@ async function stoppedByTheLaunchNode(): Promise<MergeBench> {
   writeFileSync(path.join(worktree, READER), 'export const map = {}\n')
   const starter = new OneStarter(worktree)
   const report = { text: null as string | null }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => report.text !== null, reportOf: () => report.text, machine: new MachineSessions(scratch('lift-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_WIRING, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: () => report.text !== null, reportOf: () => report.text, machine: new MachineSessions(scratch('lift-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   admit(made, 'admission-1', [TOUCHED])
   made.tick()
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   report.text = `${HANDOFF}\nquestion: ${OUTSIDE_QUESTION}\n`
   node.stopOverdue()
@@ -100,15 +110,15 @@ async function stoppedByTheAnswerNode(): Promise<MergeBench> {
   made.tick()
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop })
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer: async () => ({ session: 'answer-1', resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OUTSIDE_QUESTION }), ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, READER] })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => ({ session: 'answer-1', resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OUTSIDE_QUESTION }), ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, READER] })
   await executor.answer(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)
   made.tick()
   return made
 }
 
 function swept(made: MergeBench): string[] {
-  const lines = waitLiftsTick(made.db, made.clock.now).step()
-  reduce(made.db, 'pending', busProjections())
+  const lines = waitLifts(made.db, made.clock.now).step()
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return lines.filter(line => line.includes(' lifted: the touches of '))
 }
 
@@ -148,7 +158,7 @@ describe('an amend covering the paths of an outside-touches stop lifts the stop 
     const before = queuedOfCard(made)
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:late`, payload: { card: `#${CARD}`, lane: 'lane-1', text: body([TOUCHED, READER]), textSha: textSha(body([TOUCHED, READER])), source: AMEND }, legacy: false })
     made.db.prepare(`UPDATE cards SET state = 'closed' WHERE card_id = ?`).run(CARD)
-    expect(waitLiftsTick(made.db, made.clock.now).step().filter(line => line.includes(' lifted: the touches of '))).toEqual([])
+    expect(waitLifts(made.db, made.clock.now).step().filter(line => line.includes(' lifted: the touches of '))).toEqual([])
     expect(queuedOfCard(made)).toEqual(before)
   })
 })

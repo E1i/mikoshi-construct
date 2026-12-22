@@ -1,23 +1,39 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-worker.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { WITNESS_NODE } from '../../nodes/node-rows.js'
+import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
+import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
 import { GREEN, UNCHECKED } from '../../policy/policy.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
+import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { contract, RULES } from './merge-detection.js'
+
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const WITNESS = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: WITNESS_NODE,
+  scopeOf: witnessScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
+  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
+  executor: WitnessExecutor,
+}
 
 const CARD = 1550
 const SERVER_EXITS_WITHIN_MS = 5_000
@@ -113,20 +129,22 @@ function world({ port, url = `http://127.0.0.1:${port}/`, onBase = {}, onHead = 
   execFileSync('git', ['init', '-q', repo])
   const base = commit(repo, { 'README.md': 'base\n', [LAB]: labText(ranFile), 'server.mjs': serverText(pidFile, port), ...onBase }, 'base')
   const head = commit(repo, { 'done.txt': 'done\n', ...onHead }, 'head')
-  const db = openBus(path.join(root, 'bus.db'))
+  const store = new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
+  const { db } = store
   dbs.push(db)
   const body = `Serve the page.\n\nWitnesses:\n- \`node ${LAB} page ${url}\` exits 0; red on main`
   const text = parkingFileText({ card: `#${CARD} served [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/served', touches: ['done.txt'], continue: 'stop', who: 'shift', body })
-  appendEvent(db, { ts: '2026-10-21T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  appendEvent(db, { ts: '2026-10-21T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  store.append({ ts: '2026-10-21T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+  store.append({ ts: '2026-10-21T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
+  registerFakeQueueFunctions(Rejection, db, mergedCards)
+  store.reduce('pending', projectionsOnTheFake())
   return { db, repo, base, head, pidFile, ranFile }
 }
 
 async function witnessRun(w: World): Promise<void> {
   const turns = new SetupTurns()
   const trees = { baseOf: async () => w.base, withTree: <T>(base: string, run: (tree: string) => Promise<T>) => withWorktreeAsync(w.repo, base, run, turns) }
-  const node = new WitnessNode({ silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
+  const node = new WitnessNodeOnFakeStore(WITNESS, { silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
   for (let round = 0; round < 2; round += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })

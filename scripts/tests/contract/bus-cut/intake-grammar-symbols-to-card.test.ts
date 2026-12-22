@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -37,14 +37,14 @@ function cardDeclarations(): ModuleDeclaration[] {
   return readdirSync(path.join(REPO_ROOT, DECLARATIONS)).filter(file => CARD_DECLARATION.test(file)).map(declarationOf)
 }
 
-describe('the intake grammar symbols are declared outside admit, busCardStates lives in card-readings and the lane files are declared in card', () => {
+describe('the intake grammar symbols are declared outside admit, busCardStates left with card-readings and the lane files are declared in card', () => {
   it('admit declares none of the moved grammar symbols', () => {
     const admit = sourceOf(ADMIT)
     expect(MOVED_FROM_ADMIT.filter(symbol => declares(admit, symbol))).toEqual([])
   })
 
-  it('card-readings declares busCardStates and tasks does not name it', () => {
-    expect(declares(sourceOf(CARD_READINGS), BUS_CARD_STATES)).toBe(true)
+  it('card-readings, which declared busCardStates, is gone, and tasks does not name it', () => {
+    expect(existsSync(path.join(REPO_ROOT, CARD_READINGS))).toBe(false)
     expect(sourceOf(TASKS)).not.toContain(BUS_CARD_STATES)
   })
 

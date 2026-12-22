@@ -1,29 +1,54 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { CardTreeRemover } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { EndedTree } from '../../nodes/close/ended-card-trees.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
-import { completeTask, failTask, leaseNext, StaleLease } from '../../core/lease.js'
-import { NODE_CURSORS, TREE_LEFT } from '../../core/node.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_ENQUEUED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { CloseExecutor } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
-import { candidateRules, cardTransitions } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, FAILURES_TO_STOP, FakeStaleLease, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { cardVerified, eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
+
+const { appendEvent, completeTask, failTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: CLOSE_BUS,
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
+
+interface Scope {
+  pr?: number
+  cardId?: number
+}
+
+const NODE_CURSORS = 'node_cursors'
+const TREE_LEFT = 'tree_left'
+
+type DetectionMode = 'shadow' | 'live'
 
 interface CloseBench extends MergeBench {
   root: string
@@ -43,7 +68,7 @@ afterEach(() => {
   }
 })
 
-class ProbedCloseNode extends CloseNode {
+class ProbedCloseNode extends CloseNodeOnFakeStore {
   failOnCall: number | null = null
   private calls = 0
 
@@ -79,10 +104,10 @@ interface NodeOptions {
 
 function nodeOf(made: CloseBench, options: NodeOptions = {}): ProbedCloseNode {
   const parts: CloseNodeParts = { silentMs: SILENT_MS, db: made.db, reported: options.reported ?? (() => 'run'), clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: options.mode ?? 'shadow', env: {}, trees: options.trees ?? { remove: () => null }, endedTrees: options.endedTrees, mergeDiff: options.mergeDiff }
-  return new ProbedCloseNode(parts)
+  return new ProbedCloseNode(CLOSE_WIRING, parts)
 }
 
-async function once(node: CloseNode): Promise<void> {
+async function once(node: CloseNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -126,7 +151,7 @@ function byEvent(made: CloseBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: CloseBench): string[] {
-  return closeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).map(keyOf)
+  return closeCandidates(made.db, made.clock.now().toISOString(), RULES).map(keyOf)
 }
 
 function closeTasks(made: CloseBench, pr: number): number {
@@ -280,10 +305,35 @@ describe('the close node', () => {
         readBeforeEdit: { value: 18_000, impliedSize: 'S', verdict: 'matched' },
         diff: { value: { lines: 160, files: 1 }, impliedSize: 'M', verdict: 'over' },
         rounds: { value: 2, impliedSize: 'M', verdict: 'over' },
+        time: { value: null, impliedSize: null, verdict: 'unknown' },
         workType: 'logic',
         workSize: 'M',
+        costSize: 'M',
       },
     }])
+  })
+
+  it('a merged card that was started records its total time from its first card.started to the close, and its cost is sized by that time', async () => {
+    const made = bench()
+    admittedBody(made, 1090)
+    const startedAt = made.clock.now().getTime() - 150 * 60_000
+    for (const [at, id] of [[startedAt, 'first'], [startedAt + 120 * 60_000, 'restart']] as const)
+      appendEvent(made.db, { ts: new Date(at).toISOString(), type: CARD_STARTED, actor: 'worker:launch:l', cardId: 1090, pr: null, head: null, dedupeKey: `${CARD_STARTED}:time:${id}`, payload: { session: 's' }, legacy: false })
+    opened(made, 990)
+    verified(made, 990)
+    merged(made, 990)
+    const node = nodeOf(made, { mode: 'live', mergeDiff: () => '10\t2\tscripts/a.ts\n' })
+    await once(node)
+    made.tick()
+    const closedAt = made.clock.now().getTime()
+    await once(node)
+
+    const [closed] = eventsOf(made.db, CARD_CLOSED) as { calibration: { time: { value: number, impliedSize: string }, costSize: string } }[]
+    const elapsed = (closedAt - startedAt) / 60_000
+    expect(closed!.calibration.time.value).toBeGreaterThanOrEqual(150)
+    expect(closed!.calibration.time.value).toBeLessThanOrEqual(Math.ceil(elapsed) + 1)
+    expect(closed!.calibration.time.impliedSize).toBe('L')
+    expect(closed!.calibration.costSize).toBe('L')
   })
 
   it('i2: a failure in the middle of a batch rolls back the cursor with its records, and the restart detects each candidate once', async () => {
@@ -337,7 +387,7 @@ describe('the close node', () => {
     const held = leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!
     queueTask(made.db, ts, { queue: 'merge', cardId: 1080, pr: 980, head: sha('a') })
     for (let failure = 1; failure <= FAILURES_TO_STOP; failure += 1)
-      failTask(made.db, cardTransitions(), ts, leaseNext(made.db, pullRequests(made.db), ts, 'merge', 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false }, SILENT_MS)
+      failTask(made.db, cardTransitionsOnTheFake(), ts, leaseNext(made.db, pullRequests(made.db), ts, 'merge', 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false }, SILENT_MS)
     expect(taskStatesOf(made, 'review', 980)).toEqual([{ head: sha('a'), state: 'queued' }])
     expect(taskStatesOf(made, 'answer', 980)).toEqual([{ head: sha('a'), state: 'leased' }])
     expect(taskStatesOf(made, 'merge', 980)).toEqual([{ head: sha('a'), state: 'stopped' }])
@@ -348,7 +398,7 @@ describe('the close node', () => {
     expect(taskStatesOf(made, 'review', 980)).toEqual([{ head: sha('a'), state: 'withdrawn' }])
     expect(taskStatesOf(made, 'answer', 980)).toEqual([{ head: sha('a'), state: 'withdrawn' }])
     expect(taskStatesOf(made, 'merge', 980)).toEqual([{ head: sha('a'), state: 'withdrawn' }])
-    expect(() => completeTask(made.db, cardTransitions(), made.clock.now().toISOString(), held, [])).toThrow(StaleLease)
+    expect(() => completeTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), held, [])).toThrow(FakeStaleLease)
   })
 
   it('close needs no read of the card: a merge moves the card to merged from every state but closed, which close refuses as card_closed', async () => {
@@ -463,7 +513,7 @@ describe('the close node', () => {
     const lease = leaseNext(made.db, pullRequests(made.db), ts, 'close', 'worker:close:node-1')!
     closedEarlier(made, 1220)
 
-    const outcome = new CloseExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, parking: path.join(made.root, 'parking'), trees: { remove: () => null } }).close(lease)
+    const outcome = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, parking: path.join(made.root, 'parking'), trees: { remove: () => null } }).close(lease)
 
     expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'card_closed' }, next: 'withdrawn' })
     expect(eventsOf(made.db, CARD_CLOSED)).toHaveLength(1)

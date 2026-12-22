@@ -1,0 +1,273 @@
+import type { HoldReads } from '../../core/card-hold.js'
+import type { WaitLiftParts } from '../../supervisor/wait-lifts.js'
+import type { RequestKind, RequestTools } from '../../window/window-requests.js'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { runAdmit } from '../../../src/commands/intake/admit.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { isWidenAnswer, pathsStillOutsideOn } from '../../core/card-hold.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
+import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { ownerMoveCommand } from '../../core/owner-commands.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
+import { endingShardsText, renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
+import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { ownerWaits } from '../../window/handoff-write.js'
+import { dispatchRequest, REQUEST_EXECUTORS, requestFileOf } from '../../window/requests/index.js'
+import { REQUEST_KINDS, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+
+function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
+  return waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) })
+}
+
+const NOW = new Date('2026-12-08T09:00:00.000Z')
+const CARD = 80
+const TOUCH = 'src/board/run.ts'
+const WIDENED = 'src/board/tail.ts'
+const SCOPE = 'merge+decisions'
+const roots: string[] = []
+const REQUESTS_DIR = path.resolve(import.meta.dirname, '../../window/requests')
+const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests-root.ts')
+const SHARED_REQUEST_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
+const ASKED = 7
+const SEEDED = { kind: 'seeded' }
+const NO_CLOSED_WAITS: readonly string[] = []
+
+type HoldEvent = ReturnType<HoldReads['events']>[number]
+
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+
+function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: Parameters<typeof openBusWait>[4]): string {
+  return openBusWait(db, NO_CLOSED_WAITS, ts, actor, ask)
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+interface World { db: DatabaseSync, repo: string, root: string, channel: string }
+
+function body(id: number): string {
+  return `card: #${id} owner-answers [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${id}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+}
+
+function world(): World {
+  const root = mkdtempSync(path.join(tmpdir(), 'owner-answers-'))
+  roots.push(root)
+  const repo = path.join(root, 'repo')
+  mkdirSync(path.join(repo, 'src', 'board'), { recursive: true })
+  writeFileSync(path.join(repo, TOUCH), '')
+  writeFileSync(path.join(repo, WIDENED), '')
+  mkdirSync(path.join(root, '.construct', 'parking'), { recursive: true })
+  const bus = path.join(root, 'bus.db')
+  vi.stubEnv(BUS_DB_VARIABLE, bus)
+  vi.stubEnv('HOME', root)
+  const made = { db: composeBus(openBus(bus)), repo, root, channel: path.join(root, 'channel') }
+  const result = runAdmit({ file: path.join(root, `${CARD}.md`), body: body(CARD), dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(made.db), admissions: busCardAdmissions(made.db), cardStates: () => cardStatesOfTheBus(made.db) }, () => NOW)
+  expect(result.status).toBe('admitted')
+  reduce(made.db, 'pending', busProjections())
+  return made
+}
+
+function at(seconds: number): string {
+  return new Date(NOW.getTime() + seconds * 1000).toISOString()
+}
+
+function append(w: World, type: string, payload: Record<string, unknown>, key: string): void {
+  appendEvent(w.db, { ts: at(1), type, actor: 'worker:answer:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${key}`, payload, legacy: false })
+  reduce(w.db, 'pending', busProjections())
+}
+
+function stoppedOnTheOwner(w: World): void {
+  append(w, CARD_STOPPED, { reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [WIDENED], detail: `may card #${CARD} edit ${WIDENED}?` }, 'owner-answers')
+}
+
+function asked(w: World, argv: string[]): { type: string, detail: string } {
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, at(2), 'window-1', requestOf(argv)!)
+  const tools = { closeDropped: () => [] } as unknown as RequestTools
+  new WindowRequests(w.db, () => new Date(at(3)), tools, WINDOW_REQUEST_BUS, w.channel, () => null, w.repo, {} as never).run()
+  reduce(w.db, 'pending', busProjections())
+  return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
+}
+
+function stateOf(w: World): string | null {
+  return cardStatesOfTheBus(w.db).get(String(CARD)) ?? null
+}
+
+function latestBody(w: World): { text: string, source: string } {
+  return w.db.prepare(`SELECT json_extract(payload, '$.text') AS text, json_extract(payload, '$.source') AS source FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD_ADMITTED, CARD) as { text: string, source: string }
+}
+
+describe('a widen answer applies itself', () => {
+  it('writes the amend with the owner\'s words, closes the wait and lifts the stop', () => {
+    const w = world()
+    stoppedOnTheOwner(w)
+    const wait = openOwnerWait(w.db, at(1), 'worker:answer:node-1', { need: 'decision', text: `may card #${CARD} edit ${WIDENED}?`, card: CARD, request: 1 })
+    reduce(w.db, 'pending', busProjections())
+    expect(stateOf(w)).toBe('stopped')
+    const words = `widen ${WIDENED}, it is the card's own tail`
+    sayToOwnerChannel(w.channel, `${wait}: ${words}`, new Date(at(1)))
+
+    const outcome = asked(w, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE])
+
+    expect(outcome).toMatchObject({ type: REQUEST_DONE, detail: expect.stringContaining(`widened the touches of card #${CARD} by ${WIDENED}`) })
+    expect(latestBody(w)).toMatchObject({ source: 'amend', text: expect.stringContaining(WIDENED) })
+    expect(cardBusOnTheFake(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'closed' })
+    expect(stateOf(w)).toBe('queued')
+    w.db.close()
+  })
+
+  it('a widen the amend cannot write leaves the wait open and the owner word unused', () => {
+    const w = world()
+    const wait = openOwnerWait(w.db, at(1), 'worker:answer:node-1', { need: 'decision', text: 'may it widen?', card: CARD, request: 1 })
+    reduce(w.db, 'pending', busProjections())
+    const said = sayToOwnerChannel(w.channel, `${wait}: widen, as you see fit`, new Date(at(1)))
+
+    expect(asked(w, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE])).toMatchObject({ type: REQUEST_REFUSED, detail: expect.stringContaining(`${wait} stays open: the widen names no path`) })
+    expect(cardBusOnTheFake(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'open' })
+    expect([existsSync(said), existsSync(`${said}${USED_WORD}`)]).toEqual([true, false])
+    w.db.close()
+  })
+
+  it('a wait closed with a widen is no answer to the stop while its paths stay outside the touches; another answer is', () => {
+    const closes = (answer: string): HoldReads => ({
+      events: (query?: { ids?: readonly number[] }) => (query?.ids ?? []).map((id: number) => ({ id, data: { answer } }) as unknown as HoldEvent),
+      closedWaitsOfCard: () => [{ id: 'Q1', event_id: 9, type: OWNER_WAIT_CLOSED }],
+      pathsOutsideTheBody: () => [WIDENED],
+    }) as unknown as HoldReads
+    expect(isWidenAnswer('Widen src/a.ts')).toBe(true)
+    expect(isWidenAnswer('go on')).toBe(false)
+    expect(pathsStillOutsideOn(closes(`widen ${WIDENED}`), CARD, 5, [WIDENED])).toEqual([WIDENED])
+    expect(pathsStillOutsideOn(closes('go on without it'), CARD, 5, [WIDENED])).toEqual([])
+  })
+})
+
+describe('an owner launch applies itself', () => {
+  it('puts a card stopped on any stop back in the queue and queues its launch', () => {
+    const w = world()
+    stoppedOnTheOwner(w)
+    sayToOwnerChannel(w.channel, ownerMoveCommand('launch', CARD), new Date(at(1)))
+
+    const outcome = asked(w, ['owner.launch', '--card', String(CARD)])
+
+    expect(outcome).toMatchObject({ type: REQUEST_DONE, detail: expect.stringContaining(`card #${CARD} is back in the queue from its stop`) })
+    expect(stateOf(w)).toBe('queued')
+    expect(w.db.prepare(`SELECT state FROM tasks WHERE queue = 'launch' AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD)).toEqual({ state: 'queued' })
+    w.db.close()
+  })
+
+  it('refuses at the request a move that does not fit the card state, names the move that fits and keeps the owner word', () => {
+    const w = world()
+    append(w, CARD_STARTED, { session: 's-80', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: 1, pgid: 1, contour: 'cheap' }, 'owner-answers')
+    expect(stateOf(w)).toBe('running')
+    const said = sayToOwnerChannel(w.channel, ownerMoveCommand('launch', CARD), new Date(at(1)))
+
+    expect(asked(w, ['owner.launch', '--card', String(CARD)])).toMatchObject({ type: REQUEST_REFUSED, detail: `owner.launch refused at the request: card #${CARD} is running, and owner.launch moves only a card that is queued or stopped; the move that fits: owner.stop, then owner.launch` })
+    expect([existsSync(said), existsSync(`${said}${USED_WORD}`)]).toEqual([true, false])
+    w.db.close()
+  })
+})
+
+describe('a shard renewal applies itself', () => {
+  const ending = { id: 'shard-a', scope: SCOPE, until: '2026-12-08T10:47:46.850Z' }
+  const other = { id: 'shard-b', scope: 'merge', until: '2026-12-08T12:00:00.000Z' }
+  const renewal = { id: 'shard-c', scope: SCOPE, until: '2026-12-09T08:50:00.000Z' }
+
+  it('one renewal closes every renewal wait it covers', () => {
+    const w = world()
+    const texts = [endingShardsText([ending], NOW), endingShardsText([other], NOW)]
+    const ids = texts.map((text, index) => {
+      appendEvent(w.db, { ts: at(index), type: OWNER_WAIT_OPENED, actor: SHARD_TERM_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:Q90${index}`, payload: { id: `Q90${index}`, need: 'command', text, command: 'renew', lift: { on: ['owner-answer'] } }, legacy: false })
+      return `Q90${index}`
+    })
+    reduce(w.db, 'pending', busProjections())
+    const clock = (): Date => new Date(at(10))
+
+    expect(new WaitLifts(w.db, clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other] }).step()).toEqual([])
+    const lines = new WaitLifts(w.db, clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other, renewal] }).step()
+    reduce(w.db, 'pending', busProjections())
+
+    expect(lines).toEqual(ids.map(id => `${id} ${renewedShardAnswer(renewal)}`))
+    expect(ids.map(id => cardBusOnTheFake(w.db).ownerWaitOf(id)?.state)).toEqual(['closed', 'closed'])
+    w.db.close()
+  })
+
+  it('a renewal of a narrower scope or an earlier end renews nothing, and a covered shard opens no notice', () => {
+    expect(renewalOf(endingShardsText([ending], NOW), [{ ...renewal, scope: 'merge' }])).toBeNull()
+    expect(renewalOf(endingShardsText([ending], NOW), [{ ...renewal, until: '2026-12-08T10:00:00.000Z' }])).toBeNull()
+    expect(renewalOf('no shard named here', [renewal])).toBeNull()
+    const asks: string[] = []
+    const term = (live: typeof ending[]): ShardTerm => new ShardTerm({ noticeHours: 2, renewal: 'renew', active: () => live, expired: () => [], noticed: () => false, ask: (wait) => {
+      asks.push(wait.text)
+      return `Q${asks.length}`
+    }, retire: () => {} }, () => NOW)
+    term([ending, renewal]).step()
+    expect(asks).toEqual([])
+    term([ending]).step()
+    expect(asks).toEqual([endingShardsText([ending], NOW)])
+  })
+})
+
+describe('the requests the bus does not know and the waits it does not hold', () => {
+  it('an unknown request kind is refused with its name', () => {
+    expect(dispatchRequest(null as never, 'merge.now' as never, 1, {})).toEqual({ done: false, why: expect.stringContaining('unknown request kind "merge.now"') })
+  })
+
+  it('every request kind has its own file and the dispatcher reaches it', async () => {
+    for (const kind of REQUEST_KINDS) {
+      const kindFile = path.join(REQUESTS_DIR, requestFileOf(kind))
+      expect(existsSync(kindFile), kind).toBe(true)
+      const file = await import(pathToFileURL(kindFile).href) as { execute: unknown }
+      expect(REQUEST_EXECUTORS[kind], kind).toBe(file.execute)
+    }
+  })
+
+  it('no two kinds share a file, and every file there is a kind or a named shared part', () => {
+    const kindFiles = REQUEST_KINDS.map(requestFileOf)
+    expect(new Set(kindFiles).size).toBe(REQUEST_KINDS.length)
+    expect(readdirSync(REQUESTS_DIR).filter(file => file.endsWith('.ts') && !SHARED_REQUEST_FILES.includes(file)).sort()).toEqual([...kindFiles].sort())
+  })
+
+  it('the dispatcher names exactly the kinds of REQUEST_KINDS', () => {
+    expect(Object.keys(REQUEST_EXECUTORS).sort()).toEqual([...REQUEST_KINDS].sort())
+  })
+
+  it('dispatchRequest answers with the executor of the kind it is given', () => {
+    const refusals: Partial<Record<RequestKind, string>> = { 'mode': 'mode names null', 'tree.cut': 'tree.cut names no card', 'numbers.foreign': 'numbers.foreign needs --ids' }
+    for (const [kind, why] of Object.entries(refusals) as [RequestKind, string][])
+      expect(dispatchRequest(null as never, kind, ASKED, SEEDED), kind).toMatchObject({ done: false, why: expect.stringContaining(why) })
+  })
+
+  it('window-requests.ts holds no table of executors any more', () => {
+    expect(readFileSync(WINDOW_REQUESTS, 'utf8')).not.toMatch(/\bexecutors\b/)
+  })
+
+  it('the handoff lists only the waits the bus holds open', () => {
+    const draft = 'owner waits: Q1 open; Q2 open; Q3 answered'
+    expect(ownerWaits(draft, () => 'OPEN', { kind: 'read', ids: ['Q2'] }).refusals).toEqual(['[handoff:write] owner waits: Q1 is not an open wait in the bus; the window lists waits from the bus only'])
+    expect(ownerWaits(draft, () => 'OPEN', { kind: 'unread' }).refusals).toEqual([])
+  })
+})

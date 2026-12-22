@@ -163,13 +163,13 @@
     {
       "id": "one-vocabulary-module",
       "kind": "file-exists",
-      "path": "src/ui/lore.ts",
+      "path": "src/ui/lore/index.ts",
       "authoredBy": "discovery"
     },
     {
       "id": "vocabulary-carries-a-plain-counterpart",
       "kind": "file-contains",
-      "path": "src/ui/lore.ts",
+      "path": "src/ui/lore/plain.ts",
       "authoredBy": "discovery",
       "needle": "PLAIN_LORE"
     },
@@ -828,8 +828,12 @@
         "purpose": "Theme, lore, plain text and writers for everything the CLI prints",
         "files": [
           "src/ui/console.ts",
-          "src/ui/expect-lore.ts",
-          "src/ui/lore.ts",
+          "src/ui/lore/expect.ts",
+          "src/ui/lore/index.ts",
+          "src/ui/lore/lore.ts",
+          "src/ui/lore/plain.ts",
+          "src/ui/lore/shared.ts",
+          "src/ui/lore/types.ts",
           "src/ui/prompts.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"
@@ -1062,7 +1066,6 @@
           "scripts/ports/isolation.ts",
           "scripts/ports/meter.ts",
           "scripts/ports/netwatch.ts",
-          "scripts/ports/pr-status.ts",
           "scripts/ports/prompt-store.ts",
           "scripts/ports/result.ts",
           "scripts/ports/session.ts",
@@ -1345,7 +1348,6 @@
           "templates/presets/node-backend/baseline/src/contracts/openapi.ts",
           "templates/presets/node-backend/baseline/tsconfig.build.json",
           "templates/presets/node-backend/sample/scripts/tests/lint/syntax-policy.test.ts",
-          "templates/presets/node-frontend/baseline/_claude/rules/css.md",
           "templates/presets/node-frontend/baseline/eslint.config.mjs",
           "templates/presets/node-frontend/baseline/package.json.eta",
           "templates/presets/node-frontend/baseline/tsconfig.json",
@@ -1378,7 +1380,8 @@
           "templates/stacks/http-contract/package.json.eta",
           "templates/stacks/http-contract/redocly.yaml.eta",
           "templates/stacks/http-contract/scripts/contracts/types.mjs.eta",
-          "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta"
+          "templates/stacks/http-contract/scripts/tests/contracts/security.test.ts.eta",
+          "templates/stacks/web-frontend/_claude/rules/css.md"
         ]
       },
       {

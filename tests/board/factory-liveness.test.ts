@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { printBoard } from '../../scripts/cli/board-page.js'
 import { CARD_STARTED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../scripts/core/events.js'
 import { SUPERVISOR_PROCESS } from '../../scripts/supervisor/liveness-judge.js'
+import { printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { SESSION_SHOWN_MINUTES } from '../../src/commands/board/bus.js'
 import { WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
 import { writeBus } from './bus-fixture.js'
@@ -50,7 +50,7 @@ function busWithStaleSupervise(events: SeedEvent[]): string {
 
 function headerOf(busPath: string): string {
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(path.dirname(busPath), 'miko.md'), 'html')).toBe(0)
   return html

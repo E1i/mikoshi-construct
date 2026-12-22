@@ -5,10 +5,11 @@ import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, real
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { sleep } from '../core/every.js'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
+import { pidAlive } from './pid-alive.js'
 
 export const LOCK_DIR_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_DIR'
 export const HELD_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_HELD'
@@ -36,6 +37,8 @@ export interface BudgetDeps {
   cores: number
   busy?: number
   sessionLimit: number
+  dedicated?: boolean
+  workers?: number
   isAlive: (pid: number) => boolean
 }
 
@@ -146,15 +149,7 @@ export async function withQualityLock(deps: LockDeps): Promise<number> {
   return exitCode
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
+export const isAlive = pidAlive
 
 function canWrite(dir: string): boolean {
   try {
@@ -238,6 +233,11 @@ function liveRuns(deps: BudgetDeps): SessionRecord[] {
   return runs
 }
 
+export function grantedWorkers(reads: readonly string[], isLive: (pid: number) => boolean): number {
+  const runs = reads.flatMap(dir => namesIn(path.join(dir, SESSIONS_DIR)).map(name => readSession(path.join(dir, SESSIONS_DIR, name))))
+  return runs.reduce((sum, run) => run !== null && isLive(run.pid) ? sum + (run.workers ?? 0) : sum, 0)
+}
+
 function largestGrantByTree(runs: readonly SessionRecord[], fair: number): Map<string, number> {
   const grants = new Map<string, number>()
   for (const run of runs)
@@ -259,7 +259,16 @@ export function registerRun(deps: BudgetDeps): void {
   writeRun(deps)
 }
 
+function grantTheMachineFixes(deps: BudgetDeps): number | undefined {
+  if (deps.dedicated === true)
+    return workerBudget(deps.cores, 1)
+  return deps.workers
+}
+
 export function runGrant(deps: BudgetDeps, runsToLeaveRoomFor = 0): number {
+  const fixed = grantTheMachineFixes(deps)
+  if (fixed !== undefined)
+    return fixed
   const runs = liveRuns(deps)
   const trees = new Set(runs.map(run => run.tree))
   trees.add(deps.tree)
@@ -278,7 +287,7 @@ export function joinSession(deps: BudgetDeps, runsToLeaveRoomFor = 0): number {
     return workers
   }
   catch {
-    return Math.min(workerBudget(deps.cores, 1), workersPerSession(deps))
+    return grantTheMachineFixes(deps) ?? Math.min(workerBudget(deps.cores, 1), workersPerSession(deps))
   }
 }
 
@@ -288,7 +297,9 @@ export function leaveSession(deps: BudgetDeps): void {
 
 function machineRun(tree: string, load: MachineLoad): BudgetDeps {
   const { busy, cores } = load.read()
-  return { dir: queueDir(), reads: budgetDirs(), tree, pid: process.pid, cores, busy, sessionLimit: machineSessions(isAlive).limit(), isAlive }
+  const machine = machineSessions(isAlive)
+  const workers = machine.workers()
+  return { dir: queueDir(), reads: budgetDirs(), tree, pid: process.pid, cores, busy, sessionLimit: machine.limit(), dedicated: !machine.keepsSessions(), ...(workers === null ? {} : { workers }), isAlive }
 }
 
 export function joinReviewTree(tree: string, load: MachineLoad = MEASURED_LOAD): number {

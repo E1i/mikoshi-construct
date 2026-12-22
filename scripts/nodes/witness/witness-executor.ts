@@ -2,44 +2,41 @@ import type { ChildProcess } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardScope } from '../../../src/commands/test-runner.js'
 import type { ServeRecord } from '../../../src/presets/index.js'
-import type { BusEvent } from '../../core/db.js'
-import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
-import type { IdentityReader } from '../../core/node.js'
+import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { VERIFICATION_WORDS } from '../../core/verification.js'
 import type { WitnessSubject, WitnessVerdict } from '../../policy/policy.js'
+import type { KilledLauncher, LauncherAsk } from '../../ports/tree-publish.js'
 import type { BaseRun, ReplacementField, Witness } from '../../ports/witnesses.js'
 import type { GitAsync, ShellResult } from '../../ports/worktree.js'
+import type { QueuedWitness } from './witness-candidates.js'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
-import { appendEvent } from '../../core/db.js'
-import { latest, ofCard } from '../../core/events-query.js'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
-import { assertHeld, completeTask, failTask, RENEW_MS, StaleLease } from '../../core/lease.js'
-import { instanceOf, recordChildEnded, recordChildStarted } from '../../core/node.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
-import { baseOfKey, LEASE_MS } from '../../core/queue.js'
 import { GREEN, RED, UNCHECKED, witnessSubjectOf } from '../../policy/policy.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
+import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { serveRecordAt } from '../../ports/serve-record.js'
 import { witnessEnv } from '../../ports/session.js'
+import { launcherWait, repairedLauncher } from '../../ports/tree-publish.js'
 import { BASE_PHASE, cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, runOnTreeAsync, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { gitIn, gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 
 export const WITNESS_UNRUN = 'witness_unrun'
 export const WITNESS_KIND = 'witness'
 export const WITNESS_NO_SERVE = 'witness_no_serve'
-export const WITNESS_BUDGET_MS = LEASE_MS - RENEW_MS
 const SHELL_BUFFER = 1 << 28
 const LOCKFILE = 'pnpm-lock.yaml'
 const INSTALL = 'pnpm install --frozen-lockfile'
 const VERIFIED_BY_RUNNING_WITNESSES: typeof VERIFICATION_WORDS[number] = 'run'
 
-export interface TimedShellResult extends ShellResult { timedOut: boolean }
+export interface TimedShellResult extends ShellResult { timedOut: boolean, signal?: string | null }
 export type TimedShell = (command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void) => Promise<TimedShellResult>
 
 const GROUP_KILL_GRACE_MS = 10_000
@@ -60,9 +57,11 @@ const GROUP_RUNNER = [
 ].join('\n')
 
 export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void): Promise<TimedShellResult> {
-  const budget = String(Math.max(1, Math.floor(timeoutMs)))
+  const limitMs = Math.max(1, Math.floor(timeoutMs))
   return new Promise((resolve) => {
-    const runner = spawn(process.execPath, ['-e', GROUP_RUNNER, budget, command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const startedAt = performance.now()
+    let ranMs = 0
+    const runner = spawn(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const output = { stdout: '', stderr: '', overBuffer: false, unspawned: false }
     const kill = (): void => {
       runner.kill('SIGKILL')
@@ -80,9 +79,12 @@ export async function realTimedShell(command: string, cwd: string, timeoutMs: nu
     runner.on('error', () => {
       output.unspawned = true
     })
+    runner.on('exit', () => {
+      ranMs = performance.now() - startedAt
+    })
     runner.on('close', (code, signal) => {
       clearTimeout(deadline)
-      resolve({ status: output.overBuffer || output.unspawned ? null : code, output: `${output.stdout}${output.stderr}`, timedOut: signal === 'SIGKILL' || output.overBuffer })
+      resolve({ status: output.overBuffer || output.unspawned ? null : code, output: `${output.stdout}${output.stderr}`, signal, timedOut: (signal === 'SIGKILL' && ranMs >= limitMs) || output.overBuffer })
     })
     if (runner.pid !== undefined)
       started?.(runner.pid)
@@ -94,9 +96,59 @@ export interface WitnessTrees {
   withTree: <T>(base: string, run: (tree: string) => Promise<T>) => Promise<T>
 }
 
+export type Lease = BusLease<QueuedWitness['queue']>
+
+export interface WitnessChildIdentity {
+  pid: number
+  pgid: number
+  lstart: string
+}
+
+export type IdentityReader = (pid: number) => WitnessChildIdentity | null
+
+export interface WitnessInstance {
+  instance: string
+  generation: string
+}
+
+export interface WitnessChildStart extends WitnessInstance, WitnessChildIdentity {
+  mode: 'child'
+  kind: string
+  taskKey: string
+  tree: string
+}
+
+export interface WitnessChildEnd {
+  instance: string
+  pid: number
+  taskKey: string
+  exit: number | null
+  signal: string | null
+}
+
+export interface WitnessEventReads {
+  ofCard: (db: DatabaseSync, card: number, query?: Omit<BusEventsQuery, 'card'>) => BusEventRow[]
+  latest: (db: DatabaseSync, query: BusEventsQuery & { since?: number }) => BusEventRow | null
+}
+
+export interface WitnessBus extends WitnessEventReads {
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  assertHeld: (db: DatabaseSync, lease: Lease) => void
+  completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, outcome: BusEventDraft[]) => void
+  failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, failure: BusFailure, silentMs: number) => BusAfterFailure
+  isStaleLease: (error: unknown) => boolean
+  openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: LauncherAsk) => string
+  baseOfKey: (key: string) => string | undefined
+  instanceOf: (env: NodeJS.ProcessEnv) => WitnessInstance
+  recordChildStarted: (db: DatabaseSync, ts: string, actor: string, child: WitnessChildStart) => boolean
+  recordChildEnded: (db: DatabaseSync, ts: string, actor: string, ended: WitnessChildEnd) => boolean
+  witnessBudgetMs: number
+}
+
 export interface WitnessParts {
+  bus: WitnessBus
   db: DatabaseSync
-  cards: CardTransitions
+  cards: BusCardTransitions
   clock: () => Date
   silentMs: number
   trees: WitnessTrees
@@ -129,16 +181,16 @@ type BaseJudgement
     | { kind: 'red', detail: string }
     | { kind: 'unfit', why: string[], replacement: ReplacementField[] | null, files: string[] }
 
-function latestAdmittedText(db: DatabaseSync, cardId: number): string | undefined {
-  for (const admitted of ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
+function latestAdmittedText(bus: WitnessEventReads, db: DatabaseSync, cardId: number): string | undefined {
+  for (const admitted of bus.ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
     if (typeof admitted.data?.text === 'string')
       return admitted.data.text
   }
   return undefined
 }
 
-function cardScopeOf(db: DatabaseSync, subject: WitnessSubject): CardScope | null {
-  const text = latestAdmittedText(db, subject.cardId)
+function cardScopeOf(bus: WitnessEventReads, db: DatabaseSync, subject: WitnessSubject): CardScope | null {
+  const text = latestAdmittedText(bus, db, subject.cardId)
   return text === undefined ? null : cardScopeOfAdmitted(subject.cardId, text, subject.creates)
 }
 
@@ -158,7 +210,7 @@ function unfitJudgement(why: string[], unfit: readonly Witness[], witnesses: rea
 export type WitnessOutcome
   = | { kind: 'recorded', taskKey: string, verdict: NodeVerdict, base: string, detail: string, replacement?: ReplacementField[] | null }
     | { kind: 'skipped', taskKey: string, why: string }
-    | { kind: 'denied', taskKey: string, denial: { kind: 'technical', reason: string, detail: string }, next: AfterFailure }
+    | { kind: 'denied', taskKey: string, denial: { kind: 'technical', reason: string, detail: string }, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
 class WitnessRed extends Error {
@@ -170,8 +222,8 @@ class WitnessRed extends Error {
 class WitnessNotRun extends Error {}
 
 class WitnessTimedOut extends WitnessNotRun {
-  constructor(command: string) {
-    super(`a witness command ran past the budget of ${WITNESS_BUDGET_MS} ms: ${command}`)
+  constructor(command: string, budgetMs: number) {
+    super(`a witness command ran past the budget of ${budgetMs} ms: ${command}`)
   }
 }
 
@@ -182,6 +234,12 @@ class ServeAddressTaken extends WitnessNotRun {
 }
 
 class WitnessCouldNotCheck extends Error {}
+
+class WitnessKilledByTheHost extends WitnessCouldNotCheck {
+  constructor(command: string, result: TimedShellResult) {
+    super(`the host killed the witness command twice (${result.signal ?? `exit ${result.status}`}), so it has no verdict: ${command}`)
+  }
+}
 
 class NoServeDeclared extends Error {
   constructor(command: string, head: string) {
@@ -309,9 +367,9 @@ export function gitWitnessTrees(repo: string, ports: WitnessTreePorts = REAL_TRE
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_ENDS = [CARD_STOPPED, CARD_SESSION_ENDED]
 
-function aLiveSession(db: DatabaseSync, cardId: number): boolean {
-  const started = latest(db, { card: cardId, types: SESSION_STARTS })
-  return started !== null && latest(db, { card: cardId, types: SESSION_ENDS, since: started.id }) === null
+function aLiveSession(bus: WitnessEventReads, db: DatabaseSync, cardId: number): boolean {
+  const started = bus.latest(db, { card: cardId, types: SESSION_STARTS })
+  return started !== null && bus.latest(db, { card: cardId, types: SESSION_ENDS, since: started.id }) === null
 }
 
 function anOpenPrOfItsOwn(db: DatabaseSync, cardId: number): boolean {
@@ -320,19 +378,19 @@ function anOpenPrOfItsOwn(db: DatabaseSync, cardId: number): boolean {
 
 const TURNS = [CARD_ADMITTED, ...SESSION_STARTS, ...SESSION_ENDS]
 
-function everStarted(db: DatabaseSync, cardId: number): boolean {
-  return latest(db, { card: cardId, types: SESSION_STARTS }) !== null
+function everStarted(bus: WitnessEventReads, db: DatabaseSync, cardId: number): boolean {
+  return bus.latest(db, { card: cardId, types: SESSION_STARTS }) !== null
 }
 
-function anOpenTurn(db: DatabaseSync, cardId: number): boolean {
-  const turn = latest(db, { card: cardId, types: TURNS })
+function anOpenTurn(bus: WitnessEventReads, db: DatabaseSync, cardId: number): boolean {
+  const turn = bus.latest(db, { card: cardId, types: TURNS })
   if (turn?.type === CARD_STOPPED)
     return true
-  return turn?.type === CARD_ADMITTED && everStarted(db, cardId)
+  return turn?.type === CARD_ADMITTED && everStarted(bus, db, cardId)
 }
 
-function closableOnMain(db: DatabaseSync, cardId: number): boolean {
-  return !aLiveSession(db, cardId) && !anOpenPrOfItsOwn(db, cardId) && !anOpenTurn(db, cardId)
+function closableOnMain(bus: WitnessEventReads, db: DatabaseSync, cardId: number): boolean {
+  return !aLiveSession(bus, db, cardId) && !anOpenPrOfItsOwn(db, cardId) && !anOpenTurn(bus, db, cardId)
 }
 
 export class WitnessExecutor {
@@ -340,24 +398,28 @@ export class WitnessExecutor {
 
   constructor(private readonly parts: WitnessParts) {}
 
+  private get bus(): WitnessBus {
+    return this.parts.bus
+  }
+
   private ts(): string {
     return this.parts.clock().toISOString()
   }
 
   async run(lease: Lease): Promise<WitnessOutcome> {
     try {
-      assertHeld(this.parts.db, lease)
-      const subject = witnessSubjectOf(this.parts.db, lease.cardId)
+      this.bus.assertHeld(this.parts.db, lease)
+      const subject = witnessSubjectOf(this.parts.db, this.bus, lease.cardId)
       if (subject !== null && lease.pr === null && lease.head !== null && isFullSha(lease.head))
         return await this.onMain(lease, subject, lease.head)
       if (subject === null || lease.pr === null || lease.head === null) {
-        completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [])
+        this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [])
         return { kind: 'skipped', taskKey: lease.taskKey, why: `card #${lease.cardId} declares no witness with a command, or the task names no pull request head` }
       }
       let base: string
       try {
         const current = await this.parts.trees.baseOf(lease.pr, lease.head)
-        base = baseOfKey(lease.taskKey) ?? current
+        base = this.bus.baseOfKey(lease.taskKey) ?? current
       }
       catch (error) {
         return this.unrun(lease, `the base of ${lease.head} could not be read: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
@@ -373,11 +435,11 @@ export class WitnessExecutor {
         return this.unfitOutcome(lease, subject, base, judgement)
       const verdict = judgement.kind === 'green' ? GREEN : RED
       const detail = judgement.kind === 'red' ? judgement.detail : `every card witness red on the base ${base} and green on ${lease.head}`
-      completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, verdict, detail)])
+      this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, verdict, detail)])
       return { kind: 'recorded', taskKey: lease.taskKey, verdict, base, detail }
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (this.bus.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
     }
@@ -393,14 +455,14 @@ export class WitnessExecutor {
     }
     const verdict = red === null ? GREEN : RED
     const detail = red ?? `every card witness green on main at ${main}`
-    const closing = red === null && closableOnMain(this.parts.db, lease.cardId) ? [this.closedOnMain(lease, main)] : []
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, main, verdict, detail), ...closing])
+    const closing = red === null && closableOnMain(this.bus, this.parts.db, lease.cardId) ? [this.closedOnMain(lease, main)] : []
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, main, verdict, detail), ...closing])
     return { kind: 'recorded', taskKey: lease.taskKey, verdict, base: main, detail }
   }
 
   private async redOnMain(lease: Lease, subject: WitnessSubject, main: string): Promise<string | null> {
     const last: { result: ShellResult | null } = { result: null }
-    const shell = this.budgeted(this.parts.clock().getTime() + WITNESS_BUDGET_MS, last, main, lease)
+    const shell = this.budgeted(this.parts.clock().getTime() + this.bus.witnessBudgetMs, last, main, lease)
     return this.parts.trees.withTree(main, async (tree) => {
       if (existsSync(path.join(tree, LOCKFILE)) && (await shell(INSTALL, tree)).status !== 0)
         return withFailureExcerpt(`${INSTALL} failed on main at ${main}`, last.result)
@@ -413,23 +475,24 @@ export class WitnessExecutor {
     })
   }
 
-  private closedOnMain(lease: Lease, main: string): BusEvent {
-    return { ts: this.ts(), type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: null, head: main, dedupeKey: `${CARD_CLOSED}:${lease.cardId}`, payload: { verification: VERIFIED_BY_RUNNING_WITNESSES, witnessedOnMain: main }, legacy: false }
+  private closedOnMain(lease: Lease, main: string): BusEventDraft {
+    const closedBefore = this.bus.latest(this.parts.db, { card: lease.cardId, types: [CARD_CLOSED] }) !== null
+    return { ts: this.ts(), type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: null, head: main, dedupeKey: `${CARD_CLOSED}:${closedBefore ? lease.taskKey : lease.cardId}`, payload: { verification: VERIFIED_BY_RUNNING_WITNESSES, witnessedOnMain: main }, legacy: false }
   }
 
   private unrun(lease: Lease, detail: string): WitnessOutcome {
-    const next = failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: WITNESS_UNRUN, withdraw: false }, this.parts.silentMs)
+    const next = this.bus.failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: WITNESS_UNRUN, withdraw: false }, this.parts.silentMs)
     return { kind: 'denied', taskKey: lease.taskKey, denial: { kind: 'technical', reason: WITNESS_UNRUN, detail }, next }
   }
 
   private refusedForNoServe(lease: Lease, detail: string): WitnessOutcome {
-    const denied: BusEvent = { ts: this.ts(), type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'witness', reason: WITNESS_NO_SERVE, detail }, legacy: false }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [denied])
+    const denied: BusEventDraft = { ts: this.ts(), type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'witness', reason: WITNESS_NO_SERVE, detail }, legacy: false }
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [denied])
     return { kind: 'skipped', taskKey: lease.taskKey, why: detail }
   }
 
   private couldNotCheck(lease: Lease, subject: WitnessSubject, base: string, detail: string): WitnessOutcome {
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, UNCHECKED, detail)])
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, UNCHECKED, detail)])
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: UNCHECKED, base, detail }
   }
 
@@ -446,7 +509,7 @@ export class WitnessExecutor {
   private childStarted(lease: Lease, pid: number, tree: string): boolean {
     try {
       const identity = this.parts.identity?.(pid) ?? null
-      return identity !== null && recordChildStarted(this.parts.db, this.ts(), lease.actor, { mode: 'child', ...instanceOf(process.env), ...identity, kind: WITNESS_KIND, taskKey: lease.taskKey, tree })
+      return identity !== null && this.bus.recordChildStarted(this.parts.db, this.ts(), lease.actor, { mode: 'child', ...this.bus.instanceOf(process.env), ...identity, kind: WITNESS_KIND, taskKey: lease.taskKey, tree })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the start of witness child ${pid} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
@@ -456,7 +519,7 @@ export class WitnessExecutor {
 
   private phaseStarted(lease: Lease, side: string, witness: string): void {
     try {
-      appendEvent(this.parts.db, { ts: this.ts(), type: WITNESS_PHASE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${WITNESS_PHASE}:${lease.taskKey}:${lease.leaseGen}:${side}:${witness}`, payload: { phase: side, witness, task_key: lease.taskKey }, legacy: false })
+      this.bus.appendEvent(this.parts.db, { ts: this.ts(), type: WITNESS_PHASE, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${WITNESS_PHASE}:${lease.taskKey}:${lease.leaseGen}:${side}:${witness}`, payload: { phase: side, witness, task_key: lease.taskKey }, legacy: false })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the ${side} step of ${witness} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
@@ -465,10 +528,22 @@ export class WitnessExecutor {
 
   private childEnded(lease: Lease, pid: number, result: TimedShellResult): void {
     try {
-      recordChildEnded(this.parts.db, this.ts(), lease.actor, { instance: instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.timedOut ? 'SIGKILL' : null })
+      this.bus.recordChildEnded(this.parts.db, this.ts(), lease.actor, { instance: this.bus.instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.signal ?? null })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the end of witness child ${pid} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  private launcherKilledAgain(lease: Lease, launcher: KilledLauncher, status: number | null): void {
+    const ask = launcherWait(launcher, status, lease.cardId, 'passing')
+    if (ask === null)
+      return
+    try {
+      this.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), lease.actor, { ...ask, lift: ask.lift })
+    }
+    catch (error) {
+      this.parts.log(`${lease.taskKey}: the owner wait for the launcher ${launcher.file} was not opened: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
@@ -476,10 +551,11 @@ export class WitnessExecutor {
     const leftOf = (command: string): number => {
       const left = deadline - this.parts.clock().getTime()
       if (left <= 0)
-        throw new WitnessTimedOut(command)
+        throw new WitnessTimedOut(command, this.bus.witnessBudgetMs)
       return left
     }
-    const run = async (command: string, cwd: string): Promise<ShellResult> => {
+    const killed = (result: TimedShellResult): boolean => killedByTheHost(result.status, result.signal ?? null)
+    const runOnce = async (command: string, cwd: string): Promise<TimedShellResult> => {
       let recorded: number | null = null
       const result = await this.parts.shell(command, cwd, leftOf(command), (pid) => {
         recorded = this.childStarted(lease, pid, cwd) ? pid : null
@@ -487,7 +563,17 @@ export class WitnessExecutor {
       if (recorded !== null)
         this.childEnded(lease, recorded, result)
       if (result.timedOut)
-        throw new WitnessTimedOut(command)
+        throw new WitnessTimedOut(command, this.bus.witnessBudgetMs)
+      return result
+    }
+    const run = async (command: string, cwd: string): Promise<ShellResult> => {
+      const first = await runOnce(command, cwd)
+      const launcher = repairedLauncher(command, cwd, first.status)
+      const result = killed(first) ? await runOnce(command, cwd) : first
+      if (launcher !== null)
+        this.launcherKilledAgain(lease, launcher, result.status)
+      if (killed(result))
+        throw new WitnessKilledByTheHost(command, result)
       last.result = result
       return result
     }
@@ -520,9 +606,9 @@ export class WitnessExecutor {
   }
 
   private async judgedOnBase(lease: Lease, subject: WitnessSubject, base: string, head: string): Promise<BaseJudgement> {
-    const deadline = this.parts.clock().getTime() + WITNESS_BUDGET_MS
+    const deadline = this.parts.clock().getTime() + this.bus.witnessBudgetMs
     const last: { result: ShellResult | null } = { result: null }
-    const scope = cardScopeOf(this.parts.db, subject)
+    const scope = cardScopeOf(this.bus, this.parts.db, subject)
     return this.parts.trees.withTree(base, async (tree) => {
       const changed = changedOnHead(tree, base, head)
       const witnesses = [...subject.acceptance, ...subject.invariants]
@@ -579,12 +665,12 @@ export class WitnessExecutor {
       ? 'the card\'s diff holds no test file to propose; amend the witness to a test the card adds, red on main'
       : `replace it with ${judgement.replacement.map(field => `--witness ${field.id}=${JSON.stringify(field)}`).join(' ')}`
     const detail = `${judgement.why.join('; ')}; ${proposal}`
-    const stopped: BusEvent = { ts: this.ts(), type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head, dedupeKey: `${CARD_STOPPED}:${WITNESS_UNFIT}:${lease.cardId}:${head}:${base}:${subject.cardBody}`, payload: { reason: QUESTION_AGENT, code: WITNESS_UNFIT, detail, paths: judgement.files }, legacy: false }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, UNFIT, detail), stopped])
+    const stopped: BusEventDraft = { ts: this.ts(), type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head, dedupeKey: `${CARD_STOPPED}:${WITNESS_UNFIT}:${lease.cardId}:${head}:${base}:${subject.cardBody}`, payload: { reason: QUESTION_AGENT, code: WITNESS_UNFIT, detail, paths: judgement.files }, legacy: false }
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.recorded(lease, subject, base, UNFIT, detail), stopped])
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: UNFIT, base, detail, replacement: judgement.replacement }
   }
 
-  private recorded(lease: Lease, subject: WitnessSubject, base: string, verdict: NodeVerdict, detail: string): BusEvent {
+  private recorded(lease: Lease, subject: WitnessSubject, base: string, verdict: NodeVerdict, detail: string): BusEventDraft {
     return { ts: this.ts(), type: WITNESS_RECORDED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${WITNESS_RECORDED}:${lease.cardId}:${lease.head}:${base}:${subject.cardBody}`, payload: { head: lease.head, base, cardBody: subject.cardBody, verdict, detail }, legacy: false }
   }
 }

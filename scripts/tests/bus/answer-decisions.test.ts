@@ -1,28 +1,31 @@
 import type { ShiftGate } from '../../../src/manifest.js'
-import type { Lease } from '../../core/lease.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { NETWATCH } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH = DECISION_EVENT_READS.netwatch
 
 const CARD = 1917
 const PR = CARD - 100
@@ -83,7 +86,7 @@ function startedCard(): Bench {
       newSession: () => CARD_SESSION,
       publish: () => {},
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
     return { outcome: await executor.answer(lease), prompt }
   }
   return { made, worktree, ts, asks }
@@ -99,12 +102,12 @@ function agentStop(bench: Bench): void {
 }
 
 function decided(bench: Bench, decisionId: number, text: string, cards: number[]): void {
-  recordDecision(bench.made.db, { ts: bench.ts(), decisionId, text, cards })
+  recordDecision(bench.made.db, { ts: bench.ts(), decisionId, text, cards }, DECISION_EVENT_READS)
   bench.made.tick()
 }
 
 function openWaitsOf(bench: Bench): unknown[] {
-  reduce(bench.made.db, 'pending', busProjections())
+  reduce(bench.made.db, 'pending', projectionsOnTheFake())
   return bench.made.db.prepare(`SELECT id FROM owner_waits WHERE card_id = ? AND state = 'open'`).all(CARD)
 }
 
@@ -113,7 +116,7 @@ function leaseOf(): Lease {
 }
 
 function promptOf(bench: Bench): string {
-  const source = answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())!
+  const source = answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())!
   const card = { session: CARD_SESSION, worktree: bench.worktree, branch: `feat/card-${CARD}` }
   return answerPrompt({ lease: leaseOf(), source, widened: null, card }, null, windowGateRule(card, GATE, 'owner.txt'))
 }
@@ -147,7 +150,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     decided(bench, 901, BOUND_TEXT, [CARD])
     decided(bench, 902, LAPSED_TEXT, [CARD])
     decided(bench, 903, SUPERSEDED_TEXT, [CARD])
-    expect(answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
+    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
 
     appendEvent(bench.made.db, {
       ts: bench.ts(),
@@ -165,7 +168,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     })
     bench.made.tick()
 
-    expect(answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
+    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
   })
 
   it('repeated stop under a decision opens no wait', async () => {

@@ -1,7 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText } from '../../../src/card/parking.js'
@@ -9,13 +9,14 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { branchCardRuns, cardReadingOf, cardRunsOf, LayerWithoutTests } from '../../ci/card-runs.js'
 import { cruise } from '../../ci/select.js'
 import { catalogModules, catalogTests, testFoldersOfLayers, writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { readLayerMap } from '../../core/layer-map.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const CATALOG_BUILD_MS = 300_000
@@ -61,7 +62,7 @@ function catalogBus(): { db: DatabaseSync, file: string } {
 function admitUntested(db: DatabaseSync): void {
   const text = parkingFileText({ card: CARD_LINE, branch: BRANCH, touches: [CORE], continue: 'stop', who: 'shift', body: `Do it.\n\n${runsLine([`layer:${UNTESTED}`])}` })
   appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-05T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 describe('the law: every layer of the check catalog has a test', () => {
@@ -100,8 +101,8 @@ describe('the law: every layer of the check catalog has a test', () => {
     const { db, file } = catalogBus()
     admitUntested(db)
 
-    expect(() => branchCardRuns(BRANCH, file)).toThrow(LayerWithoutTests)
-    expect(() => branchCardRuns(BRANCH, file)).toThrow(UNTESTED_MESSAGE)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, file)).toThrow(LayerWithoutTests)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, file)).toThrow(UNTESTED_MESSAGE)
   })
 
   it('the launch and review reading of a card fails on a layer with no test instead of choosing the full run', () => {

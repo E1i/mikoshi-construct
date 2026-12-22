@@ -1,4 +1,4 @@
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { Theme } from '../../ui/theme.js'
 import type { Age, Row } from './view.js'
 import { stripVTControlCharacters } from 'node:util'

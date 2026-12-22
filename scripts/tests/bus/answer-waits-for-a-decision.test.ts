@@ -1,26 +1,27 @@
-import type { OwnerWait } from '../../core/bus-readings.js'
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+type OwnerWaits = ReturnType<ReturnType<typeof cardBusOnTheFake>['openOwnerWaits']>
 
 const CARD = 1824
 const HEAD = sha('a')
@@ -67,13 +68,13 @@ function cardStoppedOnAQuestion(reason: string): Card {
     return { session: `answer-session-${count}`, resumed: true, before: HEAD, after: HEAD, owner: null }
   }
   const cardTrees: CardTreeTools = { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const parts = { silentMs: SILENT_MS, db: made.db, cards: cardTransitions(), answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null }
+  const parts = { silentMs: SILENT_MS, db: made.db, cards: cardTransitionsOnTheFake(), answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null }
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'answer', cardId: CARD, stop })
   made.tick()
   return {
     made,
     executor: new AnswerExecutor(parts),
-    sources: new AnswerSources(parts),
+    sources: new AnswerSources({ ...parts, bus: parts.cards.bus }),
     sessions: () => count,
     lease: () => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!,
   }
@@ -156,7 +157,7 @@ describe('an answer round on a card whose question waits for the owner (Z8)', ()
 
   it('a card held this way opens one owner wait for a decision, which a decision on the card after the cut-over leaves open', async () => {
     const card = await afterAnEmptyRound(QUESTION_AGENT)
-    const waitsOfTheCard = (): OwnerWait[] => openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)
+    const waitsOfTheCard = (): OwnerWaits => cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)
 
     expect(waitsOfTheCard()).toEqual([])
     const lease = card.lease()
@@ -164,7 +165,7 @@ describe('an answer round on a card whose question waits for the owner (Z8)', ()
     card.made.tick()
 
     expect(card.sources.sourceOf(lease)).toBeNull()
-    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'pnpm owner:answer Q1 "…"', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
+    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'construct-answer Q1 "…"', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
     decide(card, 903)
 
     expect(waitsOfTheCard()).toHaveLength(1)

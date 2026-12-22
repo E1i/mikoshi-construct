@@ -1,17 +1,21 @@
 import type { AiTarget, PresetId } from '../src/presets/index.js'
 import type { Prompter } from '../src/ui/prompts.js'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
 import { roleEnvironment } from '../src/commands/attach/index.js'
 import { runDoctor } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
+import { applySync } from '../src/commands/sync/index.js'
 import { readManifest } from '../src/manifest.js'
+import { render } from '../src/materialize/templates.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { VERSION } from '../src/version.js'
 import { manifestResult } from './doctor-manifest-result.js'
 
 const ui = createUi(resolveTheme({ plain: true }), silentWriter)
@@ -224,6 +228,200 @@ describe('construct init --preset monorepo', () => {
     const manifest = readManifest(dir)
     expect(manifest?.contracts).toEqual({ path: 'contracts/api/openapi.yaml', types: 'packages/shared/src/api/openapi.ts' })
     expect(manifestResult(runDoctor(dir))?.ok).toBe(true)
+  })
+})
+
+describe('the frontend lint bans follow the web packages', () => {
+  const REPOSITORY = path.resolve(import.meta.dirname, '..')
+  const MONOREPO_CONFIG = path.join(REPOSITORY, 'templates/presets/monorepo/baseline/eslint.config.mjs.eta')
+  const FRONTEND_CONFIG = path.join(REPOSITORY, 'templates/presets/node-frontend/baseline/eslint.config.mjs')
+  const RULE = 'no-restricted-syntax'
+  const STATE_CLASS = 'State crosses into CSS'
+  const INLINE_STYLE = 'Scripts do not write inline styles'
+  const RAW_SQL = 'SQL is never built from raw strings'
+  const APP_PROCESS = 'An app touches process only in config.ts'
+  const PACKAGE_ENV = 'A package reads the environment only'
+  const RAW_REQUEST = 'External input is validated'
+  const SHARED = 'Contract types enter an app only'
+  const FRONTEND = [STATE_CLASS, INLINE_STYLE]
+  const EVERY_BAN = [...FRONTEND, RAW_SQL, APP_PROCESS, PACKAGE_ENV, RAW_REQUEST, SHARED]
+  const EVERY_FORM = [
+    'document.body.classList.add(\'open\')',
+    'document.body.style.color = \'red\'',
+    'sql.raw(\'select 1\')',
+    'process.env.LEVEL',
+    'req.body',
+    'import(\'@shop/shared\')',
+    '',
+  ].join('\n')
+
+  function linterIn(dir: string): ESLint {
+    symlinkSync(path.join(REPOSITORY, 'node_modules'), path.join(dir, 'node_modules'))
+    return new ESLint({
+      cwd: dir,
+      ruleFilter: ({ ruleId }) => ruleId === RULE,
+      overrideConfig: { languageOptions: { parserOptions: { projectService: false } } },
+    })
+  }
+
+  function addPackage(root: string, dir: string, manifest: object): void {
+    mkdirSync(path.join(root, dir), { recursive: true })
+    writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify(manifest))
+  }
+
+  async function monorepoWith(webPackages: string[], others: string[]): Promise<ESLint> {
+    const dir = scratch()
+    for (const web of webPackages)
+      addPackage(dir, web, { name: `@shop/${path.basename(web)}`, devDependencies: { vite: '^8.0.0' } })
+    for (const other of others)
+      addPackage(dir, other, { name: `@shop/${path.basename(other)}` })
+    await runInit(ui, { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
+    return linterIn(dir)
+  }
+
+  async function bansOn(eslint: ESLint, file: string): Promise<string[]> {
+    const [result] = await eslint.lintText(EVERY_FORM, { filePath: file })
+    expect(result.messages.filter(message => message.fatal), file).toEqual([])
+    const reported = result.messages.filter(message => message.ruleId === RULE).map(message => message.message)
+    return EVERY_BAN.filter(ban => reported.some(message => message.startsWith(ban)))
+  }
+
+  async function restrictionsFor(config: string, file: string): Promise<unknown[]> {
+    const dir = scratch()
+    writeFileSync(path.join(dir, 'eslint.config.mjs'), config)
+    const resolved = await linterIn(dir).calculateConfigForFile(path.join(dir, file)) as { rules: Record<string, unknown[]> }
+    return resolved.rules[RULE].slice(1)
+  }
+
+  it('a monorepo with a web package bans classList state and inline styles in that package only', async () => {
+    const eslint = await monorepoWith(['apps/web', 'packages/ui', 'libs/widgets'], ['apps/api', 'packages/shared'])
+    const appRoles: Record<string, string[]> = {
+      'src/things/things.service.ts': [RAW_SQL, APP_PROCESS, RAW_REQUEST, SHARED],
+      'src/contracts/types.ts': [RAW_SQL, APP_PROCESS, RAW_REQUEST],
+      'src/things/things.controller.ts': [RAW_SQL, APP_PROCESS, SHARED],
+      'src/things/things.middleware.ts': [RAW_SQL, APP_PROCESS, SHARED],
+      'src/http/errors.ts': [RAW_SQL, APP_PROCESS, SHARED],
+      'src/config.ts': [RAW_SQL, SHARED],
+      'src/server.ts': [RAW_SQL, SHARED],
+      'src/scripts/seed.ts': [RAW_SQL, SHARED],
+    }
+    for (const [file, bans] of Object.entries(appRoles)) {
+      expect(await bansOn(eslint, `apps/web/${file}`), `apps/web/${file}`).toEqual([...FRONTEND, ...bans])
+      expect(await bansOn(eslint, `apps/api/${file}`), `apps/api/${file}`).toEqual(bans)
+    }
+    expect(await bansOn(eslint, 'packages/ui/src/index.ts')).toEqual([...FRONTEND, RAW_SQL, PACKAGE_ENV])
+    expect(await bansOn(eslint, 'packages/ui/src/ui.config.ts')).toEqual([...FRONTEND, RAW_SQL])
+    expect(await bansOn(eslint, 'packages/shared/src/index.ts')).toEqual([RAW_SQL, PACKAGE_ENV])
+    expect(await bansOn(eslint, 'packages/shared/src/shared.config.ts')).toEqual([RAW_SQL])
+    expect(await bansOn(eslint, 'libs/widgets/src/index.ts')).toEqual(FRONTEND)
+  }, 60_000)
+
+  it('a web package at the root of a monorepo gets the bans in its own src and no other package does', async () => {
+    const eslint = await monorepoWith(['.'], ['apps/api'])
+    expect(await bansOn(eslint, 'src/main.ts')).toEqual(FRONTEND)
+    expect(await bansOn(eslint, 'apps/api/src/app.ts')).toEqual([RAW_SQL, APP_PROCESS, RAW_REQUEST, SHARED])
+  }, 60_000)
+
+  it('the monorepo and node-frontend templates carry the same two frontend selectors', async () => {
+    const vars = { scope: '@shop', contractTypesOutput: 'src/contracts/openapi.ts', workspacePackages: '[]', allowedWorkspaceImports: '{}', webPackages: '.' }
+    const inTheMonorepo = await restrictionsFor(render(readFileSync(MONOREPO_CONFIG, 'utf8'), vars), 'src/main.ts')
+    const inTheFrontend = await restrictionsFor(readFileSync(FRONTEND_CONFIG, 'utf8'), 'src/main.ts')
+    expect(inTheFrontend).toHaveLength(2)
+    expect(inTheMonorepo).toEqual(inTheFrontend)
+  }, 60_000)
+
+  const POLICY_TEST = 'scripts/tests/lint/syntax-policy.test.ts'
+  const ESLINT_CONFIG = 'eslint.config.mjs'
+
+  async function sampledMonorepo(): Promise<string> {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
+    symlinkSync(path.join(REPOSITORY, 'node_modules'), path.join(dir, 'node_modules'))
+    return dir
+  }
+
+  function ownerEditsTheConfig(dir: string): void {
+    const config = path.join(dir, ESLINT_CONFIG)
+    const written = readFileSync(config, 'utf8')
+    const edited = written.replace('isInEditor: false,', 'isInEditor: false,\n    formatters: false,')
+    expect(edited).not.toBe(written)
+    writeFileSync(config, edited)
+  }
+
+  function runPolicyTest(dir: string): { passed: string[], skipped: string[] } {
+    const run = spawnSync(process.execPath, [path.join(REPOSITORY, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', '--outputFile=policy.json', POLICY_TEST], { cwd: dir, encoding: 'utf8' })
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0)
+    const report = JSON.parse(readFileSync(path.join(dir, 'policy.json'), 'utf8')) as { testResults: Array<{ assertionResults: Array<{ title: string, status: string }> }> }
+    const results = report.testResults.flatMap(file => file.assertionResults)
+    const titled = (wanted: (status: string) => boolean): string[] => results.filter(({ status }) => wanted(status)).map(({ title }) => title)
+    return { passed: titled(status => status === 'passed'), skipped: titled(status => status !== 'passed') }
+  }
+
+  it('sync gives a sampled monorepo a config and a policy test that are lint-clean and pass once a web package appears', async () => {
+    const dir = await sampledMonorepo()
+    addPackage(dir, 'apps/web', { name: '@shop/web', devDependencies: { vite: '^8.0.0' } })
+    applySync(dir, VERSION)
+
+    const linted = await new ESLint({ cwd: dir }).lintFiles([ESLINT_CONFIG, POLICY_TEST])
+    expect(linted.flatMap(result => result.messages.map(message => `${message.line}: ${message.ruleId} ${message.message}`))).toEqual([])
+
+    const { passed, skipped } = runPolicyTest(dir)
+    expect(passed).toContain('reports state classes and inline styles in the source of apps/web')
+    expect(passed).toContain('does not report them in a service')
+    expect(skipped).toEqual([])
+  }, 120_000)
+
+  it('the synced policy test demands the bans in every role of a sampled app that became a web package', async () => {
+    const dir = await sampledMonorepo()
+    const manifestPath = path.join(dir, 'apps/api/package.json')
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as { devDependencies: Record<string, string> }
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, devDependencies: { ...manifest.devDependencies, vite: '^8.0.0' } }))
+    applySync(dir, VERSION)
+
+    const { passed, skipped } = runPolicyTest(dir)
+    for (const role of ['a service', 'a controller', 'a middleware', 'the contract types gateway', 'the app config', 'the process entry'])
+      expect(passed).toContain(`reports them in ${role}`)
+    expect(passed).toContain('does not report them in a package module')
+    expect(passed).toContain('does not report them in a package config')
+    expect(skipped).toEqual([])
+  }, 120_000)
+
+  it('the synced policy test demands no bans of a config its owner edited before a web package appeared', async () => {
+    const dir = await sampledMonorepo()
+    ownerEditsTheConfig(dir)
+    addPackage(dir, 'apps/web', { name: '@shop/web', devDependencies: { vite: '^8.0.0' } })
+    applySync(dir, VERSION)
+
+    expect(readFileSync(path.join(dir, ESLINT_CONFIG), 'utf8')).not.toContain('classList')
+    expect(readFileSync(path.join(dir, POLICY_TEST), 'utf8')).toContain('styling policy of the web packages')
+    const { passed, skipped } = runPolicyTest(dir)
+    expect(passed).toContain('reports every restricted form in a service')
+    expect(skipped).toContain('does not report them in a service')
+  }, 120_000)
+
+  it('the synced policy test demands the bans only of the web packages an owner-edited config names', async () => {
+    const dir = await sampledMonorepo()
+    addPackage(dir, 'apps/web', { name: '@shop/web', devDependencies: { vite: '^8.0.0' } })
+    applySync(dir, VERSION)
+    ownerEditsTheConfig(dir)
+    addPackage(dir, 'apps/admin', { name: '@shop/admin', devDependencies: { vite: '^8.0.0' } })
+    applySync(dir, VERSION)
+
+    const { passed, skipped } = runPolicyTest(dir)
+    expect(passed).toContain('reports state classes and inline styles in the source of apps/web')
+    expect(passed).not.toContain('reports state classes and inline styles in the source of apps/admin')
+    expect(skipped).toEqual([])
+  }, 120_000)
+
+  it('neither records the web packages nor reports them as a changed value, since every run reads them from the tree', async () => {
+    const dir = scratch()
+    await runInit(ui, { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
+    addPackage(dir, 'apps/web', { name: '@shop/web', devDependencies: { vite: '^8.0.0' } })
+    const lines: string[] = []
+    await runInit(createUi(resolveTheme({ plain: true }), line => lines.push(line)), { dir, preset: 'monorepo', name: 'shop', yes: true, dryRun: false })
+    expect(lines.join('')).toContain('workspacePackages (')
+    expect(lines.join('')).not.toContain('webPackages')
+    expect(readFileSync(path.join(dir, 'construct.json'), 'utf8')).not.toContain('webPackages')
   })
 })
 

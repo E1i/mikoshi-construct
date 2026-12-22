@@ -3,21 +3,23 @@ import type { CardEventPort } from '../src/commands/intake/index.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
-import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busCardEvents } from '../scripts/intake/bus-intake.js'
-import { busIntakePorts } from '../scripts/intake/intake.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busCardEvents, busIntakePorts } from '../scripts/tests/bus/intake-on-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
 import { bodySha } from '../src/commands/intake/confirm.js'
 import { printMove, runMove } from '../src/commands/intake/move.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-07T09:00:00.000Z')
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
@@ -86,18 +88,17 @@ describe('intake --move', () => {
     expect(journalLines(w.journal)).toEqual([])
   })
 
-  it('a moved card writes card.moved to the bus and no journal line', () => {
+  it('a moved card writes card.moved naming the lane id to the bus and no journal line', () => {
     const w = world()
-    const text = readFileSync(park(w.parking, 704), 'utf8')
+    park(w.parking, 704)
     const bus: CardEvent[] = []
     expect(move(w, 704, 'lane-2', event => bus.push(event)).status).toBe('moved')
-    const to = path.join(w.parking, 'lane-2')
     expect(bus).toEqual([{
       type: CARD_MOVED,
       cardId: 704,
       ts: NOW.toISOString(),
       dedupeKey: `${CARD_MOVED}:704:lane-2:${NOW.toISOString()}`,
-      payload: { from: w.parking, to, bodySha: bodySha(text) },
+      payload: { lane: 'lane-2' },
     }])
     expect(journalLines(w.journal)).toEqual([])
   })
@@ -119,17 +120,16 @@ describe('intake --move', () => {
     expect(journalLines(w.journal)).toEqual([])
   })
 
-  it('a move into the lane that already holds the card writes card.moved and leaves the file where it is', () => {
+  it('a move into a lane leaves the parked file where it is and makes no lane folder', () => {
     const w = world()
-    const file = park(path.join(w.parking, 'lane-9'), 709)
+    const file = park(w.parking, 709)
     const text = readFileSync(file, 'utf8')
     const bus: CardEvent[] = []
     const result = move(w, 709, 'lane-9', event => bus.push(event))
-    expect(result).toEqual({ status: 'recordedInPlace', file, event: CARD_MOVED })
-    expect(printed(result).lines.join('\n')).toContain('the file was not moved')
+    expect(result).toEqual({ status: 'moved', from: '#709', to: 'lane-9', event: CARD_MOVED })
     expect(readFileSync(file, 'utf8')).toBe(text)
-    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 709, payload: { from: path.dirname(file), to: path.dirname(file) } }])
-    expect(bus[0]!.payload).not.toHaveProperty('lane')
+    expect(existsSync(path.join(w.parking, 'lane-9'))).toBe(false)
+    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 709, payload: { lane: 'lane-9' } }])
   })
 
   it('a move into dropped writes card.dropped, not card.moved, also when the card already sits there', () => {
@@ -185,33 +185,40 @@ describe('intake --move', () => {
     const db = openBus(path.join(path.dirname(w.parking), 'bus.db'))
     try {
       const events = busCardEvents(db, 'by-hand')
-      const file = park(path.join(w.parking, 'lane-window'), 1425, 'Fold the slice.', 'shift')
+      const file = park(w.parking, 1425, 'Fold the slice.', 'shift')
       const repo = path.join(path.dirname(w.parking), 'repo')
       mkdirSync(path.join(repo, 'src'), { recursive: true })
       writeFileSync(path.join(repo, 'src', 'a.ts'), '')
       expect(runAdmit({ file, dir: repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, events }, () => AFTER_THE_CUTOFF).status).toBe('admitted')
-      reduce(db, 'pending', busProjections())
-      expect(launchCandidates(db, () => false).map(candidate => candidate.cardId)).toEqual([1425])
+      reduce(db, 'pending', projectionsOnTheFake())
+      expect(launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)).toEqual([1425])
       const result = runMove({ move: '#1425', to, draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)
-      expect(result).toMatchObject({ status: 'moved', event: CARD_DROPPED })
-      expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+      expect(result).toMatchObject({ status: to === '.' ? 'recordedInPlace' : 'moved', event: CARD_DROPPED })
+      expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
       const types = db.prepare('SELECT type FROM events WHERE card_id = 1425 ORDER BY id').all() as { type: string }[]
       expect(types.map(row => row.type).filter(type => type.startsWith('card.'))).toEqual([CARD_ADMITTED, CARD_DROPPED])
       expect(db.prepare('SELECT state FROM cards WHERE card_id = 1425').get()).toEqual({ state: 'dropped' })
-      expect(launchCandidates(db, () => false).map(candidate => candidate.cardId)).toEqual([])
+      expect(launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)).toEqual([])
     }
     finally {
       db.close()
     }
   })
 
-  it.each(['lane-3', 'night-2', '2026-10-30-a'])('a move into the launch lane %s writes card.moved', (lane) => {
+  it('a move into the bus lane lane-3 writes card.moved with that lane id alone', () => {
     const w = world()
     park(w.parking, 714)
     const bus: CardEvent[] = []
-    expect(move(w, 714, lane, event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_MOVED })
-    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 714, payload: { to: path.resolve(w.parking, lane) } }])
-    expect(bus[0]!.payload).not.toHaveProperty('lane')
+    expect(move(w, 714, 'lane-3', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_MOVED })
+    expect(bus.map(event => event.payload)).toEqual([{ lane: 'lane-3' }])
+  })
+
+  it.each(['night-2', 'lane-bus-1', 'lane-window'])('a move into %s, a lane folder name that is no bus lane, is refused and writes nothing', (to) => {
+    const w = world()
+    const file = park(w.parking, 715)
+    const bus: CardEvent[] = []
+    expect(move(w, 715, to, event => bus.push(event)).status).toBe('refused')
+    expect([bus, existsSync(file), existsSync(path.join(w.parking, to))]).toEqual([[], true, false])
   })
 
   it('a bus-wired move says the bus holds the move', () => {
@@ -273,7 +280,7 @@ describe('intake --move', () => {
       mkdirSync(path.join(repo, 'src'), { recursive: true })
       writeFileSync(path.join(repo, 'src', 'a.ts'), '')
       expect(runAdmit({ file, dir: repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, events }, () => AFTER_THE_CUTOFF).status).toBe('admitted')
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(db.prepare('SELECT state FROM cards WHERE card_id = 170').get()).toEqual({ state: 'queued' })
       rmSync(file)
       const stub = path.join(w.parking, 'sliced', '170.md')
@@ -281,7 +288,7 @@ describe('intake --move', () => {
       writeFileSync(stub, 'sliced into #582, #583\n')
       const result = runMove({ move: '#170', to: 'sliced', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)
       expect(result).toEqual({ status: 'recordedInPlace', file: stub, event: CARD_DROPPED })
-      expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+      expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
       expect(db.prepare('SELECT state FROM cards WHERE card_id = 170').get()).toEqual({ state: 'dropped' })
       const dropped = db.prepare(`SELECT payload FROM events WHERE type = '${CARD_DROPPED}' AND card_id = 170`).all() as { payload: string }[]
       expect(dropped.map(row => JSON.parse(row.payload))).toMatchObject([{ to: path.resolve(w.parking, 'sliced'), children: [582, 583], reason: 'sliced into #582, #583' }])
@@ -291,13 +298,13 @@ describe('intake --move', () => {
     }
   })
 
-  it('a sliced stub moved into a lane is still the parent\'s end, and a stub naming no child is refused', () => {
+  it('a sliced stub moved into a folder is still the parent\'s end, and a stub naming no child is refused', () => {
     const w = world()
     writeFileSync(path.join(w.parking, '171.md'), 'sliced into #584\n')
     writeFileSync(path.join(w.parking, '172.md'), 'sliced into nothing\n')
     const bus: CardEvent[] = []
-    expect(move(w, 171, 'lane-2', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_DROPPED })
-    expect(bus).toMatchObject([{ type: CARD_DROPPED, cardId: 171, payload: { to: path.resolve(w.parking, 'lane-2'), children: [584], reason: 'sliced into #584' } }])
+    expect(move(w, 171, 'later', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_DROPPED })
+    expect(bus).toMatchObject([{ type: CARD_DROPPED, cardId: 171, payload: { to: path.resolve(w.parking, 'later'), children: [584], reason: 'sliced into #584' } }])
     expect(bus[0]!.payload).not.toHaveProperty('lane')
     expect(move(w, 172, 'sliced').status).toBe('refused')
   })
@@ -309,7 +316,7 @@ describe('intake --move', () => {
     writeFileSync(path.join(repo, 'src', 'a.ts'), '')
     const admit = { dir: repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions }
     expect(runAdmit({ ...admit, file }, () => AFTER_THE_CUTOFF).status).toBe('admitted')
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(runAmend({ ...admit, card: '#1462', flags: { note: 'The amended line.' } }, () => AFTER_THE_CUTOFF).status).toBe('admitted')
     return file
   }
@@ -323,7 +330,7 @@ describe('intake --move', () => {
       expect(cardBodyText(db, 1462)).not.toContain('The amended line.')
       const request = { move: '#1462', to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: ports.cardEvents, admissions: ports.cardAdmissions }
       expect(runMove(request, () => AFTER_THE_CUTOFF).status).toBe('moved')
-      expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+      expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
       expect(cardBodyText(db, 1462)).toContain('The amended line.')
     }
     finally {

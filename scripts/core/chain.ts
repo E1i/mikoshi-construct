@@ -1,12 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from './db.js'
-import type { Fold, StoredEvent } from './stored.js'
-import type { IncrementalProjection } from './watermark.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
+import type { BusContract, BusProjection } from './bus-contract.js'
+import type { Fold, StoredEvent } from './stored-event.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
-import { appendEvent, inTransaction } from './db.js'
 import { CHAIN_OBSERVED, CHAIN_RESTARTED } from './events.js'
-import { payloadOf, reject } from './stored.js'
-import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
+import { payloadOf, reject } from './stored-event.js'
 
 export const CHAIN_STATES = ['running', 'waiting', 'stopped', 'fault'] as const
 
@@ -24,6 +22,10 @@ export interface ChainObservation {
   boundary: boolean
   state: ChainState
   waitingOn?: number[]
+}
+
+export interface ChainLog extends Pick<BusContract, 'appendEvent' | 'lastEventId' | 'watermarkOf' | 'markReduced' | 'reduceProjection'> {
+  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
 }
 
 export interface ChainRow {
@@ -118,18 +120,18 @@ const CHAIN_FOLDS: Record<string, Fold> = {
   [CHAIN_RESTARTED]: foldRestarted,
 }
 
-export const CHAINS_PROJECTION: IncrementalProjection = { table: 'chains', folds: CHAIN_FOLDS }
+export const CHAINS_PROJECTION: BusProjection = { table: 'chains', folds: CHAIN_FOLDS }
 
-export function observeChain(db: DatabaseSync, ts: string, actor: string, chain: ChainObservation): boolean {
+export function observeChain(db: DatabaseSync, ts: string, actor: string, chain: ChainObservation, log: ChainLog): boolean {
   const payload = { dir: chain.dir, parking: chain.parking, sha: chain.sha, pid: chain.pid, leader: chain.leader, boundary: chain.boundary, state: chain.state, ...(chain.waitingOn === undefined ? {} : { waitingOn: chain.waitingOn }) }
   observedRow(payload, chain.cardId)
   const event: BusEvent = { ts, type: CHAIN_OBSERVED, actor, cardId: chain.cardId, pr: null, head: chain.sha, dedupeKey: `${CHAIN_OBSERVED}:${chain.dir}:${ts}:${chain.state}:${chain.boundary}`, payload, legacy: false }
-  return inTransaction(db, () => {
-    const current = lastEventId(db)
-    const appended = appendEvent(db, event)
-    if (watermarkOf(db, CHAINS_PROJECTION.table) === 0)
-      markReduced(db, CHAINS_PROJECTION.table, current)
-    reduceProjection(db, CHAINS_PROJECTION)
+  return log.inTransaction(db, () => {
+    const current = log.lastEventId(db)
+    const appended = log.appendEvent(db, event)
+    if (log.watermarkOf(db, CHAINS_PROJECTION.table) === 0)
+      log.markReduced(db, CHAINS_PROJECTION.table, current)
+    log.reduceProjection(db, CHAINS_PROJECTION)
     return appended
   })
 }

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REFUSAL_NOT_READ, REFUSED_BY_STRICT_PARSE_ARGS, scriptSurfaces, undeclaredScripts } from '../../scripts/contract/surface.js'
+import { reExportTree } from './surface-fixture.js'
 
 const RECORDED = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../contract/surface.json'), 'utf8')) as Pick<Surface, 'scripts'>
 
@@ -109,6 +110,12 @@ describe('the scripts section of contract/surface.json declares what every packa
     })
   })
 
+  it('reads a thin <name>-entry.ts together with the <name>.ts module it runs, and no other sibling', () => {
+    const read = scriptSurfaces(tree({ 'strict-entry': `import './strict.js'\n`, 'strict': STRICT_ENTRY, 'loose-entry': `import './strict.js'\n` }))
+    expect(read['strict-entry']).toEqual({ entries: ['scripts/strict-entry.ts'], flags: ['apply', 'card'], json: false, exits: [2], unknownFlag: REFUSED_BY_STRICT_PARSE_ARGS })
+    expect(read['loose-entry']).toEqual({ entries: ['scripts/loose-entry.ts'], flags: [], json: false, exits: [], unknownFlag: REFUSAL_NOT_READ })
+  })
+
   it('a flag or json form a package.json script accepts that the scripts section of contract/surface.json does not declare fails the check', () => {
     const recorded = scriptSurfaces(tree({ loose: LOOSE_ENTRY }))
     const head = scriptSurfaces(tree({ loose: WITH_UNDECLARED_FLAG }))
@@ -131,5 +138,22 @@ describe('the scripts section of contract/surface.json declares what every packa
     const head = scriptSurfaces(tree({ loose: LOOSE_ENTRY }))
     const { loose: _, ...recorded } = head
     expect(undeclaredScripts(recorded, head)).toEqual(['pnpm loose: the script is not declared'])
+  })
+})
+
+describe('a constant imported through a named re-export resolves like a direct import', () => {
+  it('reads the flag the leaf builds from its own constant the same through the leaf, a hub that re-exports it, and a renamed re-export', () => {
+    const read = scriptSurfaces(reExportTree())
+
+    expect(read.direct?.flags).toEqual(['on'])
+    expect(read['through-hub']?.flags).toEqual(['on'])
+    expect(read.renamed?.flags).toEqual(['on'])
+  })
+
+  it('reads a module again with its own re-exports when an entry imports it directly after a re-export chain reached it at no remaining depth', () => {
+    const read = scriptSurfaces(reExportTree())
+
+    expect(read['a-chain']?.flags).toEqual(['near'])
+    expect(read['b-tail']?.flags).toEqual(['on'])
   })
 })

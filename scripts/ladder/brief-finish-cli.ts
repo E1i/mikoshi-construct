@@ -1,10 +1,7 @@
 import type { CardBodyReader } from '../intake/parking-reads.js'
-import { readFileSync, realpathSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { defaultBusPath } from '../core/db.js'
-import { busCardBodies } from '../intake/parking-reads.js'
 import { processGit } from '../ports/git.js'
 import { finishBrief } from './brief-finish.js'
 import { runPnpmCommand } from './install.js'
@@ -20,7 +17,7 @@ export const REAL_DEPS = {
   pnpm: runPnpmCommand,
 }
 
-export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0] = REAL_DEPS, out: (line: string) => void = line => process.stdout.write(`${line}\n`), bodyOf: CardBodyReader = busCardBodies(defaultBusPath())): number {
+export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0], out: (line: string) => void, bodyOf: CardBodyReader): number {
   const [card, worktree, brief] = argv
   if (card === undefined || !CARD_NUMBER.test(card) || worktree === undefined || brief === undefined) {
     out(`${PREFIX}usage: brief-finish <card number> <worktree> <brief>`)
@@ -43,6 +40,3 @@ export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBri
   }
   return 0
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runBriefFinish(process.argv.slice(2))

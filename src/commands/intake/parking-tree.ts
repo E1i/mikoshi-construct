@@ -1,5 +1,6 @@
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { isLaneFolder } from '../../card/grammar.js'
 
 export function isDirectory(dir: string): boolean {
   try {
@@ -13,7 +14,7 @@ export function isDirectory(dir: string): boolean {
 export function parkingTree(dir: string): string[] {
   if (!isDirectory(dir))
     return []
-  const subdirectories = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory())
+  const subdirectories = readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory() && !isLaneFolder(entry.name))
   return [dir, ...subdirectories.flatMap(entry => parkingTree(path.join(dir, entry.name)))]
 }
 

@@ -1,19 +1,112 @@
-import type { BusOpener, ReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import type { CardEnd, CardTurn } from '../../../scripts/core/card-readings.js'
+import type { CardWithItsLine, EitherJournal } from '../../../scripts/core/card-reads.js'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { cardEnds, cardTurnsOf, legacyLinePayloads } from '../../../scripts/core/card-readings.js'
-import { CARD_ANSWERED, CARD_STARTED, PR_CLOSED } from '../../../scripts/core/events.js'
+import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, LADDER_RUN, PR_CLOSED } from '../../../scripts/core/events.js'
 import { prsByCard } from '../../../scripts/core/merge-event.js'
 import { parseCard } from '../../card/grammar.js'
 import { projectKey } from './source.js'
 
 export type BusDb = DatabaseSync
 
+export type BusOpener = (busPath: string) => BusDb
+
+export type ReadOnlyBus = <T>(busPath: string, read: (db: BusDb) => T) => T
+
 export const openReadOnlyBus: BusOpener = busPath => new DatabaseSync(busPath, { readOnly: true })
 
-export const readOnlyBus: ReadOnlyBus = (busPath, read) => withReadOnlyBus(openReadOnlyBus, busPath, read)
+export const readOnlyBus: ReadOnlyBus = (busPath, read) => {
+  const db = openReadOnlyBus(busPath)
+  try {
+    return read(db)
+  }
+  finally {
+    db.close()
+  }
+}
+
+export interface CostEventQuery {
+  types?: readonly string[]
+  withCard?: boolean
+  legacy?: boolean | EitherJournal
+}
+
+export interface CostEventRow {
+  type: string
+  ts: string | null
+  card_id: number | null
+  pr: number | null
+  payload: string
+  data: Record<string, unknown> | null
+}
+
+export interface CostEventReads {
+  eitherJournal: EitherJournal
+  events: (query?: CostEventQuery) => CostEventRow[]
+}
+
+export interface CostCardReads {
+  cardsWithTheirLines: () => CardWithItsLine[]
+}
+
+export interface CostBus {
+  readOnly: ReadOnlyBus
+  busReads: (db: BusDb) => CostEventReads
+  cardReads: (db: BusDb) => CostCardReads
+}
+
+export interface CardEnd {
+  card_id: number
+  card_line: string | null
+  ended: string
+  end_type: string
+  end_payload: string
+}
+
+export interface CardTurn {
+  card_id: number
+  type: string
+  ts: string
+  payload: string
+}
+
+interface CostReads {
+  events: CostEventReads
+  cards: CostCardReads
+}
+
+const MERGED_FLAGS: readonly unknown[] = [true, 1]
+
+function lastWhere(rows: readonly CostEventRow[], matches: (row: CostEventRow) => boolean): CostEventRow | undefined {
+  let found: CostEventRow | undefined
+  for (const row of rows) {
+    if (matches(row))
+      found = row
+  }
+  return found
+}
+
+function cardEnds(reads: CostReads, prsOf: (card: number) => ReadonlySet<number>): CardEnd[] {
+  const merges = reads.events.events({ types: [PR_CLOSED] }).filter(row => MERGED_FLAGS.includes(row.data?.merged))
+  const closes = reads.events.events({ types: [CARD_CLOSED], withCard: true, legacy: reads.events.eitherJournal })
+  return reads.cards.cardsWithTheirLines().filter(card => card.body).flatMap(({ id: card, line }) => {
+    const prs = prsOf(card)
+    const end = lastWhere(merges, row => row.card_id === card || (row.pr !== null && prs.has(row.pr))) ?? lastWhere(closes, row => row.card_id === card)
+    return end === undefined || end.ts === null ? [] : [{ card_id: card, card_line: line, ended: end.ts, end_type: end.type, end_payload: end.payload }]
+  })
+}
+
+export function cardTurnsOf(reads: CostEventReads, types: readonly string[]): CardTurn[] {
+  return reads.events({ types, withCard: true }).flatMap(row =>
+    row.card_id === null || row.ts === null ? [] : [{ card_id: row.card_id, type: row.type, ts: row.ts, payload: row.payload }])
+}
+
+export function ladderRunPayloads(reads: CostEventReads): string[] {
+  return reads.events({ types: [LADDER_RUN], legacy: reads.eitherJournal }).map(row => row.payload)
+}
+
+export function legacyLinePayloads(reads: CostEventReads): string[] {
+  return reads.events({ legacy: true }).map(row => row.payload)
+}
 
 const CHEAP_CONTOUR = 'cheap'
 const MS_PER_MINUTE = 60_000
@@ -87,18 +180,18 @@ function spendByCard(rows: readonly CardTurn[]): Map<number, CardTurn[]> {
   return byCard
 }
 
-export function endedCards(db: DatabaseSync): CardEnd[] {
+export function endedCards(bus: CostBus, db: BusDb): CardEnd[] {
   const prsOf = prsByCard(db)
-  return cardEnds(db, card => prsOf.get(card) ?? NO_PRS)
+  return cardEnds({ events: bus.busReads(db), cards: bus.cardReads(db) }, card => prsOf.get(card) ?? NO_PRS)
 }
 
-export function readBusTasks(busPath: string): BusTask[] {
+export function readBusTasks(bus: CostBus, busPath: string): BusTask[] {
   if (!existsSync(busPath))
     return []
   try {
-    return withReadOnlyBus(openReadOnlyBus, busPath, (db) => {
-      const spend = spendByCard(cardTurnsOf(db, SPEND_TURNS))
-      return endedCards(db).flatMap((row) => {
+    return bus.readOnly(busPath, (db) => {
+      const spend = spendByCard(cardTurnsOf(bus.busReads(db), SPEND_TURNS))
+      return endedCards(bus, db).flatMap((row) => {
         const task = taskOf(row, spend.get(row.card_id) ?? [])
         return task === null ? [] : [task]
       })
@@ -109,11 +202,11 @@ export function readBusTasks(busPath: string): BusTask[] {
   }
 }
 
-export function readLegacyLines<Line>(busPath: string): Line[] {
+export function readLegacyLines<Line>(bus: CostBus, busPath: string): Line[] {
   if (!existsSync(busPath))
     return []
   try {
-    return withReadOnlyBus(openReadOnlyBus, busPath, db => legacyLinePayloads(db).flatMap((text) => {
+    return bus.readOnly(busPath, db => legacyLinePayloads(bus.busReads(db)).flatMap((text) => {
       const payload = payloadOf(text)
       return Object.keys(payload).length === 0 ? [] : [payload as Line]
     }))

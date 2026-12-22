@@ -1,25 +1,38 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { HolderProcess, HolderStart, Lease } from '../../core/lease.js'
+import type { BusHolderProcess as HolderProcess } from '../../core/bus-contract.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { HolderStart, Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { BOARD_ALARM, TASK_EXPIRED, WORKER_STARTED } from '../../core/events.js'
-import { completeTask, HOLDER_DEAD, HOLDER_UNPROVEN, judgeHolders, LEASE_MS, leaseNext, leaseQueued, leaseWhileFree, recordWorkerStarted, releaseTask, renewLease, SAME_START_MS, StaleLease, WORKER_HUNG } from '../../core/lease.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { LivenessJudge } from '../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busDrain, BusSupervisor, freeLeasesOf, lstartToIso, psStartOf } from '../../supervisor/supervisor.js'
+import { lstartToIso, psStartOf } from '../../supervisor/process-groups.js'
+import { SAME_START_MS } from '../../supervisor/recorded-worker.js'
+import { busDrainOn, BusSupervisor } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, fakeReviewLaunch, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, leaseHoldersOnFakeStore, supervisorProcessBusOnFakeStore, WORKER_HUNG } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from './merge-bench.js'
+
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
+const { judgeHolders } = SUPERVISOR_PROCESS_BUS.supervisor
+const { StaleLease } = LAUNCH_BUS
+const { completeTask, leaseNext, leaseQueued, leaseWhileFree, openBus, recordWorkerStarted, releaseTask, renewLease } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
 
 const roots: string[] = []
 
@@ -62,7 +75,7 @@ function bench(): Bench {
     recordWorkerStarted(db, ts(), worker, holder)
     return holder
   }
-  const judge = new LivenessJudge(db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
+  const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
   return { db, clock, ts, processes, startOf, start, judge }
 }
 
@@ -265,7 +278,7 @@ describe('the restart drain waits only for the leases of live holders', () => {
     const lease = leaseWhileFree(b.db, b.ts(), mergeTask, holder.worker, 1)!
     if (holder.dies)
       b.processes.delete(holder.pid)
-    const merge = workerLaunches(reviewLaunch(() => [])).merge
+    const merge = workerLaunches(REVIEW_LAUNCH).merge
     let alive: RunningProcess[] = [{ pid: 600, args: `node pnpm.cjs --silent ${launchName(merge)} --on` }]
     let head = OLD_MAIN
     const supervisor = new BusSupervisor({
@@ -275,8 +288,8 @@ describe('the restart drain waits only for the leases of live holders', () => {
       stop: async (instance) => {
         alive = alive.filter(candidate => candidate.pid !== instance.pid)
       },
-      freeLeases: stopped => freeLeasesOf(b.db, cardTransitions(), b.ts(), stopped),
-      drain: busDrain(b.db, b.ts, pid => b.startOf(pid)),
+      freeLeases: stopped => freeLeasesOf(LEASE_HOLDER_BUS, b.db, cardTransitions(), b.ts(), stopped),
+      drain: busDrainOn(SUPERVISOR_PROCESS_BUS, b.db, b.ts, pid => b.startOf(pid)),
       processes: () => alive,
       mainSince: () => [{ id: 1, sha: NEW_MAIN }],
       code: {

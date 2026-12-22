@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { boardProjection, DISK_FILES } from '../../cli/board-page.js'
 import { DIALOG_FILE_PREFIX, dialogFileOf } from '../../cli/board-page/sections.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 
 const NOW = new Date('2026-11-29T08:00:00.000Z')
 const TICK_MS = 10_000
@@ -48,7 +49,7 @@ function projectedBoard(): { dir: string, cards: number[] } {
   writeFileSync(handoff, `current card: #${FIRST_CARD}\nnext task: #${FIRST_CARD + 1}\n`)
   const read = new DatabaseSync(busPath, { readOnly: true })
   try {
-    boardProjection(read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
+    boardProjection(BOARD_PAGE_BUS, read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
   }
   finally {
     read.close()

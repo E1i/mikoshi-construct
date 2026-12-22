@@ -3,20 +3,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_FILE, constructHome, isOwnerCheckout, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { PROCESS_HEARTBEAT, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { compactContextOf } from '../../window/compact-start.js'
 import { CONTINUE_PROMPT, continuePrompt, MIKO_HANDOFF_NAME, mikoHandoff, PACKAGE_COMMANDS, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoRoute } from '../../window/miko.js'
 import { ONCE_STORE } from '../../window/watch-store.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const MIKO = fileURLToPath(new URL('../../window/miko.ts', import.meta.url))
 const TSX_LOADER = pathToFileURL(path.resolve(import.meta.dirname, '..', '..', '..', 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href
 const DECISIONS = fileURLToPath(import.meta.url)
@@ -197,11 +200,11 @@ describe('the miko entry and the repository context it reads', () => {
 
   it('routes no arguments to the loop and the window words to their scripts, beside the entry', () => {
     expect(mikoRoute([], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', `${LOOP_SCRIPT_NAME}.ts`), args: [] })
-    expect(mikoRoute(['handoff', 'write', 'a', 'b'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'handoff-write.ts'), args: ['a', 'b'] })
-    expect(mikoRoute(['handoff', 'check', 'a'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'handoff-check.js'), args: ['a'] })
-    expect(mikoRoute(['request', 'mode'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'window-requests.ts'), args: ['mode'] })
-    expect(mikoRoute(['watch', '--once'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'watch.js'), args: ['--once'] })
-    expect(mikoRoute(['exit'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'exit.ts'), args: [] })
+    expect(mikoRoute(['handoff', 'write', 'a', 'b'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'handoff-write-root.ts'), args: ['a', 'b'] })
+    expect(mikoRoute(['handoff', 'check', 'a'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'handoff-check-root.js'), args: ['a'] })
+    expect(mikoRoute(['request', 'mode'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'window-requests-root.ts'), args: ['mode'] })
+    expect(mikoRoute(['watch', '--once'], built)).toEqual({ script: path.join('/pkg', 'dist', 'scripts', 'window', 'watch-root.js'), args: ['--once'] })
+    expect(mikoRoute(['exit'], source)).toEqual({ script: path.join('/pkg', 'scripts', 'window', 'exit-root.ts'), args: [] })
   })
 
   it('hands every other word to the product CLI, from source beside a .ts entry and built beside a .js one', () => {

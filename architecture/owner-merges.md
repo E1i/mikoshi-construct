@@ -59,6 +59,10 @@ itself, whether or not the pull request touches `architecture/security-invariant
 this table says, on the base or on the head, so a pull request is never judged by the row it replaces; an owner «I merge
 it» on a pull request is recorded as the decision `#N reserved`, which reserves card #N under every shard.
 On 2026-11-06, at Eli's instruction (Q167, card #1624), `contract/ratchet.json` became Eli's only when it grows: the rule `ratchet_grows` of `mergePolicy` reads its diff, so a raised number, a new key or a missing patch is Eli's under every shard and every decision, and a decrease merges as an ordinary card. A glob holds both directions, so this is a rule and not a row of the table.
+On 2026-12-01, at Eli's instruction (s929 and s931, card #2599), `gate:bus` became a ratchet that only falls, with no exception
+for a catch-up or a merge raise: it counts the test files outside the adapter-contract suite that reach the bus core, and its
+target is 0. The suite is the named list `contract/bus-adapter-suite.json`; a pull request whose diff adds a path to it is Eli's
+under every shard and every decision, by the same rule `ratchet_grows`, and a path removed from it merges as an ordinary card.
 
 | kind | paths (globs) | what it covers | example | merges under a shard |
 |---|---|---|---|---|

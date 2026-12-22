@@ -1,9 +1,63 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { NodeCandidates } from '../../ci/card-automaton.js'
+import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { selectingNodes } from '../../ci/card-automaton.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
-import { deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
-import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { answerSource } from '../../nodes/answer/answer-candidates.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { updateSource } from '../../nodes/update/update-candidates.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
+import { brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { reviewCandidates } from '../../supervisor/derive-queues.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
+import { cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
+import { UPDATE } from '../bus/update-detection.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const SOURCES: Readonly<Record<string, BusQueueSource>> = {
+  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })),
+  update: updateSource(UPDATE),
+  launch: launchSource(LAUNCH_BUS),
+}
+const CANDIDATES: readonly NodeCandidates[] = [
+  ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
+  { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'merge', selects: (db, ts) => mergeCandidates(db, ts, RULES).map(task => task.cardId) },
+]
+
+function deadEndEvents(db: DatabaseSync): DeadEndEvents {
+  return deadEndEventsOnFakeStore(Rejection, db, {
+    cardsOf: cardBusOnTheFake,
+    holdsOf: cardBusOnTheFake,
+    mergedCards,
+    decisionsAt: decisionsInForceAt,
+    openOwnerWait: openOwnerWaitOnFakeStore(Rejection),
+    nobodyHolds: (bus, heldElsewhere, ignoredActor) => cardsNobodyHoldsOn(cardBusOnTheFake(bus), heldElsewhere, ignoredActor),
+  })
+}
+
+function deadEndParts(db: DatabaseSync): DeadEndParts {
+  return { selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+}
 
 const LAST_EVENT_AT = '2026-11-26T08:00:00.000Z'
 const ROUND_MS = UNMEASURED_ROUND_MINUTES * 60_000
@@ -20,7 +74,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = composeBus(openBus(':memory:'))
   buses.push(db)
   return db
 }
@@ -45,7 +99,7 @@ function blindDetector(db: DatabaseSync, at: Date): DeadEnds {
 }
 
 describe('deadEnds reads the same lift conditions as the sweep', () => {
-  it('a card waiting on an unmerged dependency or a hold-until is no dead end and a re-raised dead end on the same card is one wait', () => {
+  it('a card waiting on an unmerged dependency or a hold-until is no dead end, and a re-raised dead end the route table sends to the answer node asks the owner nothing', () => {
     const waiting = bus()
     stoppedCard(waiting, [DEPENDENCY])
     expect(new DeadEnds(waiting, () => PAST_THE_ROUND, deadEndParts(waiting)).step()).toEqual([])
@@ -73,8 +127,7 @@ describe('deadEnds reads the same lift conditions as the sweep', () => {
     const again = blindDetector(raised, new Date(PAST_THE_ROUND.getTime() + 2 * ROUND_MS)).step()
 
     expect(count(raised, BOARD_ALARM)).toBe(2)
-    expect(count(raised, OWNER_WAIT_OPENED)).toBe(1)
-    const waitOf = (lines: string[]): string | undefined => /owner wait (Q\d+)$/.exec(lines[0] ?? '')?.[1]
-    expect(waitOf(again)).toBe(waitOf(first))
+    expect(count(raised, OWNER_WAIT_OPENED)).toBe(0)
+    expect([...first, ...again].every(line => line.endsWith(brokenRouteLine('answer')))).toBe(true)
   })
 })

@@ -114,6 +114,18 @@ export function daemonCatalog(root: string, files: CatalogFiles = DISK_CATALOG, 
   })
 }
 
+export const BOARD_SERVER_DAEMON = 'BOARD_SERVER'
+export const BOARD_SERVER_SKILL = 'board'
+
+export function boardServerDaemon(description: string): DaemonEntry {
+  return { daemon: BOARD_SERVER_DAEMON, skill: BOARD_SERVER_SKILL, sketch: null, description, mutations: [], commands: [] }
+}
+
+export function withBuiltIn(catalog: readonly DaemonEntry[], builtIn: readonly DaemonEntry[]): DaemonEntry[] {
+  const declared = new Set(catalog.map(entry => entry.daemon))
+  return [...catalog, ...builtIn.filter(entry => !declared.has(entry.daemon))]
+}
+
 export function installedDaemons(catalog: readonly DaemonEntry[], loadedSkills: readonly string[], grants: WindowGrants): Daemon[] {
   const loaded = new Set(loadedSkills)
   return catalog.map(entry => ({ ...entry, loaded: loaded.has(entry.skill), installed: grantsEvery(grants, entry.commands) }))

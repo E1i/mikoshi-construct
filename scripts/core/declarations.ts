@@ -6,6 +6,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from './built-entry.js'
 import { EVENT_CATALOG, eventOf, eventProblems, EVENTS_KIND, generatedPathOf, readingOf, READINGS_CATALOG, READINGS_KIND, renderEvents, renderReadings } from './declared-events.js'
+import { FACTORY_PATHS_TAIL } from './factory-paths-tail.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER, GENERATED_FILES, GENERATED_KIND, rowProblems } from './generated-files.js'
 
 export interface ModuleDeclaration {
@@ -88,7 +89,7 @@ export const ENTRIES_KIND = 'entries'
 export const KEY_FIELDS: Readonly<Record<string, string>> = { [MODULES_KIND]: 'module', [CONTENTION_KIND]: 'id', [GENERATED_KIND]: 'id', [MAY_USE_KIND]: 'module', [WORKERS_KIND]: 'worker', [ENTRIES_KIND]: 'entry', [EVENTS_KIND]: 'event', [READINGS_KIND]: 'reading' }
 
 export const BUS_CORE = /^scripts\/core\/(?:db|reducer|sqlite|stored|identifiers)\.ts$/
-export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter)\.ts$/
+export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter|root)\.ts$/
 
 const SERVICE_LAYER = 'bus:'
 const CORE_LAYER = 'bus-core'
@@ -103,7 +104,7 @@ export const FACTORY_PATHS = generatedPathOf(FACTORY_PATHS_ROW)
 export const LAYER_MAP_ROW = 'layer-map'
 export const ASSEMBLED_LAYER_MAP = generatedPathOf(LAYER_MAP_ROW)
 export const INTERNAL_MODULES_FILE = 'internal-modules.json'
-export const COMPOSITION_ROOTS_RECORD = generatedPathOf('factory')
+export const COMPOSITION_ROOTS_RECORD = `${generatedPathOf('factory').slice(0, -DECLARATION_SUFFIX.length)}/modules.json`
 
 const SOURCE_ROOT = 'src'
 const SOURCE_SUFFIX = '.ts'
@@ -491,7 +492,7 @@ export function readDeclarations(root: string = REPO_ROOT): Declarations {
   }
   const internalModules = kinds.includes(MAY_USE_KIND) ? internalModulesAt(root, text => problems.push(text)) : []
   const rootsRecord = path.join(root, COMPOSITION_ROOTS_RECORD)
-  const compositionRoots: unknown = existsSync(rootsRecord) ? (JSON.parse(readFileSync(rootsRecord, 'utf8')) as { modules?: { composition_roots?: unknown } }).modules?.composition_roots : []
+  const compositionRoots: unknown = existsSync(rootsRecord) ? (JSON.parse(readFileSync(rootsRecord, 'utf8')) as { composition_roots?: unknown }).composition_roots : []
   return { modules, contention, generated, mayUse, workers, entries, events, readings, internalModules, compositionRoots: isTextList(compositionRoots) ? compositionRoots : [], problems }
 }
 
@@ -682,6 +683,8 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
   const lists = ENTRY_LISTS.map(list => `${list}: ${listValue(sorted.filter(entry => entry.lists.includes(list)).map(entry => entry.paths[0]!).sort())}`)
   return [
     'import type { GeneratedFile } from \'./generated-files.js\'',
+    'import { createHash } from \'node:crypto\'',
+    'import { realpathSync } from \'node:fs\'',
     'import path from \'node:path\'',
     'import { GENERATED_FILES } from \'./generated-files.js\'',
     '',
@@ -705,32 +708,7 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
     ...objectOf('FACTORY_FORMER_FOLDERS', listed('formerFolders'), AS_LISTS),
     ...objectOf('FACTORY_FOLDERS', listed('folders'), AS_LISTS),
     ...objectOf('FACTORY_LISTS', lists, AS_LISTS),
-    'export function reportPath(dir: string, number: string): string {',
-    `  return path.join(dir, \`report-\${number}.md\`)`,
-    '}',
-    '',
-    'export function treeReportPath(worktree: string): string {',
-    '  return path.join(worktree, \'.construct\', \'report.md\')',
-    '}',
-    '',
-    'export function scopeOf(entry: string): string {',
-    `  return path.posix.extname(entry) === '' ? \`\${entry}/\` : entry`,
-    '}',
-    '',
-    'export function inScopes(file: string, entries: readonly string[]): boolean {',
-    '  return entries.map(scopeOf).some(scope => scope.endsWith(\'/\') ? file.startsWith(scope) : file === scope)',
-    '}',
-    '',
-    'export const FACTORY_PATH_ROOTS = [FACTORY_ROOT] as const',
-    '',
-    'export const FACTORY_PATH_EXCLUSIONS = {',
-    '  modelEvidence: [\'construct.model.json\'],',
-    '  fixtures: [\'tests/**\', \'scripts/tests/**\'],',
-    '  history: [\'docs/release-notes/**\', \'architecture/decisions/**\'],',
-    '  productTwins: [\'scripts/construct/**\', \'templates/**\'],',
-    '  generated: [GENERATED_FILES.surface.path, GENERATED_FILES.factory.path],',
-    '} as const satisfies Record<string, readonly string[]>',
-    '',
+    ...FACTORY_PATHS_TAIL,
   ].join('\n')
 }
 

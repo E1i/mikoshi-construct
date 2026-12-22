@@ -3,7 +3,7 @@
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, warningsCollapsed: false }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '' }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -21,31 +21,23 @@
   }
   try {
     const stored = JSON.parse(localStorage.getItem(names.viewKey) || '{}')
-    if (typeof stored.filter === 'string')
-      view.filter = stored.filter
-    if (typeof stored.scroll === 'number')
-      view.scroll = stored.scroll
-    if (typeof stored.open === 'string')
-      view.open = stored.open
-    if (stored.agents !== null && typeof stored.agents === 'object')
-      view.agents = stored.agents
-    if (stored.folds !== null && typeof stored.folds === 'object')
-      view.folds = stored.folds
-    if (typeof stored.warningsCollapsed === 'boolean')
-      view.warningsCollapsed = stored.warningsCollapsed
+    const [text, number, object] = [value => typeof value === 'string', value => typeof value === 'number', value => value !== null && typeof value === 'object']
+    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
   }
   catch {}
-  const stampWarnings = () => {
-    document.querySelectorAll('[data-warnings-toggle]').forEach((toggle) => {
-      if (toggle.dataset && toggle.dataset.warningsToggle !== undefined)
-        toggle.setAttribute('aria-expanded', view.warningsCollapsed ? 'false' : 'true')
+  const stampWaits = () => {
+    document.querySelectorAll('[data-waits-tab]').forEach((radio) => {
+      if (view.waitsTab !== '' && radio.dataset.waitsTab === view.waitsTab)
+        radio.checked = true
     })
   }
-  const toggleWarnings = () => {
-    view.warningsCollapsed = !view.warningsCollapsed
-    stampWarnings()
+  document.addEventListener('change', (event) => {
+    const radio = event.target.closest && event.target.closest('[data-waits-tab]')
+    if (!radio || !radio.checked)
+      return
+    view.waitsTab = radio.dataset.waitsTab
     save()
-  }
+  })
   let boardFilters = null
   const showFilter = (hash) => {
     const backlog = document.getElementById(names.backlog)
@@ -119,7 +111,17 @@
       if (button)
         button.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
     })
+    document.querySelectorAll('details[data-tree]').forEach((node) => {
+      if (Object.hasOwn(view.trees, node.dataset.tree))
+        node.open = view.trees[node.dataset.tree]
+    })
   }
+  document.addEventListener('toggle', ({ target }) => {
+    if (!target.dataset || !target.dataset.tree || view.trees[target.dataset.tree] === target.open)
+      return
+    view.trees[target.dataset.tree] = target.open
+    save()
+  }, true)
   const toggleFold = (task) => {
     if (view.folds[task])
       delete view.folds[task]
@@ -146,7 +148,7 @@
   }
   const countdown = () => {
     const shown = document.getElementById(names.refreshIn)
-    const text = due === null ? '' : ` · next in ${Math.max(0, Math.ceil((due - Date.now()) / 1000))}s`
+    const text = due === null ? shown?.textContent : `${Math.max(0, Math.ceil((due - Date.now()) / 1000))}s`
     if (shown && shown.textContent !== text)
       shown.textContent = text
     frame(countdown)
@@ -219,6 +221,7 @@
       open(view.open)
   }
   const activates = event => event.key === 'Enter' || event.key === ' '
+  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role="button"], [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
   dialog.addEventListener('close', () => {
     wanted = null
     view.open = null
@@ -236,10 +239,6 @@
       toggleFold(fold.dataset.fold)
       return
     }
-    if (event.target.closest && event.target.closest('[data-warnings-toggle]')) {
-      toggleWarnings()
-      return
-    }
     if (event.target.closest && event.target.closest('[data-pull]')) {
       pending += 1
       update()
@@ -250,10 +249,10 @@
       toggleAgents(line)
       return
     }
-    if (event.target.closest && event.target.closest('[data-agents-list]'))
+    if (event.target.closest && (event.target.closest('[data-agents-list]') || event.target.closest('summary')))
       return
     const hit = event.target.closest && event.target.closest('[data-open]')
-    if (hit)
+    if (hit && !insideInteractive(event.target, hit))
       open(hit.dataset.open)
   })
   document.addEventListener('keydown', (event) => {
@@ -275,7 +274,7 @@
       return
     }
     const hit = event.target.closest && event.target.closest('[data-open]')
-    if (hit && hit.tagName !== 'BUTTON' && activates(event)) {
+    if (hit && hit.tagName !== 'BUTTON' && activates(event) && !insideInteractive(event.target, hit)) {
       event.preventDefault()
       open(hit.dataset.open)
       return
@@ -386,7 +385,8 @@
         cursor = cursor.nextSibling
       else
         parent.insertBefore(match, cursor)
-      patchNode(match, incoming)
+      if (match.nodeType !== 1 || !match.hasAttribute('data-terminal-live'))
+        patchNode(match, incoming)
     })
     while (cursor !== null) {
       const after = cursor.nextSibling
@@ -573,7 +573,7 @@
       icon.setAttribute('href', board.alarms.length > 0 ? names.icon.alarm : names.icon.calm)
     stampAgents()
     stampFolds()
-    stampWarnings()
+    stampWaits()
     showDaemon()
     countLoad()
     if (restored)
@@ -627,7 +627,7 @@
       script.remove()
       done(false)
     }
-    script.src = src
+    script.src = src + ((location.search || '').match(new RegExp(`[?&]${names.repoParameter}=[^&#]*`)) || [''])[0].replace(/^[?&]/, src.includes('?') ? '&' : '?')
     document.head.appendChild(script)
   }
   const applyChanges = (stamp, got, gone) => {
@@ -742,7 +742,7 @@
     }, delay)
   }
   stampFolds()
-  stampWarnings()
+  stampWaits()
   countLoad()
   if (shell)
     update()

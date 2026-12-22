@@ -1,6 +1,8 @@
 import path from 'node:path'
-import { DECISIONS_FILE } from '../../core/bus-path.js'
+import { consumerDecisionCommand } from '../../core/consumer-commands.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
+
+export const DECISIONS_FILE = 'owner-decisions.md'
 
 export function decisionsFileOf(busPath: string): string {
   return path.join(path.dirname(busPath), DECISIONS_FILE)
@@ -414,6 +416,10 @@ export function decisionsFindings(text: string): string[] {
 }
 
 export function decisionCommand(words: string, cards: readonly number[] = []): string {
+  return consumerDecisionCommand(words, cards)
+}
+
+export function checkoutDecisionCommand(words: string, cards: readonly number[] = []): string {
   return pnpmCommand(WRITER_MARKER, ...cards.map(card => `--card #${card}`), `"${OWNER_SOURCE} ${words}"`)
 }
 

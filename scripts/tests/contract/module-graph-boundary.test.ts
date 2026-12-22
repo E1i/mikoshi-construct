@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { carvedOut, FACTORY_CONTRACT, MODULE_GRAPH } from '../../contract/factory/modules.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { carvedOut, MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { BOUNDARY_PREFIX, boundaryKey, boundaryNumbers, boundaryReport, exportedNames, identifiedViolations, movedRows, renderBoundaryReport, violationLine } from '../../contract/module-graph/boundary.js'
 import { buildImportGraph } from '../../contract/module-graph/imports.js'
 import { checkRatchet, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
@@ -49,7 +50,7 @@ const LAWFUL = {
   'scripts/beta/index.ts': 'export const beta = 1\n',
   'scripts/beta/impl.ts': 'export const impl = 1\n',
   'scripts/gamma/index.ts': 'export const gamma = 1\n',
-  'scripts/main.ts': 'import \'./alpha/index.js\'\nimport \'./beta/impl.js\'\nimport \'./gamma/index.js\'\n',
+  'scripts/main.ts': 'import \'./alpha/index.js\'\nimport \'./beta/index.js\'\nimport \'./gamma/index.js\'\n',
   'scripts/tests/alpha.test.ts': 'import \'../beta/impl.js\'\n',
 }
 
@@ -90,8 +91,13 @@ describe('module graph imports', () => {
 })
 
 describe('module graph boundary (law 3)', () => {
-  it('an import into the contract of a module in may_use is lawful, and roots and tests are outside the law', () => {
+  it('an import into the contract of a module in may_use is lawful, a root reaching contracts is lawful, and tests are outside the law', () => {
     expect(linesFor({ ...LAWFUL, 'scripts/alpha/use.ts': 'import { beta } from \'../beta/index.js\'\n' })).toEqual([])
+  })
+
+  it('a root reaching the internals of a decided module is red, and an undecided module has no contract drawn to hold it to', () => {
+    expect(linesFor({ ...LAWFUL, 'scripts/main.ts': 'import \'./beta/impl.js\'\nimport \'./gamma/index.js\'\n' }))
+      .toEqual(['scripts/main.ts -> scripts/beta/impl.ts: outside-contract'])
   })
 
   it('an import into the impl of another module is red', () => {
@@ -132,6 +138,22 @@ describe('module graph boundary (law 3)', () => {
   })
 })
 
+describe('module graph boundary (law 3) holds the edges the unranked core and ports contours left to it', () => {
+  const LOWEST_LAYER = ['scripts/core/built-entry.ts', 'scripts/ports/git.ts']
+  const RANKED_CONTOURS = ['scripts/policy/policy.ts', 'scripts/nodes/review/review-worker.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/loop.ts']
+
+  it('an import from a core or ports file of the lowest layer into policy, nodes, supervisor or window is not in may_use', () => {
+    const root = treeOf({
+      ...Object.fromEntries(RANKED_CONTOURS.map(file => [file, 'export {}\n'])),
+      ...Object.fromEntries(LOWEST_LAYER.map(from => [from, RANKED_CONTOURS.map(to => `import '${path.posix.relative(path.posix.dirname(from), to).replace(/\.ts$/, '.js')}'\n`).join('')])),
+    })
+    const violations = boundaryReport(root, MODULE_GRAPH, {}).violations
+
+    expect(violations.map(({ from, to }) => `${from} -> ${to}`).sort()).toEqual(LOWEST_LAYER.flatMap(from => RANKED_CONTOURS.map(to => `${from} -> ${to}`)).sort())
+    expect(violations.filter(({ reasons }) => !reasons.includes('not-in-may-use'))).toEqual([])
+  })
+})
+
 describe('module graph boundary: composition_imports', () => {
   const PROCESS_ROOT = 'scripts/alpha/start.ts'
   const admitting: ModuleGraphSpec = { ...SPEC, composition_imports: { 'scripts/main.ts': [PROCESS_ROOT] } }
@@ -152,21 +174,25 @@ describe('module graph boundary: composition_imports', () => {
     ])
   })
 
-  it('the repository spec admits importers only into the composition module', () => {
-    expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts'])
+  it('the repository spec admits importers only into the supervisor composition module and the window door', () => {
+    expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts', 'scripts/window/window-door.ts'])
+    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/cli/decisions-add-root.ts', 'scripts/owner/answer.ts'])
   })
 
   it('the dependency-cruiser config takes composition_imports from contract/factory.json and spawns no process', async () => {
     const config = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
-    const { modules: published } = JSON.parse(readFileSync(path.join(REPO_ROOT, FACTORY_CONTRACT), 'utf8')) as { modules: ModuleGraphSpec }
+    const { modules: published } = recordedFactory(REPO_ROOT) as { modules: ModuleGraphSpec }
     const { default: { forbidden } } = await import(pathToFileURL(config).href) as { default: { forbidden: CruiserRule[] } }
-    const [module, importers] = Object.entries(published.composition_imports)[0]!
-    const guard = forbidden.find(rule => rule.name === 'composition-module-only-from-its-listed-roots')
+    const guards = forbidden.filter(rule => rule.name === 'composition-module-only-from-its-listed-roots')
 
     expect(readFileSync(config, 'utf8')).not.toMatch(/child_process|execFileSync|--eval/)
     expect(published.composition_imports).toEqual(JSON.parse(JSON.stringify(MODULE_GRAPH.composition_imports)))
-    expect(guard?.to.path).toBe(`^${module.replaceAll('.', '\\.')}$`)
-    expect(guard?.from.pathNot).toEqual(expect.arrayContaining(importers.map(file => `^${file.replaceAll('.', '\\.')}$`)))
+    expect(guards).toHaveLength(Object.keys(published.composition_imports).length)
+    for (const [module, importers] of Object.entries(published.composition_imports)) {
+      const guard = guards.find(rule => rule.to.path === `^${module.replaceAll('.', '\\.')}$`)
+      expect(guard, module).toBeDefined()
+      expect(guard?.from.pathNot).toEqual(expect.arrayContaining(importers.map(file => `^${file.replaceAll('.', '\\.')}$`)))
+    }
   })
 })
 
@@ -311,7 +337,7 @@ describe('module graph boundary: the status of each side of an edge', () => {
   })
 
   it('an owner-commands reader imports the command-registry contract with no violation', () => {
-    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore.ts']
+    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore/lore.ts']
     const registry = 'scripts/core/owner-commands.ts'
     const root = treeOf({
       [registry]: 'export const commands = 1\n',

@@ -1,26 +1,53 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueuedTask } from '../../core/queue.js'
 import type { GitHub } from '../../ports/github.js'
+import type { GitHub as ReachGitHub } from '../../window/requests/reach.js'
+import type { RequestTools } from '../../window/requests/request.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { FakeRun } from './github-fake.js'
+import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
-import { CI_RERUN_REQUESTED, PR_OBSERVED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTaskWithin } from '../../core/queue.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
+import { BOARD_ALARM, CI_RERUN_REQUESTED, PR_OBSERVED, WINDOW_REQUEST } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
+import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
+import { RequestContext } from '../../window/requests/context.js'
+import { requeue } from '../../window/requests/requeue.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
+import { UPDATE as UPDATE_READS } from './update-detection.js'
+
+const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
 
 const CANCELLED_RUN = 4242
 const FAILED_RUN = 4343
@@ -41,7 +68,7 @@ interface CancelBench {
 
 function cancelBench(): CancelBench {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-cancel-'))
-  const db = openBus(path.join(root, 'bus.db'))
+  const db = composeBus(openBus(path.join(root, 'bus.db')))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
   const cancelled = new Set<string>()
@@ -64,11 +91,12 @@ function cancelBench(): CancelBench {
       return { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } }
     }) } }
   }
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
+  const netWatch = benchNetWatch(db, client, clock.now)
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
   const ts = (): string => clock.now().toISOString()
   const tick = (): void => {
-    busTick.run()
+    netWatch.poll()
+    reduce(db, 'pending', projectionsOnTheFake())
     clock.advance(TICK_MS)
   }
   tick()
@@ -78,11 +106,11 @@ function cancelBench(): CancelBench {
     cancelled,
     abandoned,
     tick,
-    answers: pr => answerCandidates(db, ts(), answerParts()).filter(task => task.pr === pr),
-    updates: pr => updateCandidates(db, ts(), updateParts()).filter(task => task.pr === pr),
+    answers: pr => answerCandidates(db, ts(), ANSWER).filter(task => task.pr === pr),
+    updates: pr => updateCandidates(db, ts(), UPDATE).filter(task => task.pr === pr),
     rerunEvents: pr => (db.prepare(`SELECT head, payload FROM events WHERE type = ? AND pr = ? ORDER BY id`).all(CI_RERUN_REQUESTED, pr) as { head: string, payload: string }[]).map(row => ({ head: row.head, payload: JSON.parse(row.payload) as Record<string, unknown> })),
     updateOnce: (pr) => {
-      for (const task of updateCandidates(db, ts(), updateParts()).filter(each => each.pr === pr))
+      for (const task of updateCandidates(db, ts(), UPDATE).filter(each => each.pr === pr))
         queueTaskWithin(db, ts(), task)
       const lease = leaseNext(db, pullRequests(db), ts(), 'update', 'worker:update:worker-1')
       return lease === null ? null : executor.update(lease)
@@ -111,7 +139,7 @@ describe('a red head only from a cancelled check', () => {
 
     expect(observedPayloads(bench.db, 1200).at(-1)).toMatchObject({ ci: 'red', failed_checks: ['vitest (1/2)'], cancelled_checks: ['vitest (1/2)'] })
     expect(bench.answers(1200)).toEqual([])
-    expect(bench.updates(1200)).toEqual([expect.objectContaining({ queue: 'update', pr: 1200, head: sha('a') })])
+    expect(bench.updates(1200)).toEqual([expect.objectContaining({ queue: 'update', pr: 1200, head: sha('a'), action: CI_RERUN_ACTION })])
 
     expect(bench.updateOnce(1200)).toMatchObject({ kind: 'rerun', requested: true })
     expect(bench.gitHub.reruns).toEqual([CANCELLED_RUN])
@@ -200,7 +228,7 @@ describe('a red head only from needs GitHub abandoned', () => {
 
     expect(observedPayloads(bench.db, 1493).at(-1)).toMatchObject({ ci: 'red', failed_checks: ['required'], cancelled_checks: ['required'] })
     expect(bench.answers(1493)).toEqual([])
-    expect(bench.updates(1493)).toEqual([expect.objectContaining({ queue: 'update', pr: 1493, head: sha('a') })])
+    expect(bench.updates(1493)).toEqual([expect.objectContaining({ queue: 'update', pr: 1493, head: sha('a'), action: CI_RERUN_ACTION })])
     expect(bench.updateOnce(1493)).toMatchObject({ kind: 'rerun', requested: true })
     expect(bench.gitHub.reruns).toEqual([FAILED_RUN])
     expect(bench.updates(1493)).toEqual([])
@@ -221,5 +249,110 @@ describe('a red head only from needs GitHub abandoned', () => {
     expect(bench.updates(1494)).toEqual([])
     expect(bench.updates(1495)).toEqual([])
     bench.close()
+  })
+})
+
+const PR = 2209
+const BESIDE = 2207
+const CARD = PR + 100
+const HEAD = sha('e')
+const PAST_THE_ROUND_MS = (UNMEASURED_ROUND_MINUTES * 3) * 60_000
+
+const benches: MergeBench[] = []
+
+afterEach(() => {
+  for (const made of benches.splice(0))
+    made.close()
+})
+
+function bench(): MergeBench {
+  const made = liveBench()
+  benches.push(made)
+  return made
+}
+
+function ts(made: MergeBench): string {
+  return made.clock.now().toISOString()
+}
+
+function ranToTheEnd(made: MergeBench, task: QueuedTask): string {
+  expect(queueTaskWithin(made.db, ts(made), task)).toBe(true)
+  const lease = leaseNext(made.db, pullRequests(made.db), ts(made), task.queue, `worker:${task.queue}:worker-1`)
+  expect(lease?.taskKey).toBe(keyOf(task))
+  completeTask(made.db, cardTransitionsOnTheFake(), ts(made), lease!, [])
+  return keyOf(task)
+}
+
+function updatesOf(made: MergeBench): QueuedTask[] {
+  return updateCandidates(made.db, ts(made), UPDATE).filter(task => task.pr === PR)
+}
+
+function twoPullsOfOneGroupOnHead(made: MergeBench): void {
+  made.gitHub.open({ number: PR, head: HEAD, review: 'success', files: ['scripts/a.ts'] })
+  made.gitHub.open({ number: BESIDE, head: sha('f'), review: 'success', files: ['scripts/a.ts'] })
+  made.tick()
+}
+
+function theNeighbourMergesAndMainMovesOn(made: MergeBench): void {
+  mainMovesPastEveryPr(made)
+  made.gitHub.close(BESIDE, true)
+  made.tick()
+}
+
+function aCiRerunSpentOnTheHead(made: MergeBench): string {
+  return ranToTheEnd(made, { queue: 'update', cardId: CARD, pr: PR, head: HEAD, action: CI_RERUN_ACTION })
+}
+
+function requestContext(db: DatabaseSync, at: Date): RequestContext {
+  const tools = { causeHolds: () => null } as unknown as RequestTools
+  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, WINDOW_REQUEST_BUS)
+}
+
+function alarmKeysOf(db: DatabaseSync): unknown[] {
+  return (db.prepare(`SELECT json_extract(payload, '$.task_key') AS key FROM events WHERE type = '${BOARD_ALARM}' AND card_id = ? AND actor = '${DEAD_END_ACTOR}'`).all(CARD) as { key: unknown }[]).map(row => row.key)
+}
+
+function windowRequest(db: DatabaseSync, at: Date, key: string): number {
+  appendEvent(db, { ts: at.toISOString(), type: WINDOW_REQUEST, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `fixture:requeue:${key}`, payload: { kind: 'requeue', task_key: key }, legacy: false })
+  return Number((db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
+}
+
+describe('case #2209: a CI rerun and the needs-update update on one head derive different keys', () => {
+  it('a CI rerun task carries its action in its key, so it never takes the key of the update', () => {
+    const plain = keyOf({ queue: 'update', cardId: CARD, pr: PR, head: HEAD })
+    expect(keyOf({ queue: 'update', cardId: CARD, pr: PR, head: HEAD, action: CI_RERUN_ACTION })).toBe(`${plain}:act-${CI_RERUN_ACTION}`)
+    expect(() => keyOf({ queue: 'merge', cardId: CARD, pr: PR, head: HEAD, action: CI_RERUN_ACTION })).toThrow(/only an answer or an update task carries the action/)
+    expect(() => keyOf({ queue: 'update', cardId: CARD, pr: PR, head: HEAD, action: 'Not:a-word' })).toThrow(/a lowercase word/)
+  })
+
+  it('a CI rerun completed on head H, then the PR needs an update on H: an update task is queued under its own key', () => {
+    const made = bench()
+    twoPullsOfOneGroupOnHead(made)
+    const rerun = aCiRerunSpentOnTheHead(made)
+    theNeighbourMergesAndMainMovesOn(made)
+    const [update] = updatesOf(made)
+    expect(update).toMatchObject({ queue: 'update', pr: PR, head: HEAD })
+    expect(keyOf(update!)).not.toBe(rerun)
+    expect(queueTaskWithin(made.db, ts(made), update!)).toBe(true)
+    expect(taskState(made.db, keyOf(update!)).state).toBe('queued')
+    expect(taskState(made.db, rerun).state).toBe('completed')
+  })
+
+  it('the dead-end alarm for that PR names the update key, not the rerun or a later task of another queue, and a window requeue accepts it', () => {
+    const made = bench()
+    twoPullsOfOneGroupOnHead(made)
+    aCiRerunSpentOnTheHead(made)
+    theNeighbourMergesAndMainMovesOn(made)
+    const update = ranToTheEnd(made, updatesOf(made)[0]!)
+    const other = ranToTheEnd(made, { queue: 'witness', cardId: CARD, pr: PR, head: HEAD })
+    made.db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, (SELECT max(id) FROM events))').run(CARD, 'in_review', PR)
+    const at = new Date(made.clock.now().getTime() + PAST_THE_ROUND_MS)
+    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['update'], events: deadEndEventsOnFakeStore(Rejection, made.db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()
+    expect(lines).toHaveLength(1)
+    expect(alarmKeysOf(made.db)).toEqual([update])
+    expect(update).not.toBe(other)
+    const outcome = requeue(requestContext(made.db, at), windowRequest(made.db, at, update), { task_key: update })
+    expect(outcome).toMatchObject({ done: true })
+    expect(taskState(made.db, update).state).toBe('queued')
   })
 })

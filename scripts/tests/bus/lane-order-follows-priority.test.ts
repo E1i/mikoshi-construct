@@ -1,17 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { latestAssignment } from '../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busCardEvents } from '../../intake/bus-intake.js'
-import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
+import { Rejection } from '../../core/stored-event.js'
+import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+import { busCardEvents } from './intake-on-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-16T10:00:00.000Z'
 const roots: string[] = []
@@ -44,7 +45,7 @@ class Lanes {
     const text = cardText(id, touches, shape)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: shape.depends ?? [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.count, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'worker:launch:s1', id)
     return this.lay()
   }
 
@@ -57,21 +58,21 @@ class Lanes {
   }
 
   lay(): this {
-    reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, this.count, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
+    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   laid(): number {
-    reduce(this.db, 'pending', busProjections())
-    const count = layLanes(this.db, this.count, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
+    const count = layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return count
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   after(id: number): number[] {
@@ -81,16 +82,16 @@ class Lanes {
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return BUS_CONTRACT.latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false).map(candidate => candidate.cardId)
   }
 
   private append(type: string, id: number): this {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${type}:${id}:${this.admissions}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

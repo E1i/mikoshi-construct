@@ -1,26 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, QUESTION_AGENT } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { QUEUE_ACTOR } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
 import { sameDecisionWords, sayToOwnerChannel } from '../../owner/channel.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardTransitions, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { closeOwnerWait } = WINDOW_REQUEST_BUS.ownerWaits
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { appendEvent, completeTask, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1784
 const PR = 1684
@@ -63,7 +66,7 @@ function stoppedByItsAgent(stop: Record<string, unknown> = { reason: QUESTION_AG
   made.tick()
   const round = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
   if (round !== null)
-    completeTask(made.db, cardTransitions(), made.clock.now().toISOString(), round, [])
+    completeTask(made.db, cardTransitionsOnTheFake(), made.clock.now().toISOString(), round, [])
   const wait = openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing`, command: cardDecisionCommand(CARD), card: CARD, ...(withAPr ? { pr: PR } : {}) })
   made.tick()
   const card = { made, root, wait }
@@ -72,7 +75,7 @@ function stoppedByItsAgent(stop: Record<string, unknown> = { reason: QUESTION_AG
 }
 
 function waitOf(db: DatabaseSync, wait: string): { state: string, answer: string | null } {
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return db.prepare('SELECT state, answer FROM owner_waits WHERE id = ?').get(wait) as { state: string, answer: string | null }
 }
 
@@ -81,7 +84,7 @@ function answerTasks(db: DatabaseSync): string[] {
 }
 
 function decided({ made }: Card, text = ANSWERED): void {
-  recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: DECISION, text, cards: [CARD] })
+  recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: DECISION, text, cards: [CARD] }, DECISION_EVENT_READS)
   made.tick()
   made.tick()
 }
@@ -97,8 +100,8 @@ function windowOf({ made, root }: Card): { channel: string, run: (...argv: strin
   return {
     channel,
     run: (...argv) => {
-      expect(runRequest(argv, made.db, made.clock.now(), 'test', () => {})).toBe(0)
-      const [outcome] = new WindowRequests(made.db, made.clock.now, tools, channel).run()
+      expect(runRequest(WINDOW_REQUEST_BUS, argv, made.db, made.clock.now(), 'test', () => {})).toBe(0)
+      const [outcome] = new WindowRequests(made.db, made.clock.now, tools, WINDOW_REQUEST_BUS, channel).run()
       made.tick()
       made.tick()
       return outcome!
@@ -119,7 +122,7 @@ describe('one owner word on a card is one act', () => {
   it('a --card decision after the cut-over closes neither the wait it names nor another', () => {
     const card = stoppedByItsAgent()
     const other = openOwnerWait(card.made.db, card.made.clock.now().toISOString(), QUEUE_ACTOR, { need: 'command', text: 'which lane?', command: 'pnpm lanes:check', card: CARD })
-    reduce(card.made.db, 'pending', busProjections())
+    reduce(card.made.db, 'pending', projectionsOnTheFake())
 
     decided(card, `${card.wait}: ${ANSWERED}`)
 
@@ -162,21 +165,21 @@ describe('one owner word on a card is one act', () => {
   it('an owner word that no widening is needed lifts the outside touches launch hold', () => {
     const outside = { reason: QUESTION_AGENT, detail: `the touches do not cover ${OUTSIDE}; widen them`, code: OUTSIDE_TOUCHES, paths: [OUTSIDE] }
     const byDecision = stoppedByItsAgent(outside)
-    expect(heldSessionStop(byDecision.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS, byDecision.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
     decided(byDecision, 'расширение не нужно')
-    expect(heldSessionStop(byDecision.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS, byDecision.made.db, CARD)).toBeNull()
 
     const byWord = stoppedByItsAgent(outside)
-    expect(heldSessionStop(byWord.made.db, CARD)).not.toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS, byWord.made.db, CARD)).not.toBeNull()
     closeOwnerWait(byWord.made.db, byWord.made.clock.now().toISOString(), QUEUE_ACTOR, byWord.wait, 'расширение не нужно', 1)
-    reduce(byWord.made.db, 'pending', busProjections())
-    expect(heldSessionStop(byWord.made.db, CARD)).toBeNull()
+    reduce(byWord.made.db, 'pending', projectionsOnTheFake())
+    expect(heldSessionStop(LAUNCH_BUS, byWord.made.db, CARD)).toBeNull()
   })
 
   it('the owner channel word closing a command wait of the card binds a decision to the card', () => {
     const card = stoppedByItsAgent()
     const command = openOwnerWait(card.made.db, card.made.clock.now().toISOString(), QUEUE_ACTOR, { need: 'command', text: 'widen the touches?', command: 'pnpm intake --admit <draft>', card: CARD })
-    reduce(card.made.db, 'pending', busProjections())
+    reduce(card.made.db, 'pending', projectionsOnTheFake())
     const window = windowOf(card)
     sayToOwnerChannel(window.channel, `${command}: ${ANSWERED}`, card.made.clock.now())
 
@@ -201,29 +204,29 @@ describe('one owner word on a card is one act', () => {
 
   it('an amend that closes the question wait of a card lifts its open-question launch hold', () => {
     const card = stoppedByItsAgent({ reason: QUESTION_AGENT, detail: QUESTION, code: OPEN_QUESTION }, false)
-    reduce(card.made.db, 'pending', busProjections())
-    expect(heldSessionStop(card.made.db, CARD)).toMatchObject({ code: OPEN_QUESTION })
+    reduce(card.made.db, 'pending', projectionsOnTheFake())
+    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toMatchObject({ code: OPEN_QUESTION })
 
     const text = `${body()}Amended.\n`
     appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:amend`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `amend-${CARD}`, source: 'amend', text, textSha: textSha(text) }, legacy: false })
 
     expect(waitOf(card.made.db, card.wait)).toEqual({ state: 'closed', answer: `card #${CARD} amended` })
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toEqual([])
-    expect(heldSessionStop(card.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toBeNull()
   })
 
   it('a wait of the card closed before an outside touches stop does not lift that stop', () => {
     const outside = { reason: QUESTION_AGENT, detail: `the touches do not cover ${OUTSIDE}; widen them`, code: OUTSIDE_TOUCHES, paths: [OUTSIDE] }
     const card = stoppedByItsAgent(outside)
     closeOwnerWait(card.made.db, card.made.clock.now().toISOString(), QUEUE_ACTOR, card.wait, 'расширение не нужно', 1)
-    reduce(card.made.db, 'pending', busProjections())
-    expect(heldSessionStop(card.made.db, CARD)).toBeNull()
+    reduce(card.made.db, 'pending', projectionsOnTheFake())
+    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toBeNull()
     card.made.tick()
 
     appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: PR, head: sha('a'), dedupeKey: `${CARD_STOPPED}:${CARD}:again`, payload: outside, legacy: false })
-    reduce(card.made.db, 'pending', busProjections())
+    reduce(card.made.db, 'pending', projectionsOnTheFake())
 
-    expect(heldSessionStop(card.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
   })
 
   it('a --card decision on a question.agent stop of a card with no open pull request queues no answer task', () => {

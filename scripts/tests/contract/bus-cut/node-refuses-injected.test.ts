@@ -1,14 +1,22 @@
-import type { Lease } from '../../../core/lease.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { Lease } from '../../bus/bus-fake.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { CARD_VERSION_KEY } from '../../../core/bus-version.js'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { UNDERSTOOD_NOW } from '../../../core/node.js'
-import { nodeSupply, refusesForeignCard } from '../../../supervisor/composition.js'
+import { admittedCardVersion } from '../../../core/card-bodies.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { REVIEW_NODE } from '../../../nodes/node-rows.js'
+import { busOnFakeStore, refusesForeignCardOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../bus/merge-bench.js'
 
+const { understands: UNDERSTOOD_NOW } = REVIEW_NODE
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const refusesForeignCard = refusesForeignCardOnFakeStore((db, cardId) => admittedCardVersion(BUS_CONTRACT, db, cardId))
+
+const ROOT = path.resolve(import.meta.dirname, '../../../..')
+const CARD_VERSION_KEY = 'cardVersion'
 const NODE = 'scripts/core/node.ts'
 const CARD_BODIES = 'scripts/core/card-bodies.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
@@ -32,7 +40,10 @@ describe('the node refuses a foreign card through an injected check', () => {
     const { graph } = repositoryReport()
     expect(graph.imports.filter(({ from, to }) => from === NODE && to === CARD_BODIES)).toEqual([])
     expect(graph.imports.some(({ from, to }) => from === COMPOSITION && to === CARD_BODIES)).toBe(true)
-    expect(nodeSupply().refuses).toBe(refusesForeignCard)
+    const source = readFileSync(path.join(ROOT, COMPOSITION), 'utf8')
+    const supply = source.slice(source.indexOf('export function nodeSupply('))
+    expect(supply.slice(0, supply.indexOf('\n}\n'))).toContain('refuses: refusesForeignCard,')
+    expect(source).toMatch(/export function refusesForeignCard\(.*\n {2}const version = admittedCardVersion\(BUS_CONTRACT, db, lease\.cardId\)\n {2}return version === null \? null : foreignVersion\(understands, 'card', version, /)
   })
 
   it('the injected check refuses a card admitted at a foreign version and passes an unadmitted or known one', () => {

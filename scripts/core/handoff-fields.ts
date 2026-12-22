@@ -1,3 +1,5 @@
+export const CONTINUE_PROMPT = 'Прочитай handoff задачи целиком и продолжай с места остановки'
+
 export interface HandoffField {
   id: string
   label: string

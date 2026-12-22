@@ -45,7 +45,7 @@ function rebuiltInto(target: string): string {
   return readFileSync(target, 'utf8')
 }
 
-function entry(from: string, to: string, name = 'core-imports-nothing-to-its-right'): string[] {
+function entry(from: string, to: string, name = 'core-imports-no-factory'): string[] {
   return ['  {', '    "type": "dependency",', `    "from": "${from}",`, `    "to": "${to}",`, '    "rule": {', '      "severity": "error",', `      "name": "${name}"`, '    }', '  },']
 }
 
@@ -113,7 +113,7 @@ describe('the known-violations list is derived from the cruise (D-536 project ro
     const growing = [
       hunk([' [', ...sided(' ', KEPT), ...sided('+', GROWN), ' ]']),
       hunk([' [', ...sided(' ', KEPT), ...sided('-', STALE), ...sided('+', GROWN), ' ]']),
-      hunk([' [', ...sided(' ', KEPT), ...sided('-', STALE), ...sided('+', entry(TOUCHED, 'scripts/ports/meter.ts', 'ports-imports-nothing-to-its-right')), ' ]']),
+      hunk([' [', ...sided(' ', KEPT), ...sided('-', STALE), ...sided('+', entry(TOUCHED, 'scripts/ports/meter.ts', 'bus-core-imports-no-service')), ' ]']),
       hunk([' [', ...sided(' ', KEPT), '+    "cycle": [', ' ]']),
       hunk([`+    "from": "${TOUCHED}",`]),
       undefined,

@@ -1,15 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent, WaitLift } from './db.js'
-import type { Queue } from './identifiers.js'
-import { pathsOutsideTheBody } from './card-bodies.js'
-import { closedWaitsOfCard } from './card-readings.js'
-import { appendEvent, isWaitLift } from './db.js'
-import { EITHER_JOURNAL, events, ofCard } from './events-query.js'
+import type { CardBus, CardBusAppend, EitherJournal } from './card-reads.js'
+import type { WaitLift } from './stored-event.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
-import { generationOfKey } from './identifiers.js'
-import { QUEUE_ACTOR, QUEUED, TASK_FOLDS, WITHDRAWN } from './queue.js'
-import { storedByKey } from './stored.js'
-import * as tasks from './tasks-query.js'
+import { isWaitLift, QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
+
+const EITHER_JOURNAL: EitherJournal = 'either'
 
 export const HOLD_RECHECK_MS = 5 * 60_000
 
@@ -20,6 +14,10 @@ const NO_REASON = 'the hold names no reason'
 export type SessionStopCode = typeof OUTSIDE_TOUCHES | typeof OPEN_QUESTION
 
 export const SESSION_STOP_CODES: readonly SessionStopCode[] = [OUTSIDE_TOUCHES, OPEN_QUESTION]
+
+export type HoldBus = Pick<CardBus, 'events' | 'closedWaitsOfCard' | 'pathsOutsideTheBody' | 'tasksOfCard' | 'tasksOfQueue' | 'append' | 'appendTask' | 'generationOfKey'>
+
+export type HoldReads = Omit<HoldBus, 'append' | 'appendTask' | 'generationOfKey'>
 
 export interface SessionStop {
   code: SessionStopCode
@@ -49,34 +47,48 @@ function namedPaths(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
 }
 
-function decidedOnTheCardSince(db: DatabaseSync, cardId: number, stop: number): boolean {
-  return events(db, { types: [DECISION_RECORDED], since: stop }).some(decided => Array.isArray(decided.data?.scope) && decided.data.scope.includes(cardId))
+function decidedOnTheCardSince(bus: HoldReads, cardId: number, stop: number): boolean {
+  return bus.events({ types: [DECISION_RECORDED], since: stop }).some(decided => Array.isArray(decided.data?.scope) && decided.data.scope.includes(cardId))
 }
 
-function ownerAnsweredSince(db: DatabaseSync, cardId: number, stop: number): boolean {
-  return decidedOnTheCardSince(db, cardId, stop) || closedWaitsOfCard(db, cardId).some(wait => wait.event_id > stop && wait.type !== CARD_ADMITTED)
+const WIDEN_ANSWER = /^\P{L}*widen\b/iu
+
+export function isWidenAnswer(answer: string | null): boolean {
+  return answer !== null && WIDEN_ANSWER.test(answer)
 }
 
-export function pathsStillOutside(db: DatabaseSync, cardId: number, stop: number, paths: readonly string[]): string[] {
-  const uncovered = pathsOutsideTheBody(db, cardId, paths.join('\n'))
-  return uncovered.length === 0 || ownerAnsweredSince(db, cardId, stop) ? [] : uncovered
+function ownerAnsweredSince(bus: HoldReads, cardId: number, stop: number): boolean {
+  if (decidedOnTheCardSince(bus, cardId, stop))
+    return true
+  const closes = bus.closedWaitsOfCard(cardId).filter(wait => wait.event_id > stop && wait.type !== CARD_ADMITTED)
+  if (closes.length === 0)
+    return false
+  const widens = new Set(bus.events({ ids: closes.map(wait => wait.event_id), legacy: EITHER_JOURNAL })
+    .filter(close => isWidenAnswer(typeof close.data?.answer === 'string' ? close.data.answer : null))
+    .map(close => close.id))
+  return closes.some(wait => !widens.has(wait.event_id))
 }
 
-export function outsideTouchesStops(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
+export function pathsStillOutsideOn(bus: HoldReads, cardId: number, stop: number, paths: readonly string[]): string[] {
+  const uncovered = bus.pathsOutsideTheBody(cardId, paths.join('\n'))
+  return uncovered.length === 0 || ownerAnsweredSince(bus, cardId, stop) ? [] : uncovered
+}
+
+export function outsideTouchesStopsOn(bus: HoldReads, stops: readonly StopRow[]): Map<number, string> {
   const latest = new Map<number, StopRow>()
   for (const stop of [...stops].sort((a, b) => a.id - b.id)) {
     if (stop.card !== null)
       latest.set(stop.card, stop)
   }
   return new Map([...latest].flatMap(([card, stop]) => {
-    const missed = stop.fields.code === OUTSIDE_TOUCHES ? pathsStillOutside(db, card, stop.id, namedPaths(stop.fields.paths)) : []
+    const missed = stop.fields.code === OUTSIDE_TOUCHES ? pathsStillOutsideOn(bus, card, stop.id, namedPaths(stop.fields.paths)) : []
     return missed.length > 0 ? [[card, outsideTouchesReason(stop.id, missed)] as const] : []
   }))
 }
 
-function unnamedHoldReason(db: DatabaseSync, cardId: number): string {
-  const stops = ofCard(db, cardId, { types: [CARD_STOPPED] }).map(({ id, data }) => ({ id: Number(id), card: cardId, fields: { code: data?.code, paths: data?.paths } }))
-  return outsideTouchesStops(db, stops).get(cardId) ?? NO_REASON
+function unnamedHoldReason(bus: HoldReads, cardId: number): string {
+  const stops = bus.events({ card: cardId, types: [CARD_STOPPED] }).map(({ id, data }) => ({ id: Number(id), card: cardId, fields: { code: data?.code, paths: data?.paths } }))
+  return outsideTouchesStopsOn(bus, stops).get(cardId) ?? NO_REASON
 }
 
 export function sessionStopOf(questions: readonly string[], outsideTheTouches: (text: string) => string[]): SessionStop | null {
@@ -92,14 +104,14 @@ export function holdRecheckAt(now: Date): string {
 
 export interface QueueTaskRow {
   task_key: string
-  queue: Queue
+  queue: string
   card_id: number
   pr: number | null
   head: string | null
   state: string
 }
 
-const ANSWER_QUEUE: Queue = 'answer'
+const ANSWER_QUEUE = 'answer'
 
 const HELD_FOR_OWNER = 'held_for_owner'
 const HOLD_EVENTS = [CARD_HELD, CARD_RELEASED]
@@ -116,14 +128,16 @@ export interface HoldLayers {
   opened: number | null
 }
 
-function withdrawnForTheOwner(db: DatabaseSync, opened: number, eventIds: readonly number[]): Set<number> {
-  const withdrawals = events(db, { types: [TASK_FAILED], since: opened, ids: eventIds, legacy: EITHER_JOURNAL })
+type HoldTask = ReturnType<HoldBus['tasksOfCard']>[number]
+
+function withdrawnForTheOwner(bus: HoldReads, opened: number, eventIds: readonly number[]): Set<number> {
+  const withdrawals = bus.events({ types: [TASK_FAILED], since: opened, ids: eventIds, legacy: EITHER_JOURNAL })
   return new Set(withdrawals.filter(withdrawal => withdrawal.data?.reason === HELD_FOR_OWNER).map(withdrawal => withdrawal.id))
 }
 
-function answersWithdrawnSince(db: DatabaseSync, cardId: number, opened: number): QueueTaskRow[] {
-  const rows = tasks.ofCard(db, cardId, { queue: ANSWER_QUEUE, state: WITHDRAWN, after: opened }).sort((a, b) => a.task_key < b.task_key ? -1 : a.task_key > b.task_key ? 1 : 0)
-  const withdrawn = withdrawnForTheOwner(db, opened, rows.map(row => row.event_id))
+function answersWithdrawnSince(bus: HoldReads, cardId: number, opened: number): QueueTaskRow[] {
+  const rows = bus.tasksOfCard(cardId, { queue: ANSWER_QUEUE, state: WITHDRAWN, after: opened }).sort((a, b) => a.task_key < b.task_key ? -1 : a.task_key > b.task_key ? 1 : 0)
+  const withdrawn = withdrawnForTheOwner(bus, opened, rows.map(row => row.event_id))
   return rows.filter(row => withdrawn.has(row.event_id)).map(row => ({ task_key: row.task_key, queue: ANSWER_QUEUE, card_id: row.card_id, pr: row.pr, head: row.head, state: row.state }))
 }
 
@@ -133,9 +147,9 @@ function latestLayerOf(layers: HoldLayers): 'owner' | 'takeover' | null {
   return layers.takeover === null || layers.owner.id > layers.takeover.id ? 'owner' : 'takeover'
 }
 
-export function holdLayersOf(db: DatabaseSync, cardId: number): HoldLayers {
+export function holdLayersOn(bus: HoldReads, cardId: number): HoldLayers {
   const layers: HoldLayers = { owner: null, takeover: null, opened: null }
-  for (const { id, type, data } of ofCard(db, cardId, { types: HOLD_EVENTS })) {
+  for (const { id, type, data } of bus.events({ card: cardId, types: HOLD_EVENTS })) {
     const row = { id, reason: data?.reason, takeover: data?.takeover ?? null }
     if (type === CARD_RELEASED) {
       const latest = latestLayerOf(layers)
@@ -146,7 +160,7 @@ export function holdLayersOf(db: DatabaseSync, cardId: number): HoldLayers {
       continue
     }
     const kind = row.takeover === null ? 'owner' : 'takeover'
-    const reason = typeof row.reason === 'string' && row.reason !== '' ? row.reason : unnamedHoldReason(db, cardId)
+    const reason = typeof row.reason === 'string' && row.reason !== '' ? row.reason : unnamedHoldReason(bus, cardId)
     layers[kind] = { id: layers[kind]?.id ?? Number(row.id), reason }
     layers.opened ??= Number(row.id)
   }
@@ -158,32 +172,53 @@ export function holderOf(layers: HoldLayers): string | null {
   return latest === null ? null : latest === 'owner' ? 'the owner' : 'the window'
 }
 
-function queueRowOf(row: tasks.TaskRow): QueueTaskRow {
-  return { task_key: row.task_key, queue: row.queue as Queue, card_id: row.card_id, pr: row.pr, head: row.head, state: row.state }
+function queueRowOf(row: HoldTask): QueueTaskRow {
+  return { task_key: row.task_key, queue: row.queue, card_id: row.card_id, pr: row.pr, head: row.head, state: row.state }
 }
 
-export function withdrawQueuedTasksOfHeldCard(db: DatabaseSync, ts: string, cardId: number, request: number): string[] {
-  const queued = tasks.ofCard(db, cardId, { state: QUEUED })
-  for (const row of queued) {
-    const event: BusEvent = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}request-${request}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue }, legacy: false }
-    if (appendEvent(db, event))
-      TASK_FOLDS[TASK_WITHDRAWN]!(db, storedByKey(db, event.dedupeKey))
+function generationOf(bus: HoldBus, row: HoldTask): { generation?: string } {
+  const generation = bus.generationOfKey(row.task_key, { queue: row.queue, cardId: row.card_id })
+  return generation === undefined ? {} : { generation }
+}
+
+function withdrawnByAHold(bus: HoldBus, ts: string, rows: readonly HoldTask[], mark: (row: HoldTask) => string): string[] {
+  for (const row of rows) {
+    const event: CardBusAppend = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}${mark(row)}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue, ...generationOf(bus, row) }, legacy: false }
+    bus.appendTask(event)
   }
-  return queued.map(row => row.task_key)
+  return rows.map(row => row.task_key)
 }
 
-function queuedTasksWithdrawnSince(db: DatabaseSync, cardId: number, opened: number): QueueTaskRow[] {
-  const rows = tasks.ofCard(db, cardId, { state: WITHDRAWN, after: opened })
-  const byAHold = new Set(events(db, { types: [TASK_WITHDRAWN], ids: rows.map(row => row.event_id), legacy: EITHER_JOURNAL })
+export function withdrawQueuedTasksOfHeldCardOn(bus: HoldBus, ts: string, cardId: number, request: number): string[] {
+  return withdrawnByAHold(bus, ts, bus.tasksOfCard(cardId, { state: QUEUED }), () => `request-${request}`)
+}
+
+const LAUNCH_QUEUE = 'launch'
+const OWNER_GENERATION = 'owner-'
+
+function isOwnerTask(bus: HoldBus, row: HoldTask): boolean {
+  return generationOf(bus, row).generation?.startsWith(OWNER_GENERATION) === true
+}
+
+export function withdrawLaunchTasksOfHeldCardsOn(bus: HoldBus, ts: string): string[] {
+  const queued = bus.tasksOfQueue(LAUNCH_QUEUE).filter(row => row.state === QUEUED && !isOwnerTask(bus, row))
+  const openedOf = new Map(queued.map(row => [row.task_key, holdLayersOn(bus, row.card_id).opened]))
+  const held = queued.filter(row => openedOf.get(row.task_key) !== null)
+  return withdrawnByAHold(bus, ts, held, row => `hold-${openedOf.get(row.task_key)}:event-${row.event_id}`)
+}
+
+function queuedTasksWithdrawnSince(bus: HoldReads, cardId: number, opened: number): QueueTaskRow[] {
+  const rows = bus.tasksOfCard(cardId, { state: WITHDRAWN, after: opened })
+  const byAHold = new Set(bus.events({ types: [TASK_WITHDRAWN], ids: rows.map(row => row.event_id), legacy: EITHER_JOURNAL })
     .filter(event => event.dedupe_key.startsWith(WITHDRAWN_BY_A_HOLD))
     .map(event => event.id))
   return rows.filter(row => byAHold.has(row.event_id)).map(queueRowOf)
 }
 
-export function answersWithdrawnByAClosedHold(db: DatabaseSync, cardId: number, opened: number | null): QueueTaskRow[] {
-  if (opened === null || holderOf(holdLayersOf(db, cardId)) !== null)
+export function answersWithdrawnByAClosedHoldOn(bus: HoldReads, cardId: number, opened: number | null): QueueTaskRow[] {
+  if (opened === null || holderOf(holdLayersOn(bus, cardId)) !== null)
     return []
-  return [...answersWithdrawnSince(db, cardId, opened), ...queuedTasksWithdrawnSince(db, cardId, opened)]
+  return [...answersWithdrawnSince(bus, cardId, opened), ...queuedTasksWithdrawnSince(bus, cardId, opened)]
 }
 
 export interface HoldRelease {
@@ -193,62 +228,140 @@ export interface HoldRelease {
   after: string
 }
 
-export function releaseHoldAndQueueAgain(db: DatabaseSync, ts: string, cardId: number, release: HoldRelease): { released: boolean, requeued: string[] } {
-  const opened = holdLayersOf(db, cardId).opened
+export function releaseHoldAndQueueAgainOn(bus: HoldBus, ts: string, cardId: number, release: HoldRelease): { released: boolean, requeued: string[] } {
+  const opened = holdLayersOn(bus, cardId).opened
   const { request, reason } = release
-  const released = appendEvent(db, { ts, type: CARD_RELEASED, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey: release.dedupeKey, payload: { ...(request === null ? {} : { request }), ...(reason === null ? {} : { reason }) }, legacy: false })
-  const again = answersWithdrawnByAClosedHold(db, cardId, opened)
-  again.forEach(task => queueAgain(db, ts, task, release.request, release.after))
+  const released = bus.append({ ts, type: CARD_RELEASED, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey: release.dedupeKey, payload: { ...(request === null ? {} : { request }), ...(reason === null ? {} : { reason }) }, legacy: false })
+  const again = answersWithdrawnByAClosedHoldOn(bus, cardId, opened)
+  again.forEach(task => queueAgainOn(bus, ts, task, release.request, release.after))
   return { released, requeued: again.map(task => task.task_key) }
 }
 
 export interface LiftableHold {
   event: number
   card: number
-  lift: WaitLift
+  lift?: WaitLift
+  ended?: string
 }
 
-export function heldLiftOf(until: number | null): { lift?: WaitLift } {
-  return until === null ? {} : { lift: untilMergedLift(until) }
+const ISO_TIME_WITH_ZONE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|([+-])(\d{2}):(\d{2}))$/
+const MINUTE_MS = 60_000
+
+function zoneOffsetMs(match: RegExpExecArray): number {
+  const [,,, sign, hours, minutes] = match
+  if (sign === undefined)
+    return 0
+  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * MINUTE_MS
+}
+
+export function holdEndOf(value: unknown): string | null {
+  const match = typeof value === 'string' ? ISO_TIME_WITH_ZONE.exec(value) : null
+  if (match === null)
+    return null
+  const at = Date.parse(value as string)
+  if (!Number.isFinite(at))
+    return null
+  const asWritten = new Date(at + zoneOffsetMs(match)).toISOString().slice(0, match[1]!.length)
+  return asWritten === match[1] ? new Date(at).toISOString() : null
+}
+
+export type HeldLift = Partial<WaitLift> & { until?: string }
+
+export function heldLiftOf(untilMerged: number | null, until: string | null = null): { lift?: HeldLift } {
+  const lift: HeldLift = { ...(untilMerged === null ? {} : untilMergedLift(untilMerged)), ...(until === null ? {} : { until }) }
+  return Object.keys(lift).length === 0 ? {} : { lift }
 }
 
 function declaredCardMergedLift(lift: unknown): WaitLift | null {
-  return isWaitLift(lift) && lift.on.includes('card-merged') && typeof lift.card === 'number' ? lift : null
+  if (!isWaitLift(lift) || !lift.on.includes('card-merged') || typeof lift.card !== 'number')
+    return null
+  return { on: lift.on, card: lift.card }
 }
 
-export function liftableHolds(db: DatabaseSync): LiftableHold[] {
+function endPassed(lift: unknown, now: Date): string | null {
+  const end = typeof lift === 'object' && lift !== null ? holdEndOf((lift as HeldLift).until) : null
+  return end !== null && Date.parse(end) <= now.getTime() ? end : null
+}
+
+export function liftableHoldsOn(bus: HoldReads, now: Date): LiftableHold[] {
   const latest = new Map<number, { id: number, type: string, data: Record<string, unknown> | null }>()
-  for (const row of events(db, { types: HOLD_EVENTS })) {
+  for (const row of bus.events({ types: HOLD_EVENTS })) {
     if (row.card_id !== null)
       latest.set(row.card_id, { id: row.id, type: row.type, data: row.data })
   }
   return [...latest].flatMap(([card, row]) => {
-    const lift = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? declaredCardMergedLift(row.data?.lift) : null
-    return lift === null ? [] : [{ event: row.id, card, lift }]
+    if (row.type !== CARD_HELD || (row.data?.takeover ?? null) !== null)
+      return []
+    const lift = declaredCardMergedLift(row.data?.lift)
+    const ended = endPassed(row.data?.lift, now)
+    return lift === null && ended === null ? [] : [{ event: row.id, card, ...(lift === null ? {} : { lift }), ...(ended === null ? {} : { ended }) }]
   })
 }
 
-export function holdThatStays(db: DatabaseSync, cardId: number): string | null {
-  const holder = holderOf(holdLayersOf(db, cardId))
-  return holder === null ? null : `; queued nothing: ${cardHoldOf(db, cardId)}; the answer resumes when ${holder} releases it`
+export function endedHoldAnswer(ended: string): string {
+  return `lifted: its end time ${ended} has passed`
 }
 
-export function ownerHoldGround(db: DatabaseSync, cardId: number): { named: string } | null {
-  const { owner } = holdLayersOf(db, cardId)
+export type HoldLiftAnswer = (hold: LiftableHold) => string | null
+
+export type HoldLiftScope = (run: () => { released: boolean, requeued: string[] }) => { released: boolean, requeued: string[] }
+
+export function liftHoldsOn(bus: HoldBus, ts: string, now: Date, answerOf: HoldLiftAnswer, within: HoldLiftScope): string[] {
+  return liftableHoldsOn(bus, now).flatMap((hold) => {
+    const answer = hold.ended === undefined ? answerOf(hold) : endedHoldAnswer(hold.ended)
+    if (answer === null)
+      return []
+    const after = `lift-${hold.event}`
+    const { released, requeued } = within(() => releaseHoldAndQueueAgainOn(bus, ts, hold.card, { dedupeKey: `${CARD_RELEASED}:${after}`, reason: answer, request: null, after }))
+    return released ? [`hold ${hold.event} #${hold.card} ${answer}${requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`}`] : []
+  })
+}
+
+const UNTIL_A_CARD_MERGES = /\buntil\s+#(\d+)\s+(?:merges|is merged|has merged)\b/i
+const UNTIL_A_TIME = /\buntil\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}:\d{2}\b)/i
+const UNTIL_FLAG = '--until <ISO time with its zone, as 2026-12-06T22:00+07:00>'
+
+export interface HoldAsked {
+  type: string
+  cardId: number
+  reason: string | null
+  untilMerged: number | null
+  until: unknown
+}
+
+export function holdRefusalOf(asked: HoldAsked): string | null {
+  const { type, cardId, reason, untilMerged, until } = asked
+  if (type !== CARD_HELD)
+    return null
+  const end = holdEndOf(until)
+  if (until !== undefined && end === null)
+    return `hold #${cardId} names an end time that is not an ISO time with its zone: ${String(until)}; hold again with ${UNTIL_FLAG}`
+  const merge = reason === null || untilMerged !== null ? null : UNTIL_A_CARD_MERGES.exec(reason)
+  if (merge !== null)
+    return `hold #${cardId} names until #${merge[1]} merges only in its reason, and nothing lifts a reason; hold again with --until-merged #${merge[1]}`
+  const time = reason === null || end !== null ? null : UNTIL_A_TIME.exec(reason)
+  return time === null ? null : `hold #${cardId} names its end time ${time[1]} only in its reason, and nothing lifts a reason; hold again with ${UNTIL_FLAG}`
+}
+
+export function holdThatStaysOn(bus: HoldReads, cardId: number): string | null {
+  const holder = holderOf(holdLayersOn(bus, cardId))
+  return holder === null ? null : `; queued nothing: ${cardHoldOn(bus, cardId)}; the answer resumes when ${holder} releases it`
+}
+
+export function ownerHoldGroundOn(bus: HoldReads, cardId: number): { named: string } | null {
+  const { owner } = holdLayersOn(bus, cardId)
   return owner === null ? null : { named: `the owner holds it: ${owner.reason}` }
 }
 
-export function cardHoldOf(db: DatabaseSync, cardId: number): string | null {
-  const { owner, takeover } = holdLayersOf(db, cardId)
+export function cardHoldOn(bus: HoldReads, cardId: number): string | null {
+  const { owner, takeover } = holdLayersOn(bus, cardId)
   if (takeover !== null)
     return `card #${cardId} is taken over by the window: ${takeover.reason}${owner === null ? '' : ` (held for the owner: ${owner.reason})`}`
   return owner === null ? null : `card #${cardId} is held for the owner: ${owner.reason}`
 }
 
-export function queueAgain(db: DatabaseSync, ts: string, task: QueueTaskRow, request: number | null, after: string): void {
+export function queueAgainOn(bus: HoldBus, ts: string, task: QueueTaskRow, request: number | null, after: string): void {
   const plain = { queue: task.queue, cardId: task.card_id, pr: task.pr ?? undefined, head: task.head ?? undefined }
-  const generation = generationOfKey(task.task_key, plain)
-  const event: BusEvent = { ts, type: TASK_REQUEUED, actor: QUEUE_ACTOR, cardId: task.card_id, pr: task.pr, head: task.head, dedupeKey: `${TASK_REQUEUED}:${task.task_key}:${after}`, payload: { task_key: task.task_key, queue: task.queue, ...(generation === undefined ? {} : { generation }), ...(request === null ? {} : { request }) }, legacy: false }
-  if (appendEvent(db, event))
-    TASK_FOLDS[TASK_REQUEUED]!(db, storedByKey(db, event.dedupeKey))
+  const generation = bus.generationOfKey(task.task_key, plain)
+  bus.appendTask({ ts, type: TASK_REQUEUED, actor: QUEUE_ACTOR, cardId: task.card_id, pr: task.pr, head: task.head, dedupeKey: `${TASK_REQUEUED}:${task.task_key}:${after}`, payload: { task_key: task.task_key, queue: task.queue, ...(generation === undefined ? {} : { generation }), ...(request === null ? {} : { request }) }, legacy: false })
 }

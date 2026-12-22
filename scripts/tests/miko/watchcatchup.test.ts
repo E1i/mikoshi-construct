@@ -2,11 +2,16 @@ import type { BusEvent, WatchDeps } from '../../window/watch.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_CLOSED, CARD_STOPPED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, WORKER_DOWN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WatchRefusal } from '../../window/watch-refusal.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { busLine, CATCHUP_LAG, caughtUpLine, deliverOnce, parseWatchArgs, runTail, selectOnce, TAIL, tailLine } from '../../window/watch.js'
+import { windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
+
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const CURSOR = 10192
 const TAIL_ID = CURSOR + 500
@@ -27,6 +32,8 @@ function handoffDir(): string {
 function memoryDeps(events: BusEvent[], end: () => number, emitted: string[] = []): WatchDeps {
   return {
     bus: 'memory',
+    heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
+    openStore: WINDOW_SESSION_BUS.openStore,
     lastBusId: end,
     busEventsAfter: id => events.filter(event => event.id > id),
     observedUpTo: () => [],
@@ -55,7 +62,7 @@ function event(id: number, type: string, cardId: number | null, pr: number | nul
 }
 
 function storeAt(handoff: string, busId: number): OnceStore {
-  return OnceStore.open(path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }))
 }
 
 describe('watch --once catches up a lagging cursor', () => {

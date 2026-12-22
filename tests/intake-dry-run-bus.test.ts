@@ -1,19 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
-import { openBus } from '../scripts/core/db.js'
-import { busIntakePorts } from '../scripts/intake/intake.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
+import { BusDecisions } from '../scripts/policy/decisions/index.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
+import { createMain } from '../src/command-tree.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { INTAKE_EXIT } from '../src/commands/intake/index.js'
 import { printMove, runMove } from '../src/commands/intake/move.js'
-import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 
 const roots: string[] = []
 
@@ -75,7 +85,7 @@ async function throughEntry(w: World, flags: string[], bus?: ReturnType<typeof b
   })
   const previousExit = process.exitCode
   try {
-    await runCommand(createMain(bus), { rawArgs: ['intake', '--plain', '--dir', w.repo, '--parking', w.parking, '--dry-run', ...flags] })
+    await runCommand(createMain(() => BOARD_PAGE_BUS.board, bus), { rawArgs: ['intake', '--plain', '--dir', w.repo, '--parking', w.parking, '--dry-run', ...flags] })
     return { exit: process.exitCode, output: written.join('') }
   }
   finally {
@@ -117,10 +127,10 @@ describe('construct intake --dry-run sees the cards the write would see', () => 
       const { file, ports } = admittedInTheBus(w, db)
       const before = allEvents(db)
       const result = runMove({ move: '#80', to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, dryRun: true, events: ports.cardEvents, admissions: ports.cardAdmissions })
-      expect(result).toMatchObject({ status: 'dryRun', from: file })
+      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: 'lane-3' })
       const lines: string[] = []
       expect(printMove(createUi(resolveTheme({ plain: true }), line => lines.push(line)), result)).toBe(INTAKE_EXIT.dryRun)
-      expect(lines.join('\n')).toContain(path.join(w.parking, 'lane-3', '80.md'))
+      expect(lines.join('\n')).toContain('#80 -> lane-3 (card.moved)')
       expect(lines.join('\n')).toContain(PLAIN_LORE.intakeDryRun(w.parking))
       expect(allEvents(db)).toEqual(before)
       expect(existsSync(file)).toBe(true)
@@ -139,7 +149,7 @@ describe('construct intake --dry-run sees the cards the write would see', () => 
       rmSync(file)
       const before = allEvents(db)
       const result = runMove({ move: '#80', to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, dryRun: true, events: ports.cardEvents, admissions: ports.cardAdmissions })
-      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: path.join(w.parking, 'lane-3') })
+      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: 'lane-3' })
       expect(allEvents(db)).toEqual(before)
       expect(existsSync(path.join(w.parking, 'lane-3'))).toBe(false)
     }

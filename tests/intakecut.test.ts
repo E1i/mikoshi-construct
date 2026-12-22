@@ -2,15 +2,18 @@ import type { IntakeOptions, IntakeResult } from '../src/commands/intake/index.j
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busCardEvents } from '../scripts/intake/bus-intake.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busCardEvents } from '../scripts/tests/bus/intake-on-fake.js'
+import { projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { parseCard } from '../src/card/grammar.js'
 import { witnessDowngrades } from '../src/commands/intake/admit.js'
 import { parseDraft } from '../src/commands/intake/draft.js'
 import { runIntake } from '../src/commands/intake/index.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -104,7 +107,7 @@ describe('intake cuts cards that run without window edits', () => {
     const result = intake(root, draft, files, { events: busCardEvents(db, 's1') })
     if (result.status !== 'written')
       throw new Error(detail(result))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const ids = result.cards.map(each => each.id)
     expect(db.prepare('SELECT plan_id, state, plan_file FROM plans').all()).toEqual([{ plan_id: 'p1', state: 'open', plan_file: path.join(root, 'repo', 'docs/plan.md') }])
     expect(db.prepare('SELECT card_id, release FROM card_releases ORDER BY card_id').all()).toEqual(ids.map(card_id => ({ card_id, release: 'p1' })))

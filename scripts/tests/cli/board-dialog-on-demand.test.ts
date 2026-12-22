@@ -1,14 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_DATA_FILE, boardProjection, renderShell } from '../../cli/board-page.js'
 import { dialogFileOf, dialogScript } from '../../cli/board-page/sections.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-29T08:00:00.000Z')
 const TICK_MS = 10_000
@@ -169,7 +173,7 @@ describe('a drill-down is rendered on demand', () => {
     const db = openBus(busPath)
     CARDS.forEach(card => admit(db, card))
     const files = new MemoryFiles()
-    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(root, 'handoff.md'))
+    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(root, 'handoff.md'))
     projection.project(NOW)
     const names = [...CARDS.map(card => `card-${card}`), 'handoff', 'decisions']
     for (const name of names)

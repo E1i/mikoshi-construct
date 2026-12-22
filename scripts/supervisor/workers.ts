@@ -3,8 +3,8 @@ import type { DetachedLaunch } from './bg.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
-import { LIVE_FLAG, SWITCH_FLAG } from '../core/node.js'
 import { liveDecisionOf } from '../policy/live-decision.js'
+import { LIVE_FLAG, SWITCH_FLAG } from '../ports/bus-process-flags.js'
 import { BUS_RUN_LAUNCH, PREFIX } from './bg.js'
 
 export const WORKERS_FILE = 'workers.json'
@@ -85,6 +85,11 @@ export function termEndOf(busDir: string): string | null {
   return typeof until === 'string' ? until : null
 }
 
+export function endedTermOf(busDir: string): string | null {
+  const ended = workersRecord(busDir)?.ended
+  return typeof ended === 'string' ? ended : null
+}
+
 export function modeOf(busDir: string): FactoryMode | null {
   if (workersRecord(busDir) === null)
     return null
@@ -92,15 +97,15 @@ export function modeOf(busDir: string): FactoryMode | null {
   return FACTORY_MODES.find(mode => MODE_WORKERS[mode].length === on.length && MODE_WORKERS[mode].every(worker => on.includes(worker))) ?? null
 }
 
-function writeWorkers(busDir: string, on: BusWorker[], live: BusWorker[], until: string | null = termEndOf(busDir)): void {
+function writeWorkers(busDir: string, on: BusWorker[], live: BusWorker[], until: string | null = termEndOf(busDir), ended: string | null = endedTermOf(busDir)): void {
   mkdirSync(busDir, { recursive: true })
-  writeFileSync(path.join(busDir, WORKERS_FILE), `${JSON.stringify({ on, ...(live.length === 0 ? {} : { live }), ...(until === null ? {} : { until }) })}\n`)
+  writeFileSync(path.join(busDir, WORKERS_FILE), `${JSON.stringify({ on, ...(live.length === 0 ? {} : { live }), ...(until === null ? {} : { until }), ...(ended === null ? {} : { ended }) })}\n`)
 }
 
-export function switchMode(busDir: string, mode: FactoryMode, until: string | null = null, seededLive: readonly BusWorker[] = []): BusWorker[] {
+export function switchMode(busDir: string, mode: FactoryMode, until: string | null = null, seededLive: readonly BusWorker[] = [], ended: string | null = null): BusWorker[] {
   const on = WORKERS.filter(worker => MODE_WORKERS[mode].includes(worker))
   const live = liveWorkers(busDir)
-  writeWorkers(busDir, on, on.filter(worker => live.includes(worker) || seededLive.includes(worker)), until)
+  writeWorkers(busDir, on, on.filter(worker => live.includes(worker) || seededLive.includes(worker)), until, ended)
   return on
 }
 
@@ -115,7 +120,7 @@ export function returnToWindowAtTermEnd(busDir: string, now: Date): boolean {
   const until = termEndOf(busDir)
   if (until === null || Date.parse(until) > now.getTime())
     return false
-  switchMode(busDir, DEFAULT_MODE)
+  switchMode(busDir, DEFAULT_MODE, null, [], now.toISOString())
   return true
 }
 

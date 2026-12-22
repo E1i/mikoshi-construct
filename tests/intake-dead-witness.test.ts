@@ -1,23 +1,37 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Witness } from '../scripts/ports/witnesses.js'
 import type { RequestTools } from '../scripts/window/window-requests.js'
 import type { DraftCard } from '../src/commands/intake/draft.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, BUS_DB_VARIABLE } from '../scripts/core/db.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { REQUEST_DONE, REQUEST_REFUSED, WITNESS_RECORDED } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
-import { busIntakePorts } from '../scripts/intake/intake.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../scripts/core/inbox.js'
+import { ofCard as pullsOfCard } from '../scripts/core/pr-readings.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
+import { BusDecisions } from '../scripts/policy/decisions/index.js'
 import { runOnTree } from '../scripts/ports/witnesses.js'
-import { busProjections, openComposedBus, windowRequestBus } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../scripts/window/window-requests.js'
+import { registerCardFunctions } from '../src/card/grammar.js'
 import { witnessFieldsOf, witnessText } from '../src/card/witness-fields.js'
 import { deadOnTheBase, runAdmit } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
 import { checkDraft } from '../src/commands/intake/check.js'
 import { DirectoryFacts } from '../src/commands/intake/facts.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const NOW = new Date('2026-11-20T03:08:00.000Z')
 const CARD = 2107
@@ -55,7 +69,7 @@ function world(): World {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  return { db: openComposedBus(bus), repo, root }
+  return { db: composeBus(openBus(bus)), repo, root }
 }
 
 const SHAPES = 'scripts/tests/ports/shapes-home.test.ts'
@@ -76,12 +90,12 @@ function intakeOf(w: World) {
 
 function admitted(w: World): void {
   expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: ADMITTED }, () => NOW).status).toBe('admitted')
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function witnessRecorded(w: World, verdict: string, detail: string): void {
   appendEvent(w.db, { ts: NOW.toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:test', cardId: CARD, pr: null, head: HEAD, dedupeKey: `${WITNESS_RECORDED}:${CARD}:${verdict}:${detail.length}`, payload: { head: HEAD, base: BASE, cardBody: 'body', verdict, detail }, legacy: false })
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 type Outcome = 'amended' | 'ownerWait'
@@ -92,9 +106,9 @@ function outcomeOfStatus(status: string): Outcome {
 }
 
 function requested(w: World, request: Record<string, unknown>): Outcome {
-  const id = requestFromWindow(w.db, NOW.toISOString(), 'test', { kind: 'amend', card: CARD, ...request })
-  new WindowRequests(w.db, () => new Date(NOW.getTime() + id * 1000), { closeDropped: () => [] } as unknown as RequestTools, path.join(w.root, 'channel'), () => null, w.repo, {} as never, windowRequestBus()).run()
-  reduce(w.db, 'pending', busProjections())
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'test', { kind: 'amend', card: CARD, ...request })
+  new WindowRequests(w.db, () => new Date(NOW.getTime() + id * 1000), { closeDropped: () => [] } as unknown as RequestTools, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+  reduce(w.db, 'pending', projectionsOnTheFake())
   const answer = w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
   if (answer.type === REQUEST_DONE)
     return 'amended'
@@ -166,7 +180,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
       for (const [reason, run] of Object.entries(UNFIT)) {
         const w = world()
         expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...W1, run }, W2]) }, () => NOW).status).toBe('admitted')
-        reduce(w.db, 'pending', busProjections())
+        reduce(w.db, 'pending', projectionsOnTheFake())
         expect({ door, reason, outcome: through(w) }).toEqual({ door, reason, outcome: 'amended' })
         expect(w.db.prepare('SELECT count(*) AS n FROM owner_waits').get()).toEqual({ n: 0 })
         w.db.close()
@@ -180,7 +194,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     expect(deadOnTheBase(W1_TEXT, [{ verdict: 'red', detail: `P7: invariant "${W1_TEXT}" exits 1 on the clean base ${BASE}: 1 failed` }])).toBe(false)
   })
 
-  it('a witness whose test filter matches no test name in its file is refused with the names it could use', () => {
+  it('a red-on-the-base witness whose test filter is a file path is refused with the names it could use, and one naming a test the base lacks is admitted', () => {
     const w = world()
     shapesFile(w, LIVE_SHAPES)
     const refused = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([DEAD, W2]) }, () => NOW)
@@ -189,7 +203,8 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     expect(why).toContain(`matches no test name in ${SHAPES}`)
     expect(why).toContain('use a describe or test name the file declares: \'shapes home\', \'reads the home\'')
     expect(w.db.prepare('SELECT count(*) AS n FROM owner_waits').get()).toEqual({ n: 0 })
-    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home' }, W2]), dryRun: true }, () => NOW).status).toBe('refused')
+    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home' }, W2]), dryRun: true }, () => NOW).status).toBe('dryRun')
+    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home', base: 'pass' }, W2]), dryRun: true }, () => NOW).status).toBe('refused')
     for (const test of ['shapes home', 'reads the home', 'shapes home > reads the home']) {
       const live = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: live.status }).toEqual({ test, status: 'dryRun' })
@@ -203,7 +218,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
         const w = world()
         shapesFile(w, `it('${SHAPES}', () => {})\n`)
         expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([DEAD, W2]) }, () => NOW).status).toBe('admitted')
-        reduce(w.db, 'pending', busProjections())
+        reduce(w.db, 'pending', projectionsOnTheFake())
         shapesFile(w, base)
         expect({ door, outcome: through(w) }).toEqual({ door, outcome })
         if (outcome === 'amended')
@@ -217,7 +232,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, LIVE_SHAPES)
     const checkedWith = (test: string) => {
-      const witness = witnessText(witnessFieldsOf(body([{ ...DEAD, test }]))![0]!)
+      const witness = witnessText(witnessFieldsOf(body([{ ...DEAD, test, base: 'pass' }]))![0]!)
       const draft: DraftCard = { name: 'dead-witness-card', kind: 'implement', milestone: 'runner', size: 'S', touches: [TOUCH], depends: [], blocks: [], creates: [], task: 'Do the thing.', witnesses: [witness], unclear: [] }
       const [checked] = checkDraft([draft], [CARD], { taken: new Set(), parked: new Set(), done: new Set(), merged: new Set(), repository: new DirectoryFacts(w.repo, process.env.PATH ?? '') })
       return checked!.unclear.filter(field => field.field === 'witnesses' && field.reason.includes('selects no test, so it is dead'))
@@ -233,7 +248,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, `${LIVE_SHAPES}\nit('top level test', () => {})\n`)
     for (const [test, status] of [['top level test', 'dryRun'], ['shapes home > top level test', 'refused']] as const) {
-      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
+      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test, base: 'pass' }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: admitted.status }).toEqual({ test, status })
     }
     w.db.close()
@@ -243,7 +258,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, `import { it } from 'vitest'\n\nit('top level test', () => {})\n\n${SHAPES_DESCRIBED.replace('import { describe, it } from \'vitest\'\n\n', '')}\n`)
     for (const [test, status] of [['top level test', 'dryRun'], ['shapes home > top level test', 'refused']] as const) {
-      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
+      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test, base: 'pass' }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: admitted.status }).toEqual({ test, status })
     }
     w.db.close()
@@ -259,7 +274,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: created, dryRun: true }, () => NOW).status).toBe('dryRun')
     shapesFile(w, LIVE_SHAPES)
     expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home' }, W2]) }, () => NOW).status).toBe('admitted')
-    reduce(w.db, 'pending', busProjections())
+    reduce(w.db, 'pending', projectionsOnTheFake())
     rmSync(path.join(w.repo, SHAPES))
     expect(DOORS['intake --admit']!(w)).toBe('amended')
     expect(w.db.prepare('SELECT count(*) AS n FROM owner_waits').get()).toEqual({ n: 0 })

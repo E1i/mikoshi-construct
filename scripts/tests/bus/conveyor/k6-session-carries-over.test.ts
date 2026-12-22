@@ -1,23 +1,25 @@
-import type { Lease } from '../../../core/lease.js'
 import type { CardTreeTools } from '../../../ports/card-tree.js'
+import type { Lease } from '../bus-fake.js'
 import type { MergeBench } from '../merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../../core/db.js'
 import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED } from '../../../core/events.js'
-import { leaseNext } from '../../../core/lease.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { queueTask } from '../../../core/queue.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { AnswerExecutor } from '../../../nodes/answer/answer-executor.js'
 import { cardSessionOf } from '../../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { busOnFakeStore } from '../bus-fake.js'
 import { sha } from '../github-fake.js'
-import { eventsOf, mergeBench, taskState } from '../merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from '../merge-bench.js'
+
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1852
 const LAUNCH_SESSION = 'launch-session'
@@ -104,7 +106,7 @@ describe('scenario 08: the session carries over between rounds', () => {
       context: session => contexts.get(session) ?? null,
       contextWarn: () => CONTEXT_WARN,
     })
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: card.made.clock.now, trees: cardTrees })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: card.made.clock.now, trees: cardTrees })
 
     expect(await executor.answer(lease)).toMatchObject({ kind: 'answered', session: ANSWER_SESSION, resumed: true, head: sha('c') })
     expect(ranIn).toEqual([ANSWER_SESSION])
@@ -116,13 +118,13 @@ describe('scenario 08: the session carries over between rounds', () => {
     const card = startedCard()
     const branch = `feat/card-${CARD}`
 
-    expect(cardSessionOf(card.made.db, CARD)).toEqual({ session: LAUNCH_SESSION, worktree: card.worktree, branch })
+    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: LAUNCH_SESSION, worktree: card.worktree, branch })
     card.record(CARD_CONTINUED, { session: CONTINUED_SESSION })
-    expect(cardSessionOf(card.made.db, CARD)?.session).toBe(CONTINUED_SESSION)
+    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)?.session).toBe(CONTINUED_SESSION)
     card.record(CARD_ANSWERED, { session: ANSWER_SESSION, worktree: card.worktree })
-    expect(cardSessionOf(card.made.db, CARD)).toEqual({ session: ANSWER_SESSION, worktree: card.worktree, branch })
+    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: ANSWER_SESSION, worktree: card.worktree, branch })
     card.record(CARD_ANSWERED, { resumed: false })
-    expect(cardSessionOf(card.made.db, CARD)?.session).toBe(ANSWER_SESSION)
+    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)?.session).toBe(ANSWER_SESSION)
   })
 
   it('a later card.started takes the card back to its own session and tree', () => {
@@ -131,7 +133,7 @@ describe('scenario 08: the session carries over between rounds', () => {
     const relaunched = path.join(card.trees, 'relaunched')
     card.record(CARD_STARTED, { session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched', base: sha('2') })
 
-    expect(cardSessionOf(card.made.db, CARD)).toEqual({ session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched' })
+    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched' })
   })
 
   it('answer-source.ts and launch-root.ts read the card session from card-record and name no session event type of their own', () => {

@@ -6,20 +6,25 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { capabilitySandbox } from '../../../src/client-record.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { cardCommand, launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
 import { parseSessionJournal } from '../../nodes/launch/session-journal.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { WINDOW_MCP_CONFIG, WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
+import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { sessionEnv, witnessEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeArgv } from '../../window/loop.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
 import { DEFAULT_CLAUDE } from './claude-window.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const SESSION = 'sess-1573'
 const PROMPT = 'do the card'
 const ADD_DIR = '/reviews'
@@ -32,7 +37,8 @@ const WINDOW_FLAGS = ['--setting-sources', 'project,local', '--strict-mcp-config
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config']
 const CARD_TOOLS = ['--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands']
 const USER_INSTRUCTIONS_OFF = { autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')] }
-const REVIEW_SETTINGS = ['--settings', JSON.stringify(USER_INSTRUCTIONS_OFF)]
+const CLIENT_DEFAULT_CARD_SETTINGS = { ...USER_INSTRUCTIONS_OFF, sandbox: capabilitySandbox() }
+const REVIEW_SETTINGS = ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS)]
 
 const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
 const HEADLESS: SessionPolicy = { ...CLIENT_DEFAULT, mcpOff: true }
@@ -87,8 +93,12 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
   return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE], handoffWrite: null, codeMatrix: null }, writable), ...USER_INSTRUCTIONS_OFF })
 }
 
+function launchSettings(spot: Spot): string[] {
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch', spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+}
+
 function launchStartToday(spot: Spot): Captured {
-  const command = [cardCommand('claude'), ...cardSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
+  const command = [cardCommand('claude'), ...launchSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
   const args = launchArgv({ command, treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(spot.root, 'report'), exit: path.join(spot.root, 'exit'), id: SESSION })
   return throughShell(spot, args, PROMPT)
 }
@@ -125,7 +135,7 @@ function cardResumeToday(spot: Spot): Captured {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
   return spot.seen()
 }
 
@@ -198,7 +208,7 @@ const GOLDENS: Golden[] = [
     kind: 'start',
     spec: GATED,
     today: launchStartToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
     stdin: PROMPT,
   },
   {
@@ -207,7 +217,7 @@ const GOLDENS: Golden[] = [
     kind: 'resume',
     spec: GATED,
     today: cardResumeToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
     stdin: null,
   },
   {

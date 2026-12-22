@@ -1,6 +1,6 @@
 import type { BusFacts, BusRestart } from '../../../src/commands/board/bus.js'
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { busPanel, RESTART_ALLOWANCE_MS, restartingMs } from '../../cli/board-page/bus-panel.js'
 
 const FRESH_MS = 15_000

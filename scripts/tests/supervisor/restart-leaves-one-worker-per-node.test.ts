@@ -1,25 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Queue } from '../../core/identifiers.js'
-import type { Lease, QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { Lease, Queue, QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { completeTask, leaseQueued, QUEUE_HELD, refusedForAHeldQueue, slotsHeldInHandover } from '../../core/lease.js'
-import { keyOf, QUEUE_ACTOR, queueTask } from '../../core/queue.js'
-import { BusRead } from '../../ports/bus-read.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
-import { DRAIN_WHY, GenerationHandover, supersededProcesses } from '../../supervisor/generation-handover.js'
+import { DRAIN_WHY, GenerationHandover, recordRestarted, supersededProcesses } from '../../supervisor/generation-handover.js'
+import { livesIn } from '../../supervisor/process-groups.js'
 import { recordedWorkers } from '../../supervisor/recorded-worker.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
-import { livesIn } from '../../supervisor/supervisor.js'
 import { WORKERS } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent, completeTask, leaseQueued, openBus, queueTask, recordWorkerIdentity, refusedForAHeldQueue, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
@@ -107,17 +107,17 @@ function handover(db: DatabaseSync, live: LiveTable, exits: boolean, handed: str
   const state = { now: exits }
   const stop = async (running: RunningProcess): Promise<void> => {
     stopped.push(running.pid)
-    signalLog(db, DRAIN_WHY, () => new Date(NOW))(running.pid, 'SIGTERM')
+    signalLog(LEASE_HOLDER_BUS, db, DRAIN_WHY, () => new Date(NOW))(running.pid, 'SIGTERM')
     if (state.now)
       live.exit(running.pid)
   }
-  return { step: new GenerationHandover(db, () => live.lives(), () => NOW, stop, () => handed), stopped, exits: state }
+  return { step: new GenerationHandover(LEASE_HOLDER_BUS, db, () => live.lives(), () => NOW, stop, () => handed), stopped, exits: state }
 }
 
 function liveProcessesPerNode(db: DatabaseSync, live: LiveTable): Record<string, number[]> {
   const lives = live.lives()!
   const perNode: Record<string, number[]> = {}
-  for (const worker of recordedWorkers(db).filter(each => lives(each))) {
+  for (const worker of recordedWorkers(LEASE_HOLDER_BUS, db).filter(each => lives(each))) {
     const node = worker.worker.split(':')[1]!
     perNode[node] = [...new Set([...perNode[node] ?? [], worker.pid])]
   }
@@ -125,7 +125,7 @@ function liveProcessesPerNode(db: DatabaseSync, live: LiveTable): Record<string,
 }
 
 function retired(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => String(each.fields.worker))
+  return slicesOf(db).slice(WORKER_RETIRING, ['worker']).map(each => String(each.fields.worker))
 }
 
 function restartedBus(): { db: DatabaseSync, live: LiveTable, merge: Lease, answer: Lease } {
@@ -176,8 +176,8 @@ describe('a restart leaves exactly one process per node', () => {
     expect(slotsHeldInHandover(db, 'merge', 3, newStarter('merge'), live.identityOf)).toBe(3)
     expect(stopped).not.toContain(oldPid('merge'))
 
-    completeTask(db, cardTransitions(), iso(NOW), merge, [])
-    completeTask(db, cardTransitions(), iso(NOW), answer, [])
+    completeTask(db, cardTransitionsOnTheFake(), iso(NOW), merge, [])
+    completeTask(db, cardTransitionsOnTheFake(), iso(NOW), answer, [])
     expect(closed(), 'the old merge process holds no lease but still runs').toBe(SLOTS)
 
     const unconfirmed = await step.step()
@@ -213,7 +213,7 @@ describe('a restart leaves exactly one process per node', () => {
   it('never selects the process it runs in', () => {
     const { db, live } = restartedBus()
     const own = oldPid('update')
-    const superseded = supersededProcesses(db, live.lives(), NEW_GENERATION, own).map(each => each.pid)
+    const superseded = supersededProcesses(LEASE_HOLDER_BUS, db, live.lives(), NEW_GENERATION, own).map(each => each.pid)
     expect(superseded).not.toContain(own)
     expect(superseded).toContain(oldPid('launch'))
   })
@@ -222,6 +222,7 @@ describe('a restart leaves exactly one process per node', () => {
     const db = bus()
     const live = new LiveTable()
     started(db, live, oldActor('update'), oldPid('update'), OLD_GENERATION, OLD_STARTED)
+    recordRestarted(LEASE_HOLDER_BUS, db, NEW_STARTED, NEW_GENERATION)
     expect(refusedForAHeldQueue(db, iso(NOW), 'update', newStarter('update'), live.identityOf)).toContain(oldActor('update'))
 
     const { step, stopped } = handover(db, live, true)

@@ -1,24 +1,36 @@
 import type { AuthorityRule } from '../../policy/policy.js'
 import type { RecutCard, RecutPlan, RoundReview } from '../../policy/round-limit-decision.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-worker.js'
 import { manualUpdateDone } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { observedHeadsOf } from '../../policy/decisions/read.js'
 import { pastRoundLimit, underOwnerDecision } from '../../policy/policy.js'
-import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, observedHeadsOnTheBus, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { reviewRounds: REVIEW_ROUNDS } = RULE_READS
 
 const PR = 970
 const HEAD = sha('a')
@@ -39,7 +51,7 @@ function roundLimited(): MergeBench {
 }
 
 function decide(bench: MergeBench, text: string): void {
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text, cards: [] }, DECISION_EVENT_READS)
 }
 
 function queuedFor(bench: MergeBench, pr: number): string[] {
@@ -51,14 +63,14 @@ describe('a merge past the review round limit by an owner decision', () => {
     const bench = roundLimited()
     bench.tick()
 
-    expect(changesRoundsOf(bench.db, PR)).toBe(REVIEW_ROUNDS)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS)
     expect(queuedFor(bench, PR)).toEqual([])
   })
 
   it('a card amend on the same head spends no round', async () => {
     const bench = liveBench()
     benches.push(bench)
-    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: (status) => {
+    const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: (status) => {
       bench.gitHub.pulls.get(PR)!.review = status.state
     }, reviewer: async lease => ({ verdict: 'changes', findings: [lease.head === HEAD ? 'a.ts:1 the finding' : 'b.ts:9 an older matter'], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1' })
     const amends = Array.from({ length: REVIEW_ROUNDS }, (_, at) => `${at + 1}123abcd4567ef89`)
@@ -71,16 +83,16 @@ describe('a merge past the review round limit by an owner decision', () => {
     }
     for (const amend of amends) {
       bench.tick()
-      importJournal(bench.db, JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
       bench.tick()
       expect(await worker.step()).toMatchObject({ kind: 'recorded', verdict: 'changes', taskKey: expect.stringContaining(`:card-body-${amend}`) })
     }
 
     expect(reviewed()).toEqual([{ head: sha('1'), card_body: null }, { head: HEAD, card_body: null }, ...amends.map(amend => ({ head: HEAD, card_body: amend }))])
-    expect(changesRoundsOf(bench.db, PR)).toBe(2)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR)).toBe(2)
     expect(eventsOf(bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
     for (const queue of ['review', 'answer'] as const)
-      expect(closedByRounds(bench.db, bench.clock.now().toISOString(), queue, PR, HEAD), queue).toBe(false)
+      expect(closedByRounds(bench.db, RULE_READS, bench.clock.now().toISOString(), queue, PR, HEAD), queue).toBe(false)
   })
 
   it('a decision naming the PR and its head makes it a merge candidate and queues no review or answer', () => {
@@ -90,7 +102,7 @@ describe('a merge past the review round limit by an owner decision', () => {
       bench.tick()
 
       expect(queuedFor(bench, PR), text).toEqual(['merge'])
-      expect(changesRoundsOf(bench.db, PR)).toBe(REVIEW_ROUNDS)
+      expect(changesRoundsOf(bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS)
     }
   })
 
@@ -248,7 +260,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     bench.gitHub.open({ number: 987, review: 'success', head: sha('b') })
     bench.tick()
 
-    const observed = observedHeadsOf(bench.db, 987)
+    const observed = observedHeadsOnTheBus(bench.db, RULE_READS, 987)
     expect(observed).toEqual([sha('1'), sha('b')])
     expect(dryRunHoldsAt(sha('1'), sha('b'), observed, [])).toBe(true)
   })
@@ -261,7 +273,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     bench.gitHub.open({ number: 989, review: 'success', head: sha('b') })
     bench.tick()
 
-    const observed = observedHeadsOf(bench.db, 989)
+    const observed = observedHeadsOnTheBus(bench.db, RULE_READS, 989)
     expect(observed).toEqual([sha('1'), sha('b')])
     expect(dryRunHoldsAt(sha('1'), sha('b'), observed, [])).toBe(true)
   })
@@ -275,7 +287,7 @@ describe('a merge past the review round limit by an owner decision', () => {
       bench.tick()
     }
 
-    const observed = observedHeadsOf(bench.db, 988)
+    const observed = observedHeadsOnTheBus(bench.db, RULE_READS, 988)
     expect(observed).toEqual([sha('a'), sha('b'), sha('a'), sha('c')])
     expect(dryRunHoldsAt(sha('a'), sha('c'), observed, [])).toBe(true)
     expect(dryRunHoldsAt(sha('b'), sha('c'), observed, [])).toBe(false)
@@ -288,7 +300,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     benches.push(bench)
     bench.gitHub.open({ number: pr, head: from, review: 'failure' })
     spendReviewRounds(bench, pr, from)
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 187, text: `[owner] allow-merge PR #${pr} at ${from} past the round limit`, cards: [] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 187, text: `[owner] allow-merge PR #${pr} at ${from} past the round limit`, cards: [] }, DECISION_EVENT_READS)
     bench.gitHub.open({ number: pr, head: to, review: 'failure' })
     bench.tick()
 
@@ -299,7 +311,7 @@ describe('a merge past the review round limit by an owner decision', () => {
 
     expect(bench.db.prepare(`SELECT head FROM tasks WHERE pr = ? AND state = 'queued' AND queue = 'merge'`).all(pr)).toEqual([{ head: to }])
     expect(bench.db.prepare('SELECT count(*) AS n FROM decisions').get()).toEqual({ n: 1 })
-    expect(roundLimitDecisionOf([{ decisionId: 187, text: `allow-merge PR #${pr} at ${from}`, cards: [] }], pr, to, cleanUpdatesOf(bench.db, pr))).toBe(187)
+    expect(roundLimitDecisionOf([{ decisionId: 187, text: `allow-merge PR #${pr} at ${from}`, cards: [] }], pr, to, cleanUpdatesOf(bench.db, RULE_READS, pr))).toBe(187)
   })
 
   it('a decision whose term has lapsed, at the tick or by the merge, merges nothing', () => {
@@ -355,10 +367,10 @@ describe('the round counter', () => {
       appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:test', cardId: PR + 100, pr: PR, head, dedupeKey: `${REVIEW_RECORDED}:counter-${round}`, payload: { head, verdict: 'changes', card_body: 'body-1' }, legacy: false })
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:test', cardId: PR + 100, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:counter-amend`, payload: { bodySha: 'body-2', source: AMEND_SOURCE }, legacy: false })
 
-    expect(changesRoundsOf(bench.db, PR, changes(sha('c')))).toBe(3)
-    expect(changesRoundsOf(bench.db, PR, changes(sha('c'), 'body-3'))).toBe(3)
-    expect(changesRoundsOf(bench.db, PR, changes(sha('c'), 'body-2'))).toBe(2)
-    expect(changesRoundsOf(bench.db, PR)).toBe(2)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR, changes(sha('c')))).toBe(3)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR, changes(sha('c'), 'body-3'))).toBe(3)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR, changes(sha('c'), 'body-2'))).toBe(2)
+    expect(changesRoundsOf(bench.db, RULE_READS, PR)).toBe(2)
   })
 })
 

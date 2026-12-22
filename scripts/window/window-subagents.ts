@@ -1,9 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
+import type { BusEventDraft } from '../core/bus-contract.js'
 import { parseArgs } from 'node:util'
-import { appendEvent, defaultBusPath, openBus } from '../core/db.js'
 import { WINDOW_SUBAGENT_EVENT } from '../core/events.js'
 import { TSX_COMMAND } from '../core/owner-commands.js'
 import { agentLines, agentsFileText } from './window-agents.js'
@@ -25,7 +22,14 @@ export function windowSubagentKey(subagent: Pick<WindowSubagent, 'session' | 'ph
   return agent === undefined ? `${WINDOW_SUBAGENT_EVENT}:${session}:${phase}:${step ?? ''}` : `${WINDOW_SUBAGENT_EVENT}:${session}:${agent}:${phase}`
 }
 
-export function recordWindowSubagent(db: DatabaseSync, subagent: WindowSubagent, at: Date): boolean {
+export type AppendToTheBus = (db: DatabaseSync, event: BusEventDraft) => boolean
+
+export interface SubagentBus {
+  openBus: (busPath: string) => DatabaseSync
+  appendEvent: AppendToTheBus
+}
+
+export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSync, subagent: WindowSubagent, at: Date): boolean {
   const { session, role, task, phase, tree, step } = subagent
   return appendEvent(db, {
     ts: at.toISOString(),
@@ -57,7 +61,7 @@ export function hookSubagentsIn(root: string): HookSubagent[] {
   })
 }
 
-const USAGE = `${TSX_COMMAND} scripts/window/window-subagents.ts --session <id> --role <role> --task <#card> --phase <started|ended> [--tree <path>] [--step <text>]`
+const USAGE = `${TSX_COMMAND} scripts/window/window-subagents-root.ts --session <id> --role <role> --task <#card> --phase <started|ended> [--tree <path>] [--step <text>]`
 
 export type WindowSubagentCall
   = | { kind: 'record', subagent: WindowSubagent }
@@ -79,21 +83,18 @@ export function windowSubagentCall(argv: string[]): WindowSubagentCall {
   return { kind: 'record', subagent: { session, role, task, phase, tree, step } }
 }
 
-export function runWindowSubagent(argv: string[], busPath: string, now: () => Date): number {
+export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: string, now: () => Date): number {
   const call = windowSubagentCall(argv)
   if (call.kind === 'refused') {
     console.error(call.reason)
     return 1
   }
-  const db = openBus(busPath)
+  const db = bus.openBus(busPath)
   try {
-    recordWindowSubagent(db, call.subagent, now())
+    recordWindowSubagent(bus.appendEvent, db, call.subagent, now())
     return 0
   }
   finally {
     db.close()
   }
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runWindowSubagent(process.argv.slice(2), defaultBusPath(), () => new Date())

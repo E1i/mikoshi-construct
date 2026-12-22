@@ -6,10 +6,11 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { CARD_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busWorktreeHome } from '../../ports/worktree-home.js'
 import { compactContextOf, sourceOf, startContextOf, WAKE_UP } from '../../window/compact-start.js'
+import { windowTreeHomes } from '../../window/exit.js'
 import { CONTINUE_PROMPT, MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../../window/loop.js'
-import { cardTreeHomes, ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
+import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
+import { busWorktreeHomeOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const TAB = { CLAUDE_CODE_SESSION_ID: 's-tab', [HANDOFF_DIR_VARIABLE]: '/h', [WINDOW_VARIABLE]: TAB_MODE }
@@ -74,13 +75,13 @@ describe('a tab window goes on after compaction without the owner', () => {
 
 describe('a tab window sets its own wake-up on every start', () => {
   it('a tab window without compaction gets the wake-up line at start', () => {
-    const homes = cardTreeHomes({ CONSTRUCT_WORKTREE_HOME: '/w' }, '/b/bus.db')
+    const homes = windowTreeHomes({ CONSTRUCT_WORKTREE_HOME: '/w' }, '/b/bus.db', busWorktreeHomeOf)
     const handoff = (file: string): boolean => file === '/h/miko.md'
 
     for (const source of ['startup', 'resume', 'clear'])
       expect(startContextOf(claudeClient, source, TAB, handoff, '/repo', homes)).toBe(WAKE_UP)
     expect(startContextOf(claudeClient, 'compact', TAB, handoff, '/repo', homes)).toBe(`${compactContextOf(claudeClient, 'compact', TAB, handoff, '/repo')}\n\n${WAKE_UP}`)
-    for (const tree of ['/w/mc-1436', path.join(busWorktreeHome('/b/bus.db'), '1436')])
+    for (const tree of ['/w/mc-1436', '/b/bus/worktrees/1436'])
       expect(startContextOf(claudeClient, 'startup', TAB, handoff, tree, homes)).toBeNull()
     expect(startContextOf(claudeClient, 'startup', { ...TAB, [CARD_VARIABLE]: '1436' }, handoff, '/repo', homes)).toBeNull()
     expect(startContextOf(claudeClient, 'startup', { ...TAB, [WINDOW_VARIABLE]: WINDOW_MARK }, handoff, '/repo', homes)).toBeNull()

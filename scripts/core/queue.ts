@@ -1,24 +1,27 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from './db.js'
+import type { EventRow } from './events-query.js'
 import type { BoundDecision, Queue, TaskIdentity } from './identifiers.js'
 import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
-import { isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
+import { BACKFILL_SOURCE, isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
 import { appendEvent, inTransaction } from './db.js'
-import { dependencyWaitOf, mergedCardsBinding } from './dependency-wait.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
-import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, BACKFILL_SOURCE, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
+import { dependencyWaitOf, mergedCardsBinding, mergedWithTheArchive } from './dependency-wait.js'
+import { events, latestEventIdWhere } from './events-query.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
+import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
+import { afterTheLastRevive, QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
 import { payloadOf, reject } from './stored.js'
+import { inStates as tasksInStates } from './tasks-query.js'
 import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
+
+export { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
 
 export const LEASE_MS = 30 * 60_000
 export const SESSION_HELD_QUEUES: readonly Queue[] = ['review']
-export const QUEUE_ACTOR = 'policy'
 export const FAILURES_TO_STOP = 3
 
-export const QUEUED = 'queued'
 export const LEASED = 'leased'
-export const WITHDRAWN = 'withdrawn'
 export const COMPLETED = 'completed'
 export const STOPPED = 'stopped'
 export const SUPERSEDED = 'superseded'
@@ -27,8 +30,6 @@ const REQUEUABLE = new Set([STOPPED, WITHDRAWN, SUPERSEDED])
 const REQUEUABLE_AFTER_COMPLETION = new Set([...REQUEUABLE, COMPLETED])
 const UNFINISHED = new Set([QUEUED, LEASED, STOPPED])
 const AFTER_A_LEASE = new Set([QUEUED, WITHDRAWN, STOPPED])
-
-export const UNFINISHED_STATES = [...UNFINISHED].map(state => `'${state}'`).join(', ')
 
 export interface RoundTask {
   queue: Queue
@@ -122,7 +123,7 @@ const A_SUPERSEDED_ANSWER_WITHIN_ITS_LEASE = `
   LIMIT 1
 `
 
-const DEPENDENCY_WAIT = dependencyWaitOf({ admitted: CARD_ADMITTED, backfillSource: BACKFILL_SOURCE, mergeDone: MERGE_DONE, prClosed: PR_CLOSED, prOpened: PR_OPENED, prObserved: PR_OBSERVED, settledUpdateStates: [COMPLETED, WITHDRAWN, STOPPED], verified: CARD_VERIFIED })
+const DEPENDENCY_WAIT = dependencyWaitOf({ admitted: CARD_ADMITTED, backfillSource: BACKFILL_SOURCE, mergeDone: MERGE_DONE, prClosed: PR_CLOSED, prOpened: PR_OPENED, prObserved: PR_OBSERVED, reviveSource: REVIVE_SOURCE, settledUpdateStates: [COMPLETED, WITHDRAWN, STOPPED], verified: CARD_VERIFIED })
 
 export const { unmerged: A_DEPENDENCY_UNMERGED, updateDue: A_DEPENDENCY_UPDATE_DUE, held: HELD_BY_A_DEPENDENCY } = DEPENDENCY_WAIT
 
@@ -151,9 +152,10 @@ const MERGE_SENT_TO_UPDATE_ON_A_HEAD = `SELECT max(id) AS id FROM events WHERE t
 function mergeCandidatesWhere(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[], verdict: (verdict: string | null) => boolean, mergeable: readonly string[]): Candidate[] {
   const inFlight = reviewTasks(db).filter(task => LIVE_STATES.includes(task.state))
   const sentToUpdate = (pr: number, head: string): boolean => (db.prepare(MERGE_SENT_TO_UPDATE_ON_A_HEAD).get(pr, head) as { id: number | null }).id !== null
+  const everyMergedCard = mergedWithTheArchive(db, mergedCards)
   return inPrOrder(prs).flatMap((pr) => {
     const gated = pr.state === 'open' && pr.base === MAIN_BRANCH && pr.ci === 'green' && verdict(pr.verdict_on_head) && pr.mergeable !== null && mergeable.includes(pr.mergeable) && pr.draft === 0
-    if (!gated || pr.card_id === null || pr.head === null || unmergedDependenciesOf(db, mergedCards, pr.card_id).length > 0 || inFlight.some(task => onTheHead(task, pr)) || sentToUpdate(pr.pr, pr.head))
+    if (!gated || pr.card_id === null || pr.head === null || DEPENDENCY_WAIT.unmergedDependenciesAmong(db, everyMergedCard, pr.card_id).length > 0 || inFlight.some(task => onTheHead(task, pr)) || sentToUpdate(pr.pr, pr.head))
       return []
     return [withTheCardBody(db, { pr: pr.pr, card_id: pr.card_id, head: pr.head, body_sha: pr.body_sha })]
   })
@@ -164,7 +166,7 @@ export function mergeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]
 }
 
 export function mergeCandidateRowsWithoutPass(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[]): Candidate[] {
-  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked'])
+  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked', 'behind'])
 }
 
 const LATEST = 'id DESC LIMIT 1'
@@ -263,7 +265,7 @@ const VERIFICATIONS = `SELECT pr, card_id, max(json_type(payload, '$.sharedBy') 
 
 export function closeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]): Candidate[] {
   const merged = new Map(prs.filter(pr => pr.state === 'merged' && pr.card_id !== null && pr.head !== null).map(pr => [pr.pr, pr]))
-  const closed = new Set((db.prepare(`SELECT card_id FROM events WHERE type = '${CARD_CLOSED}' AND card_id IS NOT NULL`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
+  const closed = new Set((db.prepare(`SELECT card_id FROM events AS closed WHERE closed.type = '${CARD_CLOSED}' AND closed.card_id IS NOT NULL AND ${afterTheLastRevive({ admitted: CARD_ADMITTED, reviveSource: REVIVE_SOURCE }, 'closed.id', 'closed.card_id', latestEventIdWhere)}`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
   return (db.prepare(VERIFICATIONS).all() as { pr: number, card_id: number, shared: number }[]).flatMap((row) => {
     const pr = merged.get(Number(row.pr))
     return pr !== undefined && (Number(row.card_id) === pr.card_id || row.shared === 1) && !closed.has(Number(row.card_id)) ? [{ pr: pr.pr, card_id: Number(row.card_id), head: pr.head }] : []
@@ -276,30 +278,7 @@ export function latestTurnOf(card: string): string {
   return `(SELECT id FROM events AS turn WHERE turn.card_id = ${card} AND turn.legacy = 0 AND (${CARD_TURNS}) ORDER BY turn.id DESC LIMIT 1)`
 }
 
-export const ASKS_TO_WIDEN_THE_TOUCHES = `EXISTS (
-  SELECT 1 FROM json_each(stop.payload, '$.widen') AS widen WHERE widen.type = 'text' AND widen.value != ''
-)`
-
-const THE_TURN_BEFORE_THE_STOP = `(
-  SELECT id FROM events AS turn WHERE turn.card_id = stop.card_id AND turn.legacy = 0 AND (${CARD_TURNS}) AND turn.id < stop.id
-  ORDER BY turn.id DESC LIMIT 1
-)`
-
-const ASKED_THE_SAME_QUESTION_JUST_BEFORE = `EXISTS (
-  SELECT 1 FROM events AS before WHERE before.id = ${THE_TURN_BEFORE_THE_STOP} AND before.type = '${CARD_STOPPED}'
-    AND json_extract(before.payload, '$.reason') = '${QUESTION_AGENT}'
-    AND json_extract(before.payload, '$.detail') IS json_extract(stop.payload, '$.detail')
-)`
-
-export const ADMITTED_AFTER_THE_STOP = `EXISTS (
-  SELECT 1 FROM events AS admitted WHERE admitted.type = '${CARD_ADMITTED}' AND admitted.legacy = 0 AND admitted.card_id = stop.card_id AND admitted.id > stop.id
-)`
-
-export const THE_WINDOW_AMENDS_THE_CARD_FIRST = `((${ASKS_TO_WIDEN_THE_TOUCHES} OR ${ASKED_THE_SAME_QUESTION_JUST_BEFORE}) AND NOT ${ADMITTED_AFTER_THE_STOP})`
-
 export const LAUNCH_STOP_WITH_NO_PULL_REQUEST = `${CARD_STOPPED}:no-pull-request:`
-
-export const A_LAUNCH_STOP_WITH_NO_PULL_REQUEST = `(stop.pr IS NULL AND substr(stop.dedupe_key, 1, ${LAUNCH_STOP_WITH_NO_PULL_REQUEST.length}) = '${LAUNCH_STOP_WITH_NO_PULL_REQUEST}')`
 
 export const DOWNGRADE_WAIT_OPEN = 'downgrade_wait_open'
 
@@ -315,6 +294,7 @@ export interface Candidate {
   card_id: number
   head: string | null
   verdict_on_head?: string | null
+  action?: string
   stop?: number | null
   body_sha?: string | null
   card_body?: unknown
@@ -338,7 +318,7 @@ export function aMergeCandidate(db: DatabaseSync, ts: string, rules: CandidateRu
 export function candidateRows(db: DatabaseSync, query: string, admits: Admits, mergedCards: readonly number[]): Candidate[] {
   const statement = db.prepare(query)
   statement.setAllowUnknownNamedParameters(true)
-  return (statement.all(mergedCardsBinding(mergedCards)) as unknown as Candidate[]).filter(admits)
+  return (statement.all(mergedCardsBinding(mergedWithTheArchive(db, mergedCards))) as unknown as Candidate[]).filter(admits)
 }
 
 export interface TaskRow {
@@ -360,6 +340,7 @@ export interface QueuedTask extends TaskIdentity {
   cardBody?: string
   base?: string
   prBody?: string
+  action?: string
   decision?: number
 }
 
@@ -373,7 +354,10 @@ export interface QueueSource {
 const CARD_BODY_QUEUES: readonly Queue[] = ['answer', 'witness', 'close']
 const STOP_SUFFIX = /:stop-([1-9]\d*)$/
 const BODY_SHA = /^[0-9a-f]{8,64}$/
-const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::act-[a-z][a-z0-9-]*)?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ACTED_QUEUES: readonly string[] = ['answer', 'update']
+const ACTION = /^[a-z][a-z0-9-]*$/
+const ACTION_IN_KEY = /:act-([a-z][a-z0-9-]*)(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
 const MERGE_PR_BODY = /:pr-body-([0-9a-f]{8,64})(?::decision-[1-9]\d*)?$/
 const WITNESS_BASE = /:base-([0-9a-f]{40})(?::stop-[1-9]\d*)?$/
 
@@ -401,12 +385,29 @@ function prBodySegment(task: QueuedTask): string {
   return `:pr-body-${task.prBody}`
 }
 
+function actionFits(queue: string, action: string): boolean {
+  return ACTED_QUEUES.includes(queue) && ACTION.test(action)
+}
+
+function actionSegment(task: QueuedTask): string {
+  if (task.action === undefined)
+    return ''
+  if (!actionFits(task.queue, task.action))
+    throw new Error(`only an answer or an update task carries the action it stands for, a lowercase word: ${task.queue}, ${task.action}`)
+  return `:act-${task.action}`
+}
+
+export function actionOfKey(queue: string, key: unknown): string | undefined {
+  const action = typeof key === 'string' ? ACTION_IN_KEY.exec(key)?.[1] : undefined
+  return action !== undefined && actionFits(queue, action) ? action : undefined
+}
+
 export function baseOfKey(key: string): string | undefined {
   return WITNESS_BASE.exec(key)?.[1]
 }
 
 export function keyOf(task: QueuedTask): string {
-  const key = `${taskKey(task)}${cardBodySegment(task)}${baseSegment(task)}${prBodySegment(task)}${decisionSegment(task)}`
+  const key = `${taskKey(task)}${cardBodySegment(task)}${baseSegment(task)}${prBodySegment(task)}${actionSegment(task)}${decisionSegment(task)}`
   return task.stop === undefined ? key : `${key}:stop-${task.stop}`
 }
 
@@ -430,7 +431,7 @@ export function openCandidates(db: DatabaseSync, ts: string, queue: Queue, rows:
     const cardBody = CARD_BODY_QUEUES.includes(queue) ? answerCardBodyOf(row) : undefined
     const base = queue === 'witness' && cardBody !== undefined ? row.witness_base ?? undefined : undefined
     const prBody = queue === 'merge' && typeof row.body_sha === 'string' && BODY_SHA.test(row.body_sha) ? row.body_sha : undefined
-    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
+    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, action: ACTED_QUEUES.includes(queue) ? row.action : undefined, decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
   })
 }
 
@@ -439,7 +440,7 @@ export interface Derived {
   superseded: string[]
 }
 
-export function identityOf(event: StoredEvent): { key: string, queue: Queue } {
+export function identityOf(event: StoredEvent): { key: string, queue: Queue, cardId: number, generation?: string } {
   const payload = payloadOf(event)
   const queue = QUEUES.find(each => each === payload.queue) ?? reject(`queue is not one of ${QUEUES.join(' | ')}`)
   const cardId = event.card_id ?? reject(`${event.type} needs a card_id`)
@@ -451,10 +452,33 @@ export function identityOf(event: StoredEvent): { key: string, queue: Queue } {
     reject(`${event.type} of a review input needs a pr and a head`)
   const base = queue === 'witness' ? baseOfKey(String(payload.task_key)) : undefined
   const prBody = queue === 'merge' ? MERGE_PR_BODY.exec(String(payload.task_key))?.[1] : undefined
-  const key = keyOf({ queue, cardId, pr: event.pr ?? undefined, head: event.head ?? undefined, generation, stop, input, cardBody, base, prBody, decision: decidedTaskDecisionOfKey(queue, payload.task_key) })
+  const key = keyOf({ queue, cardId, pr: event.pr ?? undefined, head: event.head ?? undefined, generation, stop, input, cardBody, base, prBody, action: actionOfKey(queue, payload.task_key), decision: decidedTaskDecisionOfKey(queue, payload.task_key) })
   if (payload.task_key !== key)
     reject(`task_key ${String(payload.task_key)} is not ${key}`)
-  return { key, queue }
+  return { key, queue, cardId, generation }
+}
+
+export const STALE_ADMISSION = 'stale_admission'
+
+function admissionOf(row: EventRow): string {
+  const admission = row.data?.admission
+  return typeof admission === 'string' && admission !== '' ? admission : row.dedupe_key
+}
+
+function ofTheAdmission(generation: string, admission: string): boolean {
+  return generation === admission || generation.startsWith(`${admission}:`)
+}
+
+export function replacingAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): string | null {
+  if (generation === undefined)
+    return null
+  const admissions = events(db, { types: [CARD_ADMITTED], card: cardId, before }).map(admissionOf)
+  const current = admissions.at(-1)
+  return current !== undefined && !ofTheAdmission(generation, current) && admissions.some(admission => ofTheAdmission(generation, admission)) ? current : null
+}
+
+function ofAnEarlierAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): boolean {
+  return replacingAdmission(db, cardId, generation, before) !== null
 }
 
 export function taskRow(db: DatabaseSync, key: string): { state: string, event_id: number } | undefined {
@@ -478,8 +502,10 @@ function foldSuperseded(db: DatabaseSync, event: StoredEvent): void {
 }
 
 function foldRequeued(db: DatabaseSync, event: StoredEvent): void {
-  const { key, queue } = identityOf(event)
+  const { key, queue, cardId, generation } = identityOf(event)
   const task = taskRow(db, key) ?? reject(`task ${key} was never queued`)
+  if (ofAnEarlierAdmission(db, cardId, generation, event.id))
+    reject(`task ${key} is of an admission a later ${CARD_ADMITTED} of card ${cardId} replaced`)
   const requeuable = queue === 'answer' || queue === 'update' || (queue === 'review' && payloadOf(event).cause === A_CARD_DECISION_REOPENS) ? REQUEUABLE_AFTER_COMPLETION : REQUEUABLE
   if (!requeuable.has(task.state))
     reject(`task ${key} is ${task.state}, not ${[...requeuable].join(' or ')}`)
@@ -645,9 +671,17 @@ export function supersedeTask(db: DatabaseSync, ts: string, task: QueuedTask): b
   return written(db, taskEvent(ts, TASK_SUPERSEDED, task, undefined, stateEventOf(db, task)))
 }
 
-export function withdrawTask(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+function withdrawnEvent(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): BusEvent {
   const event = taskEvent(ts, TASK_WITHDRAWN, task, undefined, stateEventOf(db, task))
-  return written(db, reason === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, reason } })
+  return reason === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, reason } }
+}
+
+export function withdrawTaskWithin(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+  return appendedAndReduced(db, withdrawnEvent(db, ts, task, reason))
+}
+
+export function withdrawTask(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+  return written(db, withdrawnEvent(db, ts, task, reason))
 }
 
 export function identityOfRow(row: TaskRow): QueuedTask {
@@ -656,7 +690,7 @@ export function identityOfRow(row: TaskRow): QueuedTask {
   const cardBody = CARD_BODY_QUEUES.includes(row.queue) ? cardBodyIn(row.task_key) : undefined
   const base = row.queue === 'witness' ? baseOfKey(row.task_key) : undefined
   const prBody = row.queue === 'merge' ? MERGE_PR_BODY.exec(row.task_key)?.[1] : undefined
-  return { ...plain, generation: generationOfKey(row.task_key, plain), stop: stopIn(row.task_key), input, cardBody, base, prBody, decision: decidedTaskDecisionOfKey(row.queue, row.task_key) }
+  return { ...plain, generation: generationOfKey(row.task_key, plain), stop: stopIn(row.task_key), input, cardBody, base, prBody, action: actionOfKey(row.queue, row.task_key), decision: decidedTaskDecisionOfKey(row.queue, row.task_key) }
 }
 
 export interface BodyAdmission { bodySha: string, event: string }
@@ -693,6 +727,8 @@ export function supersededAnswerWithinItsLease(db: DatabaseSync, cardId: number,
 }
 
 function mayBeRequeued(db: DatabaseSync, ts: string, row: RequeueRow, mayRequeue: MayRequeue): boolean {
+  if (ofAnEarlierAdmission(db, row.card_id, identityOfRow(row).generation))
+    return false
   const continuesADecision = row.cause === undefined && answerDecisionOfKey(row.queue, row.task_key) !== undefined
   return continuesADecision || mayRequeue(db, ts, { queue: row.queue, pr: row.pr, head: row.head })
 }
@@ -704,8 +740,22 @@ export function requeueTask(db: DatabaseSync, ts: string, row: RequeueRow, mayRe
   return written(db, row.cause === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, cause: row.cause } })
 }
 
+function unfinishedTasksOfAGeneration(db: DatabaseSync): TaskRow[] {
+  return tasksInStates(db, [...UNFINISHED]).flatMap((row) => {
+    const queue = QUEUES.find(each => each === row.queue)
+    return queue === undefined || row.pr !== null || row.head !== null ? [] : [{ task_key: row.task_key, queue, card_id: row.card_id, pr: null, head: null }]
+  })
+}
+
+function withdrawEarlierAdmissions(db: DatabaseSync, ts: string): string[] {
+  return unfinishedTasksOfAGeneration(db)
+    .filter(row => ofAnEarlierAdmission(db, row.card_id, identityOfRow(row).generation) && withdrawTask(db, ts, identityOfRow(row), STALE_ADMISSION))
+    .map(row => row.task_key)
+}
+
 export function deriveQueues(db: DatabaseSync, ts: string, sources: readonly QueueSource[], mayRequeue: MayRequeue): Derived {
   const derived: Derived = { queued: [], superseded: [] }
+  withdrawEarlierAdmissions(db, ts)
   for (const source of sources) {
     for (const row of source.requeue?.(db, ts) ?? []) {
       if (requeueTask(db, ts, row, mayRequeue))

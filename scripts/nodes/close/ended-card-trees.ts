@@ -1,21 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessCwds } from '../../ports/client/contract.js'
+import type { CloseBus } from './close-executor.js'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { EITHER_JOURNAL } from '../../core/bus-contract.js'
 import { busDirOf } from '../../core/bus-path.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
-import { appendEvent } from '../../core/db.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
-import { TREE_LEFT } from '../../core/node.js'
-import { LEASED } from '../../core/queue.js'
-import { ofCard as tasksOfCard } from '../../core/tasks-query.js'
+import { CLOSED_CARD, DROPPED_CARD, endsSinceTheLastRevive, MERGED_CARD } from '../../core/card-automaton.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../../core/events.js'
 import { portGit as git, processGit } from '../../ports/git.js'
-import { cardTreeRoots } from '../../ports/worktree-home.js'
+import { failureOf } from '../../ports/prepare-tree.js'
 import { FREE_TREE_CAPACITY } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { ENDED_TREE_PATCHES, rootOfKind } from './artifact-lifetimes.js'
-import { cardClosed, failureOf, parkedOrNull, treeMayBeReused } from './close-executor.js'
+import { parkedOrNull, treeMayBeReused } from './close-executor.js'
 
 export const DIRTY = 'dirty'
 export const UNSAVED = 'unsaved'
@@ -125,15 +123,15 @@ function savedFields(saved: SavedTree, dropped: boolean): Pick<EndedTree, 'patch
   }
 }
 
-export function leasedAt(db: DatabaseSync, cardId: number, now: string): boolean {
-  return tasksOfCard(db, cardId, { state: LEASED }).some(task => task.lease_until !== null && task.lease_until > now)
+export function leasedAt(bus: Pick<CloseBus, 'leasedTasksOfCard'>, db: DatabaseSync, cardId: number, now: string): boolean {
+  return bus.leasedTasksOfCard(db, cardId).some(task => task.lease_until !== null && task.lease_until > now)
 }
 
 export class EndedCardTrees {
   private readonly homes: Set<string>
   private readonly bareIdHomes: Set<string>
 
-  constructor(private readonly db: DatabaseSync, homes: string[], private readonly git: WorktreeGit, private readonly clock: () => Date, bareIdHomes: string[] = [], private readonly cwds?: () => ProcessCwds, private readonly busDir: string | null = null) {
+  constructor(private readonly bus: CloseBus, private readonly db: DatabaseSync, homes: string[], private readonly git: WorktreeGit, private readonly clock: () => Date, bareIdHomes: string[] = [], private readonly cwds?: () => ProcessCwds, private readonly busDir: string | null = null) {
     this.homes = new Set(homes.map(canonical))
     this.bareIdHomes = new Set(bareIdHomes.map(canonical))
   }
@@ -166,33 +164,38 @@ export class EndedCardTrees {
     if (id === undefined)
       return null
     const cardId = Number(id)
-    const session = cardSessionOf(this.db, cardId)
+    const session = cardSessionOf(this.bus, this.db, cardId)
     if (session === null || canonical(session.worktree) !== tree)
       return null
     return this.ended(cardId) && !this.leased(cardId) ? cardId : null
   }
 
   private stateOf(cardId: number): string | null {
-    return cardStatesAmong(this.db, [cardId]).get(cardId) ?? null
+    return cardReadsOf(this.db, this.bus.cardJournal(this.db)).cardStatesAmong([cardId]).get(cardId) ?? null
   }
 
   private ended(cardId: number): boolean {
     const state = this.stateOf(cardId)
-    return state === CLOSED_CARD || state === MERGED_CARD || this.droppedAndUnheld(cardId) || cardClosed(this.db, cardId)
+    return state === CLOSED_CARD || state === MERGED_CARD || this.droppedAndUnheld(cardId) || this.closedSinceTheLastRevive(cardId)
+  }
+
+  private closedSinceTheLastRevive(cardId: number): boolean {
+    const closes = this.bus.eventsOf(this.db, { types: [CARD_CLOSED], card: cardId, legacy: EITHER_JOURNAL })
+    return endsSinceTheLastRevive(closes, this.bus.eventsOf(this.db, { types: [CARD_ADMITTED], card: cardId })).length > 0
   }
 
   private droppedAndUnheld(cardId: number): boolean {
-    const session = cardSessionOf(this.db, cardId)
-    return this.stateOf(cardId) === DROPPED_CARD && session !== null && treeMayBeReused(this.db, cardId, session, this.cwds)
+    const session = cardSessionOf(this.bus, this.db, cardId)
+    return this.stateOf(cardId) === DROPPED_CARD && session !== null && treeMayBeReused(this.bus, this.db, cardId, session, this.cwds)
   }
 
   private leased(cardId: number): boolean {
-    return leasedAt(this.db, cardId, this.clock().toISOString())
+    return leasedAt(this.bus, this.db, cardId, this.clock().toISOString())
   }
 
   private parked(tree: string, cardId: number, changes: string[]): string | null {
-    const session = cardSessionOf(this.db, cardId)
-    if (changes.length > 0 || session === null || !treeMayBeReused(this.db, cardId, session, this.cwds))
+    const session = cardSessionOf(this.bus, this.db, cardId)
+    if (changes.length > 0 || session === null || !treeMayBeReused(this.bus, this.db, cardId, session, this.cwds))
       return null
     return this.git.park(tree)
   }
@@ -251,23 +254,25 @@ export class EndedCardTrees {
   }
 }
 
-export function cardTreeSweep(db: DatabaseSync, env: NodeJS.ProcessEnv, busPath: string, repo: string, git: WorktreeGit, clock: () => Date, cwds?: () => ProcessCwds): EndedCardTrees {
-  const roots = cardTreeRoots(env, busPath, repo)
-  return new EndedCardTrees(db, roots.homes, git, clock, [roots.perBus], cwds, busDirOf(busPath))
+export function cardTreeSweep(bus: CloseBus, db: DatabaseSync, env: NodeJS.ProcessEnv, busPath: string, repo: string, git: WorktreeGit, clock: () => Date, cwds?: () => ProcessCwds): EndedCardTrees {
+  const roots = bus.cardTreeRoots(env, busPath, repo)
+  return new EndedCardTrees(bus, db, roots.homes, git, clock, [roots.perBus], cwds, busDirOf(busPath))
 }
 
-function treeLeft(db: DatabaseSync, actor: string, ts: string, tree: EndedTree, what: string, detail: string): void {
-  appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: tree.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${TREE_LEFT}:${tree.path}${what}:${actor}`, payload: { reason: TREE_LEFT, path: tree.path, detail }, legacy: false })
+type TreeRecordBus = Pick<CloseBus, 'appendEvent' | 'treeLeft'>
+
+function treeLeft(bus: TreeRecordBus, db: DatabaseSync, actor: string, ts: string, tree: EndedTree, what: string, detail: string): void {
+  bus.appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: tree.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${bus.treeLeft}:${tree.path}${what}:${actor}`, payload: { reason: bus.treeLeft, path: tree.path, detail }, legacy: false })
 }
 
-export function recordEndedTrees(db: DatabaseSync, actor: string, ts: string, trees: EndedTree[]): void {
+export function recordEndedTrees(bus: TreeRecordBus, db: DatabaseSync, actor: string, ts: string, trees: EndedTree[]): void {
   for (const tree of trees) {
     if (tree.left !== null) {
-      treeLeft(db, actor, ts, tree, '', tree.left)
+      treeLeft(bus, db, actor, ts, tree, '', tree.left)
       continue
     }
-    appendEvent(db, { ts, type: ARTIFACT_REMOVED, actor, cardId: tree.cardId, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${tree.cardId}:${tree.path}`, payload: { path: tree.path, by: actor, ...(tree.parked === undefined ? {} : { parked: tree.parked }), ...(tree.patch === undefined ? {} : { patch: tree.patch }) }, legacy: false })
+    bus.appendEvent(db, { ts, type: ARTIFACT_REMOVED, actor, cardId: tree.cardId, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${tree.cardId}:${tree.path}`, payload: { path: tree.path, by: actor, ...(tree.parked === undefined ? {} : { parked: tree.parked }), ...(tree.patch === undefined ? {} : { patch: tree.patch }) }, legacy: false })
     if (tree.branchLeft !== undefined)
-      treeLeft(db, actor, ts, tree, `:${tree.branch}`, tree.branchLeft)
+      treeLeft(bus, db, actor, ts, tree, `:${tree.branch}`, tree.branchLeft)
   }
 }

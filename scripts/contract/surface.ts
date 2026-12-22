@@ -10,6 +10,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { ATLAS_EXIT } from '../../src/atlas/index.js'
+import { createMain, SAY_EXIT } from '../../src/command-tree.js'
 import { ATTACH_EXIT, SETTINGS_FILE } from '../../src/commands/attach/index.js'
 import { BOARD_EXIT } from '../../src/commands/board/index.js'
 import { COST_EXIT } from '../../src/commands/cost/index.js'
@@ -18,6 +19,7 @@ import { DOCTOR_EXIT } from '../../src/commands/doctor/index.js'
 import { GRAPH_EXIT } from '../../src/commands/graph.js'
 import { INIT_EXIT } from '../../src/commands/init.js'
 import { INTAKE_EXIT } from '../../src/commands/intake/index.js'
+import { LIMIT_EXIT } from '../../src/commands/limit.js'
 import { MUTATE_APPLY_EXIT, MUTATE_JUDGE_EXIT } from '../../src/commands/mutate/index.js'
 import { RUN_RECORD_EXIT } from '../../src/commands/run-record.js'
 import { SOULKILL_EXIT } from '../../src/commands/soulkill.js'
@@ -26,7 +28,6 @@ import { FAILED_EXIT } from '../../src/failure.js'
 import { DISCOVERY_MARKERS } from '../../src/manifest.js'
 import { blockMarkers, discoveryTags } from '../../src/materialize/strategies.js'
 import { PRESET_LIST } from '../../src/presets/index.js'
-import { main, SAY_EXIT } from '../../src/program.js'
 import { packageScriptStarter, repositoryRoot } from '../core/built-entry.js'
 import { treeReportPath } from '../core/places.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../policy/policy.js'
@@ -53,6 +54,7 @@ const IN_THE_HARNESS = 'In the harness.'
 const UNDECLARED_FLAG_PROBE = '--undeclared-flag-probe'
 const PROBE_TIMEOUT_MS = 60_000
 const FLAGS_OF_EVERY_FORM = new Set(['json', 'plain', 'johnny'])
+const THIN_ENTRY_SUFFIX = /-(?:entry|root)\.ts$/
 const TSX_ENTRY = new RegExp(`${packageScriptStarter()} (\\S+\\.ts)(?=\\s|$)`, 'g')
 const FLAG_AT_START = /^--([a-z][\w-]*)/
 const FLAG_NAME = /^[a-z][\w-]*$/
@@ -105,6 +107,7 @@ export const CONTRACT_COMMANDS = [
   'graph',
   'init',
   'intake',
+  'limit',
   'mutate apply',
   'mutate judge',
   'run-record',
@@ -232,7 +235,41 @@ function relativeModuleFile(importer: string, specifier: string): string | undef
   return existsSync(file) ? file : undefined
 }
 
-function importedConstantsOf(source: ts.SourceFile): Constants {
+class ModuleConstants {
+  private readonly read = new Map<string, Constants>()
+
+  of(file: string, depth = CONSTANT_DEPTH): Constants {
+    const key = `${depth}:${file}`
+    const known = this.read.get(key)
+    if (known !== undefined)
+      return known
+    const source = sourceOf(file)
+    const constants = depth === 0 ? declaredConstantsOf(source) : new Map([...this.reExportedOf(source, depth), ...declaredConstantsOf(source)])
+    this.read.set(key, constants)
+    return constants
+  }
+
+  private reExportedOf(source: ts.SourceFile, depth: number): Constants {
+    const constants: Constants = new Map()
+    for (const statement of source.statements.filter(ts.isExportDeclaration)) {
+      const clause = statement.exportClause
+      if (clause == null || !ts.isNamedExports(clause) || statement.moduleSpecifier == null || !ts.isStringLiteral(statement.moduleSpecifier))
+        continue
+      const file = relativeModuleFile(source.fileName, statement.moduleSpecifier.text)
+      if (file === undefined)
+        continue
+      const exported = this.of(file, depth - 1)
+      for (const element of clause.elements) {
+        const initializer = exported.get((element.propertyName ?? element.name).text)
+        if (initializer != null)
+          constants.set(element.name.text, resolved(initializer, exported))
+      }
+    }
+    return constants
+  }
+}
+
+function importedConstantsOf(source: ts.SourceFile, modules: ModuleConstants): Constants {
   const constants: Constants = new Map()
   for (const statement of source.statements.filter(ts.isImportDeclaration)) {
     const bindings = statement.importClause?.namedBindings
@@ -241,7 +278,7 @@ function importedConstantsOf(source: ts.SourceFile): Constants {
     const file = relativeModuleFile(source.fileName, statement.moduleSpecifier.text)
     if (file === undefined)
       continue
-    const declared = declaredConstantsOf(sourceOf(file))
+    const declared = modules.of(file)
     for (const element of bindings.elements) {
       const initializer = declared.get((element.propertyName ?? element.name).text)
       if (initializer != null)
@@ -251,8 +288,8 @@ function importedConstantsOf(source: ts.SourceFile): Constants {
   return constants
 }
 
-function constantsOf(source: ts.SourceFile): Constants {
-  return new Map([...importedConstantsOf(source), ...declaredConstantsOf(source)])
+function constantsOf(source: ts.SourceFile, imported: Constants): Constants {
+  return new Map([...imported, ...declaredConstantsOf(source)])
 }
 
 function resolved(expression: ts.Expression, constants: Constants, depth = CONSTANT_DEPTH): ts.Expression {
@@ -321,10 +358,10 @@ function exitCodeOf(node: ts.Node, constants: Constants): number | undefined {
   return undefined
 }
 
-function readEntry(file: string, into: EntryReading): void {
+function readEntry(file: string, into: EntryReading, modules: ModuleConstants): void {
   const source = sourceOf(file)
-  const constants = constantsOf(source)
-  const imported = importedConstantsOf(source)
+  const imported = importedConstantsOf(source, modules)
+  const constants = constantsOf(source, imported)
   const visit = (node: ts.Node): void => {
     const literal = ts.isIdentifier(node) ? imported.get(node.text) : node
     const leading = literal != null && ts.isStringLiteralLike(literal) ? FLAG_AT_START.exec(literal.text)?.[1] : undefined
@@ -342,11 +379,18 @@ function readEntry(file: string, into: EntryReading): void {
   visit(source)
 }
 
-function scriptSurface(command: string, root: string): ScriptSurface {
+function runModuleOf(entry: string, root: string): string[] {
+  const module = entry.replace(THIN_ENTRY_SUFFIX, '.ts')
+  return module !== entry && existsSync(path.join(root, module)) ? [module] : []
+}
+
+function scriptSurface(command: string, root: string, modules: ModuleConstants): ScriptSurface {
   const entries = [...new Set([...command.matchAll(TSX_ENTRY)].map(match => match[1]))]
   const reading: EntryReading = { flags: new Set(), exits: new Set(), refuses: false }
-  for (const entry of entries)
-    readEntry(path.join(root, entry), reading)
+  for (const entry of entries) {
+    for (const file of [entry, ...runModuleOf(entry, root)])
+      readEntry(path.join(root, file), reading, modules)
+  }
   return {
     entries,
     flags: [...reading.flags].sort(),
@@ -358,7 +402,8 @@ function scriptSurface(command: string, root: string): ScriptSurface {
 
 export function scriptSurfaces(root = REPO_ROOT): Record<string, ScriptSurface> {
   const registry = scriptRegistry(root)
-  return Object.fromEntries(scriptNames(registry).map(name => [name, scriptSurface(registry.scripts[name], root)]))
+  const modules = new ModuleConstants()
+  return Object.fromEntries(scriptNames(registry).map(name => [name, scriptSurface(registry.scripts[name], root, modules)]))
 }
 
 function undeclaredOfScript(name: string, script: ScriptSurface, declared: ScriptSurface | undefined): string[] {
@@ -473,6 +518,7 @@ export function exitTables(): Record<ContractCommand | typeof SYNC_APPLY_FORM, R
     'mutate judge': withFailed(MUTATE_JUDGE_EXIT),
     'atlas': withFailed(ATLAS_EXIT),
     'say': withFailed(SAY_EXIT),
+    'limit': withFailed(LIMIT_EXIT),
     'run-record': withFailed(RUN_RECORD_EXIT),
   }
 }
@@ -543,7 +589,9 @@ function contours(): Record<string, string> {
 }
 
 export function headCommands(): Record<string, CommandSurface> {
-  return commandsOf(main)
+  return commandsOf(createMain(() => {
+    throw new Error('contract/surface.json is read from the command definitions, which run no command and open no bus')
+  }))
 }
 
 function ownCommands(commands: Record<string, CommandSurface>): [string, Record<string, Flag>][] {

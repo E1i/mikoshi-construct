@@ -1,19 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { GitHubPost } from '../../core/pr-status.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_SESSION_ENDED, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable } from '../../ports/process-table.js'
-import { clientAdapterOfTheBus } from '../../supervisor/composition.js'
-import { busProcessTable, composeBusTick } from '../../supervisor/run.js'
+import { busProcessTable } from '../../supervisor/run-process.js'
 import { NO_PROGRESS_LINES, STALLED_ACTOR, StalledSessions } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { composeBusTickOnTheFake as composeBusTick } from '../bus/run-on-fake.js'
+import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const SILENT_SESSION = 'bus-tick-silent-session-no-process-carries-this-id'
 const MINUTE_MS = 60_000
@@ -60,7 +62,7 @@ describe('the bus tick and the silent sessions', () => {
 
 describe('the bus tick reads the card trees through the client the bus builds', () => {
   it('the table composeBusTick hands to StalledSessions lists the client cwds instead of reporting them unreadable', () => {
-    expect(busProcessTable(clientAdapterOfTheBus()).clientCwds()).toMatchObject({ kind: 'listed' })
+    expect(busProcessTable(claudeClient).clientCwds()).toMatchObject({ kind: 'listed' })
   })
 
   it('a table built with no client names no process, which is why the bus never builds one for the undriven sweep', () => {

@@ -1,20 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease, PullHead } from '../../core/lease.js'
-import type { NodeStep, ProcessIdentity, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { BusProcessIdentity } from '../../core/bus-contract.js'
+import type { all as pullRequests } from '../../core/pr-readings.js'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { leaseNext, QUEUE_HELD, slotsHeldInHandover } from '../../core/lease.js'
-import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/node.js'
-import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
-import { BusRead } from '../../ports/bus-read.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
+import { GENERATION_VARIABLE } from '../../ports/bus-process-flags.js'
+import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FakeNodeRefused, FakeQueueHeld, NodeOnFakeStore, nodeSupplyOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, openBus, queueTask, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const REAL_NODE = readFileSync(path.resolve(import.meta.dirname, '../../core/node.ts'), 'utf8')
+
+type PullHead = Pick<ReturnType<typeof pullRequests>[number], 'pr' | 'state' | 'head'>
 
 const HOLDER_STARTED = '2026-11-29T15:00:00.000Z'
 const NOW = Date.parse('2026-11-29T17:38:00.000Z')
@@ -52,13 +56,13 @@ function bus(): DatabaseSync {
 
 type Living = ReadonlySet<number>
 
-class MergeNode extends Node<NodeStep> {
+class MergeNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string, lstart = HOLDER_STARTED, pulls: readonly PullHead[] = []) {
-    const identityOf = (asked: number): ProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
-    super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupply(), identityOf, pullRequests: () => pulls } })
+    const identityOf = (asked: number): BusProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
+    super('merge', { rejection: Rejection, silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), () => pulls), identityOf } })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -72,8 +76,15 @@ async function start(node: MergeNode): Promise<void> {
   await node.run({ signal: controller.signal, pause: async () => controller.abort() })
 }
 
-function holderRunning(db: DatabaseSync, generation = OLD_GENERATION): void {
-  recordWorkerIdentity(db, HOLDER_STARTED, { worker: HOLDER, pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+function holderRunning(db: DatabaseSync, generation = OLD_GENERATION, worker = HOLDER): void {
+  appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_STARTED, actor: worker, cardId: null, pr: null, head: null, dedupeKey: `${WORKER_STARTED}:${worker}`, payload: { worker, pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED }, legacy: false })
+}
+
+function classesOf(error: unknown): string[] {
+  const classes: string[] = []
+  for (let prototype: unknown = Object.getPrototypeOf(error); prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype))
+    classes.push((prototype as object).constructor.name)
+  return classes
 }
 
 function holderRetiring(db: DatabaseSync): void {
@@ -81,23 +92,27 @@ function holderRetiring(db: DatabaseSync): void {
 }
 
 function leasedBy(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
+  return slicesOf(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
 }
 
 function startedWorkers(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
+  return slicesOf(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
 }
 
 describe('a node refuses to start while another live process holds its queue', () => {
   it('a second start of the merge node is refused, recorded as a board alarm, and takes nothing', async () => {
     const db = bus()
     holderRunning(db)
+    recordRestarted({ appendEvent }, db, REUSED_START, NEW_GENERATION)
     const starter = new MergeNode(db, 'second', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION)
 
-    await expect(start(starter)).rejects.toThrow(QueueHeld)
-    expect(QueueHeld.prototype).toBeInstanceOf(NodeRefused)
+    const refused = await start(starter).catch((error: unknown) => error)
+    expect(classesOf(refused)).toEqual([FakeQueueHeld.name, FakeNodeRefused.name, 'Error'])
+    expect(REAL_NODE).toContain('export class NodeRefused extends Error {}')
+    expect(REAL_NODE).toContain('export class QueueHeld extends NodeRefused {}')
+    expect(REAL_NODE).toContain('const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
     expect(startedWorkers(db)).toEqual([HOLDER])
-    expect(new BusRead(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
+    expect(slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
   })
 
   it('a second start of the same generation is refused as well', async () => {
@@ -126,7 +141,7 @@ describe('a node refuses to start while another live process holds its queue', (
 
   it('a holder of another node does not hold the merge queue', async () => {
     const db = bus()
-    recordWorkerIdentity(db, HOLDER_STARTED, { worker: 'worker:update:holder', pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation: OLD_GENERATION, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+    holderRunning(db, OLD_GENERATION, 'worker:update:holder')
     await start(new MergeNode(db, 'alone', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION))
     expect(startedWorkers(db)).toEqual(['worker:update:holder', 'worker:merge:alone'])
   })

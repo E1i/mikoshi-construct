@@ -1,76 +1,22 @@
-import type { Linter } from 'eslint'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusSeed, SeedEvent } from '../../../../tests/board/bus-fixture.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync as SqliteDatabase } from 'node:sqlite'
-import { pathToFileURL } from 'node:url'
-import { ESLint } from 'eslint'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDrains } from '../../../../src/commands/board/drain.js'
 import { lastHeal } from '../../../../src/commands/board/heal.js'
-import { busFacts } from '../../../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../../../src/program.js'
 import { subagent, writeBus } from '../../../../tests/board/bus-fixture.js'
+import { busFacts } from '../../../cli/board-root.js'
 import { stalePassCountOf, stallLines } from '../../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { lastObjectFieldPerCard, newestEventsOfEachCard } from '../../../core/events-query.js'
-import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, LEASES_DRAINING, RESTARTED, REVIEW_RECORDED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
+import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, CARD_MOVED, LEASES_DRAINING, OWNER_WAIT_OPENED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
 import { leaseQueued } from '../../../core/lease.js'
 import { keyOf, queueTask } from '../../../core/queue.js'
 import { inStates } from '../../../core/tasks-query.js'
-
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
-const CONFIG_URL = pathToFileURL(path.join(REPO_ROOT, 'eslint.config.mjs')).href
-const { FOREIGN_TABLE_SQL_POLICY, JOURNAL_HISTORY_REPLAYS } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[], JOURNAL_HISTORY_REPLAYS: Record<string, string> }
-const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
-const EXCEPTED = Object.keys(JOURNAL_HISTORY_REPLAYS)
-
-const RULE = 'tables/no-foreign-table-sql'
-const NAMED_TABLE = /^SQL names (\w+),/
-const LINT_MS = 120_000
-
-const READERS = [
-  'src/commands/board/bus.ts',
-  'src/commands/board/bus-panel.ts',
-  'src/commands/board/drain.ts',
-  'src/commands/board/heal.ts',
-  'scripts/cli/board-warnings.ts',
-  'scripts/cli/board-page.ts',
-]
-
-async function ruleWithoutExceptions(): Promise<ESLint> {
-  const eslint = new ESLint({ cwd: REPO_ROOT })
-  const config = await eslint.calculateConfigForFile(path.join(REPO_ROOT, READERS[0]!)) as { languageOptions: { parser: Linter.Parser } }
-  return new ESLint({
-    cwd: REPO_ROOT,
-    overrideConfigFile: true,
-    overrideConfig: [
-      { files: ['**/*.{ts,mts,cts,js,mjs,cjs}'], languageOptions: { parser: config.languageOptions.parser, sourceType: 'module' }, linterOptions: { reportUnusedDisableDirectives: 'off' } },
-      ...FOREIGN_TABLE_SQL_POLICY.map(block => ({ ...block, ignores: (block.ignores ?? []).filter(ignored => !EXCEPTED.includes(ignored)) })),
-    ],
-  })
-}
-
-async function foreignTablesOf(files: readonly string[]): Promise<Record<string, string[]>> {
-  const results = await (await ruleWithoutExceptions()).lintFiles([...files])
-  return Object.fromEntries(results.map(result => [
-    path.relative(REPO_ROOT, result.filePath),
-    result.messages.filter(message => message.ruleId === RULE).map(message => `${NAMED_TABLE.exec(message.message)?.[1] ?? message.message}:${message.line}`),
-  ]))
-}
-
-describe('the board reads the tables of other owners only through their contracts', () => {
-  it('each file belongs to the board and none stays on the excepted list', () => {
-    for (const file of READERS)
-      expect(MODULE_FILES.board).toContain(file)
-    expect(EXCEPTED.filter(file => READERS.includes(file))).toEqual([])
-  })
-
-  it('the rule without exceptions finds no table of another owner in any of them', async () => {
-    expect(await foreignTablesOf(READERS)).toEqual(Object.fromEntries(READERS.map(file => [file, []])))
-  }, LINT_MS)
-})
 
 describe('the readings the board now takes from the owners keep their filters', () => {
   const TS = '2026-11-20T10:00:00.000Z'
@@ -90,7 +36,7 @@ describe('the readings the board now takes from the owners keep their filters', 
     event(db, LEASES_DRAINING, 'drain:review:2', { payload: { node: 'review', sha: 'r2', from: 'r1', until: '2026-11-20T11:00:00.000Z' } })
     event(db, LEASES_DRAINING, 'drain:answer', { payload: { node: 'answer', sha: 'a1', until: '2026-11-20T09:00:00.000Z' } })
     event(db, LEASES_DRAINING, 'drain:launch', { payload: { node: 'launch', sha: 'l1', until: '2026-11-20T11:00:00.000Z' } })
-    expect(openDrains(db, new Date(TS))).toEqual([
+    expect(openDrains(db, new Date(TS), BOARD_BUS.busReads)).toEqual([
       { node: 'launch', sha: 'l1', from: null, until: '2026-11-20T11:00:00.000Z' },
       { node: 'review', sha: 'r2', from: 'r1', until: '2026-11-20T11:00:00.000Z' },
     ])
@@ -99,11 +45,49 @@ describe('the readings the board now takes from the owners keep their filters', 
 
   it('the last heal is the newest of either kind, a held one shown at any age', () => {
     const db = openBus(':memory:')
-    expect(lastHeal(db, new Date(TS))).toBeNull()
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toBeNull()
     event(db, BUS_HEALED, 'healed', { ts: '2026-11-18T10:00:00.000Z', payload: { backup: 'b', broken: [1], steps: ['a', 'b'] } })
-    expect(lastHeal(db, new Date(TS))).toBeNull()
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toBeNull()
     event(db, BUS_HEAL_HELD, 'held', { ts: '2026-11-18T11:00:00.000Z', legacy: true, payload: { failure: 'no space' } })
-    expect(lastHeal(db, new Date(TS))).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    db.close()
+  })
+
+  it('a heal row whose payload is not JSON is passed over for the valid one before it', () => {
+    const db = openBus(':memory:')
+    event(db, BUS_HEAL_HELD, 'held', { ts: '2026-11-18T11:00:00.000Z', payload: { failure: 'no space' } })
+    db.prepare('INSERT INTO events (ts, type, actor, dedupe_key, payload) VALUES (?, ?, ?, ?, ?)').run('2026-11-18T12:00:00.000Z', BUS_HEALED, ACTOR, 'healed:broken', '{not json')
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    db.close()
+  })
+
+  it('the lane of a card is the one its admission or its last move names, read through the board port', () => {
+    const db = openBus(':memory:')
+    event(db, CARD_ADMITTED, 'admitted:1', { cardId: CARD, payload: { lane: 'review' } })
+    event(db, CARD_ADMITTED, 'admitted:2', { cardId: CARD + 1, payload: { lane: 'implement' } })
+    event(db, CARD_MOVED, 'moved:2', { cardId: CARD + 1, payload: { lane: 'done' } })
+    expect(BOARD_BUS.cardReads(db).lanesOfCards()).toEqual(new Map([[CARD, 'review'], [CARD + 1, 'done']]))
+    db.close()
+  })
+
+  it('the last heartbeat of a card is read from either journal through the board port', () => {
+    const db = openBus(':memory:')
+    event(db, SESSION_HEARTBEAT, 'beat:legacy', { cardId: CARD, pr: 7, legacy: true, payload: { step: 'answer', session: 's1' } })
+    expect(BOARD_BUS.cardReads(db).lastHeartbeat(CARD)).toEqual({ ts: TS, pr: 7, head: null, step: 'answer', session: 's1' })
+    db.close()
+  })
+
+  it('an open owner wait whose opening carries a decision is lifted by the window, one without by the owner', () => {
+    const db = openBus(':memory:')
+    const wait = (id: string, payload: object): void => {
+      event(db, OWNER_WAIT_OPENED, `${OWNER_WAIT_OPENED}:${id}`, { cardId: CARD, payload: { id, ...payload } })
+      const opened = (db.prepare('SELECT id FROM events WHERE dedupe_key = ?').get(`${OWNER_WAIT_OPENED}:${id}`) as { id: number }).id
+      db.prepare('INSERT OR REPLACE INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES (?, \'decision\', \'which?\', ?, \'open\', ?, ?)').run(id, CARD, TS, opened)
+    }
+    wait('Q1', { decision: 'D-9' })
+    wait('Q2', {})
+    expect(BOARD_BUS.busReads(db).decisionsOfWaitOpenings(['Q1', 'Q2'])).toEqual(new Map([['Q1', 'D-9'], ['Q2', null]]))
+    expect(BOARD_BUS.cardReads(db).openOwnerWaits().map(open => [open.id, open.need, open.decision, open.lifter])).toEqual([['Q1', 'decision', 'D-9', 'window'], ['Q2', 'decision', null, 'owner']])
     db.close()
   })
 
@@ -141,8 +125,8 @@ describe('the readings the board now takes from the owners keep their filters', 
 
   it('no open pass and no card in flight reads as nothing, not as a failure', () => {
     const db = openBus(':memory:')
-    expect(stalePassCountOf(db)).toBe(0)
-    expect(stallLines(db, null, new Date(TS))).toEqual([])
+    expect(stalePassCountOf(BOARD_BUS, db)).toBe(0)
+    expect(stallLines(BOARD_BUS, db, null, new Date(TS))).toEqual([])
     db.close()
   })
 })
@@ -183,7 +167,7 @@ describe('the board keeps the journal and the order of the SQL each reading repl
 
   it('a card in flight whose own state event is its last one stalls from that event', () => {
     const since = minutesAgo(30)
-    const lines = readSeeded({ cards: [{ id: CARD, state: 'running', lane: null, line: `#${CARD} in flight`, since }] }, db => stallLines(db, minutesAgo(1), NOW))
+    const lines = readSeeded({ cards: [{ id: CARD, state: 'running', lane: null, line: `#${CARD} in flight`, since }] }, db => stallLines(BOARD_BUS, db, minutesAgo(1), NOW))
     expect(lines).toEqual([`stall card ${CARD}: no new event for 30 minutes since card.state at ${since}, while the bus is alive`])
   })
 

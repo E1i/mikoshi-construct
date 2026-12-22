@@ -1,8 +1,10 @@
+import type { ModuleGraphSpec, ModulePart, ModuleSpec } from '../../scripts/contract/factory/modules.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { bigFileNumbers, checkRatchet, generateNumbers, lawGapNumbers, overlapNumbers, ratchetBreaks, readRatchet, renderRatchet, thresholdOf } from '../../scripts/contract/ratchet.js'
+import { factoryLawNumbers } from '../../scripts/contract/factory-laws.js'
+import { bigFileNumbers, checkRatchet, generateNumbers, lawGapNumbers, overlapNumbers, PARTS_UNDECLARED_KEY, partsUndeclaredNumbers, ratchetBreaks, readRatchet, renderRatchet, thresholdOf } from '../../scripts/contract/ratchet.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const GENERATION_TIMEOUT = 180_000
@@ -83,10 +85,11 @@ describe('the ratchet', () => {
   })
 
   it('the record holds the line scope: dropping the key is red, and the generated numbers carry it', () => {
-    const generated = generateNumbers(treeWithFile(1), 800)
+    const root = treeWithFile(1)
+    const generated = generateNumbers(root, 800)
     expect(generated[LINE_SCOPE_KEY]).toBe(1)
     expect(readRatchet(REPO_ROOT)[LINE_SCOPE_KEY]).toBe(1)
-    expect(ratchetBreaks({ threshold: 800, ...lawGapNumbers() }, generated)).toEqual([expect.stringContaining(`${LINE_SCOPE_KEY} grew from 0 to 1`)])
+    expect(ratchetBreaks({ threshold: 800, ...lawGapNumbers(), ...factoryLawNumbers(root) }, generated)).toEqual([expect.stringContaining(`${LINE_SCOPE_KEY} grew from 0 to 1`)])
   })
 
   it('a number below the baseline is red until the baseline is lowered', () => {
@@ -107,6 +110,34 @@ describe('the ratchet', () => {
   it('the record holds one key and one number on a line, the shape the merge policy reads from a diff', () => {
     const lines = renderRatchet(readRatchet(REPO_ROOT)).trimEnd().split('\n').slice(1, -1)
     expect(lines.filter(line => !/^ {2}"[^"]+": \d+,?$/.test(line))).toEqual([])
+  })
+
+  it('parts-undeclared counts a module of more than one file with fewer than two parts', () => {
+    const root = treeWithFile(1)
+    const files = ['bare/a.ts', 'bare/b.ts', 'whole/a.ts', 'whole/b.ts', 'drawn/a.ts', 'drawn/b.ts', 'single/a.ts']
+    for (const file of files) {
+      mkdirSync(path.join(root, 'scripts', path.dirname(file)), { recursive: true })
+      writeFileSync(path.join(root, 'scripts', file), 'export {}\n')
+    }
+    const module = (folder: string): ModuleSpec => ({ owns: [`scripts/${folder}/**`], contract: [], may_use: [], status: 'decided' })
+    const part = (id: string, owns: string[]): ModulePart => ({ id, owns, contract: owns })
+    const spec: ModuleGraphSpec = {
+      modules: { bare: module('bare'), whole: module('whole'), drawn: module('drawn'), single: module('single') },
+      composition_roots: [],
+      composition_imports: {},
+      exclusions: { tests: [], fixtures: [], templates: [], generated: [], tooling: [] },
+      parts: {
+        whole: [part('all', ['scripts/whole/**'])],
+        drawn: [part('a', ['scripts/drawn/a.ts']), part('b', ['scripts/drawn/b.ts'])],
+        single: [],
+      },
+    }
+    expect(partsUndeclaredNumbers(root, spec)).toEqual({ [PARTS_UNDECLARED_KEY]: 2 })
+    expect(readRatchet(REPO_ROOT)[PARTS_UNDECLARED_KEY]).toBe(partsUndeclaredNumbers(REPO_ROOT)[PARTS_UNDECLARED_KEY])
+  })
+
+  it('no module with more than one file is left without declared parts', () => {
+    expect(partsUndeclaredNumbers(REPO_ROOT)).toEqual({ [PARTS_UNDECLARED_KEY]: 0 })
   })
 
   it('a record without a threshold is refused', () => {

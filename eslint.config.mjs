@@ -90,7 +90,7 @@ const attachDecidesWithoutTheStack = {
 
 const ANTFU_RESTRICTED_SYNTAX = ['TSEnumDeclaration[const=true]', 'TSExportAssignment']
 
-const SPAWNS_ONLY_FIXED_READS = 'The CLI spawns nothing but `pnpm --version` in src/detect/package-manager.ts and the read-only `git rev-parse HEAD` and `git ls-files -z` in src/detect/git.ts, and `bash -n -c <witness>` in src/commands/intake/bash-syntax.ts'
+const SPAWNS_ONLY_FIXED_READS = 'The CLI spawns nothing but `pnpm --version` in src/detect/package-manager.ts and the read-only `git rev-parse HEAD` and `git ls-files -z` in src/detect/git.ts, and `bash -n -c <witness>` in src/commands/intake/bash-syntax.ts, and the interactive shell of the owner in src/commands/board/pty.ts behind the board terminal server, and the system browser opener in src/commands/board/opener.ts on the 127.0.0.1 tokened address (D-1084)'
 const RUNS_ONLY_SHIPPED_CODE = 'The CLI runs only the code it ships: doctor audits a repository it does not trust, so src/ reads file text and never loads or runs code from it'
 
 const NO_CHILD_PROCESS = [
@@ -139,6 +139,27 @@ const theIntakeBashSyntaxCheckMaySpawnAndNothingElse = {
   },
 }
 
+const LOADS_ONLY_THE_OPTIONAL_PTY = 'src/commands/board/pty.ts loads one module at runtime, the optional node-pty, by the literal import(\'node-pty\') when the owner opens a terminal (D-1055); every other import() stays forbidden here as everywhere under src/'
+
+const NO_RUNTIME_CODE_LOADING_BUT_THE_PTY = [
+  { selector: 'ImportExpression:not([source.type="Literal"][source.value="node-pty"])', message: LOADS_ONLY_THE_OPTIONAL_PTY },
+  ...NO_RUNTIME_CODE_LOADING.filter(entry => entry.selector !== 'ImportExpression'),
+]
+
+const theOwnerShellOfTheBoardTerminalMaySpawnAndNothingElse = {
+  files: ['src/commands/board/pty.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING_BUT_THE_PTY, ...NO_BARE_INIT_RECORD],
+  },
+}
+
+const theBrowserOpenerOfTheLiveBoardMaySpawnAndNothingElse = {
+  files: ['src/commands/board/opener.ts'],
+  rules: {
+    'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING, ...NO_BARE_INIT_RECORD],
+  },
+}
+
 const theRecordItselfMayReadBothHalves = {
   files: ['src/manifest.ts'],
   rules: {
@@ -175,17 +196,13 @@ export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/core/lease.ts',
   'scripts/core/legacy-history.ts',
   'scripts/core/report.ts',
-  'scripts/core/stored.ts',
-  'scripts/intake/admissions.ts',
   'scripts/intake/witness-fields-backfill.ts',
   'scripts/nodes/answer/answer-executor.ts',
   'scripts/nodes/close/close-executor.ts',
   'scripts/nodes/launch/lane-assign.ts',
-  'scripts/nodes/launch/launch-candidates.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/nodes/update/update-executor.ts',
   'scripts/window/requests/owner-wait-close.ts',
-  'scripts/window/watch.ts',
   'scripts/window/window-requests.ts',
 ]
 
@@ -566,6 +583,8 @@ export default antfu(
   thePnpmProbeMaySpawnAndNothingElse,
   theGitReadingsMaySpawnAndNothingElse,
   theIntakeBashSyntaxCheckMaySpawnAndNothingElse,
+  theOwnerShellOfTheBoardTerminalMaySpawnAndNothingElse,
+  theBrowserOpenerOfTheLiveBoardMaySpawnAndNothingElse,
   theRecordItselfMayReadBothHalves,
   theSurfaceTestNeverWrites,
   aHookReadsStdinToItsEnd,

@@ -2,21 +2,25 @@ import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { renderRatchet } from '../../contract/ratchet.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, RATCHET_THRESHOLD_SET, UPDATE_DONE } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { raisedRatchet, RATCHET_RECORD_PATH, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { mergePolicy } from '../../policy/policy.js'
-import { cardTransitions, ratchetThresholdSets, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, ratchetThresholdSetsOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, REPO, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
-import { detectUpdate } from '../bus/update-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from '../bus/update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const ratchetThresholdSets = ratchetThresholdSetsOnFakeStore(Rejection)
 
 const PR = 1150
 const CARD = PR + 100
@@ -73,7 +77,7 @@ function updateBench(sets: (bench: MergeBench) => void, answers: ContentsAnswers
     written.push({ endpoint, fields })
     return answers.write
   }
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub, put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, thresholds: ratchetThresholdSets(bench.db) })
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub, put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, thresholds: ratchetThresholdSets(bench.db) })
   const outcome = executor.update(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!)
   return { bench, outcome, reads, written }
 }
@@ -95,7 +99,7 @@ describe('ratchet.threshold.set applied on update', () => {
       expect(eventsOf(bench.db, UPDATE_DONE)).toEqual([expect.objectContaining({ from: sha('a'), to: WRITTEN_COMMIT })])
       expect(eventsOf(bench.db, POLICY_ALLOWED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold' }))
       expect(eventsOf(bench.db, COMMAND_EXECUTED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold', ok: true, status: 200 }))
-      expect(cardContract(bench.db, CARD)?.touches).toEqual([TOUCHES])
+      expect(cardContract(bench.db, cardBusOnTheFake(bench.db), CARD)?.touches).toEqual([TOUCHES])
     }
     finally {
       bench.close()

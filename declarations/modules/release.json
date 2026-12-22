@@ -6,7 +6,8 @@
     "scripts/release-notes/",
     "scripts/docs/",
     "docs/release-notes/",
-    ".changeset/"
+    ".changeset/",
+    "scripts/cli/release-evidence-root.ts"
   ],
   "exclude": [],
   "shared": []

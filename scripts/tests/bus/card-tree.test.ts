@@ -1,25 +1,31 @@
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
+import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { ReadyTree, TreeDeps } from '../../ports/worktree.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { cardlessTreeName, cardlessTreeOf, cardTreeOf, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
+import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
+import { packagesStayBrokenAfterRecreateLine } from '../../ports/prepare-tree.js'
 import { cutTree, taskWorktree } from '../../ports/worktree.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
+
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const BRANCH = 'feat/card-1199'
 const SESSION = 'card-session-1199'
@@ -65,7 +71,7 @@ function startedByLaunch(bench: Bench, tree: string): void {
 
 function startedByShiftChain(bench: Bench, tree: string): void {
   const ts = bench.clock.now().toISOString()
-  importJournal(bench.db, JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
+  importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
 }
 
 function deletedAfter(start: (bench: Bench, tree: string) => void): (bench: Bench, tree: string, repo: string) => void {
@@ -112,7 +118,7 @@ async function roundInRecreatedTree(treeOf: (root: string) => string, start: (be
       gitTrees.recreate(worktree, branch)
     },
   }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
 
   const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
 
@@ -159,7 +165,7 @@ async function roundInAnExistingTree(prepare: (tree: string) => void) {
     publish: () => {},
   })
   const trees = { ...gitCardTrees(repo, path.join(root, 'worktrees'), () => {}), branchOf: () => BRANCH }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
   const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
   return {
     tree,
@@ -208,7 +214,7 @@ describe('the card tree', () => {
     const busFile = path.join(tmpdir(), 'bus-card-tree-real', 'bus.db')
     vi.stubEnv('CONSTRUCT_BUS_DB', busFile)
     vi.stubEnv('CONSTRUCT_WORKTREE_HOME', '')
-    expect(realCardTrees().treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
+    expect(realCardTrees(ANSWER_BUS.cardTree).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
     vi.unstubAllEnvs()
   })
 
@@ -239,7 +245,7 @@ describe('the card tree', () => {
       recreate: () => calls.push('recreate'),
       bringTo: (worktree: string, branch: string, head: string) => calls.push(`bringTo ${worktree} ${branch} ${head}`),
     }
-    expect(cardTreeOf(bench.db, 1199, trees)).toMatchObject({ worktree: taskWorktree('/worktrees', '1199'), branch: BRANCH })
+    expect(cardTreeOf(ANSWER_BUS, bench.db, 1199, trees)).toMatchObject({ worktree: taskWorktree('/worktrees', '1199'), branch: BRANCH })
     expect(calls).toEqual([`bringTo ${taskWorktree('/worktrees', '1199')} ${BRANCH} ${sha('2')}`])
     bench.close()
   })
@@ -277,7 +283,7 @@ describe('the card tree', () => {
         throw new Error(`'${branch}' is already used by worktree at '${worktree}'`)
       },
     }
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
     const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
     expect(outcome).toMatchObject({ kind: 'answered' })
     expect(recreated).toEqual([])
@@ -369,5 +375,80 @@ describe('the card tree', () => {
     expect(String(round.denials[0]?.detail)).toMatch(detail)
     expect(String(round.denials[0]?.detail)).toContain(round.head)
     round.close()
+  })
+})
+
+describe('the card tree the answer node takes has whole packages, or the card stops naming it', () => {
+  const PRUNED = 'ERR_PNPM_ENOENT'
+
+  function brokenUntil(fixedBy: 'restore' | 'recreate' | 'never', calls: string[]): CardTreeTools {
+    let whole = false
+    return {
+      home: '/worktrees',
+      exists: () => true,
+      branchOf: () => BRANCH,
+      bringTo: () => {},
+      recreate: (worktree, branch) => {
+        calls.push(`recreate ${worktree} ${branch}`)
+        whole = fixedBy === 'recreate'
+      },
+      packages: {
+        whole: () => whole,
+        restore: (worktree) => {
+          calls.push(`restore ${worktree}`)
+          whole = fixedBy === 'restore'
+          return whole ? null : PRUNED
+        },
+        discard: (worktree, branch) => {
+          calls.push(`discard ${worktree} ${branch}`)
+        },
+      },
+    }
+  }
+
+  function openCard(): Bench {
+    const bench = mergeBench()
+    bench.gitHub.open({ number: 1099, review: 'failure', ref: BRANCH, head: sha('2') })
+    bench.tick()
+    return bench
+  }
+
+  it('a tree the card session start recorded is repaired before the answer takes it', () => {
+    const bench = openCard()
+    const recorded = '/recorded/mc-1199'
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1199, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1199`, payload: { session: SESSION, worktree: recorded, branch: BRANCH, base: sha('1') }, legacy: false })
+    const calls: string[] = []
+    expect(cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('restore', calls))).toMatchObject({ worktree: recorded, branch: BRANCH })
+    expect(calls).toEqual([`restore ${recorded}`])
+    bench.close()
+  })
+
+  it('a tree found by its pull request is recreated when the reinstall cannot restore it', () => {
+    const bench = openCard()
+    const worktree = taskWorktree('/worktrees', '1199')
+    const calls: string[] = []
+    cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('recreate', calls))
+    expect(calls).toEqual([`restore ${worktree}`, `discard ${worktree} ${BRANCH}`, `recreate ${worktree} ${BRANCH}`])
+    bench.close()
+  })
+
+  it('a tree still broken after it was recreated is a CardTreeRefused naming the tree', () => {
+    const bench = openCard()
+    const worktree = taskWorktree('/worktrees', '1199')
+    expect(() => cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('never', []))).toThrow(CardTreeRefused)
+    expect(() => cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('never', []))).toThrow(packagesStayBrokenAfterRecreateLine(worktree, BRANCH, PRUNED))
+    bench.close()
+  })
+
+  it('the git and the real card tree tools carry the package check over the store', () => {
+    const tree = mkdtempSync(path.join(tmpdir(), 'card-tree-packages-'))
+    writeFileSync(path.join(tree, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
+    writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ name: 'a-tree', dependencies: { citty: '^0.1.0' } }))
+    mkdirSync(path.join(tree, 'node_modules', 'citty'), { recursive: true })
+    const packages = gitCardTrees('/repo', '/worktrees', () => {}).packages!
+    const before = packages.whole(tree)
+    writeFileSync(path.join(tree, 'node_modules', 'citty', 'package.json'), '{"name":"citty"}')
+    expect({ before, after: packages.whole(tree), real: realCardTrees(ANSWER_BUS.cardTree).packages !== undefined }).toEqual({ before: false, after: true, real: true })
+    rmSync(tree, { recursive: true, force: true })
   })
 })

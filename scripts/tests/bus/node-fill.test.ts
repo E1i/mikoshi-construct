@@ -1,22 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
 import { TASK_LEASED } from '../../core/events.js'
-import { closeDrain, drainOpen, openDrain, releaseTask } from '../../core/lease.js'
-import { Node } from '../../core/node.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
-import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
 import { DRAIN_LIMIT_MS, recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
+import { busOnFakeStore, drainsOnFakeStore, keyOf, NodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { Clock } from './github-fake.js'
+import { cardTransitionsOnTheFake } from './merge-bench.js'
+
+const DRAINS = drainsOnFakeStore(Rejection)
+const { closeDrain, openDrain } = DRAINS
+const SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { drainOpen, openBus, queueTaskWithin, releaseTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -40,12 +41,12 @@ function task(pr: number): QueuedTask {
   return { queue: 'review', cardId: pr + 100 }
 }
 
-class ReleasingNode extends Node<NodeStep> {
+class ReleasingNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, readonly clock: Clock, slots: number) {
-    super('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: SUPPLY })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -55,21 +56,21 @@ class ReleasingNode extends Node<NodeStep> {
     if (this.handled.has(lease.taskKey))
       return { kind: 'retaken', taskKey: lease.taskKey }
     this.handled.add(lease.taskKey)
-    releaseTask(this.db, cardTransitions(), this.clock.now().toISOString(), lease, 'released inside handle')
+    releaseTask(this.db, cardTransitionsOnTheFake(), this.clock.now().toISOString(), lease, 'released inside handle')
     return { kind: 'released', taskKey: lease.taskKey }
   }
 }
 
-class BlockingNode extends Node<NodeStep> {
+class BlockingNode extends NodeOnFakeStore {
   readonly handledWhileFirstRuns: string[] = []
   private firstRunning = false
   private releaseFirst: () => void = () => {}
 
   constructor(db: DatabaseSync, clock: Clock, slots: number, private readonly blocked: string) {
-    super('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() })
+    super('review', { rejection: Rejection, silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: SUPPLY })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -110,7 +111,7 @@ function checkWakesAtOnceTickNever(ms: number): Promise<void> {
   })
 }
 
-async function onePass(node: Node<NodeStep>): Promise<void> {
+async function onePass(node: ReleasingNode | BlockingNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -136,7 +137,7 @@ describe('a drain before a restart', () => {
 
     expect(leasedEvents(db, key)).toBe(0)
 
-    recordRestarted(db, ts, 'b'.repeat(40))
+    recordRestarted(DRAINS, db, ts, 'b'.repeat(40))
     await onePass(node)
 
     expect(leasedEvents(db, key)).toBe(1)

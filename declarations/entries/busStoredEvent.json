@@ -1,0 +1,9 @@
+{
+  "entry": "busStoredEvent",
+  "group": null,
+  "path": "scripts/core/stored-event.ts",
+  "layer": null,
+  "lists": [
+    "busShared"
+  ]
+}

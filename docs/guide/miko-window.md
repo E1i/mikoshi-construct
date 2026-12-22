@@ -12,6 +12,8 @@ The loop is `scripts/window/loop.ts`; its siblings in `scripts/window/` are `pnp
   writes nothing: the window carries no owner identity, even when it relays the owner's chat words. `construct-answer <Q|#card> "words"` answers one open wait
   in one step, and says why when nothing closes ([CLI reference](/cli#construct-answer)).
 - `construct board` shows the window beside the bus pulse ([CLI reference](/cli#construct-board)).
+- `construct limit --quiet on|off` writes the `quiet` flag into the machine-wide `limit.json`; a file
+  without it reads as off ([CLI reference](/cli#construct-limit)).
 - The window's rules are `architecture/window.md` and `architecture/window-core.md`.
 - In a repository only attached, the window hooks are described under
   [the window hooks](/cli#the-window-hooks).

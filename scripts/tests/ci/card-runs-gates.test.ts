@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardRuns, CardRunsSource, CheckCatalog } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
@@ -6,6 +5,7 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText } from '../../../src/card/parking.js'
@@ -14,12 +14,13 @@ import { branchCardRuns, cardRunsOf, runsSourceOfBranch, sessionCardRunsOf } fro
 import { CHANGESET_READERS, selectRun, sessionRun } from '../../ci/layers.js'
 import { sessionSelection, withCardRuns } from '../../ci/prepush.js'
 import { writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CORE = 'scripts/core/db.ts'
 const CORE_TEST = 'scripts/tests/core/db.test.ts'
@@ -129,7 +130,7 @@ function layeredOf(changed: string[]) {
 function admit(db: DatabaseSync, masks: string[], touches: string[] = [WORKER]): void {
   const text = parkingFileText({ card: CARD_LINE, branch: BRANCH, touches, continue: 'stop', who: 'shift', body: `Do it.\n\n${runsLine(masks.map(mask => `layer:${mask}`))}` })
   appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-05T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 it('prepush adds the tests of a masked layer and never removes a selected one', () => {
@@ -229,11 +230,11 @@ it('the card of a branch is read from the bus, and a missing card, bus or databa
   expect(runsSourceOfBranch(db, 'feat/no-card')).toBeNull()
   db.close()
 
-  expect(branchCardRuns(BRANCH, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
-  expect(branchCardRuns('feat/no-card', file)).toEqual({ kind: 'no-card' })
-  expect(branchCardRuns(BRANCH, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
+  expect(branchCardRuns('feat/no-card', BUS_CONTRACT, file)).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
 
   const garbage = path.join(path.dirname(file), 'garbage.db')
   writeFileSync(garbage, 'not a database at all, and long enough to be read as one')
-  expect(branchCardRuns(BRANCH, garbage).kind).toBe('unreadable')
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, garbage).kind).toBe('unreadable')
 })

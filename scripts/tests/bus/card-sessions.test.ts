@@ -1,10 +1,16 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
+import { cardSessionsIn } from '../../core/card-bodies.js'
 import { CARD_CONTINUED, CARD_STARTED } from '../../core/events.js'
-import { busCardSessions } from '../../nodes/launch/launch-root.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busCardSessionsOnFakeStore, busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT } from './merge-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const busCardSessions = busCardSessionsOnFakeStore(BUS_CONTRACT, cardSessionsIn)
 
 const CARD = 1583
 const STARTED = '221f6276'

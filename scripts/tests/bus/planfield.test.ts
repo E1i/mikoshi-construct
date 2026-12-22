@@ -1,16 +1,35 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
+import { createMain } from '../../../src/command-tree.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_OPENED, REJECTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
-import { runBusIntake } from '../../intake/intake.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const RELEASE = 'factory-0.45.2'
 const GATE = 'VEDETIRUN'
@@ -45,11 +64,11 @@ function requests(db: DatabaseSync): WindowRequests {
   const refuse = (): never => {
     throw new Error('not used by a plan request')
   }
-  return new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, path.join(tmpdir(), 'planfield-no-channel'), () => '0.45.2', process.cwd())
+  return new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, path.join(tmpdir(), 'planfield-no-channel'), () => '0.45.2', process.cwd())
 }
 
 function asked(db: DatabaseSync, ...argv: string[]): string[] {
-  expect(runRequest(['plan', ...argv], db, NOW, SESSION, () => {})).toBe(0)
+  expect(runRequest(WINDOW_REQUEST_BUS, ['plan', ...argv], db, NOW, SESSION, () => {})).toBe(0)
   return requests(db).run().map(outcome => `${outcome.kind}: ${outcome.detail}`)
 }
 
@@ -104,7 +123,7 @@ describe('the release is a field of the card', () => {
     await runBusIntake(db, [...draftIn(root), '--release', RELEASE], SESSION)
     const admitted = db.prepare('SELECT card_id FROM events WHERE type = ?').all(CARD_ADMITTED) as { card_id: number }[]
     expect(admitted).toHaveLength(1)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(releases(db)).toEqual([{ card_id: admitted[0]!.card_id, release: RELEASE }])
     expect(count(db, CARD_PLANNED)).toBe(1)
 
@@ -123,7 +142,7 @@ describe('the release is a field of the card', () => {
     openRelease(db)
     await runBusIntake(db, admitting(root, `release: ${RELEASE}`), SESSION)
     expect(count(db, CARD_ADMITTED)).toBe(1)
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     expect(releases(db)).toEqual([{ card_id: BODY_CARD, release: RELEASE }])
     expect(count(db, CARD_PLANNED)).toBe(1)
     db.close()
@@ -141,7 +160,7 @@ describe('the release is a field of the card', () => {
     const root = scratch()
     const db = openBus(path.join(root, 'bus.db'))
     openRelease(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     owner(db, PLAN_CLOSED, null, { plan: RELEASE })
     process.exitCode = 0
     await runBusIntake(db, admitting(root, `release: ${RELEASE}`), SESSION)
@@ -172,7 +191,7 @@ describe('the release is a field of the card', () => {
     expect(process.exitCode).toBe(0)
     expect(count(db, CARD_ADMITTED)).toBe(1)
     expect(count(db, CARD_PLANNED)).toBe(1)
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     expect(releases(db)).toEqual([{ card_id: BODY_CARD, release: RELEASE }])
     db.close()
   })
@@ -183,16 +202,16 @@ describe('the release is a field of the card', () => {
     openRelease(db)
     const argv = admitting(root, `release: ${RELEASE}`)
     await runBusIntake(db, argv, SESSION)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     owner(db, PLAN_CLOSED, null, { plan: RELEASE })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     process.exitCode = 0
     writeCard(root, `release: ${RELEASE}`, 'Change a, amended.')
     await runBusIntake(db, argv, SESSION)
     expect(process.exitCode).toBe(0)
     expect(count(db, CARD_ADMITTED)).toBe(2)
     expect(count(db, CARD_PLANNED)).toBe(1)
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     db.close()
   })
 
@@ -202,11 +221,11 @@ describe('the release is a field of the card', () => {
     openRelease(db)
     const argv = admitting(root, `release: ${RELEASE}`)
     await runBusIntake(db, argv, SESSION)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(asked(db, '--op', 'remove', '--card', `#${BODY_CARD}`)).toEqual([`done: ${CARD_UNPLANNED} #${BODY_CARD}`])
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     await runBusIntake(db, argv, SESSION)
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     expect(releases(db)).toEqual([])
     expect(count(db, CARD_PLANNED)).toBe(1)
     db.close()
@@ -217,10 +236,10 @@ describe('the release is a field of the card', () => {
     const db = openBus(path.join(root, 'bus.db'))
     openRelease(db)
     expect(asked(db, '--op', 'add', '--plan', RELEASE, '--card', '#901')).toEqual([`done: ${CARD_PLANNED} ${RELEASE} #901`])
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(releases(db)).toEqual([{ card_id: 901, release: RELEASE }])
     expect(asked(db, '--op', 'remove', '--card', '#901')).toEqual([`done: ${CARD_UNPLANNED} #901`])
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     expect(releases(db)).toEqual([])
     expect(count(db, CARD_UNPLANNED)).toBe(1)
     db.close()
@@ -232,15 +251,15 @@ describe('the release is a field of the card', () => {
     expect(asked(db, '--op', 'add', '--plan', 'no-such-release', '--card', '#901')).toEqual([`refused: ${CARD_PLANNED}: release no-such-release is not open`])
 
     openRelease(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     owner(db, PLAN_CLOSED, null, { plan: RELEASE })
     expect(asked(db, '--op', 'add', '--plan', RELEASE, '--card', '#902')).toEqual([`refused: ${CARD_PLANNED}: release ${RELEASE} is not open`])
 
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     owner(db, PLAN_OPENED, null, { id: RELEASE, title: 'opened a second time', goal: 'the reducer rejects it', plan_file: '/plans/0.45.2.md' })
     expect(asked(db, '--op', 'add', '--plan', RELEASE, '--card', '#903')).toEqual([`refused: ${CARD_PLANNED}: release ${RELEASE} is not open`])
 
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(count(db, CARD_PLANNED)).toBe(0)
     expect(releases(db)).toEqual([])
     db.close()
@@ -252,7 +271,7 @@ describe('the release is a field of the card', () => {
     const stranger = 'policy'
     appendEvent(db, { ts: NOW.toISOString(), type: PLAN_OPENED, actor: stranger, cardId: null, pr: null, head: null, dedupeKey: `${PLAN_OPENED}:stranger`, payload: { id: RELEASE, title: 'Factory 0.45.2', goal: 'not the owner', plan_file: '/plans/0.45.2.md' }, legacy: false })
 
-    expect(reduce(db, 'pending', busProjections())).toMatchObject({ rejected: 1 })
+    expect(reduce(db, 'pending', projectionsOnTheFake())).toMatchObject({ rejected: 1 })
     expect((db.prepare('SELECT payload FROM events WHERE type = ?').all(REJECTED) as { payload: string }[]).map(row => (JSON.parse(row.payload) as { reason: string }).reason))
       .toEqual([`${PLAN_OPENED} is the owner's, not ${stranger}'s`])
     expect(db.prepare('SELECT plan_id FROM plans').all()).toEqual([])
@@ -268,10 +287,10 @@ describe('the release is a field of the card', () => {
       for (const card of cards)
         owner(db, PLAN_ITEM_LINKED, card, { plan: RELEASE, item, card })
     }
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(asked(db, '--op', 'backfill', '--plan', RELEASE, '--gate', GATE)).toEqual([`done: ${PLAN_BACKFILLED} ${RELEASE}`])
     expect(count(db, PLAN_BACKFILLED)).toBe(1)
-    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
     expect(releases(db)).toEqual([1473, 1474, 1480].map(card_id => ({ card_id, release: RELEASE })))
     expect(db.prepare('SELECT gate FROM plans WHERE plan_id = ?').get(RELEASE)).toEqual({ gate: GATE })
     expect(asked(db, '--op', 'backfill', '--plan', RELEASE)).toEqual([`refused: ${PLAN_BACKFILLED} needs a --gate and a plan whose items link cards`])

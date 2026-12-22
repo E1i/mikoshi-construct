@@ -1,29 +1,32 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../../core/db.js'
-import type { EventRow } from '../../core/events-query.js'
-import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
+import type { BusAfterFailure, BusCardTransitions, BusCloseContract, BusEventDraft, BusEventRow, BusLease, BusQueueName } from '../../core/bus-contract.js'
+import type { CardEventReads } from '../../core/card-reads.js'
 import type { CardFileStep } from '../../intake/card-archive.js'
+import type { CardFields } from '../../intake/card-contract.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { CardSession } from '../answer/answer-source.js'
 import type { CalibrationRecord } from './card-calibration.js'
-import { Buffer } from 'node:buffer'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
-import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
-import { appendEvent } from '../../core/db.js'
-import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
-import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
-import { assertHeld, completeTask, failTask, StaleLease } from '../../core/lease.js'
+import { EITHER_JOURNAL } from '../../core/bus-contract.js'
+import { endsSinceTheLastRevive, NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { closeWitnessDenial, MERGE_RECORD, WITNESS_REASON } from '../../policy/policy.js'
+import { closeWitnessDenial, WITNESS_REASON } from '../../policy/policy.js'
 import { portGit as git } from '../../ports/git.js'
-import { FREE_TREE_CAPACITY, liveSessionHolds, parkTree } from '../../ports/worktree.js'
+import { failureOf } from '../../ports/prepare-tree.js'
+import { liveSessionHolds } from '../../ports/session-liveness.js'
+import { FREE_TREE_CAPACITY, parkTree } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
-import { closedCardCalibration } from './card-calibration.js'
+import { closedCardCalibration, totalMinutes } from './card-calibration.js'
+
+export type CloseBus = BusCloseContract & { cardJournal: (db: DatabaseSync) => CardEventReads }
+
+type Lease = BusLease<BusQueueName>
 
 export type CloseTechnicalReason = 'card_closed' | 'no_verification' | 'no_merge_commit' | typeof WITNESS_REASON | typeof NOT_MINE
 
@@ -46,7 +49,7 @@ export interface CloseDenial {
 
 export type CloseOutcome
   = | { kind: 'closed', taskKey: string, verification: string, cycle: CloseCycle }
-    | { kind: 'denied', taskKey: string, denial: CloseDenial, next: AfterFailure }
+    | { kind: 'denied', taskKey: string, denial: CloseDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
 export type ReportedVerification = (cardId: number, pr: number | null) => string | null
@@ -63,8 +66,9 @@ export interface CardTreeRemover {
 }
 
 export interface CloseParts {
+  bus: CloseBus
   db: DatabaseSync
-  cards: CardTransitions
+  cards: BusCardTransitions
   reported: ReportedVerification
   clock: () => Date
   parking: string
@@ -72,12 +76,6 @@ export interface CloseParts {
   trees?: CardTreeRemover
   cwds?: () => ProcessCwds
   mergeDiff?: (commit: string) => string
-}
-
-export function failureOf(error: unknown): string {
-  const stderr = (error as { stderr?: unknown }).stderr
-  const said = Buffer.isBuffer(stderr) || typeof stderr === 'string' ? String(stderr).trim() : ''
-  return said !== '' ? said : error instanceof Error ? error.message : String(error)
 }
 
 function canonical(dir: string): string {
@@ -94,8 +92,8 @@ function dirtyCount(worktree: string): number {
 
 const NO_SESSION_READER = (): ProcessCwds => ({ kind: 'unreadable', why: 'no reader of the client sessions was handed to the close node' })
 
-export function treeMayBeReused(db: DatabaseSync, cardId: number, card: CardSession, cwds: () => ProcessCwds = NO_SESSION_READER): boolean {
-  return cardStatesAmong(db, [cardId]).get(cardId) !== STOPPED_CARD && !liveSessionHolds(card.worktree, cwds)
+export function treeMayBeReused(bus: CloseBus, db: DatabaseSync, cardId: number, card: CardSession, cwds: () => ProcessCwds = NO_SESSION_READER): boolean {
+  return cardReadsOf(db, bus.cardJournal(db)).cardStatesAmong([cardId]).get(cardId) !== STOPPED_CARD && !liveSessionHolds(card.worktree, cwds)
 }
 
 export function parkedOrNull(repo: string, tree: string, capacity: number): string | null {
@@ -127,18 +125,14 @@ export function gitTreeRemover(repo: string, capacity = 0): CardTreeRemover {
   }
 }
 
-interface MergeRecord {
-  payload: string
-}
-
 class CardAlreadyClosed extends Error {}
 
 function technical(reason: CloseTechnicalReason, detail: string): CloseDenial {
   return { kind: 'technical', reason, detail }
 }
 
-export function cardClosed(db: DatabaseSync, cardId: number): boolean {
-  return latest(db, { types: [CARD_CLOSED], card: cardId, legacy: EITHER_JOURNAL }) !== null
+export function cardClosed(bus: Pick<CloseBus, 'eventsOf'>, db: DatabaseSync, cardId: number): boolean {
+  return bus.eventsOf(db, { types: [CARD_CLOSED], card: cardId, legacy: EITHER_JOURNAL, newestFirst: true, limit: 1 }).length > 0
 }
 
 interface ProbeClosing {
@@ -146,39 +140,42 @@ interface ProbeClosing {
   report: string
 }
 
-function idsPerCard(rows: readonly EventRow[]): Map<number | null, number[]> {
+function idsPerCard(rows: readonly BusEventRow[]): Map<number | null, number[]> {
   const ids = new Map<number | null, number[]>()
   for (const row of rows)
     ids.set(row.card_id, [...ids.get(row.card_id) ?? [], row.id])
   return ids
 }
 
-function reportsAReport(row: EventRow): boolean {
+function reportsAReport(row: BusEventRow): boolean {
   return row.data !== null && row.data.report !== undefined && row.data.report !== null
 }
 
-function probeClosings(db: DatabaseSync): EventRow[] {
-  const closed = idsPerCard(events(db, { types: [CARD_CLOSED], withCard: true, legacy: EITHER_JOURNAL }))
-  const admitted = idsPerCard(events(db, { types: [CARD_ADMITTED], withCard: true }).filter(row => row.data?.source !== BACKFILL_SOURCE))
-  return events(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport).filter((verified) => {
+function probeClosings(bus: Pick<CloseBus, 'eventsOf'>, db: DatabaseSync): BusEventRow[] {
+  const closed = idsPerCard(bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true, legacy: EITHER_JOURNAL }))
+  const admissions = bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true })
+  const admitted = idsPerCard(admissions.filter(row => row.data?.source !== BACKFILL_SOURCE))
+  const reported = bus.eventsOf(db, { types: [CARD_VERIFIED], pr: null, withCard: true }).filter(reportsAReport)
+  return endsSinceTheLastRevive(reported, admissions).filter((verified) => {
     const readmitted = Math.max(0, ...(admitted.get(verified.card_id) ?? []).filter(id => id < verified.id))
     return !(closed.get(verified.card_id) ?? []).some(id => id > readmitted)
   })
 }
 
-export function probeClosingCardIds(db: DatabaseSync): number[] {
-  return [...new Set(probeClosings(db).map(row => row.card_id!))]
+export function probeClosingCardIds(bus: Pick<CloseBus, 'eventsOf'>, db: DatabaseSync): number[] {
+  return [...new Set(probeClosings(bus, db).map(row => row.card_id!))]
 }
 
-function probeClosingOf(db: DatabaseSync, cardId: number): ProbeClosing {
-  const payload = probeClosings(db).filter(each => each.card_id === cardId).at(-1)?.data ?? {}
+function probeClosingOf(bus: CloseBus, db: DatabaseSync, cardId: number): ProbeClosing {
+  const payload = probeClosings(bus, db).filter(each => each.card_id === cardId).at(-1)?.data ?? {}
   return { verification: typeof payload.verification === 'string' ? payload.verification : null, report: typeof payload.report === 'string' ? payload.report : '' }
 }
 
-function closedForThisLease(db: DatabaseSync, lease: Lease): boolean {
-  if (!cardClosed(db, lease.cardId))
-    return false
-  return lease.pr !== null || !probeClosingCardIds(db).includes(lease.cardId)
+function closedForThisLease(bus: CloseBus, db: DatabaseSync, lease: Lease): boolean {
+  if (lease.pr === null)
+    return cardClosed(bus, db, lease.cardId) && !probeClosingCardIds(bus, db).includes(lease.cardId)
+  const closes = bus.eventsOf(db, { types: [CARD_CLOSED], card: lease.cardId, legacy: EITHER_JOURNAL })
+  return endsSinceTheLastRevive(closes, bus.eventsOf(db, { types: [CARD_ADMITTED], card: lease.cardId })).length > 0
 }
 
 function closedEventKey(lease: Lease, closedOnceAlready: boolean): string {
@@ -213,30 +210,35 @@ export class CloseExecutor {
     return this.parts.clock().toISOString()
   }
 
+  private cardOf(cardId: number): CardFields | null {
+    return cardContract(this.parts.db, cardReadsOf(this.parts.db, this.parts.bus.cardJournal(this.parts.db)), cardId)
+  }
+
   close(lease: Lease): CloseOutcome {
+    const { bus, db } = this.parts
     try {
-      assertHeld(this.parts.db, lease)
-      if (closedForThisLease(this.parts.db, lease))
+      bus.assertHeld(db, lease)
+      if (closedForThisLease(bus, db, lease))
         return this.denied(lease, technical('card_closed', `card ${lease.cardId} is already closed`))
-      const foreign = notMine(cardContract(this.parts.db, lease.cardId), 'close')
+      const foreign = notMine(this.cardOf(lease.cardId), 'close')
       if (foreign !== null)
         return this.denied(lease, technical(NOT_MINE, foreign))
-      const probe = lease.pr === null ? probeClosingOf(this.parts.db, lease.cardId) : null
+      const probe = lease.pr === null ? probeClosingOf(bus, db, lease.cardId) : null
       const verification = probe === null ? this.parts.reported(lease.cardId, lease.pr) : probe.verification
       if (!isVerificationWord(verification))
         return this.denied(lease, technical('no_verification', `card ${lease.cardId} has ${verification === null ? `no verification: no card.verified for ${lease.pr === null ? 'its report' : `PR #${lease.pr}`}` : `'${verification}'`}, not one of ${VERIFICATION_WORDS.join(', ')}`))
       if (probe !== null)
         return this.closed(lease, verification, probe.report)
-      const commit = this.mergeCommit(lease)
+      const commit = lease.pr === null ? null : bus.mergeCommitOf(db, lease.pr)
       if (commit === null)
         return this.denied(lease, technical('no_merge_commit', `the bus holds no merge commit for PR #${lease.pr}`))
-      const unwitnessed = closeWitnessDenial(this.parts.db, lease.cardId, lease.pr, lease.head)
+      const unwitnessed = closeWitnessDenial(db, bus, lease.cardId, lease.pr, lease.head)
       if (unwitnessed !== null)
         return this.denied(lease, { ...technical(WITNESS_REASON, unwitnessed.detail), ...(unwitnessed.base === null ? {} : { base: unwitnessed.base }) })
       return this.closed(lease, verification, undefined, this.calibration(lease, commit))
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (bus.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       if (error instanceof CardAlreadyClosed)
         return this.denied(lease, technical('card_closed', error.message))
@@ -244,28 +246,25 @@ export class CloseExecutor {
     }
   }
 
-  private mergeCommit(lease: Lease): string | null {
-    const record = lease.pr === null ? undefined : this.parts.db.prepare(MERGE_RECORD).get(lease.pr) as MergeRecord | undefined
-    const commit = record === undefined ? undefined : (JSON.parse(record.payload) as { commit?: unknown }).commit
-    return typeof commit === 'string' ? commit : null
-  }
-
   private calibration(lease: Lease, commit: string): CalibrationRecord | null {
-    const card = cardContract(this.parts.db, lease.cardId)
+    const { bus, db } = this.parts
+    const card = this.cardOf(lease.cardId)
     const numstat = card === null ? null : readMergeDiff(this.parts.mergeDiff ?? mergeDiffOf, commit)
     if (card === null || numstat === null)
       return null
-    const heartbeats = events(this.parts.db, { types: [SESSION_HEARTBEAT], card: lease.cardId }).map(row => JSON.parse(row.payload) as Record<string, unknown>)
-    const reviews = events(this.parts.db, { types: [REVIEW_RECORDED], card: lease.cardId }).length
-    return closedCardCalibration({ card: lease.cardId, size: card.size, seam: card.seam, heartbeats, reviews, numstat })
+    const heartbeats = bus.eventsOf(db, { types: [SESSION_HEARTBEAT], card: lease.cardId }).map(row => JSON.parse(row.payload) as Record<string, unknown>)
+    const reviews = bus.eventsOf(db, { types: [REVIEW_RECORDED], card: lease.cardId }).length
+    const started = bus.eventsOf(db, { types: [CARD_STARTED], card: lease.cardId, limit: 1 })[0]?.ts ?? null
+    return closedCardCalibration({ card: lease.cardId, size: card.size, seam: card.seam, heartbeats, reviews, numstat, minutes: totalMinutes(started, this.ts()) })
   }
 
   private closed(lease: Lease, verification: string, report?: string, calibration: CalibrationRecord | null = null): CloseOutcome {
     const cardFile = archiveCardFile(this.parts.parking, lease.cardId)
     const ts = this.ts()
-    const event: BusEvent = { ts, type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: closedEventKey(lease, cardClosed(this.parts.db, lease.cardId)), payload: { verification, ...(report === undefined ? {} : { report }), ...(calibration === null ? {} : { calibration }) }, legacy: false }
-    completeTask(this.parts.db, this.parts.cards, ts, lease, [event], (db) => {
-      if (closedForThisLease(db, lease))
+    const { bus } = this.parts
+    const event: BusEventDraft = { ts, type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: closedEventKey(lease, cardClosed(bus, this.parts.db, lease.cardId)), payload: { verification, ...(report === undefined ? {} : { report }), ...(calibration === null ? {} : { calibration }) }, legacy: false }
+    bus.completeTask(this.parts.db, this.parts.cards, ts, lease, [event], (db) => {
+      if (closedForThisLease(bus, db, lease))
         throw new CardAlreadyClosed(`card ${lease.cardId} was closed before this close was recorded`)
     })
     const treeLeft = this.removeCardTree(lease)
@@ -273,12 +272,12 @@ export class CloseExecutor {
   }
 
   private removeCardTree(lease: Lease): TreeLeft | null {
-    const session = cardSessionOf(this.parts.db, lease.cardId)
+    const session = cardSessionOf(this.parts.bus, this.parts.db, lease.cardId)
     if (session === null)
       return null
     let removed: RemovedTree | null
     try {
-      removed = this.trees.remove(session.worktree, treeMayBeReused(this.parts.db, lease.cardId, session, this.parts.cwds))
+      removed = this.trees.remove(session.worktree, treeMayBeReused(this.parts.bus, this.parts.db, lease.cardId, session, this.parts.cwds))
     }
     catch (error) {
       return { path: session.worktree, left: failureOf(error) }
@@ -286,14 +285,14 @@ export class CloseExecutor {
     if (removed === null)
       return null
     const type = removed.kept ? ARTIFACT_KEPT : ARTIFACT_REMOVED
-    appendEvent(this.parts.db, { ts: this.ts(), type, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${type}:${lease.cardId}:${removed.path}`, payload: { path: removed.path, by: lease.actor, dirty: removed.dirty, ...(removed.parked === undefined ? {} : { parked: removed.parked }) }, legacy: false })
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${type}:${lease.cardId}:${removed.path}`, payload: { path: removed.path, by: lease.actor, dirty: removed.dirty, ...(removed.parked === undefined ? {} : { parked: removed.parked }) }, legacy: false })
     return null
   }
 
   private denied(lease: Lease, denial: CloseDenial): CloseOutcome {
     const ts = this.ts()
-    const event: BusEvent = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'close', ...denial }, legacy: false }
-    const next = failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw: denial.reason === 'card_closed' || denial.reason === NOT_MINE || denial.reason === WITNESS_REASON }, this.parts.silentMs, [event])
+    const event: BusEventDraft = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'close', ...denial }, legacy: false }
+    const next = this.parts.bus.failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw: denial.reason === 'card_closed' || denial.reason === NOT_MINE || denial.reason === WITNESS_REASON }, this.parts.silentMs, [event])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 }

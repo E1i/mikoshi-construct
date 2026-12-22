@@ -3,31 +3,18 @@ import type { Board } from './board.js'
 import type { ExitReadings, Reading } from './eddies-measure.js'
 import type { ParkedDepends } from './handoff-check.js'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
-import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { statusLineOf as lastStatusLineOf, statusOf } from '../core/handoff-status.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { busParkedDepends } from '../intake/parking-reads.js'
-import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
-import { execGh, readGhJson } from '../ports/gh.js'
+import { OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { busProjections, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
-import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
+import { MERGE_PAST_THE_BUS, readAtLine, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
-import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
-import { stopReasonOf } from './exit.js'
+import { UNKNOWN } from './eddies-measure.js'
 import { BLOCKED_LABEL, handoffBytes, handoffRefusals, IN_FLIGHT_LABEL, labelsOf, NO_PREV, PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { HANDOFF_VARIABLE, MIKO_HANDOFF_NAME } from './loop.js'
-import { noWindowRefusal } from './tab.js'
-import { openWindowQuestion, requestSession } from './window-requests.js'
-import { windowOf } from './window.js'
 
 export const PREFIX = '[handoff:write] '
 export const USAGE = `usage: ${pnpmCommand('handoff:write', '<handoff.md>', '<draft.md>')}`
@@ -61,6 +48,8 @@ export type StateReading = { kind: 'read', state: HandoffState } | { kind: 'unre
 export type QuestionReading = { kind: 'read', id: string } | { kind: 'unread', why: string }
 export type MergedReading = { kind: 'read', cards: number[], merges: number, updates: number } | { kind: 'unread', why: string }
 export type PrState = 'OPEN' | 'MERGED' | 'CLOSED' | 'unread'
+export type OpenWaitsReading = { kind: 'read', ids: readonly string[] } | { kind: 'unread' }
+export const UNREAD_WAITS: OpenWaitsReading = { kind: 'unread' }
 
 export interface HandoffWriteDeps {
   cwd: string
@@ -79,6 +68,7 @@ export interface HandoffWriteDeps {
   prState: (pr: number) => PrState
   decisionsShard: (now: Date) => WindowShard | null
   openQuestion: (question: string) => QuestionReading
+  openWaits?: () => OpenWaitsReading
   readings: () => ExitReadings
   stopReason: (status: string | null, readings: ExitReadings) => string | null
   now: () => Date
@@ -209,7 +199,16 @@ export function withOwnerWaitsOpen(text: string, ids: readonly string[]): string
   return added.length === 0 ? text : withFieldValue(text, OWNER_WAITS_LABEL, [...entries, ...added].join('; '))
 }
 
-export function ownerWaits(draft: string, prState: (pr: number) => PrState): { refusals: string[], draft: string } {
+const WAIT_ID_OF_ENTRY = /^Q\d+/
+
+function notOpenInTheBus(entries: readonly string[], open: OpenWaitsReading): string[] {
+  if (open.kind !== 'read')
+    return []
+  const held = new Set(open.ids)
+  return entries.filter(entry => OPEN_WAIT_ENTRY.test(entry)).map(entry => WAIT_ID_OF_ENTRY.exec(entry)![0]).filter(id => !held.has(id)).map(id => `${PREFIX}owner waits: ${id} is not an open wait in the bus; the window lists waits from the bus only`)
+}
+
+export function ownerWaits(draft: string, prState: (pr: number) => PrState, open: OpenWaitsReading = UNREAD_WAITS): { refusals: string[], draft: string } {
   const value = fieldValue(draft, OWNER_WAITS_LABEL)
   if (value === null || value === '' || value === NOTHING)
     return { refusals: [], draft }
@@ -217,7 +216,7 @@ export function ownerWaits(draft: string, prState: (pr: number) => PrState): { r
   const malformed = entries.find(entry => !OWNER_WAIT_ENTRY.test(entry))
   if (malformed !== undefined)
     return { refusals: [`${PREFIX}owner waits: "${malformed.slice(0, 60)}" is not Q<N> open|answered [PR #M], entries joined by ;, or ${NOTHING}`], draft }
-  const refusals: string[] = []
+  const refusals: string[] = notOpenInTheBus(entries, open)
   const checked = entries.map((entry) => {
     const pr = OWNER_WAIT_ENTRY.exec(entry)?.[1]
     if (pr === undefined)
@@ -344,7 +343,7 @@ export function runHandoffWrite(args: string[], deps: HandoffWriteDeps): number 
   const archived = previous === null ? null : path.join(archiveDir, nextArchive(deps.exists(archiveDir) ? deps.listDir(archiveDir) : []))
   const prev = archived === null ? NO_PREV : path.relative(path.dirname(handoff), archived)
   const reading = deps.state()
-  const waits = ownerWaits(deps.read(draft), deps.prState)
+  const waits = ownerWaits(deps.read(draft), deps.prState, deps.openWaits?.() ?? UNREAD_WAITS)
   const drafted = waits.draft
   const now = deps.now()
   const exitReadings = deps.readings()
@@ -420,124 +419,6 @@ function claimArchive(first: string, previous: string, deps: Pick<HandoffWriteDe
   }
 }
 
-function errorLine(error: unknown): string {
+export function errorLine(error: unknown): string {
   return error instanceof Error ? error.message.split('\n')[0]! : String(error)
-}
-
-function busParked(busPath: string): ParkedDepends {
-  try {
-    return busParkedDepends(busPath)
-  }
-  catch {
-    return new Map()
-  }
-}
-
-function busState(busPath: string): StateReading {
-  if (!existsSync(busPath))
-    return { kind: 'unread', why: `no bus at ${busPath}` }
-  try {
-    const db = openBus(busPath)
-    try {
-      return { kind: 'read', state: readBoard({ db, now: new Date(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }) }
-    }
-    finally {
-      db.close()
-    }
-  }
-  catch (error) {
-    return { kind: 'unread', why: `bus state at ${busPath} unreadable (${errorLine(error)})` }
-  }
-}
-
-export function busMerged(busPath: string, since: string): MergedReading {
-  if (!existsSync(busPath))
-    return { kind: 'unread', why: `no bus at ${busPath}` }
-  try {
-    const db = openBus(busPath)
-    try {
-      const done = events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: EITHER_JOURNAL })
-      const cards = [...new Set(done.map(row => Number(row.card_id)))].sort((a, b) => a - b)
-      return { kind: 'read', cards, merges: windowOf(db, 'merge').run.length, updates: windowOf(db, 'update').run.length }
-    }
-    finally {
-      db.close()
-    }
-  }
-  catch (error) {
-    return { kind: 'unread', why: `bus at ${busPath} unreadable (${errorLine(error)})` }
-  }
-}
-
-function busDecisionsShard(busPath: string, now: Date): WindowShard | null {
-  if (!existsSync(busPath))
-    return null
-  try {
-    const db = openBus(busPath)
-    try {
-      return activeDecisionsShard(db, now)
-    }
-    finally {
-      db.close()
-    }
-  }
-  catch {
-    return null
-  }
-}
-
-export function busOpenQuestion(busPath: string, session: string, now: Date, question: string): QuestionReading {
-  if (!existsSync(busPath))
-    return { kind: 'unread', why: `no bus at ${busPath}` }
-  try {
-    const db = openBus(busPath)
-    try {
-      return { kind: 'read', id: openWindowQuestion(db, now.toISOString(), session, question) }
-    }
-    finally {
-      db.close()
-    }
-  }
-  catch (error) {
-    return { kind: 'unread', why: `bus at ${busPath} unwritable (${errorLine(error)})` }
-  }
-}
-
-function ghPrState(pr: number): PrState {
-  const read = readGhJson<{ state?: string } | null>(execGh, ['pr', 'view', String(pr), '--json', 'state'])
-  const state = read.kind === 'read' ? read.value?.state : undefined
-  return state === 'OPEN' || state === 'MERGED' || state === 'CLOSED' ? state : 'unread'
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const client = clientAdapterOfTheBus()
-  const refusal = noWindowRefusal(client, process.env)
-  if (refusal !== null) {
-    console.error(`${PREFIX}${refusal}`)
-    process.exit(1)
-  }
-  process.exitCode = runHandoffWrite(process.argv.slice(2), {
-    cwd: process.cwd(),
-    handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
-    sessionHandoff: sessionHandoffOf(process.env, os.homedir()),
-    exists: existsSync,
-    read: file => readFileSync(file, 'utf8'),
-    listDir: readdirSync,
-    makeDir: dir => mkdirSync(dir, { recursive: true }),
-    write: (file, text) => writeFileSync(file, text),
-    writeNew: (file, text) => writeFileSync(file, text, { flag: 'wx' }),
-    rename: renameSync,
-    parked: () => busParked(defaultBusPath()),
-    state: () => busState(defaultBusPath()),
-    merged: since => busMerged(defaultBusPath(), since),
-    prState: ghPrState,
-    decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
-    openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath()),
-    stopReason: stopReasonOf,
-    now: () => new Date(),
-    home: os.homedir(),
-    out: line => console.log(line),
-    err: line => console.error(line),
-  })
 }
