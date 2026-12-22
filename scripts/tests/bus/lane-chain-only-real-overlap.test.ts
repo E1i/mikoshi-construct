@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_FELL, CARD_HELD, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, PLAN_CLOSED, PLAN_OPENED, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_FELL, CARD_HELD, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { assignMovedLane, chooseLane, IDLE_SLOT, layLanes } from '../../nodes/launch/lane-assign.js'
@@ -34,6 +34,7 @@ const RUNNING_TOUCH = 'scripts/a.ts'
 const SHARED_TOUCH = 'scripts/shared.ts'
 const [FIRST, SECOND, THIRD, FOURTH, FIFTH] = [2801, 2802, 2803, 2804, 2805] as const
 const HEAD = 'c'.repeat(40)
+const PR_OFFSET = 1000
 const roots: string[] = []
 
 interface Shape { depends?: number[], priority?: string, who?: string }
@@ -101,6 +102,14 @@ class Factory {
     return this
   }
 
+  openPullRequest(id: number): this {
+    return this.record(PR_OBSERVED, id, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, FIRST_TICK, id + PR_OFFSET)
+  }
+
+  merge(id: number): this {
+    return this.openPullRequest(id).record(PR_CLOSED, id, { merged: true }, FIRST_TICK, id + PR_OFFSET)
+  }
+
   queueLaunch(id: number): this {
     queueTask(this.db, FIRST_TICK, { queue: 'launch', cardId: id, generation: `admit-${id}` })
     reduce(this.db, 'pending', projectionsOnTheFake())
@@ -111,8 +120,8 @@ class Factory {
     return this.owner(PLAN_CLOSED, null, { plan: RELEASE })
   }
 
-  lay(ts: string, free: number, amended: number | null = null): this {
-    layLanes(LAUNCH_BUS, this.db, LANES, ts, LAUNCH_ACTOR, amended, [], () => free)
+  lay(ts: string, free: number, amended: number | null = null, shared: readonly string[] = []): this {
+    layLanes(LAUNCH_BUS, this.db, LANES, ts, LAUNCH_ACTOR, amended, shared, () => free)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -219,6 +228,28 @@ describe('the after list names only what still orders the card', () => {
     expect(factory.assignedAfters(THIRD)).toEqual([[FIRST]])
   })
 
+  it('a card released from a merged chain names its waiting parent in the first event, whatever its own priority', () => {
+    const factory = plannedFactory(FIRST, SECOND, THIRD)
+      .admit(SECOND, 'scripts/a.ts')
+      .start(SECOND)
+      .admit(THIRD, 'scripts/a.ts', FIRST_TICK, { depends: [FIRST], priority: 'p0' })
+      .merge(SECOND)
+      .admitUnlaid(FIRST, 'scripts/d.ts')
+      .lay(NEXT_TICK, 0)
+    expect(factory.assignedAfters(THIRD)).toEqual([[SECOND], [FIRST]])
+  })
+
+  it('a card that can never launch lends its priority to no parent in the after list', () => {
+    const factory = plannedFactory(FIRST, SECOND, THIRD, FOURTH)
+      .admit(FIRST, 'scripts/a.ts', FIRST_TICK, { priority: 'p1' })
+      .admit(FOURTH, 'scripts/e.ts')
+      .record(CARD_DROPPED, FOURTH)
+      .admitUnlaid(SECOND, 'scripts/a.ts')
+      .admitUnlaid(THIRD, 'scripts/d.ts', { depends: [SECOND, FOURTH], priority: 'p0' })
+      .lay(NEXT_TICK, 0)
+    expect(factory.assignedAfters(SECOND)).toEqual([[FIRST]])
+  })
+
   it('a card that no longer overlaps one of its predecessors drops it from after', () => {
     const factory = plannedFactory(FIRST, SECOND, THIRD)
       .admit(FIRST, 'scripts/a.ts, scripts/b.ts')
@@ -236,7 +267,7 @@ describe('the after list names only what still orders the card', () => {
       .admit(SECOND, 'scripts/a.ts, scripts/c.ts')
       .admit(THIRD, 'scripts/b.ts, scripts/c.ts', FIRST_TICK, { depends: [SECOND] })
     expect(factory.after(THIRD)).toEqual([FIRST, SECOND])
-    expect(factory.record(CARD_CLOSED, SECOND).lay(NEXT_TICK, 0).after(THIRD)).toEqual([FIRST, SECOND])
+    expect(factory.start(SECOND).merge(SECOND).lay(NEXT_TICK, 0).after(THIRD)).toEqual([FIRST, SECOND])
   })
 
   it('a card whose after empties behind a held card leaves for a free lane', () => {
@@ -274,7 +305,7 @@ describe('idle_slot and launch read one predicate', () => {
   })
 
   it('a readmitted card with an open pull request raises no idle_slot alarm', () => {
-    const factory = idleCard().start(FIRST).record(PR_OBSERVED, FIRST, { card_id: FIRST, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, FIRST_TICK, 3801).admit(FIRST, SHARED_TOUCH)
+    const factory = idleCard().start(FIRST).openPullRequest(FIRST).admit(FIRST, SHARED_TOUCH)
     expect(factory.lay(NEXT_TICK, 1).idleAlarms()).toEqual([])
   })
 
@@ -285,6 +316,29 @@ describe('idle_slot and launch read one predicate', () => {
 
   it('a card whose launch is queued raises no idle_slot alarm', () => {
     expect(idleCard().queueLaunch(FIRST).lay(NEXT_TICK, 1).idleAlarms()).toEqual([])
+  })
+
+  it('an unplanned parent of a planned card may launch and raises no idle_slot alarm', () => {
+    const factory = plannedFactory(SECOND).admit(FIRST, RUNNING_TOUCH).admit(SECOND, SHARED_TOUCH, FIRST_TICK, { depends: [FIRST] })
+    expect(factory.launchable()).toEqual([FIRST])
+    expect(factory.lay(NEXT_TICK, 1).idleAlarms()).toEqual([])
+  })
+
+  it('a card that shares only a shared-append file with a running card still alarms', () => {
+    const laidWith = (shared: readonly string[]): Factory => plannedFactory(FIRST, SECOND)
+      .admitUnlaid(FIRST, `${RUNNING_TOUCH}, ${SHARED_TOUCH}`)
+      .start(FIRST)
+      .admitUnlaid(SECOND, `scripts/b.ts, ${SHARED_TOUCH}`)
+      .lay(FIRST_TICK, 0, null, shared)
+      .lay(NEXT_TICK, 1, null, shared)
+    expect(laidWith([]).idleAlarms()).toEqual([])
+    expect(laidWith([SHARED_TOUCH]).idleAlarms()).toEqual([SECOND])
+  })
+
+  it('a card moved to a lane outside the count raises no idle_slot alarm', () => {
+    const movedTo = (lane: number): Factory => idleCard().move(FIRST, `lane-${lane}`).lay(NEXT_TICK, 1)
+    expect(movedTo(LANES).idleAlarms()).toEqual([FIRST])
+    expect(movedTo(LANES + 1).idleAlarms()).toEqual([])
   })
 
   it('a card laid on this very tick raises no idle_slot alarm until the next one', () => {
