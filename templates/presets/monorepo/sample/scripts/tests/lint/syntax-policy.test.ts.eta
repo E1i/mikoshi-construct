@@ -1,3 +1,7 @@
+{{#if webPackages}}
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+{{/if}}
 import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
 import { REPO_ROOT } from '../../composition/files.js'
@@ -86,7 +90,13 @@ const ROLES: Array<{ role: string, file: string, reported: SampleName[], exempt:
 ]
 
 {{#if webPackages}}
-const WEB_PACKAGES = '{{webPackages}}'.split(',')
+function webPackagesTheConfigNames(): string[] {
+  const config = readFileSync(path.join(REPO_ROOT, 'eslint.config.mjs'), 'utf8')
+  const declared = /^const WEB_PACKAGES = '([^']+)'\.split/m.exec(config)
+  return declared === null ? [] : declared[1].split(',')
+}
+
+const WEB_PACKAGES = webPackagesTheConfigNames()
 const STYLING_FORMS: SampleName[] = ['stateClass', 'stateClassAliased', 'inlineStyle', 'inlineStyleProperty']
 
 function isInAWebPackage(file: string): boolean {
@@ -125,7 +135,7 @@ describe('syntax policy by file role', () => {
 })
 {{#if webPackages}}
 
-describe('styling policy of the web packages', () => {
+describe.skipIf(WEB_PACKAGES.length === 0)('styling policy of the web packages', () => {
   for (const directory of WEB_PACKAGES) {
     it(`reports state classes and inline styles in the source of ${directory}`, async () => {
       for (const sample of STYLING_FORMS)
