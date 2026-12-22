@@ -7,7 +7,6 @@ export const CUTOVER = 'bus.cutover'
 export const BUS_HEAL_HELD = 'bus.heal.held'
 export const BUS_HEALED = 'bus.healed'
 export const CARD_ADMITTED = 'card.admitted'
-export const REVIVE_SOURCE = 'revive'
 export const CARD_ANSWERED = 'card.answered'
 export const CARD_CLOSED = 'card.closed'
 export const CARD_CONTINUED = 'card.continued'
@@ -144,6 +143,7 @@ export const OPEN_PLAN = 'open'
 export const CLOSED_PLAN = 'closed'
 export const OUTSIDE_TOUCHES = 'outside-touches'
 export const OPEN_QUESTION = 'open-question'
+export const REVIVE_SOURCE = 'revive'
 
 export const WAIT_LIFTERS = ['bus', 'owner', 'window'] as const
 
