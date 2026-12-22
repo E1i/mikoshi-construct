@@ -84,7 +84,8 @@ export interface BoundedRun { status: number | null, output: string, timedOut: b
 
 const RUN_BUFFER = 1 << 28
 const GROUP_PIPE = 3
-const NAMES_ITS_GROUP = `set -m; bash -c "$1" ${GROUP_PIPE}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
+const COMMAND_STDERR = 4
+const NAMES_ITS_GROUP = `exec ${COMMAND_STDERR}>&2 2>/dev/null; set -m; bash -c "$1" 2>&${COMMAND_STDERR} ${GROUP_PIPE}>&- ${COMMAND_STDERR}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
 
 export type StopGroup = (group: number, name: NodeJS.Signals) => void
 

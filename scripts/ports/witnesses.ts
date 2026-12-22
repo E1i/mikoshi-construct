@@ -100,7 +100,9 @@ const REFUSAL_TAIL_LINES = 6
 const TAIL_JOINER = ' · '
 const VITEST = /\bvitest\b/
 const TEST_FILE = /^[\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?$/
-const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+(?:'([^']*)'|"([^"]*)"|(\S+))/
+const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\\;|&<>])+)/
+const SHELL_WORD_PIECE = /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)|([^'"\\]+)/g
+const ESCAPED_IN_DOUBLE_QUOTES = /\\([\\"$`])/g
 const TRAILING_SLASHES = /\/+$/
 
 interface GrepWitness { witness: Witness, probe: string }
@@ -128,6 +130,10 @@ export function grepRefusal(witness: Witness, sides: string): string {
 
 export interface TestTarget { file: string, name: string | null }
 
+function unquotedShellWord(word: string): string {
+  return word.replace(SHELL_WORD_PIECE, (_, single?: string, double?: string, escaped?: string, bare?: string) => single ?? double?.replace(ESCAPED_IN_DOUBLE_QUOTES, '$1') ?? escaped ?? bare ?? '')
+}
+
 export function testTargetOf(command: string): TestTarget | null {
   if (!VITEST.test(command))
     return null
@@ -135,7 +141,7 @@ export function testTargetOf(command: string): TestTarget | null {
   if (file === undefined)
     return null
   const named = TEST_NAME.exec(command)
-  return { file, name: named === null ? null : named[1] ?? named[2] ?? named[3] }
+  return { file, name: named === null ? null : unquotedShellWord(named[1]!) }
 }
 
 const SUITE_WORDS = new Set(['describe', 'suite'])
@@ -150,6 +156,7 @@ const WHITESPACE = /\s/
 const INTERPOLATION = '${'
 const ESCAPED = /\\(.)/g
 const ESCAPED_METACHARACTER = /\\([.*+?^${}()|[\]\\])/g
+const REGEX_OPERATOR = /[.*+?^${}()|[\]\\]/
 
 type Frame = string | null | undefined
 
@@ -304,12 +311,16 @@ function isNegated(witness: Pick<Witness, 'command'>): boolean {
 
 export type TestOnBase = 'held' | 'absent' | 'computed'
 
+function isRegexPattern(name: string): boolean {
+  return REGEX_OPERATOR.test(name.replace(ESCAPED_METACHARACTER, ''))
+}
+
 function namedTestIn(source: string, name: string): TestOnBase {
   const title = name.replace(ESCAPED_METACHARACTER, '$1')
   const { dynamic, names } = scanOf(source)
   if (source.includes(name) || source.includes(title) || names.some(declared => declared.includes(title)))
     return 'held'
-  return dynamic ? 'computed' : 'absent'
+  return dynamic || isRegexPattern(name) ? 'computed' : 'absent'
 }
 
 export function testOnBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): TestOnBase {

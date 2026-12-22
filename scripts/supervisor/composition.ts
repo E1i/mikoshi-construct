@@ -84,7 +84,7 @@ import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
 import { cardContract } from '../intake/card-contract.js'
-import { baseWitnessesOn, WINDOW_BASE_RUN } from '../intake/intake-ports.js'
+import { windowBaseWitnessesOn } from '../intake/intake-ports.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
@@ -204,7 +204,7 @@ export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodie
 const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
 export const REVIEW_BUS = { ...BUS_CONTRACT, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, slicesOf: (db: DatabaseSync) => new BusRead(db), tasksOfQueue: tasks.ofQueue, cardTree } as const
 const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
-const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> & typeof PR_WRITES = { ...PR_WRITES, appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)), baseWitnesses: (witnesses, repository) => baseWitnessesOn({ ...WINDOW_BASE_RUN, stopGroup: signal })(witnesses, repository) }
+const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> & typeof PR_WRITES = { ...PR_WRITES, appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)), baseWitnesses: (witnesses, repository) => windowBaseWitnessesOn(signal)(witnesses, repository) }
 
 export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & WindowRequestBus {
   return { ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, ...REQUEST_READS, ...REQUEST_WRITES }

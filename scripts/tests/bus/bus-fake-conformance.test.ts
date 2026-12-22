@@ -2988,21 +2988,22 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     db.close()
   })
 
+  const repositoryWith = (name: string, exit: number): string => {
+    const repo = path.join(scratch(), name)
+    mkdirSync(repo)
+    const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' })
+    writeFileSync(path.join(repo, 'witness.sh'), `exit ${exit}\n`)
+    git('init', '-q', '-b', 'main')
+    git('add', '.')
+    git('commit', '-q', '-m', 'base')
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+    return repo
+  }
+
   it.each([
     ['pnpm intake', (db: DatabaseSync) => busIntakePorts(db).cardAdmissions?.baseWitnesses],
     ['the window amend', () => windowRequestBus().baseWitnesses],
   ])('the real port of %s runs a base fail witness on the base of the repository the card is for, not of the current directory', (_entry, portOf) => {
-    const repositoryWith = (name: string, exit: number): string => {
-      const repo = path.join(scratch(), name)
-      mkdirSync(repo)
-      const git = (...args: string[]): void => void execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' })
-      writeFileSync(path.join(repo, 'witness.sh'), `exit ${exit}\n`)
-      git('init', '-q', '-b', 'main')
-      git('add', '.')
-      git('commit', '-q', '-m', 'base')
-      git('update-ref', 'refs/remotes/origin/main', 'HEAD')
-      return repo
-    }
     const [green, red] = [repositoryWith('green', 0), repositoryWith('red', 1)]
     vi.spyOn(process, 'cwd').mockReturnValue(red)
     vi.spyOn(process.stderr, 'write').mockReturnValue(true)
@@ -3010,6 +3011,18 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     const declared = [{ card: CARD, field: { id: 'W1', run: 'bash witness.sh', test: null, head: 'pass', base: 'fail', proves: 'it' } }] as const
     const port = portOf(db)
     expect([port?.(declared, green), port?.(declared, red)]).toEqual([expect.stringContaining('exits 0 on the base'), null])
+    db.close()
+  })
+
+  it('three minutes into its base run the window amend is out of time and pnpm intake is not', () => {
+    const red = repositoryWith('red', 1)
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true)
+    let minutes = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => (minutes += 3) * 60_000)
+    const db = openComposedBus(':memory:')
+    const declared = [{ card: CARD, field: { id: 'W1', run: 'bash witness.sh', test: null, head: 'pass', base: 'fail', proves: 'it' } }] as const
+    expect(windowRequestBus().baseWitnesses(declared, red)).toContain('did not finish within 2 min')
+    expect(busIntakePorts(db).cardAdmissions?.baseWitnesses?.(declared, red)).toBeNull()
     db.close()
   })
 

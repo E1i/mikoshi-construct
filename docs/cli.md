@@ -2340,8 +2340,8 @@ intake. A draft, `--admit` and an `--amend` that changes the command or the `bas
 same way; a witness the card was already admitted with is not run again. A witness that exits `0` there
 refuses the admission, and the refusal names the witness and the fix: declare it `base: pass`, or name
 another test. A witness whose test file or test name is not on the base is red by absence and does not
-run; in a test file that computes titles, such as one with `it.each`, a name not written there is run, and
-is red by absence once its filter selects no test. A missing `origin/main`, a failed install, a missing command, a filter that matches no test the
+run; in a test file that computes titles, such as one with `it.each`, a name not written there is run, as is a
+`-t` pattern with regular expression operators in the witness's own `run`, and is red by absence once its filter selects no test. A missing `origin/main`, a failed install, a missing command, a filter that matches no test the
 base holds, or a run past 20 minutes is no verdict: the refusal says so. Every refusal admits nothing. `--dry-run`, a card
 held for confirmation, and a text `Witnesses:` list run nothing.
 

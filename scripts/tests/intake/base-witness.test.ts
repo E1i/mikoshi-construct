@@ -160,6 +160,32 @@ describe('a base fail witness runs on the base before admission', () => {
     expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'a test nobody wrote' }) }], repo)).toBeNull()
   })
 
+  it('a new title with an apostrophe is red by absence though the base holds its first words', () => {
+    const { repo } = world({ ...BASE_FILES, [TEST_FILE]: `it('the owner is named', () => {})\n` })
+    const field = witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'the owner\'s word is kept' })
+    expect(baseWitnessesOn({ stopGroup: signal, shell: NEVER })([{ card: CARD, field }], repo)).toBeNull()
+  })
+
+  it.each([
+    ['in double quotes', `it("the owner's word is kept", () => {})\n`],
+    ['escaped in single quotes', `it('the owner\\'s word is kept', () => {})\n`],
+  ])('a title with an apostrophe the base holds is run: %s', (_how, source) => {
+    const { repo } = world({ ...BASE_FILES, [TEST_FILE]: source })
+    const field = witness(`${VITEST_STUB} ${TEST_FILE}`, { test: 'the owner\'s word is kept' })
+    expect(baseWitnessesOn({ stopGroup: signal })([{ card: CARD, field }], repo)).toContain('exits 0 on the base')
+  })
+
+  it.each([`'keeps.*total'`, `"keeps.*total"`, `'keeps the \\w+'`])('a pattern in the run of the witness is run and not read as a title: %s', (pattern) => {
+    const w = world()
+    expect(whyOf(admit(w, witness(`${VITEST_STUB} ${TEST_FILE} -t ${pattern}`)))).toContain('exits 0 on the base')
+    expect(w.journal.size).toBe(0)
+  })
+
+  it('a pattern that selects no test on the base is red by absence', () => {
+    const w = world({ ...BASE_FILES, vitest: 'echo "the name filter /new/ matched no test"; exit 1\n' })
+    expect(admit(w, witness(`${VITEST_STUB} ${TEST_FILE} -t 'new.*total'`)).status).toBe('admitted')
+  })
+
   it.each([HELD_TITLE, `sums ${HELD_TITLE}`])('a test the base holds is run whatever its title carries: %s', (test) => {
     const run = baseWitnessesOn({ stopGroup: signal })
     expect(run([{ card: CARD, field: witness(`${VITEST_STUB} ${TEST_FILE}`, { test }) }], world().repo)).toContain('exits 0 on the base')
@@ -229,6 +255,15 @@ describe('a base fail witness runs on the base before admission', () => {
     expect(why).toContain('pnpm install --frozen-lockfile failed on the base')
     expect(why).toContain('registry unreachable')
     expect(why).toContain('no verdict on the base')
+  })
+
+  it('a refusal quotes the last line the command printed', () => {
+    const w = world({ ...BASE_FILES, 'pnpm-lock.yaml': '' })
+    const bin = path.join(w.root, 'bin')
+    mkdirSync(bin)
+    writeFileSync(path.join(bin, 'pnpm'), '#!/bin/sh\necho registry unreachable >&2\nexit 1\n', { mode: 0o755 })
+    const why = whyOf(admit(w, witness(RED), { env: () => ({ ...baseWitnessEnv(), PATH: `${bin}:${process.env.PATH}` }) }))
+    expect(why).toContain('(registry unreachable)')
   })
 
   it('one command declared by several cards runs once', () => {

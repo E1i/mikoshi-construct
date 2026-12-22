@@ -133,3 +133,7 @@ export function baseWitnessesOn(parts: BaseWitnessParts): BaseWitnessPort {
     }
   }
 }
+
+export function windowBaseWitnessesOn(stopGroup: StopGroup): BaseWitnessPort {
+  return baseWitnessesOn({ ...WINDOW_BASE_RUN, stopGroup })
+}
