@@ -33,7 +33,7 @@ function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
 
 const CARD = 2324
 const TOUCHED = 'scripts/a.ts'
-const READER = 'scripts/core/layer-map.ts'
+const READER = 'eslint.config.mjs'
 const OUTSIDE_QUESTION = `the touches do not cover ${READER}, which reads contract/factory.json; widen them`
 const HANDOFF = ['current card: #2324', 'queue: #2324', 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: context warn at the third step', 'continue when: now'].join('\n')
 const AMEND = 'amend'
@@ -93,7 +93,7 @@ async function stoppedByTheLaunchNode(): Promise<MergeBench> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
-  report.text = `${HANDOFF}\nquestion: ${OUTSIDE_QUESTION}\n`
+  report.text = `${HANDOFF}\nwindow-question: ${OUTSIDE_QUESTION} · D-441\n`
   node.stopOverdue()
   made.tick()
   return made

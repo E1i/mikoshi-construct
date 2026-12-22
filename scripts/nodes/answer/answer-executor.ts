@@ -31,9 +31,11 @@ import { conflictingCardOf, mainKeptInTheTree } from '../../ports/main-merge.js'
 import { prepareBeforeSession, prepareTree } from '../../ports/prepare-tree.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
+import { asksOnlyAbout } from '../launch/launch-candidates.js'
+import { CONCEPT_RULES } from '../launch/tree-pr.js'
 import { admittedScopeOf, carriedTreeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
 import { answerCommitMessage, AnswerOutsideTouches, CardTreeGone, followedEvent, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
-import { CONCEPT_WIDENING_REASON } from './concept-scope.js'
+import { CONCEPT_WIDENING_REASON, conceptWidening } from './concept-scope.js'
 import { ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine, REFUSED_GROWTH_REPEATED, refusedAgain } from './derived-refusal.js'
 import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
@@ -102,17 +104,13 @@ export function faultedAnswerLift(head: string | null): WaitLift {
   return { on: ['passed-on-head', 'new-head', 'decision', 'amend', 'pr-merged'], ...(head === null ? {} : { head }) }
 }
 
-function minutesSince(start: number, end: number): number {
-  return Math.round((end - start) / MS_PER_MINUTE * 10) / 10
-}
+const minutesSince = (start: number, end: number): number => Math.round((end - start) / MS_PER_MINUTE * 10) / 10
 
 function endedOnContextWarn(answered: Answered | AnswerDenial): answered is Answered {
   return !('kind' in answered) && answered.atContextWarn === true && leftNoNewHead(answered)
 }
 
-function restartsAfter(answered: Answered | AnswerDenial): boolean {
-  return endedOnContextWarn(answered) && answered.owner === null
-}
+const restartsAfter = (answered: Answered | AnswerDenial): boolean => endedOnContextWarn(answered) && answered.owner === null
 
 function reasonOfFailure(error: unknown): AnswerTechnicalReason {
   if (error instanceof CardTreeGone)
@@ -277,7 +275,9 @@ export class AnswerExecutor {
 
   private wideningInTheTree(question: string, scope: AdmittedScope | null, underAShard: boolean): string[] {
     const asked = scopeWideningAsked(question, scope, underAShard)
-    return scope === null || asked.length === 0 ? [] : changedInTheTreeOf(asked, this.changedIn(this.treesByAdmission.get(scope.admission)))
+    const named = scope === null || asked.length === 0 ? [] : changedInTheTreeOf(asked, this.changedIn(this.treesByAdmission.get(scope.admission)))
+    const { outside } = this.ruled(scope, named)
+    return outside.length === 0 ? named : outside
   }
 
   private get bus(): AnswerBus {
@@ -323,11 +323,12 @@ export class AnswerExecutor {
           return this.outcomes.ownersStop(lease, `${ownerPath} is an owner path: ${source.detail}`)
         const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
         const { uncovered, widened: sources } = questionWidenOf(scope, source.widen.paths)
-        if (uncovered.length > 0)
-          return this.outcomes.stopped(lease, QUESTION_AGENT, `${uncovered.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: uncovered })
+        const { widened: free, outside: reserved } = this.ruled(scope, uncovered)
+        if (reserved.length > 0)
+          return this.outcomes.stopped(lease, QUESTION_AGENT, `${reserved.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: reserved })
         if (scope !== null && sources.length > 0) {
-          const reason = `${sources.join(', ')}, by the window's amend of the card`
-          widened = { reason, paths: sources, event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: sources, admission: scope.admission, detail: source.detail }) }
+          const reason = `${sources.join(', ')}, ${free.length === 0 ? 'by the window\'s amend of the card' : CONCEPT_WIDENING_REASON}`
+          widened = { reason, paths: sources.filter(file => !free.includes(file)), event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: sources, admission: scope.admission, detail: source.detail }) }
         }
       }
       const card = this.tree(lease)
@@ -350,10 +351,17 @@ export class AnswerExecutor {
       const sessionStart = this.parts.clock().getTime()
       const prove = findingsGivenByAReview(source)
       let answered = await this.session(lease, answering, widened, card, false, leased, prove)
-      for (let restarts = 0; restartsAfter(answered) && restarts < ANSWER_RESTARTS; restarts += 1)
-        answered = await this.session(lease, answering, widened, card, true, this.parts.clock().getTime(), prove)
+      let free = this.freePathsAsked(lease, widened, card, answered)
+      for (let restarts = 0; (free.length > 0 || restartsAfter(answered)) && restarts < ANSWER_RESTARTS; restarts += 1) {
+        if (free.length > 0)
+          widened = this.widenedByTheQuestion(lease, widened, free, restarts)
+        answered = await this.session(lease, answering, widened, card, endedOnContextWarn(answered), this.parts.clock().getTime(), prove)
+        free = this.freePathsAsked(lease, widened, card, answered)
+      }
       if ('kind' in answered)
         return this.refusedOrDenied(lease, answered, widened, card)
+      if (free.length > 0)
+        return this.outcomes.stopped(lease, 'fault', `continuation-limit: card #${lease.cardId} answer session ${answered.session} still asks about ${free.join(', ')}, which the bus widened; ${ANSWER_RESTARTS} of ${ANSWER_RESTARTS} continuations used (D-104): ${answered.owner}`, { code: 'continuation-limit' }, widened === null ? [] : [widened.event])
       const outside = this.stoppedOutsideTheTouches(lease, widened, card, answered)
       if (outside !== null)
         return outside
@@ -414,8 +422,29 @@ export class AnswerExecutor {
     const outside = outsideTouchesStopOf(stop.paths)
     if (outside.kind === 'regenerate')
       return this.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${stop.blocker}`, widened, card)
-    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${outside.paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
-    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths: outside.paths, widen: outside.paths }, widened === null ? [] : [widened.event])
+    const { outside: reserved } = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), outside.paths)
+    const paths = reserved.length === 0 ? outside.paths : reserved
+    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
+    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths, widen: paths }, widened === null ? [] : [widened.event])
+  }
+
+  private freePathsAsked(lease: Lease, widened: Widened | null, card: CardSession, answered: Answered | AnswerDenial): string[] {
+    if ('kind' in answered || answered.owner === null || answered.askedByTheBus === true || answered.noViolationFreePath === true || !leftNoNewHead(answered) || this.bus.answerOnAnOldCardBody(this.parts.db, lease))
+      return []
+    const [asked, outside, changed] = [answered.owner, this.outsideTouchesOf(lease, widened), this.changedIn(card)]
+    const named = outside(pathsIn(asked)).filter(file => changed.has(file) || inHead(card.worktree, file))
+    const aboutTheScope = ASKS_ABOUT_THE_SCOPE.test(asked) || named.some(file => changed.has(file))
+    if (!aboutTheScope || !asksOnlyAbout([asked], named) || this.bus.timeoutUnderLoadOutside(asked, outside))
+      return []
+    const ruled = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), named)
+    return ruled.outside.length > 0 ? [] : ruled.widened
+  }
+
+  private widenedByTheQuestion(lease: Lease, before: Widened | null, paths: string[], round: number): Widened {
+    const admission = admittedScopeOf(this.bus, this.parts.db, lease.cardId)?.admission ?? null
+    const event: BusEvent = { ...this.outcomes.event(lease, SCOPE_WIDENED, { paths, admission, detail: CONCEPT_WIDENING_REASON }), dedupeKey: `${SCOPE_WIDENED}:question:${lease.taskKey}:${lease.leaseGen}:${round}` }
+    this.bus.appendEvent(this.parts.db, event)
+    return { event: before?.event ?? event, reason: `${paths.join(', ')}, ${CONCEPT_WIDENING_REASON}`, paths: before?.paths ?? [] }
   }
 
   private twinOnlyStop(lease: Lease, twins: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome {
@@ -480,7 +509,7 @@ export class AnswerExecutor {
     let round: Answered | AnswerDenial
     try {
       const allowances = this.parts.allowances?.(lease.cardId) ?? []
-      const answered = await this.parts.answerer({ lease, source, widened: widened?.reason ?? null, card, fresh, outsideTouches: this.outsideTouchesOf(lease, widened, card.worktree), allowances, concept: this.conceptOf(lease), findingsToProve: prove, stepped: steps => this.recordSteps(lease, preparing, steps) })
+      const answered = await this.parts.answerer({ lease, source, widened: widened?.reason ?? null, card, fresh, outsideTouches: this.outsideTouchesOf(lease, widened, card.worktree), allowances, concept: this.conceptOf(admittedScopeOf(this.bus, this.parts.db, lease.cardId)), findingsToProve: prove, stepped: steps => this.recordSteps(lease, preparing, steps) })
       round = answered.steps === undefined ? answered : { ...answered, steps: { ...beforeTheSession, ...answered.steps } }
     }
     catch (error) {
@@ -535,11 +564,13 @@ export class AnswerExecutor {
     }
   }
 
-  private conceptOf(lease: Lease): CardConcept | null {
-    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
-    if (scope === null)
-      return null
-    return { touches: scope.touches, creates: scope.creates, ownerPath: file => this.outcomes.namesAnOwnerPath([file]) }
+  private conceptOf(scope: AdmittedScope | null): CardConcept | null {
+    return scope === null ? null : { touches: scope.touches, creates: scope.creates, ownerPath: file => this.outcomes.namesAnOwnerPath([file]) }
+  }
+
+  private ruled(scope: AdmittedScope | null, outside: readonly string[]): ReturnType<typeof conceptWidening> {
+    const concept = this.conceptOf(scope)
+    return concept === null ? { widened: [], outside: [...outside] } : conceptWidening(outside, concept, CONCEPT_RULES)
   }
 
   private widenedInConcept(lease: Lease, answered: Answered): BusEvent[] {

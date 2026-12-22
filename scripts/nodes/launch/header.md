@@ -11,8 +11,11 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 - When this conversation already holds an earlier card, that card is done: its tree, branch, report and
   pull request are no longer yours. What you learned of the code carries over; its instructions do not.
 - Change only the paths this task declares: {{touches}}, and a test that imports one of them, directly
-  or through other modules. Another task of this shift owns everything else; any other file outside
-  these paths is not yours to edit, even to fix it.
+  or through other modules. When the task cannot be done without one more path, edit it and name it in the
+  report with the reason; do not ask about it: the bus widens the card to it and goes on. Only a path the bus
+  never widens is a question: an R1 path, any file under `.claude`, a security path, a path `architecture/owner-merges.md`
+  keeps for the owner, a derived file its generator does not rebuild. A file the task does not need is not
+  yours to edit, even to fix it.
 - Open the paths this task declares first, and read only those, the tests importing them and the files
   the task names. Do no survey of the repository.
 - Never read a generated file, even one in your touches: every output a row of `declarations/generated/`

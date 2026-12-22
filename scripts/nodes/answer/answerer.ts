@@ -75,6 +75,7 @@ export interface Answered {
   steps?: StepSeconds
   widenedInConcept?: string[]
   noViolationFreePath?: boolean
+  askedByTheBus?: boolean
   proofs?: FindingProof[]
   gateDecision?: GateDecision | null
   gate?: readonly string[]
@@ -310,7 +311,7 @@ export function refusedOwnerQuestionIn(client: ClientAdapter, stdoutPath: string
 }
 
 export function windowGateRule(card: CardSession, gate: ShiftGate, ownerQuestion: string): string {
-  return `Run the window gate of D-194 in ${card.worktree}, each as its own command: ${gateLine(gate)}. A session that leaves a clean tree and no unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give it a Bash timeout of 1800000. End the session when they are green. A red pre-push run is fixed in this session; a broken one prints its finding and question, and that question goes to the owner as below. Do not commit and do not push: once the session ends the bus commits the tree and pushes it to ${card.branch}. A refused git command is not a question. If the card cannot go on without the owner, write the question for the owner, one line, to ${ownerQuestion}; the bus then pushes nothing.`
+  return `Run the window gate of D-194 in ${card.worktree}, each as its own command: ${gateLine(gate)}. A session that leaves a clean tree and no unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give it a Bash timeout of 1800000. End the session when they are green. A red pre-push run is fixed in this session; a broken one prints its finding and question, and that question goes to the owner as below. Do not commit and do not push: once the session ends the bus commits the tree and pushes it to ${card.branch}. A refused git command is not a question. When the answer cannot be done without a path outside the touches, edit it and name it in the report with the reason; do not ask about it: the bus widens the card to it. Only a path the bus never widens is a question: an R1 path, .claude/**, a security path, a path architecture/owner-merges.md keeps for the owner, a derived file its generator does not rebuild. If the card cannot go on without the owner, write the question for the owner, one line, to ${ownerQuestion}; the bus then pushes nothing.`
 }
 
 export function answerHandoffPath(worktree: string): string {
@@ -745,7 +746,12 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         throw new WitnessUnselected(left)
       return null
     }
-    const importsUnresolved = (): string | null => unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
+    let askedByTheBus = false
+    const busAsks = (question: string | null): string | null => {
+      askedByTheBus = question !== null
+      return question
+    }
+    const importsUnresolved = (): string | null => busAsks(unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? []))
     const publish = async (): Promise<string | null> => {
       const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? importsUnresolved()
       if (noPath !== null)
@@ -759,7 +765,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       if (owner !== null)
         return owner
       const left = merged === 0 ? importsUnresolved() ?? pushTree() : gap
-      return left === null || typeof left === 'string' ? left : unmergedQuestion(card, left)
+      return left === null || typeof left === 'string' ? left : busAsks(unmergedQuestion(card, left))
     }
     try {
       const code = await run(invocationOf(resumed ? 'resume' : 'start', prompt), '')
@@ -782,7 +788,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || leftAtLine || unprovedNow().length > 0 || (gateDecision === null && green === null) ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(askedByTheBus ? { askedByTheBus } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())

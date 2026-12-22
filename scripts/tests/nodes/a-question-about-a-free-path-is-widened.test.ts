@@ -1,0 +1,258 @@
+import type { Answered } from '../../nodes/answer/answerer.js'
+import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
+import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
+import type { Lease } from '../bus/bus-fake.js'
+import type { MergeBench } from '../bus/merge-bench.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
+import { MachineSessions } from '../../core/machine-sessions.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
+import { ANSWER_RESTARTS, AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { windowGateRule } from '../../nodes/answer/answerer.js'
+import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
+import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
+import { sha } from '../bus/github-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+const CARD = 3061
+const TOUCHED = 'scripts/a.ts'
+const FREE = 'scripts/core/layer-map.ts'
+const RESERVED = 'eslint.config.mjs'
+const FREE_QUESTION = `the touches do not cover ${FREE}; widen them`
+const RESERVED_QUESTION = `the touches do not cover ${FREE} and ${RESERVED}; widen them`
+const OTHER_MATTER = 'which of the two readers holds the admission?'
+const HANDOFF = [`current card: #${CARD}`, `queue: #${CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: a question', 'continue when: now'].join('\n')
+const roots: string[] = []
+const benches: MergeBench[] = []
+
+afterEach(() => {
+  benches.splice(0).forEach(made => made.close())
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+function scratch(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'free-path-question-'))
+  roots.push(root)
+  return root
+}
+
+function treeWithTheNamedFiles(): string {
+  const worktree = scratch()
+  mkdirSync(path.join(worktree, path.dirname(FREE)), { recursive: true })
+  writeFileSync(path.join(worktree, FREE), 'export const map = {}\n')
+  writeFileSync(path.join(worktree, RESERVED), 'export default []\n')
+  return worktree
+}
+
+function record(made: MergeBench, type: string, payload: Record<string, unknown>, key: string): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${key}`, payload, legacy: false })
+  made.tick()
+}
+
+function admit(made: MergeBench, key: string): void {
+  const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCHED}\ncontinue: auto\nwho: shift\n\nDo it.\n`
+  record(made, CARD_ADMITTED, { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: key, text, textSha: textSha(text) }, key)
+}
+
+class CountingStarter implements CardStarter, SessionContinuer {
+  started = 0
+  continued = 0
+
+  constructor(private readonly worktree: string) {}
+
+  start(card: QueuedCard): CardStart {
+    this.started += 1
+    return { kind: 'started', card: { session: `s-${this.started}`, worktree: this.worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+  }
+
+  stop(): void {}
+
+  continueFrom(_card: QueuedCard, from: StartedCard): CardStart {
+    this.continued += 1
+    return { kind: 'started', card: { ...from, session: `s-c${this.continued}` } }
+  }
+}
+
+interface Launching {
+  made: MergeBench
+  starter: CountingStarter
+  node: LaunchNodeOnFakeStore
+  ends: (report: string) => void
+  round: () => Promise<void>
+}
+
+function launching(): Launching {
+  const made = mergeBench()
+  benches.push(made)
+  const starter = new CountingStarter(treeWithTheNamedFiles())
+  let report: string | null = null
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => report !== null, reportOf: () => report, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const round = async (): Promise<void> => {
+    const controller = new AbortController()
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
+    made.tick()
+  }
+  const ends = (lines: string): void => {
+    report = `${HANDOFF}\n${lines}\n`
+    node.stopOverdue()
+    made.tick()
+  }
+  return { made, starter, node, ends, round }
+}
+
+async function launchEndingOn(lines: string): Promise<Launching> {
+  const run = launching()
+  admit(run.made, 'admission-1')
+  await run.round()
+  run.ends(lines)
+  return run
+}
+
+interface Answering {
+  made: MergeBench
+  sessions: { widened: string | null, fresh: boolean | undefined }[]
+}
+
+function asks(owner: string | null, after = sha('a')): Answered {
+  return { session: 'answer-1', resumed: false, atContextWarn: false, before: sha('a'), after, owner }
+}
+
+async function answerEndingOn(changed: readonly string[], replies: readonly Answered[]): Promise<Answering> {
+  const made = mergeBench()
+  benches.push(made)
+  const trees = scratch()
+  admit(made, 'admission-1')
+  record(made, CARD_STARTED, { session: 'card-session-1', worktree: path.join(trees, `mc-${CARD}`), branch: `feat/card-${CARD}`, base: sha('1') }, 'start')
+  record(made, CARD_STOPPED, { reason: QUESTION_AGENT, detail: 'a question' }, 'first')
+  const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
+  queueTask(made.db, made.clock.now().toISOString(), { queue: 'answer', cardId: CARD, stop })
+  made.tick()
+  const sessions: Answering['sessions'] = []
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async (request) => {
+    sessions.push({ widened: request.widened, fresh: request.fresh })
+    return replies[Math.min(sessions.length, replies.length) - 1]!
+  }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [...changed] })
+  await executor.answer(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)
+  made.tick()
+  return { made, sessions }
+}
+
+const stopsOf = (made: MergeBench): Record<string, unknown>[] => eventsOf(made.db, CARD_STOPPED)
+const stopsAfterTheFirst = (made: MergeBench): Record<string, unknown>[] => stopsOf(made).slice(1)
+
+function stoppedBefore(paths: readonly string[], reason: string = QUESTION_AGENT): Launching {
+  const run = launching()
+  admit(run.made, 'admission-1')
+  record(run.made, CARD_STARTED, { session: 'old', worktree: scratch(), branch: `feat/card-${CARD}`, base: sha('1') }, 'old')
+  record(run.made, CARD_STOPPED, { reason, code: OUTSIDE_TOUCHES, paths, widen: paths, detail: 'an old stop' }, 'old')
+  return run
+}
+
+describe('a question about a free path is widened (law 1 of 0.52)', () => {
+  it('a session that ends on a question about free paths is continued with the paths widened, at launch and at answer', async () => {
+    const launched = await launchEndingOn(`question: ${FREE_QUESTION}`)
+
+    expect(launched.starter.continued).toBe(1)
+    expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE], admission: expect.any(Number) })])
+    expect(eventsOf(launched.made.db, CARD_CONTINUED)).toHaveLength(1)
+    expect(stopsOf(launched.made)).toEqual([])
+    expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([])
+
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(FREE_QUESTION), asks(null, sha('b'))])
+
+    expect(answered.sessions).toEqual([{ widened: null, fresh: false }, { widened: expect.stringContaining(FREE), fresh: false }])
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE], admission: expect.any(Number) })])
+    expect(eventsOf(answered.made.db, CARD_ANSWERED)).toHaveLength(1)
+    expect(stopsAfterTheFirst(answered.made)).toEqual([])
+    expect(eventsOf(answered.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('a question that names a reserved path or another matter still opens its wait', async () => {
+    const reserved = await launchEndingOn(`question: ${RESERVED_QUESTION}`)
+    expect(reserved.starter.continued).toBe(0)
+    expect(stopsOf(reserved.made)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [RESERVED], widen: [RESERVED] })])
+    expect(eventsOf(reserved.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
+
+    for (const lines of [`question: ${FREE_QUESTION}\nquestion: ${OTHER_MATTER}`, `question: ${FREE_QUESTION}\nwindow-question: ${OTHER_MATTER} · D-441`]) {
+      const mixed = await launchEndingOn(lines)
+      expect(mixed.starter.continued).toBe(0)
+      expect(stopsOf(mixed.made)).toEqual([expect.objectContaining({ code: OPEN_QUESTION, blocker: expect.stringContaining(OTHER_MATTER) })])
+      expect(eventsOf(mixed.made.db, OWNER_WAIT_OPENED).map(wait => wait.text)).toEqual([expect.stringContaining(OTHER_MATTER)])
+      expect(eventsOf(mixed.made.db, SCOPE_WIDENED)).toEqual([])
+    }
+
+    const atAnswer = await answerEndingOn([TOUCHED, FREE, RESERVED], [asks(RESERVED_QUESTION)])
+    expect(atAnswer.sessions).toHaveLength(1)
+    expect(stopsAfterTheFirst(atAnswer.made)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER })])
+    expect(eventsOf(atAnswer.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
+
+    const atTheContextWarn = await answerEndingOn([TOUCHED, FREE, RESERVED], [{ ...asks(RESERVED_QUESTION), atContextWarn: true }])
+    expect(atTheContextWarn.sessions).toHaveLength(1)
+    expect(stopsAfterTheFirst(atTheContextWarn.made)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [RESERVED], widen: [RESERVED] })])
+
+    const otherAtAnswer = await answerEndingOn([TOUCHED, FREE], [asks(OTHER_MATTER)])
+    expect(otherAtAnswer.sessions).toHaveLength(1)
+    expect(stopsAfterTheFirst(otherAtAnswer.made)).toHaveLength(1)
+    expect(eventsOf(otherAtAnswer.made.db, SCOPE_WIDENED)).toEqual([])
+  })
+
+  it('a question put to the window about free paths alone is widened too', async () => {
+    const run = await launchEndingOn(`window-question: ${FREE_QUESTION} · D-441`)
+    expect(run.starter.continued).toBe(1)
+    expect(eventsOf(run.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE] })])
+    expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('an old stop on free paths no longer holds the launch', async () => {
+    const free = stoppedBefore([FREE])
+    expect(heldSessionStop(LAUNCH_BUS, free.made.db, CARD)).toBeNull()
+    admit(free.made, 'admission-2')
+    await free.round()
+    expect(free.starter.started).toBe(1)
+
+    const reserved = stoppedBefore([FREE, RESERVED])
+    expect(heldSessionStop(LAUNCH_BUS, reserved.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [RESERVED] })
+    admit(reserved.made, 'admission-2')
+    await reserved.round()
+    expect(reserved.starter.started).toBe(0)
+  })
+
+  it('an old stop that also carries an owner matter holds the launch while its wait is open', () => {
+    const run = stoppedBefore([FREE], QUESTION_OWNER)
+    expect(heldSessionStop(LAUNCH_BUS, run.made.db, CARD)).toBeNull()
+
+    record(run.made, OWNER_WAIT_OPENED, { need: 'decision', card: CARD, text: OTHER_MATTER }, 'owner-matter')
+    expect(heldSessionStop(LAUNCH_BUS, run.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [FREE] })
+  })
+
+  it('a session that keeps asking about widened paths ends in a fault at the bound, at launch and at answer', async () => {
+    const launched = await launchEndingOn(`question: ${FREE_QUESTION}`)
+    for (let ended = 1; ended <= MAX_RESTARTS; ended += 1)
+      launched.ends(`question: ${FREE_QUESTION}`)
+    expect(launched.starter.continued).toBe(MAX_RESTARTS)
+    expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringMatching(/^continuation-limit: /) })])
+
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(FREE_QUESTION)])
+    expect(answered.sessions).toHaveLength(ANSWER_RESTARTS + 1)
+    expect(stopsAfterTheFirst(answered.made)).toEqual([expect.objectContaining({ reason: 'fault', code: 'continuation-limit' })])
+  })
+
+  it('the answer prompt tells the session to edit a free path and name it, not to ask', () => {
+    const rule = windowGateRule({ session: 's', worktree: '/tree', branch: 'feat/card' }, { witnesses: [], prepush: [] } as never, '/tree/question')
+    expect(rule).toContain('edit it and name it in the report with the reason; do not ask about it')
+  })
+})
