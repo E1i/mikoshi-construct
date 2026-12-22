@@ -2765,7 +2765,8 @@ export function queueBusOnFakeStore(rejection: RejectionClass, contract: BusCont
     mergeCandidateRows: (db, prs, mergedCards) => mergeRowsIn(storeOf(db), prs, mergedCards, true).map(row => withTheCardBody(db, row)),
     closeCandidateRows: (db, prs) => {
       const store = storeOf(db)
-      const closed = new Set(store.events({ types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).map(event => event.card_id))
+      const revives = store.events({ types: [CARD_ADMITTED] }).filter(event => event.data?.source === REVIVED)
+      const closed = new Set(store.events({ types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id)).map(event => event.card_id))
       const verified = store.events({ types: [CARD_VERIFIED], withCard: true, withPr: true })
       const rows = new Map(verified.map(event => [`${event.pr}:${event.card_id}`, { pr: event.pr!, card: event.card_id! }]))
       return [...rows.values()].sort((a, b) => a.pr - b.pr || a.card - b.card).flatMap(({ pr, card }) => {

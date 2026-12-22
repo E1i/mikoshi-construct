@@ -244,6 +244,18 @@ describe('the live bus holds work in flight', () => {
     expect(archivedInState(live.db)).toEqual([merged])
   })
 
+  it('an archived card is read with the merge of its pull request, though that event names no card', () => {
+    const live = bench(1)
+    admit(live.db, 702)
+    appendEvent(live.db, prObserved(ENDED_AT, { pr: 7020, cardId: 702, base: 'main', head: hexSha(7021), branch: 'feat/702', mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
+    appendEvent(live.db, { ...prClosed(ENDED_AT, { pr: 7020, cardId: 702, merged: true, commit: hexSha(7020), mergedBy: 'bus', mergedAt: ENDED_AT }), cardId: null })
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_CLOSED, actor: 'worker:close:s1', cardId: 702, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:702`, payload: { verification: 'run' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    archived(live)
+
+    expect(archivedCardOf(live.db, 702)?.events.map(event => [event.type, event.card_id])).toEqual([[CARD_ADMITTED, 702], [PR_OBSERVED, 702], [PR_CLOSED, null], [CARD_CLOSED, 702]])
+  })
+
   it('a new event updates the board and launch candidates without reading events before the cursor', () => {
     const live = bench(5)
     const seen: number[] = []

@@ -4,6 +4,7 @@ import type { HoldBus } from '../core/card-hold.js'
 import type { CardBus, CardOfStop, CardReads } from '../core/card-reads.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { EITHER_JOURNAL } from '../core/bus-contract.js'
+import { endsSinceTheLastRevive } from '../core/card-automaton.js'
 import { withdrawLaunchTasksOfHeldCardsOn } from '../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, declaredPart, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT, ROUND_MUTATIONS_PARKED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
@@ -311,7 +312,7 @@ function tasksOfAClosedPullRequest(db: DatabaseSync, readings: Readings, ts: str
   const ofClosedPrs = readings.tasks.filter(task => unfinished(bus).has(task.state) && [CLOSED, MERGED].includes(prOf(readings, task)?.state ?? ''))
   if (ofClosedPrs.length === 0)
     return []
-  const closedCards = new Set(bus.events(db, { types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).map(closed => closed.card_id))
+  const closedCards = new Set(endsSinceTheLastRevive(bus.events(db, { types: [CARD_CLOSED], legacy: EITHER_JOURNAL }), bus.events(db, { types: [CARD_ADMITTED] })).map(closed => closed.card_id))
   const denials = closeDenialsOnAWitness(bus, db)
   const stillNeeded = (task: StoredTask): boolean =>
     (STILL_NEEDED_AFTER_A_MERGE.has(task.queue) && task.state === bus.states.leased && (task.lease_until === null || task.lease_until >= ts))

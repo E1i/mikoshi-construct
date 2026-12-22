@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER, REVIVE_SOURCE } from '../../core/events.js'
 import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
@@ -105,6 +105,12 @@ const aLiveTask: Condition = (made) => {
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'witness', cardId: CARD, head: sha('c') })
 }
 
+const droppedAndRevived: Condition = (made) => {
+  const ts = made.clock.now().toISOString()
+  appendEvent(made.db, { ts, type: CARD_DROPPED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:${CARD}`, payload: { lane: 'dropped', reason: 'superseded' }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:revive:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', source: REVIVE_SOURCE }, legacy: false })
+}
+
 describe('an answered card the answer round left with no pull request', () => {
   it('an answered card with a pushed head and no PR is published once by the answer node', async () => {
     const bench = answeredCardWithNoPullRequest()
@@ -176,6 +182,16 @@ describe('an answered card the answer round left with no pull request', () => {
 
     expect(bench.liveTasks()).toEqual([])
     expect(bench.candidates()).not.toContain(CARD)
+  })
+
+  it('a dropped card that is revived publishes only an answer given after the revive', () => {
+    expect(answeredCardWithNoPullRequest(droppedAndRevived).liveTasks()).not.toContain(STRANDED_TASK)
+
+    const again = answeredCardWithNoPullRequest((made) => {
+      droppedAndRevived(made)
+      answeredAgainTo(sha('c'))(made)
+    })
+    expect(again.liveTasks()).toContain(`answer:${CARD}:-:${sha('c')}`)
   })
 
   it('a pull request opened after the lease keeps the answer node from republishing the card', async () => {

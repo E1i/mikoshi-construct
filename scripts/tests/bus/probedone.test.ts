@@ -104,6 +104,21 @@ describe('a card whose goal is already on main', () => {
     expect(unsatisfied(w, CARD)).toEqual([CARD])
   })
 
+  it('a revived card is closed again by its witnesses on a later main, and by nothing before that', async () => {
+    const w = world('done.txt')
+    await witnessOnMain(w)
+    revived(w, CARD)
+    appendEvent(w.db, { ts: TS, type: CARD_CLOSED, actor: 'worker:fixture:close', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:unwitnessed`, payload: { verification: 'run' }, legacy: false })
+    reduce(w.db, 'pending', projectionsOnTheFake())
+    expect(cardState(w.db, CARD)).toBe('queued')
+
+    git(w.repo, 'commit', '-q', '--allow-empty', '-m', 'main moves')
+    const main = git(w.repo, 'rev-parse', 'HEAD')
+    await witnessOnMain({ ...w, main })
+    expect(w.db.prepare('SELECT head FROM events WHERE type = ? AND head IS NOT NULL ORDER BY id').all(CARD_CLOSED).map(row => row.head)).toEqual([w.main, main])
+    expect(cardState(w.db, CARD)).toBe('closed')
+  })
+
   it('a card whose witness is red on main records the red and stays open', async () => {
     const w = world('other.txt')
     await witnessOnMain(w)

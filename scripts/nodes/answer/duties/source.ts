@@ -5,7 +5,7 @@ import type { AnswerBus, AnswerSlices, AnswerSource, CardSession, Lease } from '
 import type { TreeMerge } from './tree.js'
 import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../../core/cards-nobody-holds.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, WITNESS_RECORDED } from '../../../core/events.js'
 import { mergedCards, ofPr as pullRequestOf } from '../../../core/pr-readings.js'
 import { cardDecisionCommand, decisionsInForceAt } from '../../../policy/shards.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
@@ -99,7 +99,9 @@ function strandedAnswerIn(read: AnswerSlices, waited: (cardId: number) => boolea
     return null
   if (PULL_REQUEST_LINKS.some(type => card.where({ legacy: true }).slice(type, []).some(link => link.pr !== null)))
     return null
-  if (CARD_END_EVENTS.some(type => card.where({ legacy: true }).slice(type, [], 'last').length > 0))
+  const ended = Math.max(...CARD_END_EVENTS.flatMap(type => card.where({ legacy: true }).slice(type, [], 'last').map(end => end.id)))
+  const revived = Math.max(...card.slice(CARD_ADMITTED, ['source']).filter(admitted => admitted.fields.source === REVIVE_SOURCE).map(admitted => admitted.id))
+  if (Number.isFinite(ended) && (ended > revived || answer.id < revived))
     return null
   if (waited(cardId))
     return null

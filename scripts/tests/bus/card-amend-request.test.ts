@@ -402,6 +402,17 @@ describe('bus:request amend --revive puts an ended card back in the queue', () =
     }
   })
 
+  it('a merge the bus recorded itself refuses the revive when the archive holds no closed pull request', () => {
+    const w = world()
+    admitted(w, 80)
+    recorded(w, PR_OPENED, { pr: 9 }, 9)
+    recorded(w, MERGE_DONE, {}, 9)
+    recorded(w, CARD_CLOSED, { verification: 'run' }, 9)
+    archived(w, 'closed')
+    refusedRevive(w, 'its PR #9 is merged', ARCHIVED_AT)
+    w.db.close()
+  })
+
   it('a revive of a card stopped on an agent question closes the decision wait of that stop', () => {
     const w = world()
     admitted(w, 80)

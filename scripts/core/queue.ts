@@ -5,9 +5,10 @@ import type { BoundDecision, Queue, TaskIdentity } from './identifiers.js'
 import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
 import { BACKFILL_SOURCE, isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
+import { afterTheLastRevive } from './card-reads.js'
 import { appendEvent, inTransaction } from './db.js'
 import { dependencyWaitOf, mergedCardsBinding, mergedWithTheArchive } from './dependency-wait.js'
-import { events } from './events-query.js'
+import { events, latestEventIdWhere } from './events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
 import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
 import { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
@@ -265,7 +266,7 @@ const VERIFICATIONS = `SELECT pr, card_id, max(json_type(payload, '$.sharedBy') 
 
 export function closeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]): Candidate[] {
   const merged = new Map(prs.filter(pr => pr.state === 'merged' && pr.card_id !== null && pr.head !== null).map(pr => [pr.pr, pr]))
-  const closed = new Set((db.prepare(`SELECT card_id FROM events WHERE type = '${CARD_CLOSED}' AND card_id IS NOT NULL`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
+  const closed = new Set((db.prepare(`SELECT card_id FROM events AS closed WHERE closed.type = '${CARD_CLOSED}' AND closed.card_id IS NOT NULL AND ${afterTheLastRevive('closed.id', 'closed.card_id', latestEventIdWhere)}`).all() as { card_id: number }[]).map(row => Number(row.card_id)))
   return (db.prepare(VERIFICATIONS).all() as { pr: number, card_id: number, shared: number }[]).flatMap((row) => {
     const pr = merged.get(Number(row.pr))
     return pr !== undefined && (Number(row.card_id) === pr.card_id || row.shared === 1) && !closed.has(Number(row.card_id)) ? [{ pr: pr.pr, card_id: Number(row.card_id), head: pr.head }] : []

@@ -254,6 +254,13 @@ function reportsAClose(event: BusEventRow): boolean {
 
 const NEVER_REVIVED = 0
 
+type CardEvent = Pick<BusEventRow, 'id' | 'card_id' | 'data'>
+
+export function endsSinceTheLastRevive<T extends CardEvent>(ends: readonly T[], admissions: readonly CardEvent[]): T[] {
+  const revives = admissions.filter(admitted => admitted.data?.source === REVIVE_SOURCE)
+  return ends.filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id))
+}
+
 function lastReviveOf(bus: BusContract, db: DatabaseSync, cardId: number): number {
   return bus.events(db, { types: [CARD_ADMITTED], card: cardId, newestFirst: true }).find(admitted => admitted.data?.source === REVIVE_SOURCE)?.id ?? NEVER_REVIVED
 }

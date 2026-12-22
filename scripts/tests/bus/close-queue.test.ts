@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, REVIVE_SOURCE, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
@@ -149,6 +149,24 @@ describe('the close queue', () => {
     expect(taskState(bench.db, close(990))).toEqual({ state: 'queued', lease_gen: 0, failures: 0 })
     expect(bench.lease()).toBeNull()
     expect(bench.leaseClose()).toMatchObject({ taskKey: close(990), queue: 'close', cardId: 1090, pr: 990, head: sha('a'), leaseGen: 1 })
+    bench.close()
+  })
+
+  it('a card closed on its report and revived is closed again when its PR merges', () => {
+    const bench = closeBench({ 1094: 'run' })
+    const recorded = (type: string, payload: Record<string, unknown>): void => {
+      appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type, actor: 'worker:fixture:revive', cardId: 1094, pr: null, head: null, dedupeKey: `${type}:1094`, payload, legacy: false })
+    }
+    recorded(CARD_VERIFIED, { report: 'report.md', verification: 'measurement' })
+    recorded(CARD_CLOSED, { report: 'report.md', verification: 'measurement' })
+    recorded(CARD_ADMITTED, { card: '#1094', lane: 'lane-1', source: REVIVE_SOURCE })
+    reduce(bench.db, 'pending', busProjections())
+
+    bench.merged(994)
+    bench.tick()
+    expect(taskState(bench.db, close(994))).toMatchObject({ state: 'queued' })
+    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed' })
+    expect(eventsOf(bench.db, CARD_CLOSED)).toHaveLength(2)
     bench.close()
   })
 
