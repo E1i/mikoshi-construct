@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, writtenBeforeHistoryEnds } from '../../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, SESSION_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { alarmOverBudget, recordFreedArtifacts, rootSizes, sweepArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
@@ -21,10 +21,11 @@ import { CLOSE_NODE } from '../../../nodes/node-rows.js'
 import { SetupTurns, withWorktree, withWorktreeAsync } from '../../../ports/worktree.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
-import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
+import { detectClose } from '../../bus/close-detection.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
 import { RULES } from '../../bus/merge-detection.js'
 
-const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 const CLOSE_WIRING = {
   rejection: Rejection,
@@ -86,6 +87,26 @@ function cardTreeOf(cardId: number, hours: number): string {
 
 function closed(cardId: number): void {
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_CLOSED, actor: 'worker:close:earlier', cardId, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${cardId}`, payload: { verification: 'run' }, legacy: false })
+}
+
+function closeLeased(cardId: number): void {
+  const pr = cardId - 100
+  bench.gitHub.open({ number: pr })
+  bench.tick()
+  cardVerified(bench.db, bench.clock.now().toISOString(), cardId, pr)
+  bench.gitHub.close(pr, true)
+  bench.tick()
+  detectClose(bench.db, bench.clock.now)
+  expect(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'close', 'worker:close:other')).toMatchObject({ cardId })
+}
+
+function beat(session: string): void {
+  const ts = bench.clock.now().toISOString()
+  appendEvent(bench.db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: 11, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${session}:${ts}`, payload: { step: 'review', session }, legacy: false })
+}
+
+function reviewTree(session: string, hours: number): string {
+  return treeAt(path.join(busDir, 'reviews', session), hours)
 }
 
 function preflight(hours: number): string {
@@ -246,7 +267,56 @@ describe('the tree pool has a ceiling', () => {
   })
 })
 
+describe('which review trees the ceiling takes', () => {
+  it('the tree of an ended review goes, listed by git or not, and the tree of a running review stays', async () => {
+    const ended = reviewTree('ended', 90)
+    const dryRun = treeAt(path.join(busDir, 'dry-run-reviews', 'dry'), 80)
+    const leftover = path.join(busDir, 'reviews', 'leftover')
+    mkdirSync(path.join(leftover, 'node_modules', '.vite'), { recursive: true })
+    aged(leftover, 70)
+    const silent = reviewTree('silent', 60)
+    beat('silent')
+    bench.clock.advance(7 * HOUR_MS)
+    const beating = reviewTree('beating', 50)
+    beat('beating')
+    const justCut = reviewTree('just-cut', 5)
+
+    await closeNode({ trees: 2 })()
+
+    expect(removals()).toEqual([ended, dryRun, leftover, silent])
+    expect([ended, dryRun, leftover, silent, beating, justCut].map(existsSync)).toEqual([false, false, false, false, true, true])
+
+    await closeNode({ trees: 0 })()
+    expect([beating, justCut].map(existsSync)).toEqual([true, true])
+  })
+})
+
 describe('what the ceiling never takes', () => {
+  it('the tree of an ended card stays while a task of the card holds a live lease', async () => {
+    const card = 836
+    const tree = cardTreeOf(card, 90)
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:earlier', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: { session: 's', worktree: path.join(root, 'elsewhere'), branch: `feat/card-${card}`, base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
+    reduce(bench.db, 'pending', projectionsOnTheFake())
+    closeLeased(card)
+    closed(card)
+
+    await closeNode({ trees: 0 })()
+    expect(existsSync(tree)).toBe(true)
+
+    bench.clock.advance(24 * HOUR_MS)
+    await closeNode({ trees: 0 })()
+    expect(existsSync(tree)).toBe(false)
+  })
+
+  it('a store that holds a path of the off-limits repository stays', async () => {
+    const store = pnpmStore(90)
+    mkdirSync(path.join(store, 'v11', OFF_LIMITS))
+
+    await closeNode({ bytes: MIB })()
+
+    expect(existsSync(store)).toBe(true)
+  })
+
   it('a tree a live session works in, a locked tree, a leftover of another repository and every tree while the sessions are unreadable stay', async () => {
     const live = parked('1', 90)
     const locked = parked('2', 80)
@@ -301,6 +371,29 @@ describe('what the ceiling never takes', () => {
 })
 
 describe('how the ceiling is kept', () => {
+  it('the age of a tree is its last git activity, not the age of its folder alone', async () => {
+    const reused = parked('1', 10)
+    const then = new Date(bench.clock.now().getTime() - 90 * HOUR_MS)
+    utimesSync(reused, then, then)
+    const idle = parked('2', 50)
+
+    await closeNode({ trees: 1 })()
+
+    expect([reused, idle].map(existsSync)).toEqual([true, false])
+  })
+
+  it('a tree git refused to remove leaves no worktree entry once its folder is deleted', async () => {
+    const tree = parked('1', 90)
+    const refusing = { ...gitWorktrees(repo), remove: () => {
+      throw new Error('fatal: Directory not empty')
+    } }
+
+    await closeNode({ trees: 0 }, NO_LIVE_SESSION, refusing)()
+
+    expect(removals()).toEqual([tree])
+    expect(git(repo, ['worktree', 'list', '--porcelain'])).not.toContain(tree)
+  })
+
   it('the pool is measured once per interval', async () => {
     const tick = closeNode({ trees: 0 })
     await tick()

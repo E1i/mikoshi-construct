@@ -8,7 +8,7 @@ import { EITHER_JOURNAL } from '../../core/bus-contract.js'
 import { busDirOf } from '../../core/bus-path.js'
 import { CLOSED_CARD, DROPPED_CARD, endsSinceTheLastRevive, MERGED_CARD } from '../../core/card-automaton.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { portGit as git, processGit } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
@@ -33,7 +33,7 @@ const PREFLIGHT_TREE = 'tree'
 const INSTALLED = 'node_modules'
 const GIT_POINTER = /^gitdir:(.+)$/m
 const LISTED_CHANGES = 5
-const LONGEST_PREFLIGHT_MS = 6 * 60 * 60 * 1000
+const LONGEST_RUN_MS = 6 * 60 * 60 * 1000
 
 export interface PoolCeiling {
   trees: number
@@ -160,6 +160,11 @@ interface Pooled {
   changedAt: number
 }
 
+export interface PoolReads {
+  cardEnded: (cardId: number) => boolean
+  sessionBeatSince: (session: string, since: string) => boolean
+}
+
 export interface PoolPlaces {
   home: string
   busDir: string
@@ -214,20 +219,20 @@ export class TreePool {
 
   constructor(private readonly places: PoolPlaces, private readonly git: WorktreeGit, private readonly clock: () => Date, private readonly ceiling: PoolCeiling, private readonly cwds?: () => ProcessCwds) {}
 
-  evicted(cardEnded: (cardId: number) => boolean): EndedTree[] {
+  evicted(reads: PoolReads): EndedTree[] {
     const now = this.clock().getTime()
     if (this.sweptAt !== null && now - this.sweptAt < this.ceiling.everyMs)
       return []
     this.sweptAt = now
     try {
-      return this.sweep(cardEnded)
+      return this.sweep(reads)
     }
     catch (error) {
       return [{ cardId: null, path: this.places.busDir, left: `the pass over the tree pool failed: ${failureOf(error)}` }]
     }
   }
 
-  private sweep(cardEnded: (cardId: number) => boolean): EndedTree[] {
+  private sweep(reads: PoolReads): EndedTree[] {
     const trees = [...this.cardAndReviewTrees(), ...this.preflightTrees()]
     const pool = [...trees, ...this.store()].sort((a, b) => a.changedAt - b.changedAt)
     const steps: EndedTree[] = []
@@ -237,7 +242,7 @@ export class TreePool {
       const tooHeavy = bytes > this.ceiling.bytes
       if (!tooHeavy && count <= this.ceiling.trees)
         break
-      const mayGo = oldest.member === 'store' ? tooHeavy && !this.storeIsLinked(oldest, trees) : this.treeMayGo(oldest, cardEnded)
+      const mayGo = oldest.member === 'store' ? tooHeavy && !this.storeIsLinked(oldest, trees) : this.treeMayGo(oldest, reads)
       if (!mayGo)
         continue
       const work = oldest.member === 'store' ? null : workIn(oldest)
@@ -316,18 +321,25 @@ export class TreePool {
     return common !== null && !isOffLimits(gitDir) && path.dirname(gitDir) === path.join(canonical(common.trim()), 'worktrees')
   }
 
-  private treeMayGo(tree: Pooled, cardEnded: (cardId: number) => boolean): boolean {
+  private treeMayGo(tree: Pooled, reads: PoolReads): boolean {
     if (tree.offLimits || this.cwds === undefined)
       return false
     if (tree.gitDir !== null && (!this.isOfThisRepository(tree.gitDir) || existsSync(path.join(tree.gitDir, 'locked'))))
       return false
-    return this.isOver(tree, cardEnded) && !liveSessionHolds(tree.path, this.cwds)
+    return this.isOver(tree, reads) && !liveSessionHolds(tree.path, this.cwds)
   }
 
-  private isOver(tree: Pooled, cardEnded: (cardId: number) => boolean): boolean {
+  private isOver(tree: Pooled, reads: PoolReads): boolean {
+    const longestRunAgo = this.clock().getTime() - LONGEST_RUN_MS
     if (tree.member === 'preflight')
-      return this.clock().getTime() - tree.changedAt > LONGEST_PREFLIGHT_MS
-    return path.basename(path.dirname(tree.path)) === FREE_TREES || (tree.cardId !== null && cardEnded(tree.cardId))
+      return tree.changedAt < longestRunAgo
+    if (this.isReviewTree(tree.path))
+      return tree.changedAt < longestRunAgo && !reads.sessionBeatSince(path.basename(tree.path), new Date(longestRunAgo).toISOString())
+    return path.basename(path.dirname(tree.path)) === FREE_TREES || (tree.cardId !== null && reads.cardEnded(tree.cardId))
+  }
+
+  private isReviewTree(tree: string): boolean {
+    return [REVIEW_TREES, DRY_RUN_TREES].some(kind => canonical(rootOfKind(kind, this.places)) === path.dirname(tree))
   }
 
   private removed(tree: Pooled): string | null {
@@ -352,7 +364,10 @@ export class EndedCardTrees {
       return cardId === null ? [] : [{ cardId, path: tree, ...this.freeTree(tree, cardId) }]
     })
     this.git.prune()
-    const overTheCeiling = this.pool?.evicted(cardId => this.ended(cardId) && !this.leased(cardId)) ?? []
+    const overTheCeiling = this.pool?.evicted({
+      cardEnded: cardId => this.ended(cardId) && !this.leased(cardId),
+      sessionBeatSince: (session, since) => this.bus.eventsOf(this.db, { types: [SESSION_HEARTBEAT], actorPrefix: `worker:session:${session}`, from: since, limit: 1 }).length > 0,
+    }) ?? []
     return [...freed.map(tree => this.branchFreed(tree)), ...overTheCeiling]
   }
 
