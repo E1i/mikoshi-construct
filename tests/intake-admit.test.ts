@@ -1531,6 +1531,21 @@ describe('admission settles the touches before launch', () => {
     expect(again.status === 'admitted' ? again.card.corrections : null).toEqual([])
   })
 
+  it('a second admission of a swollen card names no retired path as shared with the live card that touches it', () => {
+    const w = world()
+    withImporter(w)
+    parkLive(w, 95, 'src/board/run.ts, src/board/view.ts')
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const swollen = `${first.replace('touches: src/board/run.ts\n', 'touches: src/board/run.ts, src/board/view.ts\n')}corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}\n`
+    const again = admit(w, file, { autoConfirm: true, source: AMEND_SOURCE, body: swollen })
+    expect(again.status).toBe('admitted')
+    expect(admittedCardText(again)).toBe(first)
+    expect(admittedCardText(again)).toContain(sharedNote('src/board/run.ts', '#95'))
+    expect(JSON.stringify(admittedPayloads(w).at(-1))).not.toContain('src/board/view.ts')
+  })
+
   it('a second admission keeps a touch whose retired widening line is only quoted', () => {
     const w = world()
     withImporter(w)
