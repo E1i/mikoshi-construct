@@ -1540,6 +1540,17 @@ describe('admission settles the touches before launch', () => {
     expect(dryRunText(result)).toContain(`${quoted}\n`)
   })
 
+  for (const [ending, end] of [['a trailing space', ' '], ['a carriage return', '\r']]) {
+    it(`a retired widening line that ends the body with ${ending} is no whole line: its path and the line stay`, () => {
+      const w = world()
+      withImporter(w)
+      const resembling = `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}${end}`
+      const text = dryRunText(settle(w, park(w, 80, CLEAN, 'src/board/run.ts, src/board/view.ts', `Do the thing.\n${resembling}`)))
+      expect(touchesOf(text)).toBe('touches: src/board/run.ts, src/board/view.ts')
+      expect(text).toContain(`${resembling}\n`)
+    })
+  }
+
   it('refuses a first admission whose touches cross the seam, and names the cut', () => {
     const w = world()
     const result = settle(w, park(w, 80, CLEAN, SEAM_TOUCHES.join(', ')))

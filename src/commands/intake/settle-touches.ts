@@ -15,6 +15,7 @@ export interface SettleCard {
   touches: readonly string[]
   creates: readonly string[]
   body: string
+  text?: string
 }
 
 export interface LiveCard {
@@ -136,7 +137,7 @@ function sharedWith(touches: readonly string[], live: readonly LiveCard[]): Corr
 }
 
 export function settleTouches(card: SettleCard, tree: SettleTree, live: readonly LiveCard[] = []): SettledTouches {
-  const retired = retiredWidenings(card.body)
+  const retired = retiredWidenings(card.text ?? card.body)
   const written = card.touches.filter(touch => !retired.has(touch))
   const widening = new Widening(written)
   for (const target of namedTargets(card, tree, touchedCode(written, tree)))

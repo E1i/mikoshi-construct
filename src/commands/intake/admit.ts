@@ -642,7 +642,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const cards = options.cardStates?.()
   const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
-  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body }, repository, liveCardsBeside(card.id, cards, options.admissions))
+  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body, text }, repository, liveCardsBeside(card.id, cards, options.admissions))
   const cut = recorded === null ? seamRefusal(card.id, settled) : null
   if (cut !== null)
     return { status: 'refused', why: cut }

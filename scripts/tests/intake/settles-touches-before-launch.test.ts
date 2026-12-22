@@ -241,6 +241,12 @@ describe('settleTouches', () => {
     expect([...result.slices.values()].flat()).toEqual(['src/x/a.ts', 'src/x/c.ts', 'src/x/d.ts'])
   })
 
+  it('still widens to a target named after onto that only a retired touch imports', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': 'import { t } from \'../t.js\'\n', 'src/t.ts': '' })
+    const body = `Move the reads onto src/t.ts.\ncorrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`
+    expect(settleTouches({ touches: ['src/x/a.ts', 'src/x/b.ts'], creates: [], body }, tree)).toMatchObject({ touches: ['src/x/a.ts', 'src/t.ts'], widened: [{ field: 'touches', was: '(absent)', now: 'src/t.ts', reason: NAMED_TARGET_REASON }] })
+  })
+
   it('reads a retired widening only from a whole line with one path and one of the two retired reasons', () => {
     expect(retiredWideningOf(`corrected: touches — (absent) → src/b.ts — ${IMPORTER_REASON}`)).toBe('src/b.ts')
     expect(retiredWideningOf(`corrected: touches — (absent) → tests/h.ts — ${TEST_SUPPORT_REASON}`)).toBe('tests/h.ts')
