@@ -1061,6 +1061,13 @@ describe('a hold withdraws every queued task of the card', () => {
     expect(made.bench.db.prepare(`SELECT card_id FROM tasks WHERE state = 'queued'`).all()).toEqual([{ card_id: CARD + 1 }])
   })
 
+  it('a hold request with no reason is refused by the bus, so no board meets a hold that names none', () => {
+    const made = room()
+    const request = ask(made, { kind: 'hold', card: CARD, reason: '  ' })
+    expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: 'hold needs a card and the reason the owner holds it' }])
+    expect(eventsOf(made.bench.db, 'card.held')).toEqual([])
+  })
+
   function holdAndRelease(made: Room): void {
     ask(made, { kind: 'hold', card: CARD, reason: 'the owner holds it' })
     made.requests().run()

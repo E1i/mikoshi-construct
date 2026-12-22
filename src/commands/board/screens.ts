@@ -28,6 +28,7 @@ const BAR_CELLS = 10
 const BAR_DONE = '\u2588'
 const BAR_LEFT = '\u2591'
 const REQUEST_SCRIPT = 'bus:request'
+const NO_REASON = 'the hold names no reason'
 
 export type HintRunner = 'window' | 'owner'
 
@@ -112,6 +113,42 @@ function flowName(card: BusCard): string {
 function tallyLines(cards: BusCard[]): string[] {
   const live = cards.filter(isLive)
   return live.length === 0 ? [] : [tallyLine(taskTally(live))]
+}
+
+export interface HoldEvent {
+  id: number
+  card: number | null
+  fields: { readonly reason?: unknown, readonly takeover?: unknown }
+}
+
+type HoldLayer = 'owner' | 'takeover'
+
+function latestLayer(layers: Map<HoldLayer, { id: number, reason: string }>): HoldLayer | null {
+  const [owner, takeover] = [layers.get('owner'), layers.get('takeover')]
+  if (owner === undefined)
+    return takeover === undefined ? null : 'takeover'
+  return takeover === undefined || owner.id > takeover.id ? 'owner' : 'takeover'
+}
+
+export function ownerHolds(held: readonly HoldEvent[], released: readonly HoldEvent[], stoppedOutside: ReadonlyMap<number, string> = new Map()): Map<number, string> {
+  const releases = new Set(released.map(event => event.id))
+  const cards = new Map<number, Map<HoldLayer, { id: number, reason: string }>>()
+  for (const event of [...held, ...released].sort((a, b) => a.id - b.id)) {
+    if (event.card === null)
+      continue
+    const layers = cards.get(event.card) ?? new Map<HoldLayer, { id: number, reason: string }>()
+    cards.set(event.card, layers)
+    const latest = latestLayer(layers)
+    if (releases.has(event.id)) {
+      if (latest !== null)
+        layers.delete(latest)
+      continue
+    }
+    const layer: HoldLayer = event.fields.takeover == null ? 'owner' : 'takeover'
+    const reason = typeof event.fields.reason === 'string' && event.fields.reason !== '' ? event.fields.reason : stoppedOutside.get(event.card) ?? NO_REASON
+    layers.set(layer, { id: layers.get(layer)?.id ?? event.id, reason })
+  }
+  return new Map([...cards].flatMap(([card, layers]) => latestLayer(layers) === 'owner' ? [[card, layers.get('owner')!.reason] as const] : []))
 }
 
 export function standingOf(facts: Pick<BusFacts, 'goal'>, held: ReadonlyMap<number, string> = new Map()): CardStanding {

@@ -3635,7 +3635,7 @@ function currentHeadIn(store: BusFakeStore, pr: number): string | null {
   return store.events({ types: [PR_OBSERVED], pr, withHead: true }).at(-1)?.head ?? null
 }
 
-type CardsOnTheBus = (db: DatabaseSync) => Pick<ReturnType<typeof cardReadsOf>, 'closedWaitIds' | 'openOwnerWaits' | 'cardsWithAState'>
+type CardsOnTheBus = (db: DatabaseSync) => Pick<ReturnType<typeof cardReadsOf>, 'closedWaitIds' | 'openOwnerWaits' | 'cardsWithAState' | 'openDecisionWaitsOfCard'>
 
 interface BoundDecision {
   decisionId: number
@@ -3671,6 +3671,7 @@ export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: Database
   return {
     bus: {
       events: (_db, query) => store.events(query),
+      appendEvent: (_db, event) => store.append(event as BusEvent),
       cards: product.cardsOf,
       closeOwnerWait: (_db, ...closing) => ownerWaitClosedOn(store, ...closing),
       currentHeadOf: (_db, pr) => currentHeadIn(store, pr),
