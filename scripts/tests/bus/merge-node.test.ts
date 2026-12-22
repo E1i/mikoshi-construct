@@ -1130,6 +1130,7 @@ class Factory {
         throw new Error('spawn node ENOENT')
       this.started.push({ head, setting })
     },
+    rerun: () => {},
     now: () => this.nowMs,
   })
 
@@ -1191,7 +1192,7 @@ describe('the merge node starts the consumer smoke on the head of the version pu
 
   it('a started smoke raises no alarm, and only a head that was not started does', () => {
     const factory = new Factory()
-    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))).toEqual([])
+    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], { statusesOf: head => factory.statusesOf(head), runsOf: () => ({ workflow_runs: [] }) })).toEqual([])
     expect(factory.started).toHaveLength(1)
   })
 
@@ -1205,15 +1206,15 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, VERSION_HEAD])
   })
 
-  it('a head that already carries construct/consumer-smoke is not smoked again', () => {
+  it('a head whose construct/consumer-smoke is running or final is not smoked again', () => {
     const factory = new Factory()
     expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'started', head: VERSION_HEAD })
     expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'carried', head: VERSION_HEAD, state: 'pending' })
 
-    for (const state of ['pending', 'success', 'failure', 'error']) {
+    for (const [state, outcome] of [['pending', { kind: 'carried', state: 'pending' }], ['failure', { kind: 'carried', state: 'failure' }], ['success', { kind: 'green', postedAt: null }]] as const) {
       const carried = new Factory()
       carried.statuses.set(VERSION_HEAD, [{ context: 'review', state: 'success' }, { context: CONSUMER_SMOKE_CONTEXT, state }])
-      expect(carried.duty.onHead(VERSION_HEAD, () => carried.statusesOf(VERSION_HEAD)), state).toEqual({ kind: 'carried', head: VERSION_HEAD, state })
+      expect(carried.duty.onHead(VERSION_HEAD, () => carried.statusesOf(VERSION_HEAD)), state).toEqual({ head: VERSION_HEAD, ...outcome })
       expect(carried.started, state).toEqual([])
       expect(carried.posted, state).toEqual([])
     }
@@ -1244,7 +1245,7 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     const factory = new Factory()
     factory.startFails = true
 
-    const alarms = versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))
+    const alarms = versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], { statusesOf: head => factory.statusesOf(head), runsOf: () => ({ workflow_runs: [] }) })
 
     expect(factory.posted.map(post => post.state)).toEqual(['pending', 'error'])
     expect(factory.posted[1]!.description).toContain('spawn node ENOENT')
@@ -1289,11 +1290,22 @@ const REBUILT_HEAD = sha('e')
 const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
 
 function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, rerun: () => {}, now: Date.now })
 }
 
 describe('the merge node raises one smoke alarm per cause of an unset setting and one per unread head', () => {
   const detailsOf = (made: MergeBench): string[] => eventsOf(made.db, BOARD_ALARM).map(alarm => (alarm as { detail: string }).detail)
+
+  it('three error statuses on a head raise one alarm across two passes, naming the last description', async () => {
+    const made = aReviewedBench()
+    const errors = ['the last cause', 'the second cause', 'the first cause'].map(description => ({ context: CONSUMER_SMOKE_CONTEXT, state: 'error', description }))
+    const duty = dutyOver(() => machineDirWith(FROM_THE_FILE))
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, errors)
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, errors)
+
+    expect(detailsOf(made)).toEqual([expect.stringContaining('the last says: the last cause')])
+  })
 
   it('a missing smoke.json raises one alarm across two version heads, and names no smoke variable', async () => {
     const made = aReviewedBench()
