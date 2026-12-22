@@ -2,6 +2,7 @@ import type { WaitKind, WaitLifter } from '../../../scripts/core/events.js'
 import type { BusCardStates } from '../../card/closed.js'
 import type { PastCard } from '../../card/complexity.js'
 import type { CardEvent } from '../../card/grammar.js'
+import type { WitnessField } from '../../card/witness-fields.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { CheckedCard, PlanLink } from './check.js'
@@ -22,7 +23,7 @@ import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
 import { visualLineOf } from '../../card/visual-only.js'
-import { isWitnessFieldLine } from '../../card/witness-fields.js'
+import { fieldCommand, isWitnessFieldLine, witnessFieldsOf } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
 import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
@@ -95,7 +96,20 @@ export interface RecordedIntake { card: string, bodySha: unknown, ts: unknown, c
 
 export interface EverAdmitted { id: number, card: string, text: string, archived: string | null }
 
-export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[] }
+export interface BaseWitness { card: number, field: WitnessField }
+
+export type BaseWitnessPort = (witnesses: readonly BaseWitness[]) => string | null
+
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[], baseWitnesses?: BaseWitnessPort }
+
+export function baseWitnessRefusal(cards: readonly Pick<SlicedCard, 'id' | 'text'>[], admissions: CardAdmissionsPort | undefined, recordedText = ''): string | null {
+  const admitted = witnessFieldsOf(recordedText) ?? []
+  const sameOnTheBase = (field: WitnessField): boolean => admitted.some(known => known.base === field.base && fieldCommand(known) === fieldCommand(field))
+  const witnesses = cards.flatMap(card => (witnessFieldsOf(card.text) ?? [])
+    .filter(field => field.base !== 'pass' && !sameOnTheBase(field))
+    .map(field => ({ card: card.id, field })))
+  return witnesses.length === 0 ? null : admissions?.baseWitnesses?.(witnesses) ?? null
+}
 
 export interface IntakeWait {
   kind: WaitKind
@@ -386,6 +400,9 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
+  const notRedOnTheBase = baseWitnessRefusal(parkedSlice.cards, options.admissions)
+  if (notRedOnTheBase !== null)
+    return refused('invalid', [notRedOnTheBase])
   const at = new Date()
   const written = options.events === undefined ? parkCards(parkedSlice.cards, options.parking) : parkedSlice.cards
   const confirmation = (card: SlicedCard): Confirmation => (cutBySlices && !options.autoConfirm ? tokenConfirmation() : confirmationOf(card, options.autoConfirm))

@@ -31,7 +31,7 @@ import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isCo
 import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
-import { absentDepends, admittedRecord, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
+import { absentDepends, admittedRecord, baseWitnessRefusal, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
 import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSettledNotes } from './settle-touches.js'
@@ -701,6 +701,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     options.events?.(heldEvent(admitted, token, now()))
     return { status: 'awaiting', file: options.file, card: admitted, token, stale: options.confirm !== undefined }
   }
+  const notRedOnTheBase = baseWitnessRefusal([admitted], options.admissions, recorded?.text)
+  if (notRedOnTheBase !== null)
+    return { status: 'refused', why: notRedOnTheBase }
   if (busBody === null && options.events === undefined && admitted.text !== text)
     writeFileSync(options.file, admitted.text)
   recordIntake([admittedRecord(admitted, admitConfirmation(admitted, options.autoConfirm), now(), source)], options.events)

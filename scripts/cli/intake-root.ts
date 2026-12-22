@@ -20,6 +20,7 @@ import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
+import { baseWitnessesOn } from '../intake/base-witness.js'
 import * as intake from '../intake/bus-intake.js'
 import { OPEN_A_RELEASE, RELEASE_FLAG } from '../intake/bus-intake.js'
 import * as ports from '../intake/intake-ports.js'
@@ -29,6 +30,7 @@ import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { cardHeadOf } from '../ports/witnesses.js'
+import { signal } from '../supervisor/signal-sent.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
@@ -55,7 +57,9 @@ export function busIntakeAdmissions(busPath: string): IntakeAdmission[] {
 export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/intake-ports.js'
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { ...ports.busIntakePorts(db, session, release, declarationsRoot), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
+  const intakePorts = ports.busIntakePorts(db, session, release, declarationsRoot)
+  const baseWitnesses = baseWitnessesOn({ repository: process.cwd(), stopGroup: signal, log: line => process.stderr.write(`${line}\n`) })
+  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses }), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {

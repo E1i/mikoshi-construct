@@ -148,6 +148,7 @@ const IDENTIFIER_CHAR = /[\w$.]/
 const WHITESPACE = /\s/
 const INTERPOLATION = '${'
 const ESCAPED = /\\(.)/g
+const ESCAPED_METACHARACTER = /\\([.*+?^${}()|[\]\\])/g
 
 type Frame = string | null | undefined
 
@@ -295,16 +296,26 @@ function isNegated(witness: Pick<Witness, 'command'>): boolean {
   return NEGATION.test(witness.command.trim()) || unjudgedCommand(witness.command) !== witness.command
 }
 
-function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
+function holdsTheTest(source: string, name: string): boolean {
+  const title = name.replace(ESCAPED_METACHARACTER, '$1')
+  return source.includes(name) || source.includes(title) || declaredTestNames(source)?.some(declared => declared.includes(title)) === true
+}
+
+export function absentFromBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): boolean {
   if (isNegated(witness))
     return false
   const target = testTargetOf(witness.command)
   if (target === null)
     return false
-  const file = path.join(tree, target.file)
-  if (!existsSync(file))
-    return true
-  return target.name !== null && !readFileSync(file, 'utf8').includes(target.name)
+  const source = readBase(target.file)
+  return source === null || (target.name !== null && !holdsTheTest(source, target.name))
+}
+
+function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
+  return absentFromBase(witness, (relative) => {
+    const file = path.join(tree, relative)
+    return existsSync(file) ? readFileSync(file, 'utf8') : null
+  })
 }
 
 function addedOnHead(tree: string, base: string, head: string | null): string[] {
