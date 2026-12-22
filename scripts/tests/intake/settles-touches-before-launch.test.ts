@@ -239,6 +239,13 @@ describe('settleTouches', () => {
     expect([...result.slices.values()].flat()).toEqual(['src/x/a.ts', 'src/x/c.ts', 'src/x/d.ts'])
   })
 
+  it('names no retired path as shared, though a live card touches it', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': '' })
+    const body = `corrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`
+    const live = [{ id: 9, touches: ['src/x/a.ts', 'src/x/b.ts'] }]
+    expect(settleTouches({ touches: ['src/x/a.ts', 'src/x/b.ts'], creates: [], body }, tree, live).shared.map(entry => entry.now)).toEqual(['src/x/a.ts'])
+  })
+
   it('still widens to a target named after onto that only a retired touch imports', () => {
     const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': 'import { t } from \'../t.js\'\n', 'src/t.ts': '' })
     const body = `Move the reads onto src/t.ts.\ncorrected: touches — (absent) → src/x/b.ts — ${IMPORTER_REASON}`
