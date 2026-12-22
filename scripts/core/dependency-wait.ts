@@ -10,6 +10,7 @@ export interface DependencyWaitNames {
   prClosed: string
   prOpened: string
   prObserved: string
+  reviveSource: string
   settledUpdateStates: readonly string[]
   verified: string
 }
@@ -59,7 +60,7 @@ function unmergedDependenciesWhere(names: DependencyWaitNames, card: string): st
     AND NOT EXISTS (SELECT 1 FROM events AS legacy WHERE legacy.type = 'merge' AND legacy.legacy = 1 AND legacy.card_id = dependency.card_id)
     AND NOT EXISTS (SELECT 1 FROM events AS verified WHERE verified.type = '${names.verified}' AND verified.legacy = 0 AND verified.pr IS NULL
       AND verified.card_id = dependency.card_id AND json_extract(verified.payload, '$.report') IS NOT NULL
-      AND ${afterTheLastRevive('verified.id', 'dependency.card_id', latestEventIdWhere)})
+      AND ${afterTheLastRevive(names, 'verified.id', 'dependency.card_id', latestEventIdWhere)})
   ORDER BY dependency.card_id
 `
 }

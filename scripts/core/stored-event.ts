@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { CARD_ADMITTED, REVIVE_SOURCE } from './events.js'
 
 export interface StoredEvent {
   id: number
@@ -45,12 +44,17 @@ export function payloadOf(event: StoredEvent): Record<string, unknown> {
   return parsedObject(event.payload, OBJECTS_ONLY) ?? reject('payload is not a JSON object')
 }
 
-function aReviveOf(alias: string, card: string): string {
-  return `${alias}.legacy = 0 AND ${alias}.type = '${CARD_ADMITTED}' AND ${alias}.card_id = ${card} AND json_extract(${alias}.payload, '$.source') = '${REVIVE_SOURCE}'`
+export interface ReviveNames {
+  admitted: string
+  reviveSource: string
 }
 
-export function afterTheLastRevive(id: string, card: string, latestEventIdWhere: (alias: string, condition: string) => string): string {
-  return `${id} > coalesce(${latestEventIdWhere('revived', aReviveOf('revived', card))}, 0)`
+function aReviveOf(names: ReviveNames, alias: string, card: string): string {
+  return `${alias}.legacy = 0 AND ${alias}.type = '${names.admitted}' AND ${alias}.card_id = ${card} AND json_extract(${alias}.payload, '$.source') = '${names.reviveSource}'`
+}
+
+export function afterTheLastRevive(names: ReviveNames, id: string, card: string, latestEventIdWhere: (alias: string, condition: string) => string): string {
+  return `${id} > coalesce(${latestEventIdWhere('revived', aReviveOf(names, 'revived', card))}, 0)`
 }
 
 export const QUEUE_ACTOR = 'policy'
