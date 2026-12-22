@@ -26,7 +26,7 @@ const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejec
 const CARD = 1759
 const SESSION = 'card-session-1'
 const TOUCHED = 'scripts/a.ts'
-const OTHER = 'scripts/elsewhere.ts'
+const OTHER = 'scripts/release/elsewhere.ts'
 const BASELINE = '[]\n'
 const GROWN = '[{"type":"not-allowed","from":"scripts/a.ts","to":"scripts/b.ts"}]\n'
 const NO_PATH = 'no path without the violation: scripts/a.ts must import scripts/b.ts'
@@ -171,7 +171,7 @@ describe('an answer that grows the known dependency violations does not publish 
     expect(eventsOf(made.db, CARD_STOPPED).filter(stop => stop.reason === 'question.agent')).toHaveLength(1)
   })
 
-  it('a grown baseline beside another change outside the touches is refused for both, with no second round', async () => {
+  it('a grown baseline beside a change to a reserved path outside the touches is refused for both, with no second round', async () => {
     const both: Round = (worktree) => {
       growsTheBaseline(worktree, '')
       writeFileSync(path.join(worktree, OTHER), 'export const elsewhere = 2\n')

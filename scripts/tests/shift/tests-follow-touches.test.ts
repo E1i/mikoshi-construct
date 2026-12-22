@@ -99,11 +99,11 @@ describe('the shift gate lets the tests that cover the touched files follow the 
     expect(treePr(ports(), CARD, notRunning, null)).toEqual({ kind: 'pr', number: '954', followed: ['scripts/tests/bus/merge-worker.test.ts'] })
   })
 
-  it('a Runs: entry that names code, not a test, lets no code change outside the touches', () => {
+  it('a Runs: entry that names code, not a test, lets no code change outside the touches pass in silence: the node widens it by name', () => {
     const worktree = cardTree()
     write(worktree, { 'scripts/nodes/merge/merge-worker.ts': 'export function runMergeWorker(): number {\n  return 2\n}\n' })
     const result = treePr(ports(), { ...CARD, runs: ['scripts/nodes/merge/merge-worker.ts', 'scripts/bus/**'] }, worktree, null)
-    expect(result.kind === 'problem' && result.why).toContain('the card\'s touches for scripts/nodes/merge/merge-worker.ts')
+    expect(result).toEqual({ kind: 'pr', number: '954', followed: [], widened: ['scripts/nodes/merge/merge-worker.ts'] })
   })
 
   it('a card read from its parking file runs what its Runs: line names', () => {
@@ -111,15 +111,15 @@ describe('the shift gate lets the tests that cover the touched files follow the 
     expect(parsed.kind === 'parked' && shiftTreeCard(parsed.parked.task, EMPTY_CATALOG).runs).toEqual(['scripts/tests/bus/**'])
   })
 
-  it('an edit of code outside touches still stops the card', () => {
+  it('an edit of reserved code outside touches still stops the card', () => {
     const worktree = cardTree()
     write(worktree, {
       'scripts/nodes/review/review-worker.ts': 'export function runReviewWorker(): number {\n  return 2\n}\n',
-      'scripts/nodes/merge/merge-worker.ts': 'export function runMergeWorker(): number {\n  return 2\n}\n',
+      'scripts/nodes/close/close-executor.ts': 'export const close = 2\n',
     })
     const result = treePr(ports(), CARD, worktree, null)
     expect(result.kind).toBe('problem')
-    expect(result.kind === 'problem' && result.why).toContain('the card\'s touches for scripts/nodes/merge/merge-worker.ts, which it changes outside them')
+    expect(result.kind === 'problem' && result.why).toContain('the card\'s touches for scripts/nodes/close/close-executor.ts, which it changes outside them')
   })
   it('an edit of a test that scans the tree of a touched file outside touches does not stop the card', () => {
     const worktree = cardTree()

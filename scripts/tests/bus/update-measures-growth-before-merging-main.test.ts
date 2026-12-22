@@ -140,7 +140,7 @@ describe('ratchet growth is measured on a head that holds main (F-update-measure
 const CARD = 2497
 const SESSION = 'card-session-1'
 const TOUCHED = 'scripts/core/lease.ts'
-const NOT_DERIVED = 'scripts/core/other.ts'
+const NOT_DERIVED = 'scripts/release/other.ts'
 const CARD_TEXT = `card: #${CARD} reset-derived [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCHED}\ncontinue: stop\nwho: shift\n\nDrop the import.\n`
 
 function gitIn(cwd: string, args: string[]): string {
@@ -231,7 +231,7 @@ describe('an answer that resets a derived file to the branch base changes nothin
     expect(published).toBe(0)
   })
 
-  it('a file outside the touches that is not derived stays refused when the answer resets it to the branch base', async () => {
+  it('a reserved file outside the touches that is not derived stays refused when the answer resets it to the branch base', async () => {
     const { outcome, published } = await answerWith((worktree) => {
       writeFileSync(path.join(worktree, TOUCHED), 'export const lease = 2\n')
       gitIn(worktree, ['checkout', 'origin/main', '--', RATCHET, NOT_DERIVED])

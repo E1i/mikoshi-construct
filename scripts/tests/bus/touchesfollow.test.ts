@@ -313,7 +313,7 @@ describe('a composition record follows the code it describes', () => {
     const bodies: string[] = []
     const worktree = shiftTree({ [INTAKE_RECORD]: CHANGED_RECORD, [INTAKE_DOC]: 'the changed flow\n' })
 
-    expect(treePr(shiftPorts(bodies), SHIFT_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [INTAKE_RECORD, INTAKE_DOC] }] })
+    expect(treePr(shiftPorts(bodies), SHIFT_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [INTAKE_RECORD] }] })
     expect(bodies).toEqual([])
     expect(followsTouches(INTAKE_RECORD, INTAKE_REACH)).toBe(true)
     expect(followsTouches(INTAKE_DOC, INTAKE_REACH)).toBe(true)
@@ -360,13 +360,13 @@ describe('a registry test in an application layout follows the touches only by i
     expect(bodies[0]).toContain(`Touches followed: ${REGISTRY_TEST}`)
   })
 
-  it('does not follow an app test helper that is no test file', () => {
+  it('does not follow an app test helper that is no test file, and widens it by name', () => {
     const bodies: string[] = []
     const helper = 'apps/api/tests/storage/helper.ts'
     const worktree = shiftTree({ [SCHEMA]: 'export const MIGRATIONS = []\n', [helper]: 'export const about = 1\n' })
 
-    expect(treePr(shiftPorts(bodies), SCHEMA_CARD, worktree, null)).toMatchObject({ kind: 'problem', gaps: [{ reason: 'outside-touches', paths: [helper] }] })
-    expect(bodies).toEqual([])
+    expect(treePr(shiftPorts(bodies), SCHEMA_CARD, worktree, null)).toEqual({ kind: 'pr', number: String(OPENED_PR), followed: [], widened: [helper] })
+    expect(bodies[0]).toContain(`- widened \`${helper}\` — `)
   })
 })
 

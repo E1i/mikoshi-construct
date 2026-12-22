@@ -223,10 +223,12 @@ function cardLines(card: string | null): string[] {
     return [`Review it against its card (the first line of the pull request description) and the repository's rules. ${HANDS_OFF}`]
   return [
     `Review it against its card, which the bus holds and which follows between the card markers, and the repository's rules; do not read the card from GitHub. ${HANDS_OFF}`,
-    '<card>',
-    card.trimEnd(),
-    '</card>',
+    ...marked('card', [card.trimEnd()]),
   ]
+}
+
+function marked(tag: string, lines: readonly string[]): string[] {
+  return [`<${tag}>`, ...lines, `</${tag}>`]
 }
 
 export const DECISIONS_BAR_LINE = 'A decision in force on this card is the owner\'s answer and stands over the card\'s text: a finding of the form "the card promises X" is not given when a decision in force on this card allows otherwise.'
@@ -234,24 +236,21 @@ export const DECISIONS_BAR_LINE = 'A decision in force on this card is the owner
 export function decisionLines(decisions: readonly CardDecision[]): string[] {
   if (decisions.length === 0)
     return []
-  return [
-    'The owner\'s decisions in force on this card follow between the decision markers.',
-    '<decisions>',
-    ...decisions.map(decision => `D-${decision.decisionId}: ${decision.text.trimEnd()}`),
-    '</decisions>',
-    DECISIONS_BAR_LINE,
-  ]
+  const inForce = decisions.map(decision => `D-${decision.decisionId}: ${decision.text.trimEnd()}`)
+  return ['The owner\'s decisions in force on this card follow between the decision markers.', ...marked('decisions', inForce), DECISIONS_BAR_LINE]
 }
 
 function prBodyLines(prBody: string | null): string[] {
-  if (prBody === null)
-    return []
-  return [
-    'The pull request description, as GitHub held it when the review started, follows between the pull request markers; read it here, not from GitHub.',
-    '<pull-request>',
-    prBody.trimEnd(),
-    '</pull-request>',
-  ]
+  return prBody === null ? [] : ['The pull request description, as GitHub held it when the review started, follows between the pull request markers; read it here, not from GitHub.', ...marked('pull-request', [prBody.trimEnd()])]
+}
+
+const WIDENED_ENTRY = /^- widened `([^`]+)` — (.+)$/gm
+
+export const WIDENED_CHECK_LINE = 'The node added the paths between the widened markers to the card itself, outside its touches. They are a check of its own: read the change to each one in the diff and say whether the card\'s task needs it. A path the task does not need, such as a leftover mutation or a stray edit, is a finding that names the path, stays out of survivingMutations, prBodyNotes and advice, and makes the verdict changes. For these paths this check stands in place of the rule on files outside the touches.'
+
+function widenedLines(prBody: string | null): string[] {
+  const widened = [...(prBody ?? '').matchAll(WIDENED_ENTRY)].map(([, file, reason]) => `${file}: ${reason}`)
+  return widened.length === 0 ? [] : [WIDENED_CHECK_LINE, ...marked('widened', widened)]
 }
 
 export const BUS_FINDINGS_LINE = 'The bus checked the head before this session and recorded the findings between the bus-finding markers. Each stands as a finding of this review whatever you find: the bus adds it to the verdict itself, and no opinion clears it. Read it, and do not repeat it in your findings.'
@@ -266,7 +265,7 @@ function busFindingLines(plan: BusCheckedPlan): string[] {
   const busFindings = plan.busFindings ?? []
   if (busFindings.length === 0)
     return []
-  return [BUS_FINDINGS_LINE, '<bus-findings>', ...busFindings, '</bus-findings>']
+  return [BUS_FINDINGS_LINE, ...marked('bus-findings', busFindings)]
 }
 
 export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdictPath: string, card: string | null = null, prBody: string | null = null, proven: readonly ProvenWitness[] = [], decisions: readonly CardDecision[] = []): string {
@@ -279,6 +278,7 @@ export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdi
     ...prBodyLines(prBody),
     ...depthLines(lease, plan),
     ...(shotsOf(plan).length === 0 ? witnessLines(lease, proven) : [VISUAL_RUNS_LINE]),
+    ...widenedLines(prBody),
     ...busFindingLines(plan),
     VERDICT_ENDS_LINE,
     `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"]}.`,

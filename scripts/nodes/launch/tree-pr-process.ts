@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
@@ -138,7 +139,7 @@ export function busScopeWidened(shift: PrOpenedBus, bus: Pick<TreePrBus, 'cardRe
     const admitted = cardContract(db, cardReadsOf(db, bus.cardReads(db)), cardId)
     if (admitted === null)
       throw new Error(`card #${cardId} has no admission to widen`)
-    return { type: SCOPE_WIDENED, cardId, pr, dedupeKey: `${SCOPE_WIDENED}:concept:${cardId}:${pr}`, payload: { paths: [...paths], admission: admitted.admissionEventId, detail: CONCEPT_WIDENING_REASON } }
+    return { type: SCOPE_WIDENED, cardId, pr, dedupeKey: `${SCOPE_WIDENED}:concept:${cardId}:${pr}:${admitted.admissionEventId}:${textSha([...paths].sort().join('\n'))}`, payload: { paths: [...paths], admission: admitted.admissionEventId, detail: CONCEPT_WIDENING_REASON } }
   })
 }
 
