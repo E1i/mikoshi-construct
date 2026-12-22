@@ -55,6 +55,11 @@ describe('an answer that regenerates a twin of a touched source', () => {
     expect(twinsAdmittedBySource([UI_VERSION, FACTORY_PART, FOREIGN], ['scripts/cli/board-page/live-cards.ts'])).toEqual({ bySource: [UI_VERSION, FACTORY_PART], outside: [FOREIGN] })
   })
 
+  it('follows the board boundary part from the board port the card touches', () => {
+    const boardBoundary = 'contract/factory/ports.boundary~commands+2fb.jsonl'
+    expect(twinsAdmittedBySource([boardBoundary], ['src/commands/board/bus.ts'])).toEqual({ bySource: [boardBoundary], outside: [] })
+  })
+
   it('keeps a twin whose source the touches do not reach outside', () => {
     expect(twinsAdmittedBySource([UI_VERSION], ['docs/cli.md'])).toEqual({ bySource: [], outside: [UI_VERSION] })
   })
