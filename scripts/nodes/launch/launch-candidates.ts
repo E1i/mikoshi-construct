@@ -25,7 +25,7 @@ import * as prs from '../../core/pr-readings.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
-import { ownerDecisionAsked } from '../../policy/shards.js'
+import { asksOnlyAbout } from '../../policy/shards.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
@@ -110,10 +110,6 @@ export function ruledOnTheCard(bus: LaunchReads, db: DatabaseSync, cardId: numbe
     return { widened: [], outside: [...outside], admission: null }
   const globs = ownerGlobsHere()
   return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: file => globs.some(glob => matchGlob(glob, file)) }, CONCEPT_RULES), admission: body.admission_event_id }
-}
-
-export function asksOnlyAbout(questions: readonly string[], paths: readonly string[]): boolean {
-  return paths.length > 0 && questions.every(question => paths.some(file => question.includes(file))) && ownerDecisionAsked(questions.join('; '), [], () => false) === null
 }
 
 export const stillAsks = (question: string, { widened, outside }: ConceptWidening): boolean => outside.some(file => question.includes(file)) || !asksOnlyAbout([question], widened)

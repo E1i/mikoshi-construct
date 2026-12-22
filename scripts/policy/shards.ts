@@ -169,6 +169,10 @@ export function ownerDecisionAsked(question: string, paths: readonly string[], o
   return paths.some(ownsPath) ? OWNER_PATH : null
 }
 
+export function asksOnlyAbout(questions: readonly string[], paths: readonly string[]): boolean {
+  return paths.length > 0 && questions.every(question => paths.some(file => question.includes(file))) && ownerDecisionAsked(questions.join('; '), [], () => false) === null
+}
+
 export function stopKindOf(question: string): string {
   return ownersOfAStop(question) ?? reservedBy(STOP_KINDS, question) ?? AGENT_QUESTION
 }
