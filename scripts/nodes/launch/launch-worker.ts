@@ -38,7 +38,7 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
-import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, ruledOnTheCard, startableCards, startHold, stillAsks, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, ruledOnTheAsked, startableCards, startHold, stillAsks, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { cardEventReader, continuedAndRecorded, LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
@@ -629,13 +629,13 @@ export class LaunchDuty {
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, session: SessionStart, asked: { questions: readonly string[], windowQuestions: readonly WindowQuestion[] }, refusal: string | null): boolean {
-    const { widen, dropped } = splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, asked.questions.join('\n')))
-    const ruled = ruledOnTheCard(this.bus, this.db, start.card_id, widen)
-    const [{ widened, outside, admission }, { continuer }] = [ruled, this.launchParts]
+    const ruled = ruledOnTheAsked(this.bus, this.db, start.card_id, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, asked.questions.join('\n'))))
+    const { widened, outside, dropped, admission } = ruled
+    const { continuer } = this.launchParts
     const left = { questions: asked.questions.filter(each => stillAsks(each, ruled)), windowQuestions: asked.windowQuestions.filter(each => stillAsks(each.question, ruled)) }
     const freeOnly = outside.length === 0 && left.questions.length === 0
     if (!freeOnly || continuer === undefined || card.contour !== 'cheap')
-      return this.stopOnQuestions(start, card, left.questions.length === 0 ? asked : left, { widen: freeOnly ? widen : outside, dropped }, refusal, this.reportedStopReason(start))
+      return this.stopOnQuestions(start, card, left.questions.length === 0 ? asked : left, { widen: freeOnly ? widened : outside, dropped }, refusal, this.reportedStopReason(start))
     this.bus.appendEvent(this.db, { ts: this.ts(), type: SCOPE_WIDENED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:question:${start.dedupe_key}`, payload: { paths: widened, admission, detail: CONCEPT_WIDENING_REASON }, legacy: false })
     this.handoffBuilt(start, card, session)
     return this.continueSession(start, card, continuer, `card #${start.card_id} session ${card.session} asked only about ${widened.join(', ')}, ${CONCEPT_WIDENING_REASON}`)

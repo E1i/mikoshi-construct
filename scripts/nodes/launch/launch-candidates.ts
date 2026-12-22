@@ -95,12 +95,13 @@ export function reportedWindowQuestions(report: string | null): WindowQuestion[]
 const stopCodeOf = (value: unknown): SessionStopCode | null => SESSION_STOP_CODES.find(code => code === value) ?? null
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
 
-function ownerGlobsHere(): string[] {
+function ownerPathHere(): (file: string) => boolean {
   try {
-    return ownerGlobs(readFileSync(join(process.cwd(), OWNER_MERGES), 'utf8'))
+    const globs = ownerGlobs(readFileSync(join(process.cwd(), OWNER_MERGES), 'utf8'))
+    return file => globs.some(glob => matchGlob(glob, file))
   }
   catch {
-    return []
+    return () => true
   }
 }
 
@@ -108,8 +109,12 @@ export function ruledOnTheCard(bus: LaunchReads, db: DatabaseSync, cardId: numbe
   const body = outside.length === 0 ? null : cardReadsOf(db, bus.cardReads(db)).admittedBodyOf(cardId)
   if (body === null)
     return { widened: [], outside: [...outside], admission: null }
-  const globs = ownerGlobsHere()
-  return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: file => globs.some(glob => matchGlob(glob, file)) }, CONCEPT_RULES), admission: body.admission_event_id }
+  return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: ownerPathHere() }, CONCEPT_RULES), admission: body.admission_event_id }
+}
+
+export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: number, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
+  const [existing, missing] = [ruledOnTheCard(bus, db, cardId, asked.widen), ruledOnTheCard(bus, db, cardId, asked.dropped)]
+  return { ...existing, outside: [...existing.outside, ...missing.outside], dropped: missing.widened }
 }
 
 export const stillAsks = (question: string, { widened, outside }: ConceptWidening): boolean => outside.some(file => question.includes(file)) || !asksOnlyAbout([question], widened)

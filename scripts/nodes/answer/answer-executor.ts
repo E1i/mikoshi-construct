@@ -23,7 +23,7 @@ import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
 import { QUEUED } from '../../core/stored-event.js'
 import { pathsOutsideTheClosure } from '../../intake/bus-intake.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
-import { asksOnlyAbout } from '../../policy/shards.js'
+import { asksForThePath, asksOnlyAbout } from '../../policy/shards.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { isRegisteredDerived, pathsIn, pathsOutside, refusedTwinAnswer } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
@@ -276,7 +276,7 @@ export class AnswerExecutor {
   private wideningInTheTree(question: string, scope: AdmittedScope | null, underAShard: boolean): string[] {
     const asked = scopeWideningAsked(question, scope, underAShard)
     const named = scope === null || asked.length === 0 ? [] : changedInTheTreeOf(asked, this.changedIn(this.treesByAdmission.get(scope.admission)))
-    const { outside } = this.ruled(scope, named)
+    const { outside } = this.ruled(scope, asksForThePath(question) ? asked : named)
     return outside.length === 0 ? named : outside
   }
 
@@ -422,7 +422,10 @@ export class AnswerExecutor {
     const outside = outsideTouchesStopOf(stop.paths)
     if (outside.kind === 'regenerate')
       return this.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${stop.blocker}`, widened, card)
-    const { outside: reserved } = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), outside.paths)
+    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
+    const { outside: reserved } = this.ruled(scope, questionWidenOf(scope, this.outsideTouchesOf(lease, widened)(pathsIn(stop.blocker))).uncovered)
+    if (reserved.length === 0 && !asksForThePath(stop.blocker))
+      return null
     const paths = reserved.length === 0 ? outside.paths : reserved
     const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
     return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths, widen: paths }, widened === null ? [] : [widened.event])
@@ -432,12 +435,9 @@ export class AnswerExecutor {
     if ('kind' in answered || answered.owner === null || answered.askedByTheBus === true || answered.noViolationFreePath === true || !leftNoNewHead(answered) || this.bus.answerOnAnOldCardBody(this.parts.db, lease))
       return []
     const [asked, outside, changed] = [answered.owner, this.outsideTouchesOf(lease, widened), this.changedIn(card)]
-    const named = outside(pathsIn(asked)).filter(file => changed.has(file) || inHead(card.worktree, file))
-    const aboutTheScope = ASKS_ABOUT_THE_SCOPE.test(asked) || named.some(file => changed.has(file))
-    if (!aboutTheScope || !asksOnlyAbout([asked], named) || this.bus.timeoutUnderLoadOutside(asked, outside))
-      return []
-    const ruled = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), named)
-    return ruled.outside.length > 0 ? [] : ruled.widened
+    const ruled = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), outside(pathsIn(asked)))
+    const free = ruled.widened.filter(file => changed.has(file) || inHead(card.worktree, file))
+    return ruled.outside.length > 0 || !asksOnlyAbout([asked], free) || this.bus.timeoutUnderLoadOutside(asked, outside) ? [] : free
   }
 
   private widenedByTheQuestion(lease: Lease, before: Widened | null, paths: string[], round: number): Widened {
