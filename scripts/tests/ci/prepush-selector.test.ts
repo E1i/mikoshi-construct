@@ -195,7 +195,7 @@ describe('the session pre-push runs the CI selector over the session diff', () =
       { file: 'scripts/tests/notes/print.test.ts', name: 'print > prints', status: 'passed' },
       { file: 'scripts/tests/notes/print.test.ts', name: 'print > reads a pid', status: 'failed', messages: ['Error: spawnSync ps EPERM'] },
     ]))
-    expect(verdict).toEqual({ kind: 'red', failed: ['scripts/tests/notes/print.test.ts > print > reads a pid'] })
+    expect(verdict).toMatchObject({ kind: 'red', failed: ['scripts/tests/notes/print.test.ts > print > reads a pid'], outcomes: [{ state: 'passed' }, { state: 'failed', messages: ['Error: spawnSync ps EPERM'] }] })
     expect(prepushGate(['scripts/notes/print.ts'], () => verdict, () => []).code).toBe(1)
   })
 
