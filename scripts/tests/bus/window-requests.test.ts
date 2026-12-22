@@ -735,7 +735,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       inReviewWithNoBody(made)
       admitBody(made, CARD, 'a card line', 'feat/card')
       const request = ask(made, { kind: 'drop', card: CARD, reason: REASON })
-      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped` }])
+      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped, or on the owner's word with construct-answer #${CARD} "drop: …"` }])
       expect(eventsOf(made.bench.db, CARD_DROPPED)).toEqual([])
       expect(stateOfCard(made)).toBe('in_review')
     })
