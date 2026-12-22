@@ -15,6 +15,7 @@ export type ArtifactEnd
     | 'term passed'
     | 'kept as the closing record'
     | 'smoke run ended'
+    | 'no tree links to it'
 
 export interface ArtifactLifetime {
   kind: string
@@ -32,6 +33,7 @@ export const PROBES = 'probes'
 export const REPORTS = 'reports'
 export const ENDED_TREE_PATCHES = 'ended card tree patches'
 export const CONSUMER_SMOKE_ROOTS = 'consumer smoke roots'
+export const PNPM_STORE = 'package store'
 
 export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: CARD_TREES, base: 'bus', segments: ['worktrees'], owner: 'close', end: 'card ended' },
@@ -42,6 +44,7 @@ export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: REPORTS, base: 'home', segments: ['reports'], owner: 'close', end: 'kept as the closing record' },
   { kind: ENDED_TREE_PATCHES, base: 'bus', segments: ['probes', 'ended-trees'], owner: 'close', end: 'term passed' },
   { kind: CONSUMER_SMOKE_ROOTS, base: 'bus', segments: ['smoke'], owner: 'consumer smoke', end: 'smoke run ended' },
+  { kind: PNPM_STORE, base: 'home', segments: ['.pnpm-store'], owner: 'close', end: 'no tree links to it' },
 ]
 
 export const ENDED_TREE_PATCH_DAYS = 30
@@ -51,6 +54,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 const LISTED_ROOTS = 5
 const DRY_RUN_RECORD = '.dry-run.json'
 const PROBE_DIRECTORY = /^(\d+)(?:-|$)/
+const OFF_LIMITS_REPOSITORY = /Offerstock--vedeti-memorial/i
+
+export function isOffLimits(where: string): boolean {
+  return OFF_LIMITS_REPOSITORY.test(where)
+}
 
 export interface ConstructPlaces {
   home: string
@@ -89,13 +97,13 @@ export interface FreedArtifact {
   left: string | null
 }
 
-function directoriesIn(root: string): string[] {
-  if (!existsSync(root))
+export function directoriesIn(root: string): string[] {
+  if (isOffLimits(root) || !existsSync(root))
     return []
-  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name)
+  return readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory() && !isOffLimits(entry.name)).map(entry => entry.name)
 }
 
-function removedOrLeft(remove: () => void): string | null {
+export function removedOrLeft(remove: () => void): string | null {
   try {
     remove()
     return null
@@ -143,7 +151,7 @@ function allButReport(directory: string, report: string): string[] {
       return []
     if (inside(entry, report))
       return allButReport(entry, report)
-    return [entry]
+    return measured(entry).offLimits ? [] : [entry]
   })
 }
 
@@ -179,24 +187,31 @@ export function recordFreedArtifacts(bus: ArtifactBus, db: DatabaseSync, actor: 
   }
 }
 
-function sizeOf(where: string): number {
-  let stat
-  try {
-    stat = lstatSync(where)
-  }
-  catch {
-    return 0
-  }
-  if (!stat.isDirectory())
-    return stat.size
+export interface Measured {
+  bytes: number
+  offLimits: boolean
+}
+
+export function measured(where: string): Measured {
+  if (isOffLimits(where))
+    return { bytes: 0, offLimits: true }
   let names: string[]
   try {
+    const stat = lstatSync(where)
+    if (!stat.isDirectory())
+      return { bytes: stat.size, offLimits: false }
     names = readdirSync(where)
   }
   catch {
-    return 0
+    return { bytes: 0, offLimits: false }
   }
-  return names.reduce((total, name) => total + sizeOf(path.join(where, name)), 0)
+  const whole: Measured = { bytes: 0, offLimits: false }
+  for (const name of names) {
+    const part = measured(path.join(where, name))
+    whole.bytes += part.bytes
+    whole.offLimits ||= part.offLimits
+  }
+  return whole
 }
 
 export interface RootSize {
@@ -207,10 +222,10 @@ export interface RootSize {
 export function rootSizes(home: string): RootSize[] {
   if (!existsSync(home))
     return []
-  return readdirSync(home).map(name => ({ path: path.join(home, name), bytes: sizeOf(path.join(home, name)) })).sort((a, b) => b.bytes - a.bytes)
+  return readdirSync(home).map(name => path.join(home, name)).filter(root => !isOffLimits(root)).map(root => ({ path: root, bytes: measured(root).bytes })).sort((a, b) => b.bytes - a.bytes)
 }
 
-function gib(bytes: number): string {
+export function gib(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GiB`
 }
 
