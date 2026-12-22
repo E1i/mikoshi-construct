@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { archivedInState } from './archive.js'
+import { REVIVE_SOURCE } from './events.js'
 
 export interface DependencyWaitNames {
   admitted: string
@@ -56,7 +57,9 @@ function unmergedDependenciesWhere(names: DependencyWaitNames, card: string): st
     AND dependency.card_id NOT IN (SELECT value FROM json_each(:${MERGED_CARDS}))
     AND NOT EXISTS (SELECT 1 FROM events AS legacy WHERE legacy.type = 'merge' AND legacy.legacy = 1 AND legacy.card_id = dependency.card_id)
     AND NOT EXISTS (SELECT 1 FROM events AS verified WHERE verified.type = '${names.verified}' AND verified.legacy = 0 AND verified.pr IS NULL
-      AND verified.card_id = dependency.card_id AND json_extract(verified.payload, '$.report') IS NOT NULL)
+      AND verified.card_id = dependency.card_id AND json_extract(verified.payload, '$.report') IS NOT NULL
+      AND verified.id > coalesce((SELECT max(revived.id) FROM events AS revived WHERE revived.legacy = 0 AND revived.type = '${names.admitted}'
+        AND revived.card_id = dependency.card_id AND json_extract(revived.payload, '$.source') = '${REVIVE_SOURCE}'), 0))
   ORDER BY dependency.card_id
 `
 }

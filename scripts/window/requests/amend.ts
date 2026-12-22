@@ -1,10 +1,11 @@
 import type { CardBusEvent } from '../../core/card-reads.js'
-import type { RequestContext, RequestExecutor, WindowRequestBus } from './context.js'
+import type { WitnessQuery } from '../../quality/witness-records.js'
+import type { ArchivedCardEvents, RequestContext, RequestExecutor, WindowRequestBus } from './context.js'
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'
 import type { Executed, RequestPayload } from './request.js'
 import * as prs from '../../core/pr-readings.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
-import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGED_CARD, queueAgainOn, repositoryLanes, runAmend, STOPPED_CARD } from './reach.js'
+import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGE_DONE, MERGED_CARD, PR_CLOSED, queueAgainOn, repositoryLanes, runAmend, STOPPED_CARD } from './reach.js'
 import { messageOf, text } from './request.js'
 
 const HELD_WITHOUT_STATE = 'held'
@@ -20,21 +21,32 @@ function heldCardStates(context: RequestContext): Map<number, string | null> {
   return held
 }
 
-function latestIntakeAdmission({ port, db }: RequestContext, cardId: number): CardBusEvent | null {
-  return port.events(db, { types: [CARD_ADMITTED], card: cardId, actorPrefix: INTAKE_ACTOR_PREFIX, present: ['bodySha'], newestFirst: true })
-    .find(row => typeof row.data?.card === 'string') ?? null
+function newestIntakeAdmission(events: readonly CardBusEvent[]): CardBusEvent | null {
+  return events.filter(row => typeof row.data?.card === 'string').at(0) ?? null
 }
 
-function latestAdmissionOf(context: RequestContext): CardAdmissionsPort {
+function liveIntakeAdmission({ port, db }: RequestContext, cardId: number): CardBusEvent | null {
+  return newestIntakeAdmission(port.events(db, { types: [CARD_ADMITTED], card: cardId, actorPrefix: INTAKE_ACTOR_PREFIX, present: ['bodySha'], newestFirst: true }))
+}
+
+function archivedIntakeAdmission(archived: ArchivedCardEvents | null): CardBusEvent | null {
+  const admissions = archived?.events.filter(row => row.type === CARD_ADMITTED && row.actor?.startsWith(INTAKE_ACTOR_PREFIX) === true && typeof row.data?.bodySha === 'string') ?? []
+  return newestIntakeAdmission(admissions.reverse())
+}
+
+function latestAdmissionOf(context: RequestContext, archived: ArchivedCardEvents | null): CardAdmissionsPort {
   const { port, db } = context
+  const beforeTheArchive = archivedIntakeAdmission(archived)
+  const witnessEvents = (query: WitnessQuery): CardBusEvent[] => [...(archived?.events.filter(row => query.types.includes(row.type) && row.card_id === query.card) ?? []), ...port.events(db, query)]
   return (cardId) => {
-    const row = latestIntakeAdmission(context, cardId)
+    const live = liveIntakeAdmission(context, cardId)
+    const row = beforeTheArchive !== null && (live === null || live.id <= beforeTheArchive.id) ? beforeTheArchive : live
     if (row === null)
       return null
     const { card, bodySha, confirmation, source } = row.data as { card: string, bodySha: unknown, confirmation: unknown, source: unknown }
-    const body = cardBodyText(db, cardId)
+    const body = row === beforeTheArchive ? text(row.data?.text) : cardBodyText(db, cardId)
     const admission = { card, bodySha, ts: row.ts, confirmation, source, event: row.id }
-    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(query => port.events(db, query), cardId))
+    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(witnessEvents, cardId))
   }
 }
 
@@ -47,20 +59,30 @@ function amendFlagsOf(payload: RequestPayload): AmendFlags {
   return Object.fromEntries(Object.entries(flags).filter(([, value]) => value !== null && value !== undefined))
 }
 
-function deliveredBy(context: RequestContext, cardId: number): string | null {
+function mergedPrOf(context: RequestContext, cardId: number, archived: ArchivedCardEvents | null): number | null {
+  const merged = prs.ofCard(context.db, cardId).find(row => row.state === MERGED_PR)
+  return merged?.pr ?? archived?.events.find(row => row.type === MERGE_DONE || (row.type === PR_CLOSED && row.data?.merged === true))?.pr ?? null
+}
+
+function deliveredBy(context: RequestContext, cardId: number, archived: ArchivedCardEvents | null): string | null {
   const { port, db } = context
-  const merged = prs.ofCard(db, cardId).find(row => row.state === MERGED_PR)
-  if (merged !== undefined)
-    return `its PR #${merged.pr} is merged`
-  const shared = port.events(db, { types: [CARD_VERIFIED], card: cardId }).find(verified => typeof verified.data?.sharedBy === 'string')
+  const merged = mergedPrOf(context, cardId, archived)
+  if (merged !== null)
+    return `its PR #${merged} is merged`
+  const verified = [...(archived?.events.filter(row => row.type === CARD_VERIFIED) ?? []), ...port.events(db, { types: [CARD_VERIFIED], card: cardId })]
+  const shared = verified.find(row => typeof row.data?.sharedBy === 'string')
   if (shared !== undefined)
     return `merged PR #${shared.pr} delivered it`
   return port.latest(db, { types: [JOURNAL_MERGE], card: cardId, legacy: true }) === null ? null : 'the journal holds its merge'
 }
 
-function reviveRefusal(context: RequestContext, cardId: number, stop: AmendedStop | undefined): string | null {
-  const state = context.heldCard(cardId)?.state
-  const delivered = state === MERGED_CARD ? 'it is merged' : deliveredBy(context, cardId)
+function archivedCardToRevive(context: RequestContext, cardId: number): ArchivedCardEvents | null {
+  return (context.heldCard(cardId)?.state ?? null) === null ? context.port.archivedCardOf(context.db, cardId) : null
+}
+
+function reviveRefusal(context: RequestContext, cardId: number, stop: AmendedStop | undefined, archived: ArchivedCardEvents | null): string | null {
+  const state = archived?.state ?? context.heldCard(cardId)?.state
+  const delivered = state === MERGED_CARD ? 'it is merged' : deliveredBy(context, cardId, archived)
   if (delivered !== null)
     return `#${cardId} is not revived: ${delivered}, and delivered work is not started again; new work takes a new card`
   if (!REVIVABLE.has(state))
@@ -119,11 +141,12 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: `#${cardId}: the bus has not folded its latest body yet; ask again on the next tick` }
   const lane = context.cards.bodyLineOf(cardId)?.lane ?? null
   const stop = context.openOwnerStop(cardId)
-  const unrevivable = payload.revive === true ? reviveRefusal(context, cardId, stop) : null
+  const archived = payload.revive === true ? archivedCardToRevive(context, cardId) : null
+  const unrevivable = payload.revive === true ? reviveRefusal(context, cardId, stop, archived) : null
   if (unrevivable !== null)
     return { done: false, why: unrevivable }
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

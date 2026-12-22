@@ -7,7 +7,7 @@ import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
 import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
 import { cardTree, cardTreeRoots } from '../ports/worktree-home.js'
-import { archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
+import { archivedCardOf, archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
 import { ghostLines, ghostLinesText } from './bus-history.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { BusRead } from './bus-read/index.js'
@@ -46,6 +46,7 @@ export const BUS_CONTRACT = {
   markReduced,
   reduceProjection,
   CursorFold,
+  archivedCardOf,
   archivedInState,
   convertBusAtStart,
   withArchivedCards,

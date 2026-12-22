@@ -1150,6 +1150,8 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
       ['verified on a pull request', () => append(CARD_VERIFIED, 'verified 13 pr', { cardId: 13, pr: 50, payload: { report: 'r.md' } })],
       ['verified without a report', () => append(CARD_VERIFIED, 'verified 13', { cardId: 13, payload: {} })],
       ['closed by a report', () => append(CARD_VERIFIED, 'verified 13 report', { cardId: 13, payload: { report: 'r.md' } })],
+      ['revived after the report', () => append(CARD_ADMITTED, 'revived 13', { cardId: 13, payload: { source: 'revive' } })],
+      ['reported again after the revive', () => append(CARD_VERIFIED, 'verified 13 again', { cardId: 13, payload: { report: 'r2.md' } })],
       ['a new merge event of the journal before the bus', () => append('merge', 'live merge 14', { cardId: 14 })],
       ['a merge of the journal before the bus', () => append('merge', 'legacy merge 14', { cardId: 14, legacy: true })],
       ['a head seen after the merges', () => append(PR_OBSERVED, 'seen again', { pr: 40, head: OTHER_HEAD })],
@@ -3058,6 +3060,8 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'admitted', cardId: CARD, payload: { bodySha: BODY } })),
       db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'with no body', cardId: CARD, payload: { lane: 'lane-a' } })),
       () => archive.index(archivePathOf(file), [{ card: 3, state: 'merged', pr: 41 }, { card: 4, state: 'dropped', pr: null }], NOW),
+      db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'amended in the archive', cardId: 3, ts: at(1), payload: { source: 'amend' } })),
+      db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'revived from the archive', cardId: 4, ts: at(1), payload: { source: 'revive' } })),
     ]
     const read = (contract: Pick<typeof fake, 'cardBodyAdmissionOf' | 'legacyHistory' | 'archivedInState' | 'leased'>, db: DatabaseSync): unknown => [
       [CARD, 404].map(card => contract.cardBodyAdmissionOf(db, card)),
@@ -3073,7 +3077,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       return real
     })
     db.close()
-    expect(answers.at(-1)).toEqual([[{ bodySha: BODY, event: 'admitted' }, null], [expect.objectContaining({ task: '7' })], [[3, 4], [3], [4], []], 'leased'])
+    expect(answers.at(-1)).toEqual([[{ bodySha: BODY, event: 'admitted' }, null], [expect.objectContaining({ task: '7' })], [[3], [3], [], []], 'leased'])
     expect(fakeModule.TASK_START_FLAGS).toEqual(TASK_START_FLAGS)
   })
 

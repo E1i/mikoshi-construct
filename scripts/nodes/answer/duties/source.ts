@@ -3,7 +3,7 @@ import type { NobodyHoldsBus } from '../../../core/cards-nobody-holds.js'
 import type { WaitLift, WaitLiftKind } from '../../../core/stored-event.js'
 import type { AnswerBus, AnswerSlices, AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { TreeMerge } from './tree.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
+import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../../core/cards-nobody-holds.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../../core/events.js'
 import { mergedCards, ofPr as pullRequestOf } from '../../../core/pr-readings.js'
@@ -22,8 +22,6 @@ export interface SourceParts {
 const EMPTY_ROUND = 'left_nothing'
 
 export const EMPTY_ROUND_LIFTS: readonly WaitLiftKind[] = ['decision', 'amend', 'new-head', 'passed-on-head']
-
-const AMENDED_ADMISSION = 'amend'
 
 const QUESTION_STOPS: readonly unknown[] = [QUESTION_AGENT, QUESTION_OWNER]
 
@@ -199,7 +197,7 @@ export class AnswerSources {
       return 'decision'
     if (this.waitClosedSince(lease, round.id))
       return 'closed'
-    if (sinceTheStop.slice(CARD_ADMITTED, ['source']).some(admitted => admitted.fields.source === AMENDED_ADMISSION))
+    if (sinceTheStop.slice(CARD_ADMITTED, ['source']).some(admitted => AMENDING_SOURCES.has(admitted.fields.source)))
       return 'amend'
     if (this.readyToMerge(lease))
       return 'merge-ready'

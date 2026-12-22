@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, REVIVE_SOURCE, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
@@ -81,9 +81,9 @@ function emptyRound(card: Card): void {
   card.bench.tick()
 }
 
-function amend(card: Card): void {
+function amend(card: Card, source: string = AMEND_SOURCE): void {
   const text = cardText('Amended.\n')
-  appendEvent(card.bench.db, { ts: card.at(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:amend:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), source: AMEND_SOURCE }, legacy: false })
+  appendEvent(card.bench.db, { ts: card.at(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:amend:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), source }, legacy: false })
   card.bench.tick()
 }
 
@@ -152,10 +152,10 @@ function nobodyStuck(db: DatabaseSync): DeadEndEvents {
 }
 
 describe('an owner wait over a card is opened from its current state and closes by itself when its condition holds', () => {
-  it('an amend before the empty answer round opens no owner wait', () => {
+  it.each([AMEND_SOURCE, REVIVE_SOURCE])('an %s before the empty answer round opens no owner wait', (source) => {
     const card = aCard()
     stop(card)
-    amend(card)
+    amend(card, source)
     emptyRound(card)
 
     expect(card.sources.awaitedStop(card.lease(HEAD))).toBeNull()
