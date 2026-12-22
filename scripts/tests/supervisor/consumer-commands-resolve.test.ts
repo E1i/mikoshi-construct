@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardDecisionCommandOf, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, GENERAL_DECISION_TARGET, MIKO_START, OWNER_ANSWER_START } from '../../core/consumer-commands.js'
+import { answerBinCommand, cardDecisionCommandOf, cardTargetOf, commandFor, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, GENERAL_DECISION_TARGET, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from '../../core/consumer-commands.js'
 import { MIKO_COMMAND, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
@@ -11,10 +11,7 @@ const SCRIPTS_BLOCK = /"scripts"\s*:\s*\{([^}]*)\}/
 const SCRIPT_NAME = /"([^"]+)"\s*:/g
 const PNPM_VERBS = new Set(['run'])
 
-function packageBins(): Set<string> {
-  const manifest = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { bin: Record<string, string> }
-  return new Set(Object.keys(manifest.bin))
-}
+const MANIFEST = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { bin: Record<string, string>, scripts: Record<string, string> }
 
 function templateManifests(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -32,8 +29,17 @@ function scriptsInitWrites(): Set<string> {
   }))
 }
 
-const BINS = packageBins()
+const BINS = new Set(Object.keys(MANIFEST.bin))
 const INIT_SCRIPTS = scriptsInitWrites()
+const INSTALLED_COMMANDS = CONSUMER_COMMANDS.map(row => commandFor(row.id, 'installed'))
+const OWNER_WAIT_COMMANDS = [
+  MIKO_START,
+  OWNER_ANSWER_START,
+  answerBinCommand('Q1', OWNER_WORDS_PLACEHOLDER),
+  answerBinCommand(cardTargetOf(1), OWNER_WORDS_PLACEHOLDER),
+  cardDecisionCommandOf(1),
+  consumerDecisionCommand('<decision>'),
+]
 
 function unresolved(line: string): string[] {
   return commandsOf(line).filter((command) => {
@@ -51,8 +57,44 @@ function sourceOf(file: string): string {
 
 describe('every command the factory runs or prints in a consumer is one the installed package holds', () => {
   it('each command of the list resolves to a bin of package.json or to a script init writes into the consumer', () => {
-    expect(CONSUMER_COMMANDS.length).toBeGreaterThan(0)
-    expect(CONSUMER_COMMANDS.flatMap(unresolved)).toEqual([])
+    expect(INSTALLED_COMMANDS.length).toBeGreaterThan(0)
+    expect([...INSTALLED_COMMANDS, ...OWNER_WAIT_COMMANDS].flatMap(unresolved)).toEqual([])
+  })
+
+  it('every bin of the package has a registry row and every row names a bin of the package', () => {
+    const rowBins = new Set<string>(CONSUMER_COMMANDS.map(row => row.bin))
+    expect([...BINS].filter(bin => !rowBins.has(bin))).toEqual([])
+    expect([...rowBins].filter(bin => !BINS.has(bin))).toEqual([])
+  })
+
+  it('the registry holds each id once, and every checkout form names a script of this repository', () => {
+    const ids = CONSUMER_COMMANDS.map(row => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    const checkoutForms = ids.map(id => commandFor(id, 'checkout')).filter(form => form !== null)
+    expect(checkoutForms.length).toBeGreaterThan(0)
+    expect(checkoutForms.filter((form) => {
+      const [program, script] = form.split(' ')
+      return program !== 'pnpm' || MANIFEST.scripts[script!] === undefined
+    })).toEqual([])
+  })
+
+  it('one id gives the bin form in an installed package and the pnpm form, or none, in the checkout', () => {
+    expect(commandFor('attach-upgrade', 'installed')).toBe('construct attach --upgrade')
+    expect(commandFor('attach-upgrade', 'checkout')).toBe('pnpm dev attach --upgrade')
+    expect(commandFor('miko', 'checkout')).toBe(MIKO_COMMAND)
+    expect(commandFor('npx-construct', 'checkout')).toBeNull()
+  })
+
+  it('the commands the callers print keep their text', () => {
+    expect(OWNER_WAIT_COMMANDS).toEqual([
+      'miko',
+      'construct-answer',
+      'construct-answer Q1 "…"',
+      'construct-answer #1 "…"',
+      'construct-answer #1 "<decision>"',
+      'construct-answer decide "<decision>"',
+    ])
+    expect(consumerDecisionCommand('go', [3, 4])).toBe('construct-answer #3 "go" && construct-answer #4 "go"')
   })
 
   it('a script only the checkout of mikoshi carries resolves to nothing', () => {
@@ -70,10 +112,8 @@ describe('every command the factory runs or prints in a consumer is one the inst
   })
 
   it('the owner-wait commands come from the list: a card decision, a wait answer, a move and the window start', () => {
-    expect(CONSUMER_COMMANDS).toContain(cardDecisionCommandOf(1))
-    expect(CONSUMER_COMMANDS).toContain(consumerDecisionCommand('<decision>'))
-    expect(CONSUMER_COMMANDS).toContain(OWNER_ANSWER_START)
-    expect(CONSUMER_COMMANDS).toContain(MIKO_START)
+    expect(INSTALLED_COMMANDS).toContain(OWNER_ANSWER_START)
+    expect(INSTALLED_COMMANDS).toContain(MIKO_START)
     expect(unresolved(consumerDecisionCommand('allow-live merge', [3, 4]))).toEqual([])
     const wait = { id: 'Q7', need: 'decision', card: 1, pr: null }
     for (const asked of [cardDecisionCommandOf(1), ownerMoveCommand('stop', 1), MIKO_COMMAND, MIKO_START, null])

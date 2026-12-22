@@ -1,7 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import type { GhSpawn, GhSpawned, GhSpawnOptions } from './gh-account.js'
 import process from 'node:process'
-import { GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
-import { START_BIN } from '../core/owner-commands.js'
+import { accountToken, chosenAccount, GH_LOGIN, GH_TIMEOUT_SECONDS, ranUnderAccount, recordedAccount, spawnGh } from './gh-account.js'
 import { HOST_FAILURES, hostFaultInText } from './host-fault.js'
 import { cardIdOfDescription } from './identifier-shapes.js'
 
@@ -13,22 +12,6 @@ export type GhFailureCause = 'timeout' | 'transient' | 'failed' | 'budget'
 
 export type GhCall = { kind: 'ran', stdout: string, attempts: number }
   | { kind: 'failed', cause: GhFailureCause, reason: string, stdout: string, stderr: string, attempts: number, retryAfterSeconds?: number, ranUnder?: string }
-
-export interface GhSpawned {
-  status: number | null
-  stdout: string
-  stderr: string
-  error?: NodeJS.ErrnoException
-}
-
-export interface GhSpawnOptions {
-  cwd?: string
-  input?: string
-  env?: NodeJS.ProcessEnv
-  timeoutMs: number
-}
-
-export type GhSpawn = (command: string, args: string[], options: GhSpawnOptions) => GhSpawned
 
 export interface GhBudget {
   calls: number
@@ -54,16 +37,9 @@ export interface GhCallOptions {
 
 const TRANSIENT_STDERR = /HTTP 5\d\d|HTTP 403|\bTLS\b|tls:|ETIMEDOUT|i\/o timeout|connection reset/i
 
-export const GH_TIMEOUT_SECONDS = 20
 export const GH_ATTEMPTS = 3
 export const GH_PAUSE_MS = 2000
 export const GH_HOURLY_BUDGET: GhBudget = { calls: 2000, windowMs: 3_600_000 }
-const GH_OUTPUT_BOUND_BYTES = 256 * 1024 * 1024
-
-function spawnGh(command: string, args: string[], options: GhSpawnOptions): GhSpawned {
-  const run = spawnSync(command, args, { cwd: options.cwd, input: options.input, env: options.env, encoding: 'utf8', stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], timeout: options.timeoutMs, killSignal: 'SIGKILL', maxBuffer: GH_OUTPUT_BOUND_BYTES })
-  return { status: run.status, stdout: run.stdout ?? '', stderr: run.stderr ?? '', error: run.error }
-}
 
 function blockFor(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -88,14 +64,6 @@ function callOutcome(run: GhSpawned, args: string[], timeoutSeconds: number, att
   return failed(noticedInText(run.stderr) || TRANSIENT_STDERR.test(run.stderr) ? 'transient' : 'failed', `gh ${args.join(' ')}: ${detail}`)
 }
 
-export function recordedAccount(env: NodeJS.ProcessEnv): string | null {
-  const account = env[GH_ACCOUNT_VARIABLE]
-  return account === undefined || account === '' ? null : account
-}
-
-export const GH_ACCOUNT_FLAG = '--gh-account'
-export const GH_LOGIN = /^[a-z\d][\w-]*$/i
-
 const NOT_FOUND = /HTTP 404/
 const API_METHOD_FLAGS = ['--method', '-X']
 const API_FIELD_FLAGS = ['-f', '--raw-field', '-F', '--field', '--input']
@@ -106,18 +74,6 @@ export function writesToGitHub(args: readonly string[]): boolean {
     return args[1] !== undefined && !READING_VERBS.includes(args[1])
   const method = args.findIndex(arg => API_METHOD_FLAGS.includes(arg))
   return method === -1 ? args.some(arg => API_FIELD_FLAGS.includes(arg)) : args[method + 1] !== 'GET'
-}
-
-export type GhAccountToken = { kind: 'token', token: string } | { kind: 'failed', reason: string, stderr: string }
-
-export function accountToken(account: string, options: { command?: string, spawn?: GhSpawn, timeoutMs?: number } = {}): GhAccountToken {
-  const run = (options.spawn ?? spawnGh)(options.command ?? 'gh', ['auth', 'token', '--user', account], { timeoutMs: options.timeoutMs ?? GH_TIMEOUT_SECONDS * 1000 })
-  const token = run.stdout.trim()
-  if (run.error === undefined && run.status === 0 && token !== '')
-    return { kind: 'token', token }
-  if (run.error !== undefined)
-    return { kind: 'failed', reason: `gh could not be asked for the token of ${account}: ${run.error.message}`, stderr: run.stderr }
-  return { kind: 'failed', reason: `gh holds no token of ${account}; gh auth login as ${account}`, stderr: run.stderr }
 }
 
 export type GhSpend = { kind: 'spent' } | { kind: 'spent-out', reason: string, retryAfterSeconds: number }
@@ -166,7 +122,7 @@ export class GhPort {
   private accountOf(call: GhCallOptions): string {
     const chosen = recordedAccount(this.options.environment)
     if (chosen !== null)
-      return `the chosen gh account ${chosen}`
+      return chosenAccount(chosen)
     const active = this.activeLogin(call)
     return active === null ? 'the active gh account' : `the active gh account ${active}`
   }
@@ -174,7 +130,7 @@ export class GhPort {
   private namingItsAccount(outcome: GhCall, args: string[], call: GhCallOptions): GhCall {
     if (outcome.kind === 'ran' || !NOT_FOUND.test(outcome.stderr) || !writesToGitHub(args))
       return outcome
-    const ranUnder = `the call ran under ${this.accountOf(call)}; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> chooses the account the factory writes under`
+    const ranUnder = ranUnderAccount(this.accountOf(call))
     return { ...outcome, reason: `${outcome.reason}; ${ranUnder}`, ranUnder }
   }
 

@@ -10,12 +10,13 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { busDirOf } from '../core/bus-path.js'
+import { asksForHelp } from '../core/consumer-commands.js'
 import { MODE_FLAG } from '../core/owner-commands.js'
 import { shadowReading } from '../core/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { activeWindowShards } from '../policy/shards.js'
-import { GH_ACCOUNT_FLAG } from '../ports/gh.js'
+import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, DECISION_EVENT_READS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
@@ -34,6 +35,10 @@ const spawnChildProcess: ServerSpawner = (program, args, options) => {
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
+  if (asksForHelp(argv)) {
+    console.log(USAGE)
+    return
+  }
   const known = ENTRY_FLAGS.includes(argv[0] ?? '')
   const login = known ? accountChoiceOf(argv) : null
   const command = known && login === null ? startCommandOf(argv) : null

@@ -22,7 +22,7 @@ import { treeReportPath } from '../../core/places.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
-import { clientInvocation, sessionEnv } from '../../ports/session.js'
+import { clientInvocation, sessionEnv, withAccountToken } from '../../ports/session.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
 import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
@@ -201,7 +201,7 @@ export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: str
     if (session === undefined)
       return false
     const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(readShiftGate(worktree).prepush, cardToolsOf(`${cardId}.md`, cardText)) })
-    const run = spawnSync(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...sessionEnv(client, process.env, cardId), ...invocation.env }, stdio: ['ignore', 'inherit', 'inherit'], timeout: ceilingMs, killSignal: 'SIGKILL' })
+    const run = spawnSync(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, process.env, cardId)), ...invocation.env }, stdio: ['ignore', 'inherit', 'inherit'], timeout: ceilingMs, killSignal: 'SIGKILL' })
     return run.error === undefined && run.status === 0
   }
 }
