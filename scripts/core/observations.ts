@@ -10,22 +10,43 @@ export const NETWATCH = 'netwatch'
 export const MACHINE_OVERLOADED = 'machine-overloaded'
 export const MACHINE_OVERLOADED_MARK = 'машина перегружена'
 
-const TIMED_OUT = /\btim(?:ed|es)?[ -]?out\b|таймаут/i
-const UNDER_LOAD = /\b(?:over)?load(?:ed)?\b|нагрузк|перегруж/i
-const NAMED_PATH = /[\w@.-]+(?:\/[\w@*.-]+)+/g
-const TRAILING_DOTS = /\.+$/
+const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
+const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
+const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d).*$/gm
+const SENTENCE_END = /[.?!;](?=\s|$)|\n/
+const NAMED_FILE = /[\w@./-]+\.(?:[cm]?[jt]s|jsonl?|ya?ml|md)\b/g
+const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
+const ABOUT_THE_GATE = /\b(?:push(?:ed|es)?|publish(?:ed)?|pre-?push|gate|CI|red|green|witness(?:es)?|sandbox|time[ds]?[ -]?out|(?:over)?load(?:ed)?|outside)\b|пуш|гейт|красн|зел[её]н|свидетел|песочниц|таймаут|нагрузк/i
 
-function pathsNamedIn(question: string): string[] {
-  return [...new Set((question.match(NAMED_PATH) ?? []).map(found => found.replace(TRAILING_DOTS, '')))]
+interface RedOutside { file: string, line: string }
+
+function redsOutsideTheChange(gate: string): RedOutside[] {
+  return [...gate.matchAll(RED_OUTSIDE_THE_CHANGE)].map(([, line, file]) => ({ file, line }))
 }
 
-export function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[]): boolean {
-  const named = pathsNamedIn(question)
-  return TIMED_OUT.test(question) && UNDER_LOAD.test(question) && named.length > 0 && outsideTouches(named).length === named.length
+function stemOf(file: string): string {
+  return file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
 }
 
-export function machineOverloadedLine(cardId: number, question: string): string {
-  return `${MACHINE_OVERLOADED_MARK}: card #${cardId} timed out under machine load on a path outside its touches; that is a retry, not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${question}`
+function namesTheTest(sentence: string, file: string): boolean {
+  return sentence.split(/[^\w.-]+/).some(word => stemOf(word) === stemOf(file))
+}
+
+function asksOnlyAboutTheReds(question: string, files: readonly string[]): boolean {
+  const sentences = question.replace(LINE_BESIDE_THE_QUESTION, '').split(SENTENCE_END).map(part => part.trim()).filter(part => part !== '')
+  const namesOne = (sentence: string): boolean => files.some(file => namesTheTest(sentence, file))
+  const namesAnother = (sentence: string): boolean => (sentence.match(NAMED_FILE) ?? []).some(named => !files.some(file => file === named || file.endsWith(`/${named}`)))
+  return sentences.length === 0 || (sentences.some(namesOne) && sentences.every(sentence => !namesAnother(sentence) && (namesOne(sentence) || ABOUT_THE_GATE.test(sentence))))
+}
+
+export function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string): boolean {
+  const files = [...new Set(redsOutsideTheChange(gate).map(red => red.file))]
+  return files.length > 0 && !RED_OF_THE_CARD.test(gate) && outsideTouches(files).length === files.length && asksOnlyAboutTheReds(question, files)
+}
+
+export function machineOverloadedLine(cardId: number, question: string, gate: string): string {
+  const said = [question, ...redsOutsideTheChange(gate).map(red => red.line)].filter(part => part !== '')
+  return `${MACHINE_OVERLOADED_MARK}: the gate of card #${cardId} named every red as outside the change, a sandbox refusal or a timeout under load; that is not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${said.join('; ')}`
 }
 
 const OBSERVATION_AFTER_THE_LATEST_CLOSE = `

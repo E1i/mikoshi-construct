@@ -23,6 +23,7 @@ const CARD = 2142
 const FIRST_BRANCH = 'feat/foreign-table-sql-closed'
 const RECUT_BRANCH = 'feat/foreign-table-sql-closed-recut'
 const GREEN_TIMEOUT = 'W1 and W2 pass, typecheck and lint green; prepush timed out at 600 s under load, so nothing was pushed'
+const OUTSIDE_RED = 'outside the change: scripts/tests/ci/select.test.ts > holds — Test timed out in 5000ms.; CI judges'
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -68,7 +69,7 @@ async function relaunched(recut: string | null): Promise<{ starter: BranchStarte
   roots.push(oldTree)
   admit(made, FIRST_BRANCH, `admission-${CARD}`)
   const starter = new BranchStarter(oldTree)
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n`, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\n`, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const run = async (): Promise<void> => {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })

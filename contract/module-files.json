@@ -1389,6 +1389,7 @@
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
     "scripts/tests/nodes/node-laws.test.ts",
+    "scripts/tests/nodes/nodes-push-on-a-red-that-is-not-the-cards.test.ts",
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",
     "scripts/tests/nodes/review-body-note-cuts-no-tail.test.ts",

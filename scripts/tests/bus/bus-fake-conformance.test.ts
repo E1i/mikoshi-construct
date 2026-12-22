@@ -754,6 +754,9 @@ const THIRD_HEAD = 'd'.repeat(40)
 const BODY = 'abcdef0123456789'
 const TREE = { path: '/trees/mc-7', head: HEAD, localCommits: [], dirty: true }
 const ACTOR = 'worker:merge:w1'
+const OUTSIDE_RED = 'outside the change: a/b.test.ts > holds — Test timed out in 5000ms.; CI judges'
+const GATES = ['', OUTSIDE_RED, `- ${OUTSIDE_RED}\noutside the change: a/c.test.ts > holds — EPERM: operation not permitted; CI judges`, `${OUTSIDE_RED}\nfailed: a/c.test.ts > holds — AssertionError`]
+const QUESTIONS_ON_A_RED = ['', 'a/b.test.ts timed out under load', 'b: timeout; may the bus push?', `result: stopped\nb is red in the sandbox`, 'may the bus push?', 'a/b.test.ts and a/d.test.ts timed out', 'b timed out; does the owner want the flag renamed?']
 const OTHER_ACTOR = 'worker:merge:w2'
 
 const open = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'open', head })
@@ -1457,9 +1460,10 @@ describe('the answer, launch and board readings of the fake answer as the real o
       [CARD, 8, 9].map(card => [bus.latestWidenStopOf(db, card), bus.latestReleaseOf(db, card), bus.latestAnswerOf(db, card)?.task_key, bus.supersededAnswerWithinItsLease(db, card, at(4)), bus.supersededAnswerWithinItsLease(db, card, at(60))]),
       [BODY, BODY.replace('a', 'b'), undefined].map(cardBody => bus.answerOnAnOldCardBody(db, { taskKey: keyOf(onPr('answer', CARD, 40, { cardBody })), cardId: CARD })),
       ['answer:7:-:-:decision-12', 'answer:7:-:-', 5].map(key => bus.decisionOfKey(key)),
-      ['a/b.test.ts timed out under load', 'a/b.test.ts timed out', 'timed out under load'].flatMap(question => [(paths: readonly string[]) => paths, () => []].map(outside => bus.timeoutUnderLoadOutside(question, outside))),
+      GATES.map(gate => QUESTIONS_ON_A_RED.map(question => [(paths: readonly string[]) => paths, () => []].map(outside => bus.timeoutUnderLoadOutside(question, outside, gate)))),
     ]
     expect(read(cardTransitionsOnTheFake().bus)).toEqual(read(CARDS.bus))
+    expect(QUESTIONS_ON_A_RED.map(question => CARDS.bus.timeoutUnderLoadOutside(question, paths => paths, OUTSIDE_RED))).toEqual([true, true, true, true, false, false, false])
     expect(cardTransitionsOnTheFake().bus.latestWidenStopOf(db, CARD)?.widen).toEqual(['a.ts'])
     db.close()
   })
@@ -1935,7 +1939,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
       const children = bus.childLog(file, identityOf, HANDED)
       const run = { actor: 'worker:answer:w1', taskKey: lease.taskKey, kind: 'answer', tree: null }
       const logged = [children.started(run, 21), children.started(run, UNKNOWN_PID)]
-      const read = { beats, children: logged, line: bus.machineOverloadedLine(CARD, 'a/b.test.ts timed out'), leases: [before, after, leases()], events: storedEvents(db) }
+      const read = { beats, children: logged, line: GATES.map(gate => bus.machineOverloadedLine(CARD, 'a/b.test.ts timed out', gate)).join('\n'), leases: [before, after, leases()], events: storedEvents(db) }
       db.close()
       return read
     }

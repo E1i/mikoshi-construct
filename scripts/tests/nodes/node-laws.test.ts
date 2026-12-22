@@ -40,7 +40,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerNode } from '../../nodes/answer/answer-root.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
-import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
 import { CloseNode } from '../../nodes/close/close-root.js'
 import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '../../nodes/launch/launch-root.js'
@@ -74,7 +74,7 @@ import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
-import { ranTheGreenGate } from '../bus/gate-stream.js'
+import { gateLines, ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { cardVerified, eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
 import { benchNetWatch } from '../bus/net-watch-bench.js'
@@ -423,13 +423,32 @@ async function loadTimeoutIsPushed(): Promise<void> {
     made.tick()
     const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
     queueTask(made.db, ts, { queue: 'answer', cardId: 1775, stop })
-    const owner = 'prepush timed out under machine load in scripts/tests/supervisor/stalled-sessions.test.ts, outside the touches; the witnesses are green'
+    const worktree = path.join(trees, 'mc-1775')
+    mkdirSync(worktree)
+    writeFileSync(path.join(worktree, 'construct.json'), JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: ['pnpm run gate'] } }))
+    const answers = path.join(trees, 'answers')
+    const answerer = claudeAnswerer(answers, {
+      client: claudeClient,
+      cardText: () => text,
+      available: () => true,
+      remoteHead: () => sha('a'),
+      spawn: async (run) => {
+        gateLines(['pnpm run gate'], false, 'outside the change: scripts/tests/supervisor/stalled-sessions.test.ts > holds — Test timed out in 5000ms.; CI judges').forEach(line => run.onLine?.(line))
+        writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), 'stalled-sessions: timeout; may the bus push?')
+        writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
+        return 0
+      },
+      newSession: () => 'answer-1',
+      publish: () => {},
+      pending: () => [],
+      underLoad: LAUNCH_BUS,
+    })
     let pushed = 0
     const publish = (): void => {
       pushed += 1
       appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId: 1775, pr: 9775, head: null, dedupeKey: `${PR_OPENED}:1775:9775`, payload: { pr: 9775 }, legacy: false })
     }
-    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer: async () => ({ session: 'answer-1', resumed: true, before: sha('a'), after: sha('a'), owner }), ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, publishing: { committed: () => true, publish } })
+    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, publishing: { committed: () => true, publish } })
     if (pushed !== 1 || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0 || eventsOf(made.db, CARD_STOPPED).length !== 1)
       throw new Error('a timeout under load outside the touches was asked of the owner instead of pushed')
   }

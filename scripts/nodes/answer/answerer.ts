@@ -442,6 +442,7 @@ export class RoundTimer {
   private pushMs: number | null = null
   private readonly running = new Map<string, { at: number, command: string, outcomeHidden: boolean }>()
   private readonly outcomes = new Map<string, GateRunOutcome>()
+  private readonly said = new Map<string, string>()
   private readonly offForm = new Set<string>()
 
   constructor(private readonly now: () => number, private readonly gate: readonly string[]) {}
@@ -466,6 +467,7 @@ export class RoundTimer {
       if (started !== undefined) {
         this.running.delete(block.tool_use_id as string)
         this.gateMs = (this.gateMs ?? 0) + at - started.at
+        this.said.set(started.command, textOf(block.content))
         this.outcomes.set(started.command, started.outcomeHidden ? pipedGateRunOutcome(block.content) : gateRunOutcome(block.is_error, block.content))
       }
     }
@@ -493,6 +495,10 @@ export class RoundTimer {
 
   decision(): GateDecision | null {
     return gateDecisionOf(this.gate.length, [...this.outcomes.values()])
+  }
+
+  greenGateOutput(): string {
+    return this.decision() === 'green' ? [...this.said.values()].join('\n') : ''
   }
 
   offFormGateCommands(): string[] {
@@ -586,10 +592,10 @@ export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
   }
 }
 
-function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null): string | null {
-  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches) !== true)
+function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null, gate: string): string | null {
+  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches, gate) !== true)
     return asked
-  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked)}`)
+  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked, gate)}`)
   return null
 }
 
@@ -693,7 +699,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       return code
     }
     const steps = ['']
-    const ownerAfter = (step: string): string | null => ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
+    const ownerAfter = (step: string): string | null => askedUnlessRetried(tools, request, ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion), timer.greenGateOutput())
     const widenedInConcept = new Set<string>()
     const removedProbes = new Set<string>()
     let noViolationFreePath = false
@@ -776,7 +782,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const green = atLine ? tools.greenGate?.(card, request.lease.cardId) ?? null : null
       const leftAtLine = leftAtContextLine(atLine, green !== null)
       const unprovedNow = (): string[] => unprovedFindings(prove, proofsIn(proofs, prove))
-      const asked = askedUnlessRetried(tools, request, ownerAfter(''))
+      const asked = ownerAfter('')
       const reasked = asked !== null || kept || atLine || unprovedNow().length === 0
         ? asked
         : await (async () => {

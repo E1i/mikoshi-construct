@@ -74,7 +74,7 @@ export interface AnswerBus extends AnswerSourceBus, AnswerTaskBus, Pick<ShardRea
   openOwnerWait: (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: AnswerWaitAsk) => string
   liftHeldAtOpen: (db: DatabaseSync, ask: Pick<AnswerWaitAsk, 'lift' | 'pr'>) => WaitLiftKind | null
   slicesOf: (db: DatabaseSync) => AnswerSlices
-  timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[]) => boolean
+  timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string) => boolean
   answerOnAnOldCardBody: (db: DatabaseSync, task: { taskKey: string, cardId: number }) => boolean
   latestAnswerOf: (db: DatabaseSync, cardId: number) => AnswerTaskRow | null
   latestReleaseOf: (db: DatabaseSync, cardId: number) => { id: number, request: number | null } | null
@@ -95,7 +95,7 @@ export interface AnswerChildren {
 
 export interface AnswererBus extends Pick<AnswerBus, 'appendEvent' | 'assertHeld' | 'isStaleLease' | 'timeoutUnderLoadOutside'> {
   open: (busPath: string) => DatabaseSync
-  machineOverloadedLine: (cardId: number, question: string) => string
+  machineOverloadedLine: (cardId: number, question: string, gate: string) => string
   childLog: (busPath: string, identity: (pid: number) => { pid: number, pgid: number, lstart: string } | null, env: NodeJS.ProcessEnv) => AnswerChildren
 }
 
