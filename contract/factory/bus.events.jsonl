@@ -120,7 +120,7 @@
 {"key":"touches.followed","value":{"complete":true,"keys":["paths","reason"]}}
 {"key":"update.done","value":{"complete":true,"keys":["carried","clean","from","lease_gen","rebuilt","rules_version","task_key","to","tookMain","why"]}}
 {"key":"window.heartbeat","value":{"complete":true,"keys":["context","core","crawlers","error","mode","model","reason","root","session","skills","spent","subagents"]}}
-{"key":"window.request","value":{"complete":true,"keys":["add_witness","answer","area","auto_confirm","before","card","cards","command","depends","dry_run","file","from","gate","goal","head","id","ids","keep_tree","kind","mode","need","op","owner_words","plan","pr","priority","reason","remove_witness","supersedes","task_key","text","title","touches","until","untilMerged"]}}
+{"key":"window.request","value":{"complete":true,"keys":["add_witness","answer","area","auto_confirm","before","card","cards","clear_unclear","command","depends","dry_run","file","from","gate","goal","head","id","ids","keep_tree","kind","mode","need","op","owner_words","plan","pr","priority","reason","remove_witness","revive","supersedes","task_key","text","title","touches","until","untilMerged"]}}
 {"key":"window.request.done","value":{"complete":true,"keys":["detail","kind","request"]}}
 {"key":"window.request.refused","value":{"complete":true,"keys":["detail","kind","owner","request"]}}
 {"key":"window.subagent","value":{"complete":true,"keys":["phase","role","session","step","task","tree"]}}

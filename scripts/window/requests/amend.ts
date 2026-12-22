@@ -2,11 +2,14 @@ import type { CardBusEvent } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor, WindowRequestBus } from './context.js'
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'
 import type { Executed, RequestPayload } from './request.js'
+import * as prs from '../../core/pr-readings.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
-import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, cardBodyText, cardIdOf, correctionText, INTAKE_ACTOR_PREFIX, laid, launchWaitsOf, layLanes, queueAgainOn, repositoryLanes, runAmend } from './reach.js'
+import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGED_CARD, queueAgainOn, repositoryLanes, runAmend, STOPPED_CARD } from './reach.js'
 import { messageOf, text } from './request.js'
 
 const HELD_WITHOUT_STATE = 'held'
+const MERGED_PR = 'merged'
+const REVIVABLE: ReadonlySet<string | null | undefined> = new Set([STOPPED_CARD, CLOSED_CARD, DROPPED_CARD])
 
 function heldCardStates(context: RequestContext): Map<number, string | null> {
   const held = new Map<number, string | null>(context.cards.cardsWithAState())
@@ -40,11 +43,34 @@ function textList(value: unknown): string[] | undefined {
 }
 
 function amendFlagsOf(payload: RequestPayload): AmendFlags {
-  const flags = { touches: text(payload.touches), depends: text(payload.depends), ownerWords: typeof payload.owner_words === 'string' ? payload.owner_words : null, addWitnesses: textList(payload.add_witness), removeWitnesses: textList(payload.remove_witness), priority: text(payload.priority) }
+  const flags = { touches: text(payload.touches), depends: text(payload.depends), ownerWords: typeof payload.owner_words === 'string' ? payload.owner_words : null, addWitnesses: textList(payload.add_witness), removeWitnesses: textList(payload.remove_witness), priority: text(payload.priority), clearUnclear: textList(payload.clear_unclear), revive: payload.revive === true ? true : undefined }
   return Object.fromEntries(Object.entries(flags).filter(([, value]) => value !== null && value !== undefined))
 }
 
+function deliveredBy(context: RequestContext, cardId: number): string | null {
+  const { port, db } = context
+  const merged = prs.ofCard(db, cardId).find(row => row.state === MERGED_PR)
+  if (merged !== undefined)
+    return `its PR #${merged.pr} is merged`
+  const shared = port.events(db, { types: [CARD_VERIFIED], card: cardId }).find(verified => typeof verified.data?.sharedBy === 'string')
+  if (shared !== undefined)
+    return `merged PR #${shared.pr} delivered it`
+  return port.latest(db, { types: [JOURNAL_MERGE], card: cardId, legacy: true }) === null ? null : 'the journal holds its merge'
+}
+
+function reviveRefusal(context: RequestContext, cardId: number, stop: AmendedStop | undefined): string | null {
+  const state = context.heldCard(cardId)?.state
+  const delivered = state === MERGED_CARD ? 'it is merged' : deliveredBy(context, cardId)
+  if (delivered !== null)
+    return `#${cardId} is not revived: ${delivered}, and delivered work is not started again; new work takes a new card`
+  if (!REVIVABLE.has(state))
+    return `#${cardId} is not revived: it is ${state ?? 'without a state'}, and --revive takes only a card that is ${[...REVIVABLE].join(', ')}`
+  return stop === undefined ? null : `#${cardId} is not revived: its stop ${stop.id} waits for the owner's answer, and that answer puts it back to work`
+}
+
 function amendAnswer(cardId: number, result: AdmitResult, lane: string | null): Executed {
+  if (result.status === 'admitted' && result.source === 'revive')
+    return { done: true, why: `#${cardId} revived: queued again under its own number, in ${lane ?? 'the lane the mode lays'}` }
   if (result.status === 'admitted' || result.status === 'alreadyAdmitted')
     return { done: true, why: `#${cardId} ${result.status === 'admitted' ? 'amended' : 'already holds this body'}, in ${lane ?? 'the lane the mode lays'}` }
   if (result.status === 'refused')
@@ -93,6 +119,9 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: `#${cardId}: the bus has not folded its latest body yet; ask again on the next tick` }
   const lane = context.cards.bodyLineOf(cardId)?.lane ?? null
   const stop = context.openOwnerStop(cardId)
+  const unrevivable = payload.revive === true ? reviveRefusal(context, cardId, stop) : null
+  if (unrevivable !== null)
+    return { done: false, why: unrevivable }
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
   const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context), { archivedCards: () => bus.launch.archivedInState(db) }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)

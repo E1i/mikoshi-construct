@@ -43,7 +43,7 @@ const ENDED = new Set<CardState>([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const NOT_IN_WORK = new Set<CardState>([DROPPED_CARD, DEFERRED_CARD])
 const FAULT = 'fault'
 const LEASED_TASK = 'leased'
-const JOURNAL_MERGE = 'merge'
+export const JOURNAL_MERGE = 'merge'
 
 function lastStopReason(bus: BusContract, db: DatabaseSync, cardId: number, before: number): unknown {
   return bus.latest(db, { types: [CARD_STOPPED], card: cardId, before })?.data?.reason

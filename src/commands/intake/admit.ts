@@ -46,8 +46,7 @@ const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
 export const CARD_HEADER = 'card: '
 const RUNS_HEADER = 'runs: ['
 export const AMEND_SOURCE = 'amend'
-
-type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE
+type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE | 'revive'
 
 export interface AdmitOptions {
   file: string
@@ -65,6 +64,7 @@ export interface AdmitOptions {
   cardWaits?: CardWaitsPort
   writeRuns?: boolean
   priorityEdited?: boolean
+  source?: AdmitSource
 }
 
 export interface CardWait {
@@ -681,7 +681,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     corrections: checked.corrections,
     text: admittedText(options.writeRuns === true ? withRunsLine(text, checked.runs ?? []) : text, line, checked),
   }
-  const source: AdmitSource = recorded === null ? ADMIT_SOURCE : AMEND_SOURCE
+  const source: AdmitSource = options.source ?? (recorded === null ? ADMIT_SOURCE : AMEND_SOURCE)
   const base = { file: options.file, card: admitted, autoConfirm: options.autoConfirm, source, inBus: options.events !== undefined, event: null, windowShard: windowShard() }
   const inJournal = (status: 'admitted' | 'alreadyAdmitted'): AdmitResult => {
     if (options.events === undefined || options.admissions === undefined)
@@ -689,7 +689,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     const event = journalledEvent(options.admissions, admitted)
     return event === null ? { status: 'refused', why: lostWrite(card.id) } : { ...base, status, event }
   }
-  if (recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
+  if (options.source === undefined && recorded !== null && sameCardLine(recorded.card, line) && sameBody(recorded.bodySha, admitted.text) && sameHeader(recorded.text, admitted.text, CARD_HEADER) && priorityLineOf(recorded.text ?? '') === priorityLineOf(admitted.text)) {
     if (!options.dryRun)
       options.events?.(admittedRecord(admitted, recordedConfirmation(recorded, admitted, options.autoConfirm), admittedAt(recorded, now), recordedSource(recorded)))
     return inJournal('alreadyAdmitted')
