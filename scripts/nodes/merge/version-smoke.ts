@@ -212,7 +212,7 @@ export class VersionSmoke {
     if (carried !== null && !restartable(carried, this.parts.now()))
       return { kind: 'carried', head, state: carried.state }
     if (carried?.state === ERROR && carried.errors >= SMOKE_ERRORS_PER_HEAD)
-      return { kind: 'exhausted', head, why: `${carried.errors} error statuses stand on it, so it is not started again; the last says: ${carried.description}` }
+      return { kind: 'exhausted', head, why: `${carried.errors} error statuses stand on it; the last says: ${carried.description}` }
     const reading = this.parts.setting()
     if (reading.kind === 'unset')
       return { kind: 'unset', head, file: reading.file, absent: reading.absent, missing: reading.missing }
@@ -276,6 +276,10 @@ function ciRereadAlarms(duty: VersionSmoke, { pr, head }: VersionHead, greenAt: 
   return why === null ? [] : [{ pr, head, kind: 'ci_not_rerun', cause: `${head}:ci_not_rerun`, detail: `CI on ${head}, the head of version pull request #${pr}, was not made to read the green consumer smoke again: ${why}` }]
 }
 
+function leadOf(kind: 'unset' | 'unread' | 'not_started' | 'exhausted'): string {
+  return kind === 'exhausted' ? 'the consumer smoke is not started again on' : 'the consumer smoke was not started on'
+}
+
 export function versionSmokeAlarms(duty: VersionSmoke, heads: readonly VersionHead[], reads: VersionHeadReads): VersionSmokeAlarm[] {
   return heads.flatMap((version) => {
     const { pr, head } = version
@@ -286,7 +290,7 @@ export function versionSmokeAlarms(duty: VersionSmoke, heads: readonly VersionHe
       return ciRereadAlarms(duty, version, outcome.postedAt, reads.runsOf)
     const why = outcome.kind === 'unset' ? unsetWhy(outcome) : outcome.why
     const cause = outcome.kind === 'unset' ? unsetCauseOf(outcome) : `${head}:${outcome.kind}`
-    return [{ pr, head, kind: outcome.kind, cause, detail: `the consumer smoke was not started on ${head}, the head of version pull request #${pr}: ${why}` }]
+    return [{ pr, head, kind: outcome.kind, cause, detail: `${leadOf(outcome.kind)} ${head}, the head of version pull request #${pr}: ${why}` }]
   })
 }
 

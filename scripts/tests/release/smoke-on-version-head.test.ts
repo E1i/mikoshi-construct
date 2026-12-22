@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
-import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghFailedJobsRerun, ghSmokeStatusPost, OPEN_PULLS_PATH, PACKED_CHECKOUT_FLAG, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, smokeArgs, smokeCommand, smokeSettingOf, statusesPath, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
+import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghFailedJobsRerun, ghSmokeStatusPost, OPEN_PULLS_PATH, PACKED_CHECKOUT_FLAG, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, SMOKE_ERRORS_PER_HEAD, smokeArgs, smokeCommand, smokeSettingOf, statusesPath, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
@@ -140,6 +140,13 @@ describe('the version-pr guard reads a missing or pending smoke as the factory r
     expect(linesOn('missing')).toContain('The factory is running it')
     expect(linesOn('pending')).toContain('The factory is running it')
     expect(linesOn('failure')).toContain('A capability with no green smoke run is not shipped as working.')
+  })
+
+  it('an error tells the reader that the same head is retried by itself, and when the retries are spent', () => {
+    const lines = linesOn('error')
+    expect(lines).toContain(`It starts the smoke again on this same head until ${SMOKE_ERRORS_PER_HEAD} error statuses stand on it, and reruns the failed CI jobs once the smoke is green`)
+    expect(lines).toContain('after the third error it does not retry this head, so fix what the status names, and the next head the release bot pushes is smoked.')
+    expect(lines).not.toContain('is smoked again')
   })
 })
 
@@ -282,7 +289,7 @@ class VersionHeadOnGitHub {
     return this.watched.watch()
   }
 
-  private answer(endpoint: string): { status: number, headers: Record<string, string>, body: unknown } {
+  answer(endpoint: string): { status: number, headers: Record<string, string>, body: unknown } {
     this.reads.push(endpoint)
     const answers: Record<string, { status: number, body: unknown }> = {
       [OPEN_PULLS_PATH]: { status: 200, body: [{ number: VERSION_PR, head: { sha: VERSION_HEAD, ref: 'changeset-release/main' } }] },
@@ -310,7 +317,7 @@ describe('an environment red of the smoke is rerun on the same head', () => {
     const second = gitHub.tick()
 
     expect(gitHub.starts).toEqual([VERSION_HEAD, VERSION_HEAD])
-    expect(first).toEqual([{ pr: VERSION_PR, head: VERSION_HEAD, kind: 'exhausted', cause: `${VERSION_HEAD}:exhausted`, detail: expect.stringContaining('3 error statuses stand on it, so it is not started again; the last says: environment: browser tool missing (exit 127)') }])
+    expect(first).toEqual([{ pr: VERSION_PR, head: VERSION_HEAD, kind: 'exhausted', cause: `${VERSION_HEAD}:exhausted`, detail: `the consumer smoke is not started again on ${VERSION_HEAD}, the head of version pull request #${VERSION_PR}: 3 error statuses stand on it; the last says: environment: browser tool missing (exit 127)` }])
     expect(second).toEqual(first)
   })
 
@@ -405,6 +412,16 @@ describe('ci rereads the smoke until the smoke is final', () => {
     const odd = afterTheGreenSmoke()
     odd.runs = null
     expect(odd.tick()).toMatchObject([{ kind: 'ci_not_rerun', detail: expect.stringContaining('the runs came back as no list') }])
+  })
+
+  it('the duty on this machine posts the rerun of the failed jobs through gh for a green head CI read too early', () => {
+    const gitHub = afterTheGreenSmoke({})
+    const gh = new InMemoryGh(() => 'HTTP/2.0 201 Created\n\n{}')
+
+    const alarms = new VersionHeadWatch(versionSmokeOnTheMachine('/repo', {}, gh.port()), endpoint => gitHub.answer(endpoint), Date.now).watch()
+
+    expect(alarms).toEqual([])
+    expect(gh.calls.map(({ args, options }) => ({ args, cwd: options.cwd }))).toEqual([{ args: ['api', '--include', '--method', 'POST', rerunFailedJobsEndpoint(CI_RUN)], cwd: '/repo' }])
   })
 
   it('the rerun is posted through gh in the checkout, and an answer other than 201 throws', () => {

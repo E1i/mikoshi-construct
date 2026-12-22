@@ -67,7 +67,7 @@ const SMOKE_NEXT: Record<Exclude<SmokeState, 'success'>, string[]> = {
   ],
   error: [
     'A capability with no green smoke run is not shipped as working.',
-    'Do not merge: the factory could not finish the smoke on this head; the status names why, and the next head the release bot pushes is smoked again.',
+    'Do not merge: the factory could not finish the smoke on this head and the status names why. It starts the smoke again on this same head until 3 error statuses stand on it, and reruns the failed CI jobs once the smoke is green; after the third error it does not retry this head, so fix what the status names, and the next head the release bot pushes is smoked.',
   ],
   unread: [
     'Do not merge: this check could not read the status; re-run it.',
