@@ -194,7 +194,8 @@ describe('construct intake reads the bus its caller wires in and no journal file
 
     const w = world()
     journalOnlyMerges(w, '77')
-    expect(dependsLine(w, new Map())).toContain('· depends #77 ·')
+    expect(dependsLine(w, new Map())).toBe('refused')
+    expect(dependsLine(w, new Map([['77', 'running']]))).toContain('· depends #77 ·')
     expect(dependsLine(w, new Map([['77', 'merged']]))).toContain('· depends — ·')
     expect(dependsLine(w, new Map([['77', 'closed']]))).toContain('· depends — ·')
     expect(admitted(w, new Map([['77', 'running']]))).toContain('· depends #77 ·')

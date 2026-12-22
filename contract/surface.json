@@ -2370,6 +2370,17 @@
       "json": false,
       "unknownFlag": "not read"
     },
+    "generated:update": {
+      "entries": [
+        "scripts/core/generated-update.ts"
+      ],
+      "exits": [
+        1
+      ],
+      "flags": [],
+      "json": false,
+      "unknownFlag": "not read"
+    },
     "ghosts:cleanup": {
       "entries": [
         "scripts/ladder/cleanup-entry.ts"
