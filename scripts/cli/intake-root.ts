@@ -55,7 +55,7 @@ export function busIntakeAdmissions(busPath: string): IntakeAdmission[] {
 export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/intake-ports.js'
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { ...ports.busIntakePorts(db, session, release, declarationsRoot), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).findLast(row => row.state === 'open')?.head ?? null, body: card => cardBodyText(db, card) }) }
+  return { ...ports.busIntakePorts(db, session, release, declarationsRoot), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
