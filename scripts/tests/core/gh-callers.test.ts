@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { callsGitHub, GH_PORT, ghCallers, knownCallers, repositorySources, staleCallers, unrecordedCallers } from '../../core/gh-callers.js'
+import { callsGitHub, GH_ACCOUNT_PORT, GH_PORT, ghCallers, knownCallers, repositorySources, staleCallers, unrecordedCallers } from '../../core/gh-callers.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
@@ -14,8 +14,12 @@ describe('the GitHub API is called through one port, and every other caller is r
     expect(unrecordedCallers(found, known)).toEqual([])
     expect(staleCallers(found, known)).toEqual([])
     expect(known).toEqual([...known].sort())
-    expect(sources.has(GH_PORT)).toBe(true)
-    expect(found).not.toContain(GH_PORT)
+    for (const port of [GH_PORT, GH_ACCOUNT_PORT]) {
+      expect(sources.has(port), port).toBe(true)
+      expect(found, port).not.toContain(port)
+    }
+    const accountPort = sources.get(GH_ACCOUNT_PORT)!
+    expect(callsGitHub('scripts/ports/gh-account-copy.ts', accountPort)).toBe(true)
     expect(found).not.toContain('scripts/ports/github.ts')
   })
 

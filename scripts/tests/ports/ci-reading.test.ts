@@ -1,5 +1,6 @@
 import type { CiState, RollupCheck } from '../../ports/ci-reading.js'
-import type { GhSpawned, PullRequest } from '../../ports/gh.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
+import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { annotationTitles, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi } from '../../ports/ci-reading.js'
