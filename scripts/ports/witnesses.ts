@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import path from 'node:path'
 import { admittedTouchesOf, isChangeWitness, unjudgedCommand, witnessFieldsOf } from '../../src/card/witness-fields.js'
 import { pathsNamedBy } from '../../src/commands/intake/command-word.js'
-import { namedAbsentOutside, testRunnerOf } from '../../src/commands/test-runner.js'
+import { namedAbsentOutside, testRunnerOf, withinScope } from '../../src/commands/test-runner.js'
 import { commandLine, GENERATED_FILES } from '../core/generated-files.js'
 import { gitIn, lastLine, stageSketch, tailLines } from './worktree.js'
 
@@ -385,6 +385,20 @@ function* harnessRefusal(run: TreeContext, task: TreeTask, where: string): Comma
   return `harness "${task.harnessCommand}" exits ${result.status ?? 'without a status'} on ${where}; ${failing}; log ${log}\n${tailLines(result.output)}`
 }
 
+function createdTestNotOnHead(witness: Pick<Witness, 'command'>, creates: readonly string[], result: ShellResult): string | null {
+  const file = testTargetOf(witness.command)?.file
+  return file !== undefined && withinScope(file, creates) && NO_TEST_MATCHED.test(result.output) ? file : null
+}
+
+function* headProblem(run: TreeContext, task: TreeTask, label: string, witness: Witness, where: string): Commands<string | null> {
+  const result = yield witness.command
+  const created = createdTestNotOnHead(witness, task.creates, result)
+  if (created === null)
+    return headRefusal(label, witness, result, where)
+  run.log(`${label} "${witness.criterion}": not run and not red on ${where}: the head does not carry the created test yet, its filter selects no test in ${created}, which the card creates; it runs once the head carries that test`)
+  return null
+}
+
 function* firstProblem<T>(items: T[], problemOf: (item: T) => Commands<string | null>): Commands<string | null> {
   for (const item of items) {
     const problem = yield* problemOf(item)
@@ -485,12 +499,8 @@ function* treePhases(run: TreeContext, task: TreeTask): Generator<TreePhase, voi
     refuse('P8', yield* firstProblem(unmatchedOnBase, function* ({ witness, probe }) {
       return (yield probe).status === 0 ? null : grepRefusal(witness, `the base ${baseShort} nor ${where}`)
     }))
-    refuse('P8', yield* firstProblem(acceptance, function* (witness) {
-      return headRefusal('positive control', witness, yield witness.command, where)
-    }))
-    refuse('P8', yield* firstProblem(invariants, function* (witness) {
-      return headRefusal('invariant', witness, yield witness.command, where)
-    }))
+    refuse('P8', yield* firstProblem(acceptance, witness => headProblem(run, task, 'positive control', witness, where)))
+    refuse('P8', yield* firstProblem(invariants, witness => headProblem(run, task, 'invariant', witness, where)))
   })() }
   yield { name: 'P8 harness', commands: (function* (): Commands<void> {
     refuse('P8', yield* harnessRefusal(run, task, where))

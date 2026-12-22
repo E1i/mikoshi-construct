@@ -12,7 +12,7 @@ import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECOR
 import { reduce } from '../../core/reducer.js'
 import { UNFIT, WITNESS_UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
-import { GREEN, RED, witnessDenial } from '../../policy/policy.js'
+import { GREEN, RED, UNCHECKED, witnessDenial } from '../../policy/policy.js'
 import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { busProjections } from '../../supervisor/composition.js'
@@ -66,9 +66,9 @@ interface World { db: DatabaseSync, repo: string, base: string, head: string }
 
 const OUTSIDE_THE_TOUCHES = 'tests/other/c.test.ts'
 
-interface Trees { headFiles?: Record<string, string>, baseFiles?: Record<string, string>, headRemoves?: readonly string[] }
+interface Trees { headFiles?: Record<string, string>, baseFiles?: Record<string, string>, headRemoves?: readonly string[], creates?: readonly string[] }
 
-function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, headRemoves = [] }: Trees = {}): World {
+function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, headRemoves = [], creates = [] }: Trees = {}): World {
   const root = mkdtempSync(path.join(tmpdir(), 'unfit-witness-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
@@ -80,7 +80,7 @@ function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, h
   const db = openBus(path.join(root, 'bus.db'))
   dbs.push(db)
   const body = `Add the tests.\n\nwitnesses: ${JSON.stringify(witnesses)}`
-  const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], continue: 'stop', who: 'shift', body })
+  const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], creates, continue: 'stop', who: 'shift', body })
   appendEvent(db, { ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
   appendEvent(db, { ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
   reduce(db, 'pending', busProjections())
@@ -156,6 +156,15 @@ describe('the witness node tells unfit from green and red on the base', () => {
     await witnessRun(w)
     expect(payloadsOf(w, WITNESS_RECORDED).map(payload => payload.verdict)).toEqual([GREEN])
     expect(payloadsOf(w, CARD_STOPPED)).toEqual([])
+  })
+
+  it('a witness on a test the card creates and the head does not carry yet is unchecked, not green', async () => {
+    const created = 'tests/newdir/created.test.ts'
+    const w = world([{ ...STRICT_WITNESS, run: `pnpm exec vitest run ${created}` }], { creates: [created] })
+    await witnessRun(w)
+    const recorded = payloadsOf(w, WITNESS_RECORDED)
+    expect(recorded.map(payload => payload.verdict)).toEqual([UNCHECKED])
+    expect(String(recorded[0]!.detail)).toContain('the head does not carry the test the card creates yet')
   })
 
   it('a witness red for a reason stays red, not unfit', async () => {

@@ -24,9 +24,8 @@ import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
-import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../test-runner.js'
-import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
-import { TEST_NAME_ARGUMENT } from './command-word.js'
+import { findsNoTest, namedAbsentOutside, namedPaths, narrowsTheFilter, sameTestMoved, withinScope } from '../test-runner.js'
+import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, selectsNothingReasons, unreachableCreatesRefusal } from './check.js'
 import { admitCorrectionsNeedPerson, bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
@@ -63,8 +62,24 @@ export interface AdmitOptions {
   admissions?: CardAdmissionsPort
   decisions?: DecisionsPort
   cardWaits?: CardWaitsPort
+  cardHead?: CardHeadPort
   writeRuns?: boolean
   priorityEdited?: boolean
+}
+
+export type CardTreeReader = (file: string) => string | null
+
+export type CardHeadPort = (cardId: number) => CardTreeReader | null
+
+function nameFilterTree(base: DirectoryFacts, head: CardTreeReader | null, created: readonly string[]): RepositoryFacts & Pick<DirectoryFacts, 'read'> {
+  const read = (relative: string): string | null => head === null ? base.read(relative) : head(relative)
+  return {
+    exists: relative => !withinScope(relative, created) && (head === null ? base.exists(relative) : head(relative) !== null),
+    read,
+    pathsNamed: segment => base.pathsNamed(segment),
+    commandResolves: word => base.commandResolves(word),
+    testsCovering: touches => base.testsCovering(touches),
+  }
 }
 
 export interface CardWait {
@@ -165,45 +180,9 @@ function sameFact(left: WitnessFact, right: WitnessFact): boolean {
   return left.command === right.command && left.head === right.head && left.base === right.base
 }
 
-const VITEST_RUN = /\bvitest\b/
-const TEST_FILE = /\S+\.(?:test|spec)\.[cm]?[jt]sx?(?=\s|$)/g
-const MOVED_TEST_FILE = '<test file>'
-const ESCAPED_CHARACTER = /\\(.)/g
-
-function testNameOf(command: string): string | null {
-  const names = [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2] ?? match[3]!)
-  return VITEST_RUN.test(command) && names.length === 1 ? names[0]! : null
-}
-
-function sameTestMoved(left: string, right: string): boolean {
-  const name = testNameOf(left)
-  return name !== null && name === testNameOf(right) && left.replace(TEST_FILE, MOVED_TEST_FILE) === right.replace(TEST_FILE, MOVED_TEST_FILE)
-}
-
 function equivalentReplacement(original: WitnessFact, replacement: WitnessFact): boolean {
   return original.head === replacement.head && original.base === replacement.base
     && (original.command === replacement.command || sameTestMoved(original.command, replacement.command))
-}
-
-function testNamesOf(command: string): string[] {
-  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2] ?? match[3]!)
-}
-
-function filterMatches(filter: string, name: string): boolean {
-  try {
-    return new RegExp(filter).test(name)
-  }
-  catch {
-    return false
-  }
-}
-
-function narrowsTheFilter(original: string, replacement: string): boolean {
-  const name = testNameOf(replacement)
-  if (name === null || original.replace(TEST_NAME_ARGUMENT, '') !== replacement.replace(TEST_NAME_ARGUMENT, ''))
-    return false
-  const filters = testNamesOf(original)
-  return filters.length === 0 || (filters.length === 1 && filterMatches(filters[0]!, name.replace(ESCAPED_CHARACTER, '$1')))
 }
 
 function equivalentFieldReplacement(original: WitnessFact, replacement: WitnessFact): boolean {
@@ -429,8 +408,14 @@ function admittedDraft(file: string, text: string | undefined): DraftCard | null
   return parsed.kind === 'refused' ? null : draftOf(parsed.parked)
 }
 
-function withoutDead(downgrades: readonly string[], records: readonly RecordedWitnessVerdict[], admitted: DraftCard | null, repository: RepositoryFacts): string[] {
-  return downgrades.filter(witness => !deadOnTheBase(witness, records) && !(admitted !== null && deadAtIntake(admitted, witness, repository)))
+type FilterTreeOf = (card: DraftCard) => RepositoryFacts
+
+function deadAtWrite(card: DraftCard, witness: string, repository: RepositoryFacts, filterTreeOf: FilterTreeOf): boolean {
+  return deadAtIntake(card, witness, repository) || selectsNothingReasons(card, witness, filterTreeOf(card)).length > 0
+}
+
+function withoutDead(downgrades: readonly string[], records: readonly RecordedWitnessVerdict[], admitted: DraftCard | null, repository: RepositoryFacts, filterTreeOf: FilterTreeOf): string[] {
+  return downgrades.filter(witness => !deadOnTheBase(witness, records) && !(admitted !== null && deadAtWrite(admitted, witness, repository, filterTreeOf)))
 }
 
 function standingReplacementAllowed(decisions: DecisionsPort, cardId: number): boolean {
@@ -629,7 +614,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (invalidPatterns.length > 0)
     return { status: 'invalidTestPattern', reasons: invalidPatterns }
   const repository = new DirectoryFacts(options.dir, process.env.PATH ?? '')
-  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], repository)]
+  const head = options.cardHead?.(card.id) ?? null
+  const filterTreeOf: FilterTreeOf = each => nameFilterTree(repository, head, createdPaths(each.creates))
+  const nonPaths = [...nonPathTouchRefusals([draft], repository), ...deadFilterRefusals([draft], filterTreeOf(draft))]
   if (nonPaths.length > 0)
     return { status: 'refused', why: nonPaths.join('; ') }
   const cards = options.cardStates?.()
@@ -699,7 +686,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, witnessesOf(admitted.text), scope) : unreplaced
   const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, witnessesOf(admitted.text)) : unrefined
   const untransferredDowngrades = unmoved.length > 0 && witnessTransferIsNoDowngrade(decisions) ? untransferred(unmoved, recorded?.text ?? '', openCardTextsBeside(card.id, cards, options.admissions).flatMap(other => witnessFieldsOf(other) ?? [])) : unmoved
-  const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository) : untransferredDowngrades
+  const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository, filterTreeOf) : untransferredDowngrades
   if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
     const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
     if (!options.dryRun)
