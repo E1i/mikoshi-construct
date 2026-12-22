@@ -1,9 +1,11 @@
 import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { GeneralDecision } from './general-decision.js'
+import type { Answered } from './owner-wait-close.js'
 import type { Executed } from './request.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
 import { writtenGeneralDecision } from './general-decision.js'
+import { closedWith, downgradeAskedBy, mergeMove, ownerActionOf } from './owner-wait-close.js'
 import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, consumeOwnerWordClosing, decisionOnAWait, decisionsInForceAt, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, payloadOf, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
@@ -12,6 +14,7 @@ type Wait = Omit<OwnerWaitRow, 'state'>
 const CONTINUE_FIXES = 'continue-fixes'
 const ANSWER_WORD = 'answer'
 const NEEDS_A_DECISION_ANSWERS: ReadonlySet<string> = new Set(['decision', 'command'])
+const DECISION_NEED = 'decision'
 
 function waitOf({ id, need, card_id, pr }: OwnerWaitRow): Wait {
   return { id, need, card_id, pr }
@@ -26,6 +29,8 @@ function openWaits(context: RequestContext, id: string | null, card: number | nu
 
 function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number | null): number | null {
   if (wait !== null && !NEEDS_A_DECISION_ANSWERS.has(wait.need))
+    return null
+  if (wait !== null && card !== null && downgradeAskedBy(context, wait.id, card) !== null)
     return null
   const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
   return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
@@ -118,7 +123,22 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const cardId = wait?.card_id ?? card
   const keepWord = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
   const pr = roundLimitedPr(context, wait, cardId)
-  if (pr !== null) {
+  const action = ownerActionOf(words)
+  if (pr !== null && cardId !== null && action === 'merge') {
+    const at: Answered = { id: wait?.id ?? target, request, cardId, wait: { state: OPEN_WAIT, card_id: cardId, need: wait?.need ?? DECISION_NEED, pr }, answer: words, asked: null }
+    const move = mergeMove(context, at)
+    if (!('within' in move))
+      return keepWord(`PR #${pr} is past its review round limit and the owner's allow-merge is not written: ${move.line}`)
+    if (wait === null) {
+      const within = context.port.inTransaction(context.db, move.within)
+      return { done: true, why: [within, move.after()].filter(line => line !== '').join('; ') }
+    }
+    const outcome = closedWith(context, request, wait.id, words, move)
+    if (!outcome.closed)
+      return keepWord(outcome.refusal)
+    return { done: true, why: [`closed ${wait.id}: ${words}`, outcome.within, move.after()].filter(line => line !== '').join('; ') }
+  }
+  if (pr !== null && action === 'answer') {
     const head = context.observed(pr)?.head ?? null
     if (head === null)
       return keepWord(`PR #${pr} is past its review round limit and the bus has observed no head of it to name in continue-fixes`)

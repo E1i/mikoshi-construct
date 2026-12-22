@@ -21,16 +21,16 @@ const DEAD_END_ALARM = 'dead_end'
 
 type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
 
-const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
+const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['accept', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
 const DECISION_NEED = 'decision'
 const LEADING_WORD = /^\P{L}*(\p{L}+)/u
 
-function ownerActionOf(answer: string): OwnerAction {
+export function ownerActionOf(answer: string): OwnerAction {
   const word = LEADING_WORD.exec(answer)?.[1]?.toLowerCase()
   return word === undefined ? 'none' : ACTION_WORDS.get(word) ?? 'none'
 }
 
-interface Binding {
+export interface Binding {
   line: string
   decision: number | null
 }
@@ -89,12 +89,12 @@ function openHeadOf(context: RequestContext, pr: number | null): OpenHead | stri
   return { pr, head: observed.head, bodySha: observed.body_sha }
 }
 
-interface Move {
+export interface Move {
   within: () => string
   after: () => string
 }
 
-interface Answered {
+export interface Answered {
   id: string
   request: number
   cardId: number
@@ -116,7 +116,7 @@ function downgradeAnswered(context: RequestContext, at: Answered, asked: readonl
   return `${downgradeReading(at.cardId, read.allowed, read.kept)}; ${bindingWordsToTheCard(context, at.cardId, read.words).line}`
 }
 
-function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
+export function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
   if (!DOWNGRADE_WAIT_ID.test(id))
     return null
   const asked = context.cards.openDecisionWaitsOfCard(cardId).find(wait => wait.id === id)?.text
@@ -160,7 +160,7 @@ function noActionMove(context: RequestContext, at: Answered, why: string): Move 
   return { within: () => [why, deadEndWithin(context, at)].filter(line => line !== '').join('; '), after: () => todaysAnswer(context, at) }
 }
 
-function mergeMove(context: RequestContext, at: Answered): Move | Binding {
+export function mergeMove(context: RequestContext, at: Answered): Move | Binding {
   const open = openHeadOf(context, at.wait.pr)
   if (typeof open === 'string')
     return noActionMove(context, at, `${open}, so no merge task is queued`)
@@ -266,7 +266,7 @@ function cardlessMove(context: RequestContext, unmoved: Omit<UnmovedAnswer, 'car
   return { within: () => raiseDeadEnd(context, { ...unmoved, cardId: null }, 'the wait names no card'), after: NOTHING_AFTER }
 }
 
-function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
+export function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
   try {
     return context.port.inTransaction(context.db, () => {
       if (!context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))

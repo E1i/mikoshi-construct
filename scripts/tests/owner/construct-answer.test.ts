@@ -136,15 +136,15 @@ describe('owner:answer <Q|#card> "words"', () => {
     const now = (): string => room.bench.clock.now().toISOString()
     expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(true)
 
-    const outcome = answer(room, wait, 'go on with the fixes')
+    const outcome = answer(room, wait, 'continue: go on with the fixes')
 
-    const decided = `continue-fixes PR #${pr} at ${HEAD}: go on with the fixes`
+    const decided = `continue-fixes PR #${pr} at ${HEAD}: continue: go on with the fixes`
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${decided}`) })
     expect(stateOf(room, wait)).toBe('closed')
     expect(decisionsOn(room, card)).toEqual([decided])
     expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(false)
 
-    expect(answer(room, `#${card}`, 'go on with the fixes')).toMatchObject({ kind: 'done', detail: expect.stringContaining('already') })
+    expect(answer(room, `#${card}`, 'continue: go on with the fixes')).toMatchObject({ kind: 'done', detail: expect.stringContaining('already') })
     expect(decisionsOn(room, card)).toEqual([decided])
 
     const fixed = sha('e')

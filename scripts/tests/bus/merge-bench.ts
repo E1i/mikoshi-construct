@@ -329,10 +329,10 @@ export function cardVerified(db: DatabaseSync, ts: string, cardId: number, pr: n
   appendEvent(db, { ts, type: CARD_VERIFIED, actor: 'worker:task-close:window', cardId, pr, head: null, dedupeKey: `${CARD_VERIFIED}:${cardId}:${pr}:${verification}`, payload: { path: 'cheap', pr, verification }, legacy: false })
 }
 
-export function spendReviewRounds(bench: MergeBench, pr: number, head: string): void {
+export function spendReviewRounds(bench: MergeBench, pr: number, head: string, cardId = pr + 100): void {
   for (let round = 1; round <= FAKE_REVIEW_ROUNDS; round += 1) {
     const reviewed = round === FAKE_REVIEW_ROUNDS ? head : sha(String(round))
-    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: `worker:review:session-${round}`, cardId: pr + 100, pr, head: reviewed, dedupeKey: `${REVIEW_RECORDED}:round-${round}`, payload: { head: reviewed, verdict: 'changes', reviewer_session: `session-${round}`, findings: [] }, legacy: false })
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: `worker:review:session-${round}`, cardId, pr, head: reviewed, dedupeKey: `${REVIEW_RECORDED}:round-${round}`, payload: { head: reviewed, verdict: 'changes', reviewer_session: `session-${round}`, findings: [] }, legacy: false })
   }
 }
 
