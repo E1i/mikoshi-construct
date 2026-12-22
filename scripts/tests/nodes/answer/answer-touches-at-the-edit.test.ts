@@ -285,11 +285,18 @@ describe('every answer round records its gate decision', () => {
 const PROBE = 'scripts/zz-gate-probe.ts'
 const NAMED_PROBE = 'scripts/contract/zz-probe.ts'
 
-interface ProbeFixture { edits: readonly string[], names?: string }
+const HELPER = 'scripts/zz-gate-helper.ts'
+const IMPORTS_HELPER = 'import \'./zz-gate-helper.js\'\n'
+const IMPORTS_PROBE = 'import \'./zz-gate-probe.js\'\n'
+
+interface ProbeFixture { edits: readonly string[], names?: string, texts?: Record<string, string> }
 
 const PROBE_FIXTURES: Record<number, ProbeFixture> = {
   2539: { edits: [TOUCHED, PROBE] },
   2537: { edits: [TOUCHED, NAMED_PROBE], names: 'scripts/contract/**' },
+  2540: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER } },
+  2541: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER, [HELPER]: IMPORTS_PROBE } },
+  2542: { edits: [TOUCHED, HELPER, PROBE], texts: { [PROBE]: IMPORTS_HELPER, [TOUCHED]: 'import \'../../zz-gate-helper.js\'\n' } },
 }
 
 interface ProbeRound {
@@ -354,7 +361,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
       for (const [at, file] of fixture.edits.entries()) {
         send(toolUse(`e${at}`, 'Write', { file_path: path.join(worktree, file) }))
         mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
-        writeFileSync(path.join(worktree, file), 'written\n')
+        writeFileSync(path.join(worktree, file), fixture.texts?.[file] ?? 'written\n')
         written.push(file)
         send(toolResult(`e${at}`, false))
         if (run.signal?.aborted === true) {
@@ -396,6 +403,20 @@ describe('an answer round leaves no probe file', () => {
     expect(probed.outcome).toMatchObject({ kind: 'answered' })
     expect(eventsOf(probed.made.db, CARD_ANSWERED)).toHaveLength(1)
     expect(eventsOf(probed.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('a scratch file only another scratch file imports is removed with it, and one a touched file imports stays', async () => {
+    for (const card of [2540, 2541]) {
+      const both = await probeRoundOf(card)
+      expect([...both.answered?.removedProbes ?? []].sort(), `card #${card}`).toEqual([HELPER, PROBE])
+      expect([HELPER, PROBE].filter(file => existsSync(path.join(both.worktree, file)))).toEqual([])
+      expect(both.outcome).toMatchObject({ kind: 'answered' })
+      expect(eventsOf(both.made.db, SCOPE_WIDENED)).toEqual([])
+    }
+    const used = await probeRoundOf(2542)
+    expect(used.answered?.removedProbes).toEqual([PROBE])
+    expect(existsSync(path.join(used.worktree, HELPER))).toBe(true)
+    expect(eventsOf(used.made.db, SCOPE_WIDENED)).toMatchObject([{ paths: [HELPER] }])
   })
 
   it('a file the session created inside a path the card names is no probe: it stays in the tree and the round widens it by name', async () => {

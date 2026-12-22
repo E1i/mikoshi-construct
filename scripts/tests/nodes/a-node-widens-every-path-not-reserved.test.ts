@@ -1,18 +1,26 @@
 import type { AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { TreeCard, TreePr, WidenedPath } from '../../nodes/launch/tree-pr.js'
-import type { GhRunner } from '../../ports/gh.js'
+import type { GhCaller, GhRunner } from '../../ports/gh.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AnswerOutsideTouches, claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { bodyListing, CONCEPT_RULES, conceptWidening, createPr, listWidenedOnPr, NO_IMPORT_LINK, treePr, unlistedWidened } from '../../nodes/launch/tree-pr.js'
+import { Rejection } from '../../core/stored-event.js'
+import { AnswerOutsideTouches, claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
+import { bodyListing, CONCEPT_RULES, conceptWidening, createPr, listWidenedOnPr, NO_IMPORT_LINK, treePr, unlistedWidened, widenedPaths } from '../../nodes/launch/tree-pr.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewPrompt, WIDENED_CHECK_LINE } from '../../nodes/review/reviewer.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
+import { answererBusOnFakeStore } from '../bus/bus-fake.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const execGh = vi.hoisted(() => vi.fn<GhCaller>())
+
+vi.mock('../../ports/gh.js', async importOriginal => ({ ...await importOriginal<typeof import('../../ports/gh.js')>(), execGh }))
 
 const CARD_ID = 3060
 const PR = 954
@@ -273,6 +281,24 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     const nothingWidened = answerChanging([])
     await nothingWidened.answer()
     expect(nothingWidened.steps).toEqual(['publish'])
+  })
+
+  it('the answer node of the factory lists the widened paths in the pull request body through gh', () => {
+    const github = gitHub('a body')
+    execGh.mockImplementation(args => ({ kind: 'ran', stdout: github.gh(args), attempts: 1 }))
+    const bus = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
+
+    realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => null).listWidened?.(PR, LISTED)
+
+    expect(github.calls).toEqual(['view', 'edit', 'view'])
+    expect(execGh.mock.calls.map(([args]) => args[2])).toEqual([String(PR), String(PR), String(PR)])
+    expect(unlistedWidened(github.body(), LISTED)).toEqual([])
+  })
+
+  it('the reason of a path a touch imports names the touch, whatever importer is listed before it', () => {
+    const concept = { touches: [TOUCH], creates: [], ownerPath: () => false }
+    const file = 'scripts/core/card-reads.ts'
+    expect(widenedPaths([file], concept, CONCEPT_RULES, () => new Map([[file, [BETWEEN, TOUCH]]]))).toEqual([{ path: file, reason: `imported by the touched ${TOUCH}` }])
   })
 
   it('the review prompt asks for a verdict on each widened path of its own', () => {

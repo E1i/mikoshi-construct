@@ -113,9 +113,11 @@ function untouchable(): never {
 }
 
 function launched(changes: Record<string, string>, creates: readonly string[] = []): Launched {
-  const worktree = cardTree()
+  return launchedOn(cardTree(), admittedCard(creates), changes)
+}
+
+function launchedOn(worktree: string, made: MergeBench, changes: Record<string, string>, open: { body: string } | null = null): Launched {
   write(worktree, changes)
-  const made = admittedCard(creates)
   const shift: PrOpenedBus = {
     bus: TREE_PR_BUS,
     busPath: made.busPath,
@@ -128,7 +130,15 @@ function launched(changes: Record<string, string>, creates: readonly string[] = 
   const waits: TreePrWait[] = []
   const ports: TreePrCliPorts = {
     git,
-    gh: args => args[1] === 'list' ? '[]' : `https://github.com/owner/repo/pull/${PR}\n`,
+    gh: (args) => {
+      if (args[1] === 'list')
+        return open === null ? '[]' : JSON.stringify([{ number: PR }])
+      if (args[1] === 'view')
+        return open?.body ?? ''
+      if (args[1] === 'edit' && open !== null)
+        open.body = args[args.indexOf('--body') + 1]!
+      return `https://github.com/owner/repo/pull/${PR}\n`
+    },
     card: busCardText(TREE_PR_BUS, made.busPath),
     opened: busPrOpened(shift),
     widened: busScopeWidened(shift, TREE_PR_BUS),
@@ -170,6 +180,19 @@ describe('launch holds the concept verdict the answer node holds', () => {
     const { made, exit } = launched(at(2, [TOUCH]))
     expect(exit).toBe(0)
     expect(eventsOf(made.db, SCOPE_WIDENED)).toEqual([])
+  })
+
+  it('a later session on the open PR records the path it widens beyond the first, and the same set only once', () => {
+    const worktree = cardTree()
+    const made = admittedCard([])
+    const open = { body: 'a body' }
+    expectWidened(launchedOn(worktree, made, at(2, [TOUCH, IMPORTER])), [IMPORTER])
+
+    for (const version of [3, 4]) {
+      expect(launchedOn(worktree, made, at(version, [IMPORTER, UNRELATED]), open)).toMatchObject({ exit: 0, waits: [] })
+      expect(eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths)).toEqual([[IMPORTER], [UNRELATED, IMPORTER]])
+    }
+    expect(BUS_CONTRACT.widenedOnTheAdmission(made.db, CARD_ID, admissionOf(made))).toContain(UNRELATED)
   })
 
   it('launch widens the registry row of a module file the card creates', () => {

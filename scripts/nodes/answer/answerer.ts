@@ -40,8 +40,8 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
-import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, listWidenedOnPr, NO_IMPORT_LINK, widenedPaths, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
-import { conceptWidening } from './concept-scope.js'
+import { answerFollowed, commitAndPush, followedLine, freshBaseProblem, freshBaseTask, listWidenedOnPr, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
+import { answerScope } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
@@ -592,13 +592,6 @@ function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest
   return null
 }
 
-function widenedWithReasons(outside: string[], concept: CardConcept | null, importers: () => Importers): { widened: WidenedPath[], outside: string[] } {
-  if (concept === null)
-    return { widened: [], outside }
-  const within = conceptWidening(outside, concept, CONCEPT_RULES)
-  return { widened: widenedPaths(within.widened, concept, CONCEPT_RULES, importers), outside: within.outside }
-}
-
 function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
   return async (request) => {
     const { card } = request
@@ -637,9 +630,8 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       if (outside.length === 0)
         return { followed: bySource, widened: [], outside: [], probes: [] }
       const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), tools.catalog?.() ?? EMPTY_CATALOG, undefined, request.allowances)
-      const { widened, outside: reserved } = widenedWithReasons(touched.outside, request.concept ?? null, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
-      const probes = probeWatch.probes([...reserved, ...widened.filter(each => each.reason === NO_IMPORT_LINK).map(each => each.path)])
-      return { followed: [...bySource, ...touched.followed], widened: widened.filter(each => !probes.includes(each.path)), outside: reserved.filter(file => !probes.includes(file)), probes }
+      const scope = answerScope(touched.outside, request.concept ?? null, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card), files => probeWatch.probes(files))
+      return { ...scope, followed: [...bySource, ...touched.followed] }
     }
     const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []
