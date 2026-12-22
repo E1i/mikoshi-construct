@@ -116,7 +116,7 @@ function downgradeAnswered(context: RequestContext, at: Answered, asked: readonl
   return `${downgradeReading(at.cardId, read.allowed, read.kept)}; ${bindingWordsToTheCard(context, at.cardId, read.words).line}`
 }
 
-function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
+export function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
   if (!DOWNGRADE_WAIT_ID.test(id))
     return null
   const asked = context.cards.openDecisionWaitsOfCard(cardId).find(wait => wait.id === id)?.text

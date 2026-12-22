@@ -5,7 +5,7 @@ import type { Answered } from './owner-wait-close.js'
 import type { Executed } from './request.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
 import { writtenGeneralDecision } from './general-decision.js'
-import { closedWith, mergeMove, ownerActionOf } from './owner-wait-close.js'
+import { closedWith, downgradeAskedBy, mergeMove, ownerActionOf } from './owner-wait-close.js'
 import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, consumeOwnerWordClosing, decisionOnAWait, decisionsInForceAt, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, payloadOf, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
@@ -29,6 +29,8 @@ function openWaits(context: RequestContext, id: string | null, card: number | nu
 
 function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number | null): number | null {
   if (wait !== null && !NEEDS_A_DECISION_ANSWERS.has(wait.need))
+    return null
+  if (wait !== null && card !== null && downgradeAskedBy(context, wait.id, card) !== null)
     return null
   const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
   return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null

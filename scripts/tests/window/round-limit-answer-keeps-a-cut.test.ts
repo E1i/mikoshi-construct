@@ -6,10 +6,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
+import { downgradeAction } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
-import { CARD_ADMITTED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_WAITING, PR_OBSERVED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -20,8 +21,9 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
+import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { answerPartsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
 import { RULES } from '../bus/merge-detection.js'
@@ -31,6 +33,7 @@ const RULE_READS = roundReadsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 2043
 const CARD = 2403
@@ -101,13 +104,19 @@ function refuse(): never {
   throw new Error('an answer uses no other tool')
 }
 
-function tools(room: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+type Adder = RequestTools['addDecision']
+
+function refusingAllowMerge(add: Adder): Adder {
+  return args => args.some(arg => arg.includes('allow-merge')) ? { code: 1, lines: ['decisions:add refused the allow-merge'] } : add(args)
 }
 
-function answer(room: Room, named: string, words: string): RequestOutcome {
+function tools(room: Room, adder: (add: Adder) => Adder = add => add): RequestTools {
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: adder(decisionsAdderOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, DECISION_EVENT_READS)), settleDecisions: decisionsSettlerOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+}
+
+function answer(room: Room, named: string, words: string, adder?: (add: Adder) => Adder): RequestOutcome {
   expect(runOwnerAnswer([named, words], room.bench.db, room.channel, room.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
-  const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
+  const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room, adder), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
   projected(room)
   return outcome!
 }
@@ -138,6 +147,23 @@ function answersPlanned(room: Room): number {
 
 function admittedBodies(room: Room): string[] {
   return room.bench.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events WHERE type = ? AND card_id = ? ORDER BY id`).all(CARD_ADMITTED, CARD).map(row => String(row.text))
+}
+
+function stateOf(room: Room, wait: string): string {
+  return (room.bench.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait) as { state: string }).state
+}
+
+function downgradeWait(room: Room): string {
+  const witness = 'the owner allows lowering this witness'
+  appendEvent(room.bench.db, { ts: room.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:sha`, payload: { reason: WITNESS_DOWNGRADE, witnesses: [witness], actions: [downgradeAction(CARD, witness, [witness])], bodySha: 'sha' }, legacy: false })
+  projected(room)
+  const [wait] = cardBusOnTheFake(room.bench.db).openWaitsOfCard(CARD).map(open => open.id)
+  expect(wait).toBe(downgradeWaitId(Number((room.bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_WAITING) as { id: number }).id)))
+  return wait!
+}
+
+function closedPrSeenAfterTheProjection(room: Room): void {
+  appendEvent(room.bench.db, { ts: room.bench.clock.now().toISOString(), type: PR_OBSERVED, actor: 'worker:netwatch:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${PR_OBSERVED}:${PR}:closed-after`, payload: { card_id: CARD, head: HEAD, state: 'closed' }, legacy: false })
 }
 
 describe('an owner answer to a round-limit wait is a continue-fixes decision only when it says continue', () => {
@@ -212,5 +238,64 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`; queued the merge task on PR #${PR} at ${HEAD}`) })
     expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
     expect(decisionsOn(room).filter(decision => decision.startsWith(CONTINUE_FIXES))).toEqual([])
+  })
+
+  it.each(['accept nothing', 'merge it', 'continue: lower it'])('owner.answer %s by the card on a witness-downgrade wait past the round limit queues no merge and no continue-fixes', (words) => {
+    const room = roundsSpent()
+    const wait = downgradeWait(room)
+
+    const outcome = answer(room, `#${CARD}`, words)
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${words}`) })
+    expect(queued(room, 'merge')).toEqual([])
+    expect(decisionsOn(room).filter(decision => decision.startsWith('allow-merge') || decision.startsWith(CONTINUE_FIXES))).toEqual([])
+    expect(decisionsOn(room)).toEqual([`${wait}: ${words}`])
+  })
+
+  it('owner.answer merge on an open round-limit wait whose PR is closed closes the wait and binds the words to the card', () => {
+    const { room, wait } = pastTheRoundLimit()
+    room.bench.gitHub.close(PR, false)
+    projected(room)
+
+    const outcome = answer(room, wait, 'merge')
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: merge`) })
+    expect(outcome.detail).toContain('so no merge task is queued')
+    expect(stateOf(room, wait)).toBe('closed')
+    expect(queued(room, 'merge')).toEqual([])
+    expect(decisionsOn(room)).toEqual([`${wait}: merge`])
+  })
+
+  it('owner.answer accept by the card with no open wait, on a PR seen closed after the projection, binds the words to the card and queues no merge', () => {
+    const room = roundsSpent()
+    closedPrSeenAfterTheProjection(room)
+
+    const outcome = answer(room, `#${CARD}`, ACCEPT)
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining('so no merge task is queued') })
+    expect(queued(room, 'merge')).toEqual([])
+    expect(decisionsOn(room)).toEqual([`#${CARD}: ${ACCEPT}`])
+  })
+
+  it('a refused allow-merge on an open round-limit wait leaves the wait open and the owner word unused', () => {
+    const { room, wait } = pastTheRoundLimit()
+
+    const outcome = answer(room, wait, 'merge', refusingAllowMerge)
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'refused', detail: expect.stringContaining('the owner\'s allow-merge is not written') })
+    expect(outcome.detail).toContain('left unused')
+    expect(stateOf(room, wait)).toBe('open')
+    expect(queued(room, 'merge')).toEqual([])
+    expect(decisionsOn(room)).toEqual([])
+  })
+
+  it('owner.answer merge by the card that has an open round-limit wait names the wait in the allow-merge', () => {
+    const { room, wait } = pastTheRoundLimit()
+
+    const outcome = answer(room, `#${CARD}`, 'merge')
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: merge`) })
+    expect(queued(room, 'merge')).toEqual([{ pr: PR, head: HEAD }])
+    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, 'merge')}`])
   })
 })
