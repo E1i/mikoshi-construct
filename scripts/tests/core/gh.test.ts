@@ -1,4 +1,5 @@
-import type { GhPortOptions, GhSpawned } from '../../ports/gh.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
+import type { GhPortOptions } from '../../ports/gh.js'
 import { readdirSync } from 'node:fs'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'

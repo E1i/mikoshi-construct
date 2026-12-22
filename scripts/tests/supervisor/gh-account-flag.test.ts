@@ -1,4 +1,4 @@
-import type { GhSpawned } from '../../ports/gh.js'
+import type { GhSpawned } from '../../ports/gh-account.js'
 import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/launchd/install-process.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -330,10 +330,10 @@ describe('git under the account the owner chose', () => {
     const db = openBus(busPath)
     appendEvent(db, { ts: '2026-12-21T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: 7, pr: null, head: null, dedupeKey: 'start:7', payload: { session: 'session-7', worktree: attached, branch: 'feat/x' }, legacy: false })
     db.close()
-    const claude = stub('claude', recording('claude'))
-    expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, claude, 10_000)(7, attached, 'merge a fresh origin/main')).toBe(true)
-    expect(linesOf('claude-env')).toContain(`GH_TOKEN=${TOKEN}`)
-    expect(linesOf('claude-args').join('\n')).not.toContain(TOKEN)
+    const client = stub('client', recording('client'))
+    expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, client, 10_000)(7, attached, 'merge a fresh origin/main')).toBe(true)
+    expect(linesOf('client-env')).toContain(`GH_TOKEN=${TOKEN}`)
+    expect(linesOf('client-args').join('\n')).not.toContain(TOKEN)
   })
 })
 

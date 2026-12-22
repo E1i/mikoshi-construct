@@ -289,4 +289,3 @@ export function mergeOfTheCard(pulls: readonly PullRequestState[], card: number,
 }
 
 export { REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../src/commands/ci/state.js'
-export type { GhSpawned } from './gh-account.js'

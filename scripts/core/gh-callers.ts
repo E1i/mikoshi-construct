@@ -6,6 +6,7 @@ import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT } from './factory-paths.js
 
 export const KNOWN_CALLERS = FACTORY_NAMED.knownGhCallers
 export const GH_PORT = FACTORY_NAMED.ghPort
+export const GH_ACCOUNT_PORT = path.posix.join(path.posix.dirname(GH_PORT), 'gh-account.ts')
 export const GH_CALLER_SCAN = FACTORY_NAMED.ghCallers
 
 const SCANNED_ROOTS = [FACTORY_ROOT, 'src']
@@ -19,6 +20,7 @@ const SHELL_SPAWNS = new Set(['exec', 'execSync'])
 const GH_COMMAND = 'gh'
 const GH_SHELL_LINE = /^gh\s/
 const SCANNED_EXTENSIONS = ['.ts', '.mts', '.mjs', '.js']
+const EXEMPT = new Set<string>([GH_PORT, GH_ACCOUNT_PORT, GH_CALLER_SCAN])
 
 function sourceOf(file: string, text: string): ts.SourceFile {
   return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
@@ -138,7 +140,7 @@ export function ghCallers(sources: ReadonlyMap<string, string>): string[] {
   const parsed = new Map([...sources].filter(([file]) => !isWorkflow(file)).map(([file, text]) => [file, sourceOf(file, text)] as const))
   const constants = new Map([...parsed].map(([file, source]) => [file, ghConstants(source)] as const))
   const code = [...parsed].filter(([file, source]) => {
-    if (file === GH_PORT || file === GH_CALLER_SCAN)
+    if (EXEMPT.has(file))
       return false
     const scan = new CallerScan(importedGhNames(file, source, constants))
     scan.visit(source)
