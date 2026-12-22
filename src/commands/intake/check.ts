@@ -20,7 +20,7 @@ import { detectEntryPoints, entryPointKindOf, importReach, isProductSource, pack
 import { declaredVisual } from '../../manifest.js'
 import { globToRegExp } from '../../model/glob.js'
 import { bashSyntaxProblem } from './bash-syntax.js'
-import { commandArguments, commandWord, HOME_REFERENCE, namesATest, pathsNamedBy, TEST_NAME_ARGUMENT } from './command-word.js'
+import { commandArguments, commandTestPatterns, commandWord, HOME_REFERENCE, isTestName, namesATest, pathsNamedBy, patternError } from './command-word.js'
 import { isWithin } from './parking-tree.js'
 
 export const DEFAULT_CONTOUR = 'cheap'
@@ -539,10 +539,6 @@ function witnessesUnclear(card: DraftCard, repository: RepositoryFacts): Unclear
   })
 }
 
-function commandTestPatterns(command: string): string[] {
-  return [...command.matchAll(TEST_NAME_ARGUMENT)].map(match => match[1] ?? match[2]?.replace(/\\([\\"$`])/g, '$1') ?? match[3]!)
-}
-
 const TEST_CALL = /(?<![\w.$])(describe|suite|it|test)((?:\.\w+)*)\s*\(\s*/g
 const DYNAMIC_TEST_CALL = /\.(?:each|for)\b/
 const TEST_FILE_ARGUMENT = /\.(?:test|spec)\.[cm]?[jt]sx?$/
@@ -587,34 +583,24 @@ function declaredTestCalls(text: string): TestCall[] | null {
   return calls.every(call => call !== null && call.close !== -1) ? calls as TestCall[] : null
 }
 
-function patternError(pattern: string): string | null {
-  try {
-    return new RegExp(pattern, '') && null
-  }
-  catch (error) {
-    return error instanceof Error ? error.message : String(error)
-  }
-}
-
-const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
-
-function isTestName(pattern: string): boolean {
-  const literal = pattern.replace(/\\(.)/g, '$1').trim()
-  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
-}
-
 function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
   return redOnTheBase && isTestName(pattern)
 }
 
-function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean): string | null {
+function absentFilterFile(file: string, onTheHead: boolean): string {
+  return onTheHead
+    ? `${file} is not on the card's head; bring the file onto the card's branch, or name a test file the head holds`
+    : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+}
+
+function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean, onTheHead: boolean): string | null {
   const patterns = commandTestPatterns(command)
   const files = commandArguments(command).filter(token => TEST_FILE_ARGUMENT.test(token)).map(token => token.replace(/^\.\//, ''))
   if (!VITEST_WORD.test(command) || patterns.length !== 1 || files.length !== 1 || patternError(patterns[0]!) !== null)
     return null
   const [pattern, file] = [patterns[0]!, files[0]!]
   if (!reach.repository.exists(file))
-    return withinTouches(file, reach.created) ? null : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+    return withinTouches(file, reach.created) ? null : absentFilterFile(file, onTheHead)
   const calls = declaredTestCalls(readerOf(reach.repository)?.(file) ?? '')
   if (calls === null || !calls.some(call => !call.suite))
     return null
@@ -623,13 +609,13 @@ function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase
   return fullNames.some(name => new RegExp(pattern).test(name)) || newTestOfTheHead(pattern, redOnTheBase) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
 }
 
-export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts): string[] {
+export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts, onTheHead = false): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, !onTheHead && isChangeWitness(witness), onTheHead) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
-export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
-  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository)).map(reason => `${card.name}: ${reason}`))
+export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts, onTheHead = false): string[] {
+  return cards.flatMap(card => card.witnesses.flatMap(witness => selectsNothingReasons(card, witness, repository, onTheHead)).map(reason => `${card.name}: ${reason}`))
 }
 
 export function deadAtIntake(card: DraftCard, witness: string, repository: RepositoryFacts): boolean {

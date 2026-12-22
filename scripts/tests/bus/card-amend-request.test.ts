@@ -1,4 +1,5 @@
 import type { RequestTools } from '../../window/window-requests.js'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,7 +9,7 @@ import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, PR_OPENED, QUESTION_AGENT, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -424,6 +425,53 @@ describe('bus:request amend --revive puts an ended card back in the queue', () =
 
     expect(asked(w, { card: 80, revive: true }).type).toBe(REQUEST_DONE)
     expect([stateOf(w, 80), open()]).toEqual(['queued', []])
+    w.db.close()
+  })
+})
+
+describe('bus:request amend resolves a witness filter on the head of the card pull request', () => {
+  const FILE = 'scripts/tests/W1.test.ts'
+  const NAMED_ON_THE_HEAD = 'the test of the head'
+
+  function git(repo: string, ...args: string[]): string {
+    return execFileSync('git', ['-C', repo, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+  }
+
+  function committed(repo: string, name: string): string {
+    writeFileSync(path.join(repo, FILE), `it('${name}', () => {})\n`)
+    git(repo, 'add', '.')
+    git(repo, 'commit', '-q', '-m', name)
+    return git(repo, 'rev-parse', 'HEAD')
+  }
+
+  function observed(w: World, pr: number, head: string): void {
+    appendEvent(w.db, { ts: NOW.toISOString(), type: PR_OBSERVED, actor: 'netwatch', cardId: 80, pr, head, dedupeKey: `${PR_OBSERVED}:${pr}:${head}`, payload: { base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
+    reduce(w.db, 'pending', projectionsOnTheFake())
+  }
+
+  function addedNaming(w: World, test: string): { type: string, detail: string } {
+    return asked(w, { card: 80, add_witness: [JSON.stringify({ ...witness('W3'), run: `pnpm exec vitest run ${FILE}`, test })] })
+  }
+
+  it('takes the open pull request, not the checkout and not a closed one', () => {
+    const w = world()
+    admitted(w, 80, body(80, [{ ...witness('W1'), test: NAMED_ON_THE_HEAD }]))
+    git(w.repo, 'init', '-q', '-b', 'main')
+    const base = committed(w.repo, 'the test of the base')
+    git(w.repo, 'update-ref', 'refs/remotes/origin/main', base)
+    const open = committed(w.repo, NAMED_ON_THE_HEAD)
+    const closed = committed(w.repo, 'the test of the closed one')
+    git(w.repo, 'reset', '-q', '--hard', base)
+    observed(w, 9, open)
+    observed(w, 10, closed)
+    recorded(w, PR_CLOSED, { merged: false }, 10)
+    const count = admissionCount(w, 80)
+
+    for (const test of ['the test of the base', 'the test of the closed one'])
+      expect(addedNaming(w, test)).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining(`matches no test name in ${FILE}`) })
+    expect(admissionCount(w, 80)).toBe(count)
+    expect(addedNaming(w, NAMED_ON_THE_HEAD)).toMatchObject({ type: REQUEST_DONE })
+    expect(admissionCount(w, 80)).toBe(count + 1)
     w.db.close()
   })
 })

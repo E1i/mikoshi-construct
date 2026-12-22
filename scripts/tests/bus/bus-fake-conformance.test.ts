@@ -2963,6 +2963,31 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     ])
   })
 
+  it('the real intake ports read the head of the card from its open pull request, not from a closed one', () => {
+    const repo = path.join(scratch(), 'repo')
+    mkdirSync(repo)
+    const git = (...args: string[]): string => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+    const committed = (text: string): string => {
+      writeFileSync(path.join(repo, 'a.test.ts'), text)
+      git('add', '.')
+      git('commit', '-q', '-m', text)
+      return git('rev-parse', 'HEAD')
+    }
+    git('init', '-q', '-b', 'main')
+    git('update-ref', 'refs/remotes/origin/main', committed('base'))
+    const [open, closed] = [committed('open'), committed('closed')]
+    const seen = (pr: number, head: string): BusEvent => event({ type: PR_OBSERVED, dedupeKey: `seen ${pr}`, actor: 'netwatch', pr, cardId: CARD, head, payload: { base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false } })
+    vi.spyOn(process, 'cwd').mockReturnValue(repo)
+    const db = openComposedBus(':memory:')
+    appendEvent(db, seen(40, open))
+    appendEvent(db, seen(41, closed))
+    appendEvent(db, event({ type: PR_CLOSED, dedupeKey: 'closed 41', actor: 'netwatch', pr: 41, cardId: CARD, head: closed, payload: { merged: false } }))
+    reduce(db, 'pending', busProjections())
+    const { cardHead } = busIntakePorts(db)
+    expect([cardHead?.(CARD)?.('a.test.ts'), cardHead?.(404)]).toEqual(['open', null])
+    db.close()
+  })
+
   it('an intake run admits, refuses and plans a card under the events the real one writes', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')

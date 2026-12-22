@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { TEST_NAME_ARGUMENT as NAMED_TEST_ARGUMENT } from './intake/command-word.js'
 
 export interface TestRunner {
   runs: (command: string) => boolean
@@ -8,6 +9,10 @@ export interface TestRunner {
 }
 
 export interface CardScope { touches: readonly string[], creates: readonly string[] }
+
+export type CardTreeReader = (file: string) => string | null
+
+export type CardHeadPort = (cardId: number) => CardTreeReader | null
 
 const VITEST = /\bvitest\b/
 const VITEST_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
@@ -30,6 +35,9 @@ const QUOTE = /['"]/
 const CURRENT_DIRECTORY = /^\.\//
 const SCOPE_GLOB_TAIL = /\/\*\*$/
 const TRAILING_SLASHES = /\/+$/
+const TEST_FILE_OPERAND = /\S+\.(?:test|spec)\.[cm]?[jt]sx?(?=\s|$)/g
+const MOVED_TEST_FILE = '<test file>'
+const ESCAPED_CHARACTER = /\\(.)/g
 
 function unnegated(run: string): string {
   return run.trim().replace(NEGATION, '').trim()
@@ -104,4 +112,35 @@ export function withinScope(file: string, scope: readonly string[]): boolean {
 export function namedAbsentOutside(run: string, scope: CardScope, absent: (file: string) => boolean, changed: readonly string[] = []): string[] {
   const card = [...scope.touches, ...scope.creates, ...changed]
   return namedPaths(run).filter(file => absent(file) && !withinScope(file, card))
+}
+
+function testNamesOf(command: string): string[] {
+  return [...command.matchAll(NAMED_TEST_ARGUMENT)].map(match => match[1] ?? match[2] ?? match[3]!)
+}
+
+function testNameOf(command: string): string | null {
+  const names = testNamesOf(command)
+  return VITEST.test(command) && names.length === 1 ? names[0]! : null
+}
+
+export function sameTestMoved(left: string, right: string): boolean {
+  const name = testNameOf(left)
+  return name !== null && name === testNameOf(right) && left.replace(TEST_FILE_OPERAND, MOVED_TEST_FILE) === right.replace(TEST_FILE_OPERAND, MOVED_TEST_FILE)
+}
+
+function filterMatches(filter: string, name: string): boolean {
+  try {
+    return new RegExp(filter).test(name)
+  }
+  catch {
+    return false
+  }
+}
+
+export function narrowsTheFilter(original: string, replacement: string): boolean {
+  const name = testNameOf(replacement)
+  if (name === null || original.replace(NAMED_TEST_ARGUMENT, '') !== replacement.replace(NAMED_TEST_ARGUMENT, ''))
+    return false
+  const filters = testNamesOf(original)
+  return filters.length === 0 || (filters.length === 1 && filterMatches(filters[0]!, name.replace(ESCAPED_CHARACTER, '$1')))
 }
