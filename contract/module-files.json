@@ -3206,6 +3206,7 @@
     "scripts/nodes/launch/continuation.ts",
     "scripts/nodes/restart/chain-process.ts",
     "scripts/ports/result.ts",
+    "scripts/supervisor/alarm-clears.ts",
     "scripts/supervisor/bg.ts",
     "scripts/supervisor/bus-heal.ts",
     "scripts/supervisor/bus-snapshot.ts",
