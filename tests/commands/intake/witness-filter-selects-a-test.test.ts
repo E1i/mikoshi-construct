@@ -1,20 +1,17 @@
 import type { CardEvent } from '../../../src/card/grammar.js'
 import type { WitnessField } from '../../../src/card/witness-fields.js'
 import type { AdmitResult, JournalledIntake } from '../../../src/commands/intake/admit.js'
-import type { DraftCard } from '../../../src/commands/intake/draft.js'
-import type { RecordedIntake } from '../../../src/commands/intake/index.js'
+import type { IntakeResult, RecordedIntake } from '../../../src/commands/intake/index.js'
 import type { CardTreeReader } from '../../../src/commands/test-runner.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED } from '../../../scripts/core/events.js'
-import { witnessFieldsLine, witnessFieldsOf, witnessText } from '../../../src/card/witness-fields.js'
+import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
-import { checkDraft } from '../../../src/commands/intake/check.js'
-import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
+import { runIntake } from '../../../src/commands/intake/index.js'
 
 const NOW = new Date('2026-11-29T10:00:00.000Z')
 const CARD = 2462
@@ -111,6 +108,13 @@ function amend(w: World, before: string, witness: WitnessField, head: Record<str
   return runAmend({ ...options(w, head, recorded(before)), card: `#${CARD}`, flags: { witness: `W1=${JSON.stringify(witness)}` } }, () => NOW)
 }
 
+function intake(w: World, witness: WitnessField, creates: readonly string[] = []): IntakeResult {
+  const card = { name: 'filter-selects', kind: 'implement', milestone: 'construct', size: 'S', decision: 'auto', who: 'shift', touches: [TOUCH, FILE, ...creates], creates, task: 'Make the change.', witnesses: [witness] }
+  const taken = path.join(w.repo, 'taken.txt')
+  writeFileSync(taken, '')
+  return runIntake({ draft: '-', taken, parking: w.parking, parkingRoot: w.parking, contourMap: path.join(w.repo, 'no-contour-map.md'), dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => JSON.stringify({ cards: [card] }), events: event => w.events.push(event) })
+}
+
 function admittedEvents(w: World): number {
   return w.events.filter(event => event.type === CARD_ADMITTED).length
 }
@@ -149,12 +153,38 @@ describe('intake and amend refuse a witness filter that selects no test unless i
     expect(amend(w, before, { ...field('makes the change'), proves: 'the change is made, read on the head' }, { [FILE]: HEAD_FILE })).toMatchObject({ status: 'admitted' })
   })
 
-  it('a draft with no head reports a filter that selects nothing on the base as a dead witness', () => {
+  it('an --amend that drops a promise the head does not carry yet waits for the owner', () => {
+    for (const head of [null, { [FILE]: HEAD_FILE }]) {
+      const w = world()
+      expect({ head, result: amend(w, cardText(field('the hard promise')), field('keeps the old'), head) }).toMatchObject({ head, result: { status: 'ownerWait' } })
+      expect(admittedEvents(w)).toBe(0)
+    }
+  })
+
+  it('a file the base holds and the head lacks is refused as missing from the head, not from the base', () => {
     const w = world()
-    const witness = witnessText(witnessFieldsOf(cardText(field('makes the change', FILE, 'pass')))![0]!)
-    const draft: DraftCard = { name: 'filter-selects', kind: 'implement', milestone: 'construct', size: 'S', touches: [TOUCH, FILE], depends: [], blocks: [], creates: [], task: 'Make the change.', witnesses: [witness], unclear: [] }
-    const [checked] = checkDraft([draft], [CARD], { taken: new Set(), parked: new Set(), done: new Set(), merged: new Set(), repository: new DirectoryFacts(w.repo, process.env.PATH ?? '') })
-    expect(checked!.unclear.filter(entry => entry.field === 'witnesses' && entry.reason.includes(`matches no test name in ${FILE}`))).toHaveLength(1)
+    const result = admit(w, cardText(field('keeps the old')), {})
+    expect(result.status).toBe('refused')
+    const { why } = result as { why: string }
+    expect(why).toContain(`${FILE} is not on the card's head; bring the file onto the card's branch, or name a test file the head holds`)
+    expect(why).not.toContain('on the base')
+    expect(w.events).toEqual([])
+  })
+
+  it('a draft whose filter selects nothing on the base is refused, nothing written or admitted', () => {
+    const refused = world()
+    const result = intake(refused, field('nobody wrote this', FILE, 'pass'))
+    expect(result).toMatchObject({ status: 'refused', refusal: 'invalid' })
+    const why = (result as { detail: string[] }).detail.join('; ')
+    expect(why).toContain('W1')
+    expect(why).toContain(`-t 'nobody wrote this' matches no test name in ${FILE}`)
+    expect(why).toContain('use a describe or test name the file declares: \'the card\'')
+    expect(refused.events).toEqual([])
+    expect(readdirSync(refused.parking)).toEqual([])
+
+    const created = world()
+    expect(intake(created, field('nobody wrote this', CREATED), [CREATED])).toMatchObject({ status: 'written' })
+    expect(admittedEvents(created)).toBe(1)
   })
 
   it('the same filter is admitted when the file its run names is in the card creates', () => {

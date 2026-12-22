@@ -607,14 +607,20 @@ function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
   return redOnTheBase && isTestName(pattern)
 }
 
-function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean): string | null {
+function absentFilterFile(file: string, onTheHead: boolean): string {
+  return onTheHead
+    ? `${file} is not on the card's head; bring the file onto the card's branch, or name a test file the head holds`
+    : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+}
+
+function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean, onTheHead: boolean): string | null {
   const patterns = commandTestPatterns(command)
   const files = commandArguments(command).filter(token => TEST_FILE_ARGUMENT.test(token)).map(token => token.replace(/^\.\//, ''))
   if (!VITEST_WORD.test(command) || patterns.length !== 1 || files.length !== 1 || patternError(patterns[0]!) !== null)
     return null
   const [pattern, file] = [patterns[0]!, files[0]!]
   if (!reach.repository.exists(file))
-    return withinTouches(file, reach.created) ? null : `${file} is neither on the base nor in the card's creates; name a test file the base holds, or list it under creates`
+    return withinTouches(file, reach.created) ? null : absentFilterFile(file, onTheHead)
   const calls = declaredTestCalls(readerOf(reach.repository)?.(file) ?? '')
   if (calls === null || !calls.some(call => !call.suite))
     return null
@@ -625,7 +631,7 @@ function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase
 
 export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts, onTheHead = false): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, !onTheHead && isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, !onTheHead && isChangeWitness(witness), onTheHead) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
 export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts, onTheHead = false): string[] {

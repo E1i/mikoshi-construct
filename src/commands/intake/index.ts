@@ -25,7 +25,7 @@ import { visualLineOf } from '../../card/visual-only.js'
 import { isWitnessFieldLine } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
-import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
+import { CARD_REFERENCE, checkDraft, checkPlan, correctionText, deadFilterRefusals, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
 import { parseDraft } from './draft.js'
 import { DirectoryFacts } from './facts.js'
@@ -334,7 +334,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   if (invalidPatterns.length > 0)
     return refused('invalidTestPattern', invalidPatterns)
   const repository = new DirectoryFacts(options.dir, process.env.PATH ?? '')
-  const nonPaths = nonPathTouchRefusals(draft.cards, repository)
+  const nonPaths = [...nonPathTouchRefusals(draft.cards, repository), ...deadFilterRefusals(draft.cards, repository)]
   if (nonPaths.length > 0)
     return refused('invalid', nonPaths)
   const taken = parseTaken(takenText)
