@@ -1185,13 +1185,19 @@ The command is thin. It says the word `answer <Q<N>|#<card>>: <words>` into the 
 wait or the card, and prints the request number. bus:run answers that request on its next tick with
 `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus
 log. The request executor, not the command, reads the bus. It chooses what to do from the kind of the
-wait and the round count of the card's pull request, never from the words:
+wait and the round count of the card's pull request. Past the round limit it also reads the first word
+of the answer, and no other word:
 
 - Within the review round limit, it closes the wait. A `decision` or `command` wait on a card is also
   bound to the card as a decision.
-- Past the round limit, it writes `continue-fixes PR #<N> at <head>: <words>` for the head the bus
-  observed last, bound to the card, then closes the wait. A decision in force with the same words
-  is not written twice.
+- Past the round limit, the first word is the kind of the answer:
+  - `continue` or `answer` writes `continue-fixes PR #<N> at <head>: <words>` for the head the bus
+    observed last, bound to the card, then closes the wait. A decision in force with the same words
+    is not written twice.
+  - `merge` or `accept` binds `allow-merge PR #<N> at <head>` with the owner's words to the card,
+    closes the wait and queues the merge task. The card body does not change and no answer round opens.
+  - Any other word, such as a cut, closes the wait and binds the words to the card as they are, with
+    no `continue-fixes` and no new round.
 - A card with several open waits is refused with their ids; answer one by its id.
 - A card with no open wait, within its limit, moves nothing. The refusal names why (the card ended,
   the bus already moves it, it stands stopped, or nothing of it runs) and the move that would act on
@@ -1206,7 +1212,8 @@ card with a live session, which is stopped first.
 
 ```bash
 pnpm owner:answer Q336 "close it with D-524"
-pnpm owner:answer '#1743' "go on with the fixes"
+pnpm owner:answer '#1743' "continue: go on with the fixes"
+pnpm owner:answer '#1743' "accept as is"
 pnpm owner:answer '#1743' "drop: no longer needed"
 ```
 

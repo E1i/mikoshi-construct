@@ -6,20 +6,21 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
-import { OWNER_WORDS_PREFIX } from '../../../src/commands/intake/amend.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
+import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
+import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { answerPartsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
@@ -68,6 +69,13 @@ function admitted(bench: MergeBench): void {
 }
 
 function pastTheRoundLimit(): { room: Room, wait: string } {
+  const room = roundsSpent()
+  const wait = openOwnerWait(room.bench.db, room.bench.clock.now().toISOString(), 'policy', { need: 'decision', text: `PR #${PR} of card #${CARD} reached the review round limit: the owner decides`, card: CARD, pr: PR, lift: { on: ['owner-answer'] } })
+  projected(room)
+  return { room, wait }
+}
+
+function roundsSpent(): Room {
   const root = mkdtempSync(path.join(tmpdir(), 'round-limit-cut-'))
   const repo = path.join(root, 'repo')
   mkdirSync(path.join(repo, 'scripts'), { recursive: true })
@@ -79,12 +87,10 @@ function pastTheRoundLimit(): { room: Room, wait: string } {
   rooms.push(room)
   writeFileSync(decisionsFileOf(bench.busPath), '')
   admitted(bench)
-  bench.gitHub.open({ number: PR, head: HEAD, body: CARD_LINE })
-  bench.tick()
-  spendReviewRounds(bench, PR, HEAD)
-  const wait = openOwnerWait(bench.db, bench.clock.now().toISOString(), 'policy', { need: 'decision', text: `PR #${PR} of card #${CARD} reached the review round limit: the owner decides`, card: CARD, pr: PR, lift: { on: ['owner-answer'] } })
+  spendReviewRounds(bench, PR, HEAD, CARD)
+  bench.gitHub.open({ number: PR, head: HEAD, body: CARD_LINE, review: 'failure' })
   projected(room)
-  return { room, wait }
+  return room
 }
 
 function projected(room: Room): void {
@@ -106,6 +112,14 @@ function answer(room: Room, named: string, words: string): RequestOutcome {
   return outcome!
 }
 
+function closedByTheWindow(room: Room, wait: string, words: string): RequestOutcome {
+  sayToOwnerChannel(room.channel, decisionOnAWait(wait, words), room.bench.clock.now())
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', words, '--from', ANSWER_SOURCE], room.bench.db, room.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
+  projected(room)
+  return outcome!
+}
+
 function decisionsOn(room: Room): string[] {
   return decisionsInForceAt(room.bench.db, room.bench.clock.now()).filter(decision => decision.cards.includes(CARD)).map(decision => decision.text.replace(OWNER_MARK, ''))
 }
@@ -122,8 +136,8 @@ function answersPlanned(room: Room): number {
   return answerCandidates(room.bench.db, room.bench.clock.now().toISOString(), ANSWER).filter(task => task.cardId === CARD).length
 }
 
-function latestBody(room: Room): string {
-  return (room.bench.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD_ADMITTED, CARD) as { text: string }).text
+function admittedBodies(room: Room): string[] {
+  return room.bench.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events WHERE type = ? AND card_id = ? ORDER BY id`).all(CARD_ADMITTED, CARD).map(row => String(row.text))
 }
 
 describe('an owner answer to a round-limit wait is a continue-fixes decision only when it says continue', () => {
@@ -141,7 +155,7 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
     expect(queued(room, 'merge')).toEqual([])
   })
 
-  it('owner.answer accept on a round-limit wait amends the card and queues the merge, not an answer round', () => {
+  it('accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged', () => {
     const { room, wait } = pastTheRoundLimit()
 
     const outcome = answer(room, wait, ACCEPT)
@@ -149,8 +163,9 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${ACCEPT}`) })
     expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
     expect(mergeDecidedPastRoundLimit(room.bench.db, RULE_READS, room.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
-    expect(latestBody(room)).toContain(`${OWNER_WORDS_PREFIX}"${ACCEPT}"`)
-    expect(decisionsOn(room).filter(decision => decision.startsWith(CONTINUE_FIXES))).toEqual([])
+    expect(admittedBodies(room)).toEqual([BODY])
+    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, ACCEPT)}`])
+    expect(roundsOpen(room)).toEqual([])
     expect(queued(room, 'answer')).toEqual([])
     expect(answersPlanned(room)).toBe(0)
   })
@@ -174,5 +189,28 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done' })
     expect(decisionsOn(room)).toEqual([`${CONTINUE_FIXES} PR #${PR} at ${HEAD}: continue: fix the second row`])
     expect(roundsOpen(room)).toEqual(['answer'])
+    expect(answersPlanned(room)).toBe(1)
+  })
+
+  it('owner.wait.close accept on a round-limit wait queues the merge and leaves the card body unchanged', () => {
+    const { room, wait } = pastTheRoundLimit()
+
+    const outcome = closedByTheWindow(room, wait, ACCEPT)
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done' })
+    expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
+    expect(admittedBodies(room)).toEqual([BODY])
+    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, ACCEPT)}`])
+    expect(roundsOpen(room)).toEqual([])
+  })
+
+  it.each(['merge', ACCEPT])('owner.answer %s by the card past the round limit, with no open wait, queues the merge', (words) => {
+    const room = roundsSpent()
+
+    const outcome = answer(room, `#${CARD}`, words)
+
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`; queued the merge task on PR #${PR} at ${HEAD}`) })
+    expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
+    expect(decisionsOn(room).filter(decision => decision.startsWith(CONTINUE_FIXES))).toEqual([])
   })
 })

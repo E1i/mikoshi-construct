@@ -19,9 +19,9 @@ const PR_NO_LONGER_REWORKED: ReadonlySet<string | null> = new Set(['merged', 'cl
 const OPEN_PR = 'open'
 const DEAD_END_ALARM = 'dead_end'
 
-type OwnerAction = 'merge' | 'accept' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
+type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
 
-const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['accept', 'accept'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
+const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['accept', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
 const DECISION_NEED = 'decision'
 const LEADING_WORD = /^\P{L}*(\p{L}+)/u
 
@@ -178,18 +178,6 @@ export function mergeMove(context: RequestContext, at: Answered): Move | Binding
   }
 }
 
-function acceptedBody(context: RequestContext, at: Answered): string {
-  const amended = amend(context, at.request, { card: at.cardId, owner_words: at.answer, auto_confirm: true })
-  return amended.done ? `the card body carries the owner's words: ${amended.why}` : `the card body is not amended with the owner's words: ${amended.why}`
-}
-
-export function acceptMove(context: RequestContext, at: Answered): Move | Binding {
-  const move = mergeMove(context, at)
-  if (!('within' in move))
-    return move
-  return { within: move.within, after: () => [move.after(), acceptedBody(context, at)].filter(line => line !== '').join('; ') }
-}
-
 function reviewMove(context: RequestContext, at: Answered): Move {
   const open = openHeadOf(context, at.wait.pr)
   if (typeof open === 'string')
@@ -263,8 +251,6 @@ function moveOf(context: RequestContext, at: Answered): Move | Binding {
   switch (ownerActionOf(at.answer)) {
     case 'merge':
       return mergeMove(context, at)
-    case 'accept':
-      return acceptMove(context, at)
     case 'review':
       return reviewMove(context, at)
     case 'launch':
