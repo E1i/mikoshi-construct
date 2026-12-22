@@ -34,10 +34,6 @@ function held(card: number, file: string, title: string): CardLaw {
   return { card, witness: { file, title } }
 }
 
-function open(card: number): CardLaw {
-  return { card, witness: null }
-}
-
 export const FACTORY_LAWS: FactoryLaws = {
   C1: {
     law: 'The factory checks what a card or a session really did against the authority of the owner, and never stops a card because reality differs from a prediction.',
@@ -52,7 +48,8 @@ export const FACTORY_LAWS: FactoryLaws = {
     laws: [
       held(3017, 'scripts/tests/release/consumer-smoke.test.ts', 'a missing tool posts error and names the capability, not failure'),
       held(3017, 'scripts/tests/release/consumer-smoke.test.ts', 'a git push that printed a fatal line is failed even when the call reported no error'),
-      open(3024),
+      held(3024, 'scripts/tests/release/smoke-on-version-head.test.ts', 'an error status starts the smoke again on the same head until three errors stand on it'),
+      held(3024, 'scripts/tests/release/smoke-on-version-head.test.ts', 'a failure status is final for its head'),
     ],
   },
   C3: {
@@ -79,7 +76,10 @@ export const FACTORY_LAWS: FactoryLaws = {
   },
   C8: {
     law: 'Every command the factory shows comes from one registry that knows where it runs, and each one works from the installed package.',
-    laws: [open(3029)],
+    laws: [
+      held(3029, 'scripts/tests/supervisor/consumer-commands-resolve.test.ts', 'every bin of the package has a registry row and every row names a bin of the package'),
+      held(3029, 'tests/package-factory.test.ts', 'every registered command answers --help from the installed package'),
+    ],
   },
   C9: {
     law: 'What a shipped tool leaves in a consumer tree is covered by the files sync owns, and the rules a repository gets follow the stacks detected in it, not the preset.',
@@ -93,19 +93,23 @@ export const FACTORY_LAWS: FactoryLaws = {
     law: 'A card number is unique over the whole history of the bus, a draft is admitted once, and every edit of a written card has one standard command.',
     laws: [
       held(3018, 'tests/intake-factory-numbers.test.ts', 'the same draft admitted twice is refused and names the card it already is: %s'),
-      open(3020),
+      held(3020, 'scripts/tests/bus/card-amend-request.test.ts', 'an amend with --clear-unclear removes the answered unclear line and keeps the others'),
+      held(3020, 'scripts/tests/bus/card-amend-request.test.ts', 'an amend with --revive queues a dropped card again under its own number'),
     ],
   },
   C14: {
     law: 'A wait or an alarm is closed by the same event that removes its cause.',
-    laws: [open(3032)],
+    laws: [
+      held(3032, 'scripts/tests/supervisor/wait-lifts.test.ts', 'an alarm is cleared once when its card merges, its pull request closes or its head moves'),
+      held(3032, 'scripts/tests/supervisor/wait-lifts.test.ts', 'a stop on a question is lifted by an amend of its card and queues the launch again'),
+    ],
   },
   C16: {
     law: 'A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge.',
     laws: [
       held(3033, 'scripts/tests/bus/merge-node.test.ts', 'a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped'),
       held(3033, 'scripts/tests/bus/merge-node.test.ts', 'every open pull request with a pass on its head is a merge candidate or a skip with a reason'),
-      open(2444),
+      held(2444, 'scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts', 'accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged'),
     ],
   },
   C20: {
@@ -124,11 +128,18 @@ export const FACTORY_LAWS: FactoryLaws = {
   },
   C24: {
     law: 'A dependency never holds a card without a recorded blocker, and the alarm on an idle slot reads the same predicate as launch.',
-    laws: [open(2679), open(3019)],
+    laws: [
+      held(2679, 'scripts/tests/bus/lane-chain-only-real-overlap.test.ts', 'a planned card launch holds for a beating session, a hold or a standing tree raises no idle_slot alarm'),
+      held(3019, 'tests/intake-depends-bus.test.ts', 'a draft whose depends names a card the bus does not hold is refused and nothing is admitted'),
+      held(3019, 'scripts/tests/bus/reducer.test.ts', 'a queued card whose parent has no body in the bus raises one dependency_absent alarm that names both'),
+    ],
   },
   C26: {
     law: 'Once the owner chooses a GitHub account by flag, every write of the factory runs under it, in any repository.',
-    laws: [open(3034)],
+    laws: [
+      held(3034, 'scripts/tests/supervisor/gh-account-flag.test.ts', 'a git push of a node carries the token of the chosen account in its environment and not in its arguments'),
+      held(3034, 'scripts/tests/supervisor/gh-account-flag.test.ts', 'every command that reaches the remote runs under the chosen account, and a local one does not'),
+    ],
   },
   C30: {
     law: 'A stop whose question names an owner decision opens an owner wait on its first occurrence and is never sent back to an answer round.',
