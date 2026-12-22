@@ -349,7 +349,6 @@
 {"file":"tests/contract/surface-version.test.ts","test":"the generator reads nothing `changeset version` writes > produces a byte-identical surface before and after the emulated version commit","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"tests/contract/surface.test.ts","test":"contract/surface.json records the surface the generator observes > matches the generated surface byte for byte; the test compares and never writes","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"tests/contract/surface.test.ts","test":"contract/surface.json records the surface the generator observes > records the options of every enumerable flag, taken from the constant that holds them","refused":"listen EPERM on the tsx IPC pipe"}
-{"file":"tests/cost-cheap.test.ts","test":"the window journal half of history > construct cost opens bus.db","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"tests/cost-expect.test.ts","test":"construct cost --effort > is refused when its value is not low, medium or high, naming the value, and prints no forecast","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"tests/cost-expect.test.ts","test":"construct cost --effort > is refused without --expect, with a reason that names both flags, and writes nothing","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"tests/cost-expect.test.ts","test":"construct cost --expect > counts only done runs of the effort with known tokens, the first row of a run, and ignores a row with no run id","refused":"listen EPERM on the tsx IPC pipe"}
