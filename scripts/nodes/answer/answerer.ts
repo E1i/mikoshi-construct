@@ -8,7 +8,7 @@ import type { FailedJobLog } from '../../ports/ci-reading.js'
 import type { ClientAdapter, Denial, Invocation, SessionTool, Usage } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
-import type { FreshBaseGap } from '../launch/tree-pr.js'
+import type { FreshBaseGap, WidenedPath } from '../launch/tree-pr.js'
 import type { AnswerChildren, AnswererBus, AnswerSource, CardSession, Lease } from './answer-source.js'
 import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
@@ -31,6 +31,7 @@ import { pushPolicyOf } from '../../core/push-policy.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { clientTranscript, hasClientTranscript, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { answerPolicy } from '../../ports/client/role-policy.js'
+import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, WIDE_VITEST_RULE, withAccountToken } from '../../ports/session.js'
@@ -39,8 +40,8 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
 import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
-import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeAdded, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
-import { conceptWidening } from './concept-scope.js'
+import { answerFollowed, commitAndPush, followedLine, freshBaseProblem, freshBaseTask, listWidenedOnPr, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
+import { answerScope } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
@@ -126,6 +127,7 @@ export interface AnswererTools {
   coverage?: (card: CardSession) => ReturnType<typeof worktreeCoverage>
   importers?: (card: CardSession) => Importers
   followed?: (lease: Lease, paths: readonly string[]) => void
+  listWidened?: (pr: number, widened: readonly WidenedPath[]) => void
   localHead?: (card: CardSession) => string | null
   now?: () => number
   machine?: MachineGate
@@ -550,6 +552,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<ty
     pending: pendingPathsOf,
     coverage: card => worktreeCoverage(git, card.worktree),
     followed: busTouchesFollowed(bus, busPath),
+    listWidened: (pr, widened) => listWidenedOnPr(stdoutOrThrow(execGh), String(pr), widened),
     context: session => sessionGauges(os.homedir(), projectRoot(process.env), session).context ?? null,
     contextWarn: contextWarnOfEddies,
     spent: session => sessionGauges(os.homedir(), projectRoot(process.env), session).spent ?? null,
@@ -621,18 +624,14 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const stdoutOf = (step: string): string => path.join(dir, `${session}.${request.lease.leaseGen}${step}.out.jsonl`)
     const withdrawn = new AbortController()
     const probeWatch = new ProbeWatch(tools.probeTree?.(card), cardBody)
-    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[], probes: string[] } => {
+    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: WidenedPath[], outside: string[], probes: string[] } => {
       const pending = tools.pending?.(card) ?? []
       const { bySource, outside } = twinsAdmittedBySource(request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? [], request.concept?.touches ?? [])
       if (outside.length === 0)
         return { followed: bySource, widened: [], outside: [], probes: [] }
       const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), tools.catalog?.() ?? EMPTY_CATALOG, undefined, request.allowances)
-      const concept = request.concept
-      const within = concept === undefined || concept === null
-        ? { widened: [], outside: touched.outside }
-        : conceptWidening(touched.outside, concept, CONCEPT_RULES, { importers: () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card), added: () => worktreeAdded(git, card.worktree) })
-      const probes = probeWatch.probes(within.outside)
-      return { followed: [...bySource, ...touched.followed], widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
+      const scope = answerScope(touched.outside, request.concept ?? null, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card), files => probeWatch.probes(files))
+      return { ...scope, followed: [...bySource, ...touched.followed] }
     }
     const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []
@@ -697,7 +696,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const widenedInConcept = new Set<string>()
     const removedProbes = new Set<string>()
     let noViolationFreePath = false
-    const followedOrRefused = (): { followed: string[], widened: string[] } => {
+    const followedOrRefused = (): { followed: string[], widened: WidenedPath[] } => {
       const { followed, widened, outside, probes } = scopeOfTheTree()
       if (outside.length > 0)
         throw new AnswerOutsideTouches(request.lease, outside)
@@ -723,11 +722,13 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     }
     const pushTree = (): FreshBaseGap | null => {
       const { followed, widened } = followedOrRefused()
+      if (widened.length > 0 && request.lease.pr !== null)
+        tools.listWidened?.(request.lease.pr, widened)
       const gap = timer.pushing(() => freshBaseGapOf(() => tools.publish(card, answerCommitMessage(request.lease, [...removedProbes]))))
       if (gap === null && followed.length > 0)
         tools.followed?.(request.lease, followed)
       if (gap === null)
-        widened.forEach(file => widenedInConcept.add(file))
+        widened.forEach(each => widenedInConcept.add(each.path))
       return gap
     }
     const witnessesSelected = async (): Promise<string | null> => {

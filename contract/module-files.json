@@ -1362,6 +1362,7 @@
     "scripts/tests/morse/fixtures/rules/tests-shrunk-pos/files.json",
     "scripts/tests/morse/fixtures/world.sh",
     "scripts/tests/morse/rules.test.ts",
+    "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
     "scripts/tests/nodes/answer/answer-head-unresolved-import.test.ts",
     "scripts/tests/nodes/answer/answer-leaves-no-probe-file.test.ts",

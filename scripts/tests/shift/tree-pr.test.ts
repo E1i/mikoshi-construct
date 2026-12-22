@@ -67,6 +67,8 @@ describe('treePr', () => {
           return ''
         if (args[0] === 'rev-list')
           return '1\n'
+        if (args[0] === 'diff' && args.includes('--name-status'))
+          return ''
         return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
       },
       gh: () => {
@@ -558,8 +560,14 @@ describe('a refusal the session can fix returns the card to it once', () => {
     expect({ code, events }).toEqual({ code: 0, events: [PR] })
   })
 
-  it('a helper no touch links to is a wait for the window and the session leaves touches unchanged', () => {
-    const outside = 'scripts/other/helper.ts'
+  it('a helper no touch links to is widened by the node and opens no wait', () => {
+    const { code, events } = settled('ladder', { files: [{ path: SCRIPT }, { path: 'scripts/other/helper.ts' }] }, untouchable)
+
+    expect({ code, events }).toEqual({ code: 0, events: [PR] })
+  })
+
+  it('a reserved path is a wait for the window and the session leaves touches unchanged', () => {
+    const outside = 'scripts/nodes/close/close-executor.ts'
     const { code, bus } = settled('ladder', { files: [{ path: SCRIPT }, { path: outside }] }, untouchable)
 
     const db = openBus(bus.busPath)
