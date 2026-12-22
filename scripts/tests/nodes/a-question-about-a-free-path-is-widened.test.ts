@@ -19,6 +19,7 @@ import { claudeAnswerer, FreshBaseConflict, ownerQuestionPath, windowGateRule } 
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { CONCEPT_WIDENING_REASON, isNewFile } from '../../nodes/launch/tree-pr.js'
 import { asksForThePath } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
@@ -34,6 +35,8 @@ const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejec
 const CARD = 3061
 const TOUCHED = 'scripts/a.ts'
 const FREE = 'scripts/core/layer-map.ts'
+const SECOND_FREE = 'scripts/core/lanes.ts'
+const NEW_FREE = 'scripts/core/new-helper.ts'
 const RESERVED = 'eslint.config.mjs'
 const FREE_QUESTION = `the touches do not cover ${FREE}; widen them`
 const RESERVED_QUESTION = `the touches do not cover ${FREE} and ${RESERVED}; widen them`
@@ -48,6 +51,14 @@ const OWNERS_KIND_QUESTION = `the touches do not cover ${FREE}, and the fix has 
 const OLD_BODY = 'aaaa1111'
 const NEW_BODY = 'bbbb2222'
 const OTHER_MATTER = 'which of the two readers holds the admission?'
+const SHORT_NAME = 'answer-executor.ts'
+const TIMED_OUT_QUESTION = `the touches do not cover ${FREE}, whose test timed out under load; widen them`
+const NOT_PUT_AS_A_QUESTION = [
+  `${FREE} is outside the touches; tell me whether the retry backs off for 30 or 60 seconds`,
+  `the retry needs a decision between 30 and 60 seconds. The touches do not cover ${FREE}.`,
+  `the touches do not cover ${FREE}; widen them. Tell me which of the two readers holds the admission.`,
+  `may the touches widen to ${FREE}? Also pick the retry interval: 30 or 60 seconds.`,
+]
 const HANDOFF = [`current card: #${CARD}`, `queue: #${CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: a question', 'continue when: now'].join('\n')
 const roots: string[] = []
 const benches: MergeBench[] = []
@@ -151,6 +162,7 @@ interface AnswerSetting {
   firstStop?: Record<string, unknown>
   shard?: boolean
   duringTheSession?: (made: MergeBench) => void
+  folder?: string
 }
 
 function asks(owner: string | null, after = sha('a')): Answered {
@@ -161,6 +173,8 @@ async function answerEndingOn(changed: readonly string[], replies: readonly Answ
   const made = mergeBench()
   benches.push(made)
   const trees = scratch()
+  if (setting.folder !== undefined)
+    mkdirSync(path.join(trees, `mc-${CARD}`, setting.folder), { recursive: true })
   if (setting.shard === true)
     record(made, SHARD_ISSUED, { id: `shard-${CARD}`, under: null }, 'shard')
   admit(made, 'admission-1', 'cheap', { bodySha: OLD_BODY })
@@ -396,7 +410,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ code: OUTSIDE_TOUCHES, paths: [FREE], widen: [FREE], blocker: FREE_QUESTION })])
   })
 
-  it.each([
+  it.each<[string, boolean]>([
     [FREE_QUESTION, true],
     [`may the touches widen to ${FREE}?`, true],
     [`may the touches widen to ${FREE} and ${TOUCHED}, so the answer records scope.widened?`, true],
@@ -413,6 +427,38 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     [`may the touches widen to ${FREE} or should the retry stay?`, false],
     [`may I change the retry policy the way ${FREE} does?`, false],
     [`may I change ${FREE} to drop the second read?`, false],
+    ...NOT_PUT_AS_A_QUESTION.map((question): [string, boolean] => [question, false]),
+    [`may the touches widen to ${FREE}, because I do not know who reads it?`, false],
+    [`may the touches widen to ${FREE}? The retry backs off for 60 seconds.`, false],
+    [`the touches do not cover ${FREE}; the retry in ${FREE} should back off for 60 seconds`, false],
+    [`does ${FREE} count a dropped card, outside the touches`, false],
+    [`${FREE} is outside the touches, does it count a dropped card`, false],
+    [`the touches do not cover ${FREE}; widen them and merge #12 first`, false],
+    [`the test needs ${FREE}; widen them and merge #12 first`, false],
+    [`the test needs ${FREE}; add it to the touches and merge #12 first`, false],
+    [`the test needs ${FREE}`, false],
+    [`may the touches widen to ${FREE} or ${TOUCHED}?`, true],
+    [`may we widen the card to ${FREE}?`, true],
+    [`may we widen #${CARD} to ${FREE}?`, true],
+    [`may the card be widened to ${FREE}?`, true],
+    [`may card #${CARD} widen to ${FREE}?`, true],
+    [`may the touches of this card be extended by ${FREE}?`, true],
+    [`may the scope of the card be widened to ${FREE}?`, true],
+    [`the touches do not cover ${FREE}; may the card be widened to it?`, true],
+    [`the touches do not cover ${FREE}; may they be widened?`, true],
+    [`the touches do not cover ${FREE}; may it be added?`, true],
+    [`could the touches include ${FREE}?`, true],
+    [`may ${FREE} be edited too?`, true],
+    [`may ${FREE} be added to the touches?`, true],
+    [`may ${FREE} be included in the touches?`, true],
+    [`could ${FREE} be covered by the touches?`, true],
+    [`the touches do not cover ${FREE}`, true],
+    [`the touches do not cover ${FREE}, which reads contract/factory.json`, true],
+    [`the touches as admitted\n  do not cover ${FREE}`, true],
+    [`the touches miss ${FREE}`, true],
+    [`the test needs ${FREE}; widen the touches`, true],
+    [`the test needs ${FREE}; please add it to the touches`, true],
+    ['the touches do not cover scripts/owner/say.ts or scripts/core/tell/which.ts', true],
   ])('%s asks for the path: %s', (question, asked) => {
     expect(asksForThePath(question)).toBe(asked)
   })
@@ -422,6 +468,102 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     expect(run.starter.continued).toBe(1)
     expect(eventsOf(run.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE] })])
     expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('a question on another matter not put as a question is kept, at both nodes', async () => {
+    for (const question of NOT_PUT_AS_A_QUESTION) {
+      for (const line of [`question: ${question}`, `window-question: ${question} · D-441`]) {
+        const launched = await launchEndingOn(line)
+        expect(launched.starter.continued).toBe(0)
+        expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
+        expect(stopsOf(launched.made)).toHaveLength(1)
+        expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
+      }
+      const answered = await answerEndingOn([TOUCHED, FREE], [asks(question)])
+      expect(answered.sessions).toHaveLength(1)
+      expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([])
+      expect(stopsAfterTheFirst(answered.made)).toEqual([expect.objectContaining({ detail: question })])
+    }
+  })
+
+  it('a free path that does not exist yet is widened, alone and beside an existing one, at both nodes', async () => {
+    for (const paths of [[NEW_FREE], [FREE, NEW_FREE]]) {
+      const question = `the touches do not cover ${paths.join(' and ')}; widen them`
+      const launched = await launchEndingOn(`question: ${question}`)
+      expect(launched.starter.continued).toBe(1)
+      expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths, admission: expect.any(Number) })])
+      expect(stopsOf(launched.made)).toEqual([])
+      expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([])
+
+      const answered = await answerEndingOn([TOUCHED, FREE], [asks(question), asks(null, sha('b'))], { folder: 'scripts' })
+      expect(answered.sessions).toHaveLength(2)
+      expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths })])
+      expect(stopsAfterTheFirst(answered.made)).toEqual([])
+    }
+  })
+
+  it('a new file is a missing file under a folder the tree has', () => {
+    const tree = treeWithTheNamedFiles()
+    expect([NEW_FREE, 'scripts/new/deep/helper.ts'].filter(file => isNewFile(tree, file))).toHaveLength(2)
+    expect([FREE, SHORT_NAME, 'scope.widened', '@types/express.js', 'scripts/core', 'scripts/../../out.ts', 'scripts/**/new.ts', '/health.ts'].filter(file => isNewFile(tree, file))).toEqual([])
+  })
+
+  it('an ordinary request to widen the card or its touches is widened, at both nodes', async () => {
+    for (const request of ['may the card be widened to it?', 'may they be widened?']) {
+      const question = `the touches do not cover ${FREE}; ${request}`
+      const launched = await launchEndingOn(`question: ${question}`)
+      expect(launched.starter.continued).toBe(1)
+      expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([])
+
+      const answered = await answerEndingOn([TOUCHED, FREE], [asks(question), asks(null, sha('b'))])
+      expect(answered.sessions).toHaveLength(2)
+      expect(stopsAfterTheFirst(answered.made)).toEqual([])
+    }
+  })
+
+  it('an answer session that pushed a new head is not continued for its question', async () => {
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(FREE_QUESTION, sha('b'))])
+    expect(answered.sessions).toHaveLength(1)
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([])
+  })
+
+  it('an answer question about a timeout under load outside the touches is a retry, not a widen', async () => {
+    expect(asksForThePath(TIMED_OUT_QUESTION)).toBe(true)
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(TIMED_OUT_QUESTION)])
+    expect(answered.sessions).toHaveLength(1)
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([])
+  })
+
+  it('the answer session is told who widened the paths of a widen stop: the bus or the amend', async () => {
+    const free = await answerEndingOn([TOUCHED, FREE], [asks(null, sha('b'))], { firstStop: { widen: [FREE] } })
+    expect(free.sessions.map(session => session.widened)).toEqual([`${FREE}, ${CONCEPT_WIDENING_REASON}`])
+
+    const amended = await answerEndingOn([TOUCHED], [asks(null, sha('b'))], { firstStop: { widen: [TOUCHED] } })
+    expect(amended.sessions.map(session => session.widened)).toEqual([`${TOUCHED}, by the window's amend of the card`])
+  })
+
+  it('a widen by the question keeps the record of the amend before it', async () => {
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(FREE_QUESTION), asks(null, sha('b'))], { firstStop: { widen: [TOUCHED] } })
+    expect(answered.sessions).toHaveLength(2)
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED).map(event => event.paths)).toEqual(expect.arrayContaining([[TOUCHED], [FREE]]))
+  })
+
+  it('each round of an answer that asks about another free path records its own widen', async () => {
+    const answered = await answerEndingOn([TOUCHED, FREE, SECOND_FREE], [asks(FREE_QUESTION), asks(`the touches do not cover ${SECOND_FREE}; widen them`), asks(null, sha('b'))])
+    expect(answered.sessions).toHaveLength(3)
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED).map(event => event.paths)).toEqual([[FREE], [SECOND_FREE]])
+  })
+
+  it('a launch stop records a named word that is no repository path as dropped', async () => {
+    const launched = await launchEndingOn(`question: the touches do not cover ${RESERVED} and ${SHORT_NAME}; widen them`)
+    expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ widen: [RESERVED], dropped: [SHORT_NAME] })])
+  })
+
+  it('a window question about a free path opens no wait beside a question on another matter', async () => {
+    const launched = await launchEndingOn(`window-question: ${FREE_QUESTION} · D-441\nquestion: ${OTHER_MATTER}`)
+    expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ text: expect.stringContaining(OTHER_MATTER) })])
+    expect(stopsOf(launched.made)).toHaveLength(1)
+    expect(stopsOf(launched.made)[0]).not.toHaveProperty('window')
   })
 
   it('an old stop on free paths no longer holds the launch', async () => {

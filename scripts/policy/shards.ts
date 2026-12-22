@@ -47,35 +47,43 @@ const CLAUSE_END = /[,;:—–]|\s-\s/
 const NEGATES_THE_CLAUSE = /\b(?:nothing|none|neither)\b/i
 const LEFT_TO_THE_OWNER = /\bowner\s+(?:has\s+)?(?:kept|keeps|reserved|reserves)\b|\b(?:kept|reserved)\s+(?:by|for)\s+the\s+owner\b|\bowner\s+(?:must|has\s+to|needs\s+to|should)\s+(?:decide|take|choose|approve)\b|\b(?:is|stays|remains)\s+the\s+owner['’]s\b|\bfor\s+the\s+owner\s+to\s+(?:decide|take|choose|approve)\b/i
 
-const SCOPE = String.raw`(?:touches|creates|scope(?!\s+of\b))`
+const THIS_CARD = String.raw`(?:(?:the|this)\s+card|(?:card\s+)?#\d+)`
+const SCOPE = String.raw`(?:touches|creates|scope(?!\s+of\b(?!\s+(?:the\s+card|this\s+card|card|#\d))))(?:\s+of\s+${THIS_CARD})?`
 const THE_SCOPE = String.raw`(?:(?:the|my|its|these|this)\s+)?(?:card(?:'s)?\s+)?(?:declared\s+|admitted\s+)?${SCOPE}`
-const PATH = String.raw`[^\s,;?]*[/.][^\s,;?]+`
-const NAMED = String.raw`(?:(?:it|them|this\s+file|that\s+file|these\s+files|these\s+paths)\b|${PATH}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+)${PATH})*)`
+const PATH = String.raw`[^\s,;?/.]*[/.][^\s,;?]+`
+const NAMED = String.raw`(?:(?:it|them|they|this\s+file|that\s+file|these\s+files|these\s+paths)\b|${PATH}(?:(?:\s*,\s*(?:and\s+)?|\s+(?:and|or)\s+)${PATH})*)`
 const MODAL = String.raw`\b(?:may|can|could|should|shall|would)\b`
 const ASKER = String.raw`(?:I|we|you|it|the\s+(?:card|session|window|node|bus))`
-const WIDENS = String.raw`(?:widen(?:ed)?|extend(?:ed)?|cover|include|take|name)`
+const WIDENABLE = String.raw`(?:${THE_SCOPE}|${THIS_CARD}|it|they|them)`
+const TO_NAMED = String.raw`\s+(?:to|by|with|for)(?:\s+(?:cover|include))?\s+${NAMED}`
 const REASON = String.raw`(?:,?\s+(?:too|as\s+well|please))?(?:,?\s+(?:so|because|since)\b.*)?[.?!;]*$`
 
 const REQUESTS = [
-  String.raw`${THE_SCOPE}(?:\s+also)?\s+(?:be\s+)?${WIDENS}(?:\s+(?:to|by|with|for))?(?:\s+(?:cover|include))?\s+${NAMED}`,
-  String.raw`${ASKER}(?:\s+also)?\s+(?:widen|extend)\s+(?:${THE_SCOPE}|the\s+card|them|it)(?:\s+(?:to|by|with|for)(?:\s+(?:cover|include))?\s+${NAMED})?`,
-  String.raw`${ASKER}(?:\s+also)?\s+(?:add|include)\s+${NAMED}\s+(?:to|in)\s+${THE_SCOPE}`,
+  String.raw`${THE_SCOPE}(?:\s+also)?\s+(?:cover|include|take|name)\s+${NAMED}`,
+  String.raw`${WIDENABLE}(?:\s+also)?\s+(?:widen|extend)${TO_NAMED}`,
+  String.raw`${WIDENABLE}(?:\s+also)?\s+be\s+(?:widened|extended)(?:${TO_NAMED})?`,
+  String.raw`${ASKER}(?:\s+also)?\s+(?:widen|extend)\s+${WIDENABLE}(?:${TO_NAMED})?`,
+  String.raw`${ASKER}(?:\s+also)?\s+(?:add|include)\s+${NAMED}(?:\s+(?:to|in)\s+${THE_SCOPE})?`,
   String.raw`${ASKER}(?:\s+also)?\s+(?:edit|change|touch|modify)\s+${NAMED}`,
-  String.raw`${NAMED}\s+be\s+(?:added\s+to|included\s+in|covered\s+by)\s+${THE_SCOPE}`,
+  String.raw`${NAMED}(?:\s+also)?\s+be\s+(?:edited|changed|touched|modified)`,
+  String.raw`${NAMED}(?:\s+also)?\s+be\s+(?:added|included|covered)(?:\s+(?:to|in|by)\s+${THE_SCOPE})?`,
 ].map(request => new RegExp(String.raw`${MODAL}\s+${request}${REASON}`, 'i'))
 
 const STATEMENTS = [
   String.raw`\b${THE_SCOPE}\b.*\b(?:(?:do|does)\s+not|don't|doesn't)\s+(?:cover|include|name|reach|list|allow)\b`,
   String.raw`\b(?:touches|creates)\s+(?:miss|lack)\b`,
   String.raw`\b(?:outside|beyond|not\s+(?:in|within|covered\s+by)|missing\s+from)\s+${THE_SCOPE}\b`,
-  String.raw`^(?:please\s+)?(?:widen|extend)\s+(?:${THE_SCOPE}|the\s+card|them|it)\b`,
-  String.raw`^(?:please\s+)?add\s+${NAMED}\s+to\s+${THE_SCOPE}\b`,
+  String.raw`^(?:please\s+)?(?:widen|extend)\s+${WIDENABLE}(?:${TO_NAMED})?${REASON}`,
+  String.raw`^(?:please\s+)?add\s+${NAMED}\s+to\s+${THE_SCOPE}${REASON}`,
 ].map(statement => new RegExp(statement, 'i'))
 
-const OPENS_A_QUESTION = /^(?:which|what|who|how|when|where|why|whether|may|can|could|should|shall|would|does|do|is|are)\b/i
-const ASKS_FOR_A_CHOICE = /\b(?:or|which|what|how|whether|who|why)\b/i
+const OPENS_A_QUESTION = /^\s*(?:which|what|who|how|when|where|why|whether|may|can|could|should|shall|would|does|do|is|are)\b/i
+const ASKS_ANOTHER_MATTER = /\b(?:or|either|between|which|what|how|whether|who|why|tell|say|know|pick|choose|choice|select|decide|decision|undecided|confirm|advise|explain|clarify|approve|approval|prefer|unclear|unknown|unsure|not\s+sure|question)\b/i
+const WHICH_THE_PATH_DOES = new RegExp(String.raw`(${PATH}),?\s+which\s+(?:reads?|imports?|holds?|uses?|calls?|(?:is|are)\s+(?:outside|not\s+in))\b`, 'gi')
 const ONE_OF_THE_PATHS = new RegExp(String.raw`\bor\s+${PATH}`, 'gi')
+const EVERY_PATH = new RegExp(PATH, 'g')
 const EVERY_MODAL = new RegExp(MODAL, 'gi')
+const A_PATH_OR_THE_SCOPE = new RegExp(String.raw`${PATH}|\b${SCOPE}\b`, 'i')
 
 function namesOneWitness(sentence: string): boolean {
   const ids = new Set(sentence.match(WITNESS_ID) ?? [])
@@ -199,18 +207,34 @@ export function ownerDecisionAsked(question: string, paths: readonly string[], o
   return paths.some(ownsPath) ? OWNER_PATH : null
 }
 
-function isAQuestion(sentence: string): boolean {
-  return sentence.includes('?') || OPENS_A_QUESTION.test(sentence)
+function wordsBesideThePaths(sentence: string): string {
+  return sentence.replace(WHICH_THE_PATH_DOES, '$1').replace(ONE_OF_THE_PATHS, '').replace(EVERY_PATH, 'path')
+}
+
+function modalsIn(words: string): number {
+  return (words.match(EVERY_MODAL) ?? []).length
 }
 
 function requestsThePath(sentence: string): boolean {
-  return REQUESTS.some(request => request.test(sentence)) && !ASKS_FOR_A_CHOICE.test(sentence.replace(ONE_OF_THE_PATHS, '')) && (sentence.match(EVERY_MODAL) ?? []).length === 1
+  return REQUESTS.some(request => request.test(sentence)) && modalsIn(wordsBesideThePaths(sentence)) === 1
+}
+
+function statesTheScope(sentence: string): boolean {
+  return STATEMENTS.some(statement => statement.test(sentence))
+}
+
+function staysOnThePath(sentence: string): boolean {
+  const words = wordsBesideThePaths(sentence)
+  if (ASKS_ANOTHER_MATTER.test(words))
+    return false
+  if (sentence.includes('?') || words.split(CLAUSE_END).some(clause => OPENS_A_QUESTION.test(clause)))
+    return requestsThePath(sentence)
+  return modalsIn(words) === 0 && (A_PATH_OR_THE_SCOPE.test(sentence) || statesTheScope(sentence))
 }
 
 export function asksForThePath(question: string): boolean {
-  const sentences = sentencesOf(question).map(sentence => sentence.trim())
-  const asked = sentences.filter(isAQuestion)
-  return asked.every(requestsThePath) && (asked.length > 0 || sentences.some(sentence => STATEMENTS.some(statement => statement.test(sentence))))
+  const sentences = sentencesOf(question.trim().replace(/\s+/g, ' '))
+  return sentences.every(staysOnThePath) && sentences.some(sentence => requestsThePath(sentence) || statesTheScope(sentence))
 }
 
 export function asksOnlyAbout(questions: readonly string[], paths: readonly string[]): boolean {

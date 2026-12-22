@@ -40,7 +40,7 @@ import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
-import { CONCEPT_RULES, conceptWidening } from './tree-pr.js'
+import { CONCEPT_RULES, conceptWidening, isNewFile } from './tree-pr.js'
 
 export const FALLS_BEFORE_CUT = 2
 export const PLANNED_STALL_MINUTES = 15
@@ -112,9 +112,10 @@ export function ruledOnTheCard(bus: LaunchReads, db: DatabaseSync, cardId: numbe
   return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: ownerPathHere() }, CONCEPT_RULES), admission: body.admission_event_id }
 }
 
-export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: number, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
+export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: number, worktree: string, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
   const [existing, missing] = [ruledOnTheCard(bus, db, cardId, asked.widen), ruledOnTheCard(bus, db, cardId, asked.dropped)]
-  return { ...existing, outside: [...existing.outside, ...missing.outside], dropped: missing.widened }
+  const isNew = (file: string): boolean => isNewFile(worktree, file)
+  return { widened: [...existing.widened, ...missing.widened.filter(isNew)], outside: [...existing.outside, ...missing.outside], dropped: missing.widened.filter(file => !isNew(file)), admission: existing.admission ?? missing.admission }
 }
 
 export const stillAsks = (question: string, { widened, outside }: ConceptWidening): boolean => outside.some(file => question.includes(file)) || !asksOnlyAbout([question], widened)

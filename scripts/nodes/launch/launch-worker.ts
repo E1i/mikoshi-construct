@@ -629,7 +629,7 @@ export class LaunchDuty {
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, session: SessionStart, asked: { questions: readonly string[], windowQuestions: readonly WindowQuestion[] }, refusal: string | null): boolean {
-    const ruled = ruledOnTheAsked(this.bus, this.db, start.card_id, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, asked.questions.join('\n'))))
+    const ruled = ruledOnTheAsked(this.bus, this.db, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, asked.questions.join('\n'))))
     const { widened, outside, dropped, admission } = ruled
     const { continuer } = this.launchParts
     const left = { questions: asked.questions.filter(each => stillAsks(each, ruled)), windowQuestions: asked.windowQuestions.filter(each => stillAsks(each.question, ruled)) }
