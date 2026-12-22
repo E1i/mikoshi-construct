@@ -1,15 +1,24 @@
 import type { GhSpawned } from '../../ports/gh.js'
 import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/launchd/install-process.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentLabel, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE } from '../../core/bus-path.js'
-import { accountToken, GhBudgetWindow, InMemoryGh, writesToGitHub } from '../../ports/gh.js'
+import { Rejection } from '../../core/stored-event.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { accountToken } from '../../ports/gh-account.js'
+import { GhBudgetWindow, InMemoryGh, writesToGitHub } from '../../ports/gh.js'
+import { GitTimedOut, processGit } from '../../ports/git.js'
 import { ghStatusPublisher, REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { ghApi, ghApiPost } from '../../ports/github.js'
 import { BUS_FLAG, stampedOtherwise } from '../../supervisor/bg.js'
 import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, recallAccount, renderAgent, withAccountInPlist } from '../../supervisor/launchd/install-process.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { claudeClient } from '../client/claude-client.js'
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../..')
 const INSTALLED = '/installed/package'
@@ -37,6 +46,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -183,6 +193,147 @@ describe('a write GitHub answers with 404', () => {
       expect(writesToGitHub(write), write.join(' ')).toBe(true)
     for (const read of [['api', 'x'], ['api', '--method', 'GET', 'x', '-f', 'a=b'], ['--version'], ...['checks', 'diff', 'download', 'list', 'status', 'token', 'view', 'watch'].map(verb => ['pr', verb])])
       expect(writesToGitHub(read), read.join(' ')).toBe(false)
+  })
+})
+
+describe('git under the account the owner chose', () => {
+  const TOKEN = `token-of-${CHOSEN}`
+  const PUSH = ['push', '-q', 'origin', 'HEAD:refs/heads/feat/x']
+  const ACCOUNT_SETTINGS = [
+    '-c',
+    'credential.helper=',
+    '-c',
+    'credential.helper=!gh auth git-credential',
+    '-c',
+    'url.https://github.com/.insteadOf=git@github.com:',
+    '-c',
+    'url.https://github.com/.insteadOf=ssh://git@github.com/',
+  ]
+  const RAN_UNDER = `the call ran under the chosen gh account ${CHOSEN}; ${POINTS_TO_THE_FLAG}`
+  const METHODS: Record<string, (args: string[], env?: NodeJS.ProcessEnv) => unknown> = {
+    read: (args, env) => processGit.read(root, args, { env }),
+    readOrNull: (args, env) => processGit.readOrNull(root, args, { env }),
+    readBytes: (args, env) => processGit.readBytes(root, args, 1024, { env }).toString('utf8'),
+    readLater: (args, env) => processGit.readLater(root, args, { env }),
+    succeeds: (args, env) => processGit.succeeds(root, args, { env }),
+  }
+
+  const at = (name: string): string => path.join(root, name)
+  const linesOf = (name: string): string[] => readFileSync(at(name), 'utf8').trimEnd().split('\n')
+
+  function stub(name: string, script: string): string {
+    const file = path.join(root, 'bin', name)
+    rmSync(file, { force: true })
+    writeFileSync(file, `#!/bin/sh\n${script}\n`)
+    chmodSync(file, 0o755)
+    return file
+  }
+
+  function recording(name: string): string {
+    return `printf '%s\\n' "$@" > '${at(`${name}-args`)}'\n/usr/bin/env > '${at(`${name}-env`)}'`
+  }
+
+  function gitSaying(stderr: string): void {
+    stub('git', `${recording('git')}\ncat >&2 <<'SAID'\n${stderr}\nSAID\nexit 128`)
+  }
+
+  async function failureOf(call: () => unknown): Promise<Error & { stderr?: string }> {
+    try {
+      await call()
+    }
+    catch (error) {
+      return error as Error
+    }
+    throw new Error('the call did not fail')
+  }
+
+  beforeEach(() => {
+    mkdirSync(at('bin'))
+    stub('git', `${recording('git')}\nprintf answered`)
+    stub('gh', `[ "$1 $2 $3 $4" = "auth token --user ${CHOSEN}" ] && echo ${TOKEN} && exit 0\nexit 1`)
+    vi.stubEnv('PATH', `${at('bin')}:/usr/bin:/bin`)
+    vi.stubEnv('GH_TOKEN', `token-of-${ACTIVE}`)
+    vi.stubEnv(GH_ACCOUNT_VARIABLE, CHOSEN)
+  })
+
+  it('a git push of a node carries the token of the chosen account in its environment and not in its arguments', async () => {
+    for (const [method, call] of Object.entries(METHODS)) {
+      expect(await call(PUSH), method).toBe(method === 'succeeds' ? true : 'answered')
+      expect(linesOf('git-args'), method).toEqual(['-C', root, ...ACCOUNT_SETTINGS, ...PUSH])
+      expect(linesOf('git-env'), method).toEqual(expect.arrayContaining([`GH_TOKEN=${TOKEN}`, `${GH_ACCOUNT_VARIABLE}=${CHOSEN}`]))
+
+      await call(PUSH, { PATH: process.env.PATH, HANDED: 'by the caller' })
+      expect(linesOf('git-env'), method).toEqual(expect.arrayContaining([`GH_TOKEN=${TOKEN}`, 'HANDED=by the caller']))
+      expect(linesOf('git-env').some(line => line.startsWith(GH_ACCOUNT_VARIABLE)), method).toBe(false)
+    }
+  })
+
+  it('every command that reaches the remote runs under the chosen account, and a local one does not', () => {
+    for (const command of ['fetch', 'push', 'pull', 'clone', 'ls-remote']) {
+      processGit.read(root, ['-c', 'user.name=t', command, 'origin'])
+      expect(linesOf('git-args'), command).toEqual(['-C', root, ...ACCOUNT_SETTINGS, '-c', 'user.name=t', command, 'origin'])
+    }
+    processGit.read(root, ['status', '--porcelain'])
+    expect(linesOf('git-args')).toEqual(['-C', root, 'status', '--porcelain'])
+    expect(linesOf('git-env')).toContain(`GH_TOKEN=token-of-${ACTIVE}`)
+  })
+
+  it('without a chosen account git runs with the arguments and environment it was given', async () => {
+    for (const unchosen of [undefined, '']) {
+      vi.stubEnv(GH_ACCOUNT_VARIABLE, unchosen)
+      for (const env of [undefined, { PATH: process.env.PATH, HANDED: 'by the caller' }]) {
+        execFileSync('git', ['-C', root, ...PUSH], { env })
+        const given = { args: linesOf('git-args'), env: linesOf('git-env') }
+        for (const [method, call] of Object.entries(METHODS)) {
+          await call(PUSH, env)
+          expect({ args: linesOf('git-args'), env: linesOf('git-env') }, method).toEqual(given)
+        }
+      }
+    }
+    gitSaying('remote: Permission denied')
+    expect((await failureOf(() => processGit.read(root, PUSH))).message).toBe(`Command failed: git -C ${root} ${PUSH.join(' ')}\nremote: Permission denied\n`)
+  })
+
+  it('a refused push names the chosen account and the flag and never the token', async () => {
+    gitSaying(`remote: Permission to acme/shop.git denied to ${CHOSEN}.\nfatal: the hook printed ${TOKEN}`)
+    for (const method of ['read', 'readBytes', 'readLater']) {
+      const refused = await failureOf(() => METHODS[method]!(PUSH))
+      expect(refused.message.split('\n')[0], method).toContain(RAN_UNDER)
+      expect(refused.message, method).toContain('\nremote: Permission to acme/shop.git denied')
+      expect(refused.stderr, method).toBe(`remote: Permission to acme/shop.git denied to ${CHOSEN}.\nfatal: the hook printed ***`)
+      expect([refused.message, refused.stack, JSON.stringify(refused)].join('\n'), method).not.toContain(TOKEN)
+      expect(refused.cause, method).toBeUndefined()
+    }
+    expect(processGit.readOrNull(root, PUSH)).toBeNull()
+    expect(processGit.succeeds(root, PUSH)).toBe(false)
+  })
+
+  it('a push killed at its timeout names the chosen account too', async () => {
+    stub('git', 'exec sleep 20')
+    const failure = await failureOf(() => processGit.read(root, PUSH, { timeoutMs: 300 }))
+    expect(failure).toBeInstanceOf(GitTimedOut)
+    expect(failure.message).toContain(`did not answer within 0.3s and was killed; ${RAN_UNDER}`)
+  })
+
+  it('a chosen account gh holds no token of fails before git runs', async () => {
+    vi.stubEnv(GH_ACCOUNT_VARIABLE, 'gone-account')
+    for (const method of ['read', 'readBytes', 'readLater'])
+      expect((await failureOf(() => METHODS[method]!(PUSH))).message, method).toBe('gh holds no token of gone-account; gh auth login as gone-account')
+    expect(processGit.readOrNull(root, PUSH)).toBeNull()
+    expect(processGit.succeeds(root, PUSH)).toBe(false)
+    expect(existsSync(at('git-args'))).toBe(false)
+  })
+
+  it('a session a card is returned to runs with the token of the chosen account', () => {
+    const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+    const busPath = at('bus.db')
+    const db = openBus(busPath)
+    appendEvent(db, { ts: '2026-12-21T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: 7, pr: null, head: null, dedupeKey: 'start:7', payload: { session: 'session-7', worktree: attached, branch: 'feat/x' }, legacy: false })
+    db.close()
+    const claude = stub('claude', recording('claude'))
+    expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, claude, 10_000)(7, attached, 'merge a fresh origin/main')).toBe(true)
+    expect(linesOf('claude-env')).toContain(`GH_TOKEN=${TOKEN}`)
+    expect(linesOf('claude-args').join('\n')).not.toContain(TOKEN)
   })
 })
 

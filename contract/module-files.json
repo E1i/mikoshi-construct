@@ -2220,6 +2220,7 @@
     "scripts/ports/client/role-policy.ts",
     "scripts/ports/diff.ts",
     "scripts/ports/disk.ts",
+    "scripts/ports/gh-account.ts",
     "scripts/ports/gh.ts",
     "scripts/ports/git.ts",
     "scripts/ports/github-status.ts",

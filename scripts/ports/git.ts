@@ -3,8 +3,10 @@ import { Buffer } from 'node:buffer'
 import { execFile, execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import { promisify } from 'node:util'
 import { commandLine, REBUILD_COMMANDS } from '../core/generated-files.js'
+import { accountToken, chosenAccount, ranUnderAccount, recordedAccount } from './gh-account.js'
 import { backoffDelay, HOST_BACKOFF, HOST_FAILURES, hostFaultInText, hostFaultOf, HostFaultPersists } from './host-fault.js'
 
 export const TECHNOLOGY_WORDS = ['exec', 'git', 'porcelain'] as const
@@ -58,11 +60,60 @@ function gitTimeoutOf(args: readonly string[], options: GitOptions = {}): number
   return options.timeoutMs ?? (NETWORK.has(commandOf(args) ?? '') ? GIT_NETWORK_TIMEOUT_MS : GIT_TIMEOUT_MS)
 }
 
+interface ChosenAccount {
+  account: string
+  token: string
+}
+
+interface GitInvocation {
+  args: string[]
+  options: GitOptions
+  timeoutMs: number
+  chosen: ChosenAccount | null
+}
+
+const CHOSEN_ACCOUNT_SETTINGS = [
+  'credential.helper=',
+  'credential.helper=!gh auth git-credential',
+  'url.https://github.com/.insteadOf=git@github.com:',
+  'url.https://github.com/.insteadOf=ssh://git@github.com/',
+].flatMap(setting => ['-c', setting])
+
+function invocationOf(tree: string, args: readonly string[], options: GitOptions = {}): GitInvocation {
+  const timeoutMs = gitTimeoutOf(args, options)
+  const account = NETWORK.has(commandOf(args) ?? '') ? recordedAccount(process.env) : null
+  if (account === null)
+    return { args: ['-C', tree, ...args], options, timeoutMs, chosen: null }
+  const held = accountToken(account)
+  if (held.kind === 'failed')
+    throw new Error(held.reason)
+  return {
+    args: ['-C', tree, ...CHOSEN_ACCOUNT_SETTINGS, ...args],
+    options: { ...options, env: { ...(options.env ?? process.env), GH_TOKEN: held.token } },
+    timeoutMs,
+    chosen: { account, token: held.token },
+  }
+}
+
+export class GitFailedUnderAccount extends Error {
+  readonly stderr: string
+  readonly ranUnder: string
+
+  constructor(failure: unknown, chosen: ChosenAccount) {
+    const withoutToken = (text: string): string => text.replaceAll(chosen.token, '***')
+    const ranUnder = ranUnderAccount(chosenAccount(chosen.account))
+    const [command, ...said] = withoutToken(failure instanceof Error ? failure.message : String(failure)).split('\n')
+    super([`${command}; ${ranUnder}`, ...said].join('\n'))
+    this.stderr = withoutToken(stderrOf(failure))
+    this.ranUnder = ranUnder
+  }
+}
+
 export class GitTimedOut extends Error {
   readonly stderr: string
 
   constructor(readonly command: string, readonly timeoutMs: number, cause: unknown) {
-    super(`git ${command} did not answer within ${timeoutMs / 1000}s and was killed`, { cause })
+    super(`git ${command} did not answer within ${timeoutMs / 1000}s and was killed${cause instanceof GitFailedUnderAccount ? `; ${cause.ranUnder}` : ''}`, { cause })
     this.stderr = stderrOf(cause)
   }
 }
@@ -72,66 +123,72 @@ function timedOut(error: unknown): boolean {
   return failure?.code === 'ETIMEDOUT' || (failure?.killed === true && failure.signal === KILL_SIGNAL)
 }
 
-function bounded<T>(args: readonly string[], timeoutMs: number, call: () => T): T {
+function failureOf({ args, timeoutMs, chosen }: GitInvocation, error: unknown): unknown {
+  const failure = chosen === null ? error : new GitFailedUnderAccount(error, chosen)
+  return timedOut(error) ? new GitTimedOut(args.join(' '), timeoutMs, failure) : failure
+}
+
+function bounded<T>(invocation: GitInvocation, call: () => T): T {
   try {
     return call()
   }
   catch (error) {
-    throw timedOut(error) ? new GitTimedOut(args.join(' '), timeoutMs, error) : error
+    throw failureOf(invocation, error)
   }
 }
 
-function settings(args: readonly string[], options: GitOptions = {}) {
+function settings({ options, timeoutMs }: GitInvocation) {
   return {
     stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', options.errorsShown === true ? 'inherit' : 'pipe'] as ('ignore' | 'pipe' | 'inherit')[],
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
-    timeout: gitTimeoutOf(args, options),
+    timeout: timeoutMs,
     killSignal: KILL_SIGNAL,
     ...(options.env === undefined ? {} : { env: options.env }),
   }
 }
 
-function run(args: string[], options?: GitOptions): string {
-  return bounded(args, gitTimeoutOf(args, options), () => execFileSync('git', args, { ...settings(args, options), encoding: 'utf8' }))
+function run(tree: string, args: readonly string[], options?: GitOptions): string {
+  const invocation = invocationOf(tree, args, options)
+  return bounded(invocation, () => execFileSync('git', invocation.args, { ...settings(invocation), encoding: 'utf8' }))
 }
 
 export const processGit: GitRunner = {
   read(tree, args, options) {
-    return run(['-C', tree, ...args], options)
+    return run(tree, args, options)
   },
   readOrNull(tree, args, options) {
     try {
-      return run(['-C', tree, ...args], options)
+      return run(tree, args, options)
     }
     catch {
       return null
     }
   },
   readBytes(tree, args, maxBuffer, options) {
-    const full = ['-C', tree, ...args]
-    return bounded(full, gitTimeoutOf(full, options), () => execFileSync('git', full, { ...settings(full, options), maxBuffer }))
+    const invocation = invocationOf(tree, args, options)
+    return bounded(invocation, () => execFileSync('git', invocation.args, { ...settings(invocation), maxBuffer }))
   },
   async readLater(tree, args, options) {
-    const full = ['-C', tree, ...args]
-    const timeoutMs = gitTimeoutOf(full, options)
+    const invocation = invocationOf(tree, args, options)
+    const { env, maxBuffer } = invocation.options
     try {
-      const { stdout } = await execFileAsync('git', full, {
+      const { stdout } = await execFileAsync('git', invocation.args, {
         encoding: 'utf8',
-        timeout: timeoutMs,
+        timeout: invocation.timeoutMs,
         killSignal: KILL_SIGNAL,
-        ...(options?.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
-        ...(options?.env === undefined ? {} : { env: options.env }),
+        ...(maxBuffer === undefined ? {} : { maxBuffer }),
+        ...(env === undefined ? {} : { env }),
       })
       return stdout
     }
     catch (error) {
-      throw timedOut(error) ? new GitTimedOut(full.join(' '), timeoutMs, error) : error
+      throw failureOf(invocation, error)
     }
   },
   succeeds(tree, args, options) {
     try {
-      run(['-C', tree, ...args], options)
+      run(tree, args, options)
       return true
     }
     catch {
@@ -321,7 +378,7 @@ export function parseWorktrees(porcelain: string): WorktreeEntry[] {
 export const execGit: GitReader = {
   dirty(worktree) {
     try {
-      return run(['-C', worktree, 'status', '--porcelain']).split('\n').filter(line => line !== '').length
+      return run(worktree, ['status', '--porcelain']).split('\n').filter(line => line !== '').length
     }
     catch {
       return undefined
@@ -329,7 +386,7 @@ export const execGit: GitReader = {
   },
   worktrees(repoRoot) {
     try {
-      return parseWorktrees(run(['-C', repoRoot, 'worktree', 'list', '--porcelain']))
+      return parseWorktrees(run(repoRoot, ['worktree', 'list', '--porcelain']))
     }
     catch {
       return undefined
