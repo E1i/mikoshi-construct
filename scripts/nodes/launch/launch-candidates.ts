@@ -4,7 +4,7 @@ import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { BusEventRow } from '../../core/bus-contract.js'
 import type { DependencyReadings, Settled } from '../../core/card-automaton.js'
 import type { HoldReads, SessionStopCode } from '../../core/card-hold.js'
-import type { MachineHold, MachineSessions } from '../../core/machine-sessions.js'
+import type { MachineClaimant, MachineHold, MachineSessions } from '../../core/machine-sessions.js'
 import type { Holder } from './holders.js'
 import type { LaunchHost } from './host-gate.js'
 import type { CursorFoldOf, LaunchReads, LaunchSlices, QueuedLaunch } from './launch-executor.js'
@@ -510,8 +510,8 @@ function outsideTheLanes(lane: string | null, lanes: number): boolean {
   return number !== null && number > lanes
 }
 
-function machineHoldOf(machine: MachineReader): StartableHold | null {
-  const held = machine.held()
+function machineHoldOf(machine: MachineReader, waiter: MachineClaimant | null = null): StartableHold | null {
+  const held = machine.held(waiter)
   return held === null ? null : { kind: 'machine', ...held }
 }
 
@@ -703,10 +703,10 @@ function startableStalls(bus: LaunchReads, db: DatabaseSync, nowMs: number, tree
 }
 
 function heldSessions(db: DatabaseSync, nowMs: number, machine: MachineReader): PlannedStall[] {
-  const hold = machineHoldOf(machine)
-  if (hold === null)
-    return []
-  return machine.waiting(busNameOfDb(db)).map(waiter => ({ cardId: waiter.cardId, admittedTs: waiter.since, hold, minutes: minutesSince(waiter.since, nowMs) }))
+  return machine.waiting(busNameOfDb(db)).flatMap((waiter) => {
+    const hold = machineHoldOf(machine, waiter)
+    return hold === null ? [] : [{ cardId: waiter.cardId, admittedTs: waiter.since, hold, minutes: minutesSince(waiter.since, nowMs) }]
+  })
 }
 
 export function plannedStalls(bus: LaunchReads, db: DatabaseSync, nowMs: number, treeLive: TreeReader = existsSync, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): PlannedStall[] {

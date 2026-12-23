@@ -5,7 +5,8 @@ import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } 
 import type { Ledger, OverheadSplit } from './ledger-reading.js'
 import type { CardStage } from './live-view.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { SLOT_WAIT } from '../../ui/limit-lore.js'
 import { PLAIN_LORE } from '../../ui/lore/index.js'
 import { busPanelFacts, panelSince, payloadOf, RECENT_EVENTS, text } from './bus-panel.js'
 import { gateRunFacts } from './gate-runs.js'
@@ -257,7 +258,7 @@ function windowRoles(bus: BoardBus, db: BusDb): BusService[] {
 
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_ENDS = [CARD_STOPPED, CARD_SESSION_ENDED]
-const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD]
+const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD]
 
 interface BoardEvents {
   of: (type: string) => EventRow[]
@@ -411,10 +412,24 @@ function sessionOf(row: EventRow): string {
   return text(payloadOf(row.payload).session) ?? `#${row.card_id ?? '?'}`
 }
 
+function slotWaitOf(row: EventRow): string | null {
+  const payload = payloadOf(row.payload)
+  return row.type === CARD_WAITING && payload.reason === SLOT_WAIT ? text(payload.detail) ?? SLOT_WAIT : null
+}
+
+function sessionMoves(events: BoardEvents): EventRow[] {
+  const waits = events.of(CARD_WAITING).filter(row => slotWaitOf(row) !== null)
+  return [...[...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)), ...waits].filter(row => row.legacy === 0 && row.card_id !== null).sort((a, b) => a.id - b.id)
+}
+
+function slotWaits(events: BoardEvents): Map<number, string> {
+  const last = new Map(sessionMoves(events).map(row => [row.card_id!, slotWaitOf(row)] as const))
+  return new Map([...last].flatMap(([card, wait]) => wait === null ? [] : [[card, wait] as const]))
+}
+
 function liveStarts(events: BoardEvents): Map<string, SessionBeat> {
   const open = new Map<number, EventRow>()
-  const rows = [...SESSION_STARTS, ...SESSION_ENDS].flatMap(type => events.of(type)).filter(row => row.legacy === 0 && row.card_id !== null).sort((a, b) => a.id - b.id)
-  for (const row of rows) {
+  for (const row of sessionMoves(events)) {
     if (SESSION_STARTS.includes(row.type))
       open.set(row.card_id!, row)
     else
@@ -577,10 +592,12 @@ function cardsOf(bus: BoardBus, db: BusDb, events: BoardEvents, openLine: Readon
   const closed = new Map(events.of(CARD_VERIFIED).filter(row => row.legacy === 0).map(row => [row.card_id, row.ts] as const))
   const queues = queuesIn(bus, db, OPEN_TASK_STATES)
   const leased = queuesIn(bus, db, [LEASED])
+  const waits = slotWaits(events)
+  const standing = (row: { id: number, state: string | null }): CardStage => row.state === 'running' && waits.has(row.id) ? 'planned' : queueOutsideOpenLine(stageOf(row.state, closed.has(row.id), queues.get(row.id), leased.get(row.id)), row.id, openLine)
   return rows.map((row) => {
     const lane = laneOf(bus, db, row)
     const parent = sliceParentIn(parents, row.id) ?? undefined
-    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : queueOutsideOpenLine(stageOf(row.state, closed.has(row.id), queues.get(row.id), leased.get(row.id)), row.id, openLine), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }
+    return { id: row.id, state: row.state, stage: TERMINAL_LANES.has(lane ?? '') ? 'dropped' : standing(row), lane, line: row.line, since: since.get(row.event_id) ?? null, body: row.body, closed: closed.has(row.id), closedAt: closed.get(row.id) ?? null, ...(parent === undefined ? {} : { parent }) }
   })
 }
 
@@ -687,7 +704,9 @@ function laneHeads(events: BoardEvents, cards: readonly BusCard[]): LaneHead[] {
     if (lane !== null)
       latest.set(lane, row.card_id === null || reason === null ? null : { lane, card: row.card_id, reason })
   }
-  return [...latest.values()].filter((head): head is LaneHead => head !== null && planned.has(head.card)).sort((a, b) => a.lane.localeCompare(b.lane, undefined, { numeric: true }))
+  const waits = slotWaits(events)
+  const continuing = cards.flatMap(card => card.state === 'running' && waits.has(card.id) ? [{ lane: card.lane ?? '', card: card.id, reason: waits.get(card.id)! }] : [])
+  return [...continuing, ...latest.values()].filter((head): head is LaneHead => head !== null && planned.has(head.card)).sort((a, b) => a.lane.localeCompare(b.lane, undefined, { numeric: true }))
 }
 
 function laneHeadFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<BusFacts, 'laneHeads'> {
