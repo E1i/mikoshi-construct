@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 
 const MODULES_FILE = 'scripts/contract/factory/modules.ts'
+const PORTS_DECLARATION = 'declarations/modules/ports.json'
 
 function statementOf(text: string, opening: RegExp): string {
   const found = opening.exec(text)
@@ -24,9 +25,9 @@ describe('ports/netwatch.ts is a composition root and out of the ports contract'
     expect(roots).toContain(`factory('ports/netwatch.ts')`)
   })
 
-  it('the PORTS_CONTRACT array no longer names netwatch.ts', () => {
-    const contract = statementOf(modules, /const PORTS_CONTRACT\b/)
-    expect(contract, 'PORTS_CONTRACT is in modules.ts').not.toBe('')
-    expect(contract).not.toContain('netwatch.ts')
+  it('the contract of the ports declaration no longer names netwatch.ts', () => {
+    const { contract } = JSON.parse(readFileSync(path.join(REPO_ROOT, PORTS_DECLARATION), 'utf8')) as { contract?: string[] }
+    expect(contract, `${PORTS_DECLARATION} declares a contract`).toBeDefined()
+    expect(contract!.filter(file => file.endsWith('netwatch.ts'))).toEqual([])
   })
 })

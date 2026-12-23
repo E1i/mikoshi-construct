@@ -34,5 +34,31 @@
     "scripts/ports/worktree-home.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/db.ts",
+    "scripts/core/sqlite.ts",
+    "scripts/core/queue.ts",
+    "scripts/core/dependency-wait.ts",
+    "scripts/core/lease.ts",
+    "scripts/core/node.ts",
+    "scripts/core/stored.ts",
+    "scripts/core/bus-readings.ts",
+    "scripts/core/bus-version.ts",
+    "scripts/core/reducer.ts",
+    "scripts/core/every.ts",
+    "scripts/core/watermark.ts",
+    "scripts/core/events-query.ts",
+    "scripts/core/tasks-query.ts",
+    "scripts/core/entry.ts",
+    "scripts/core/observations.ts",
+    "scripts/core/task-must-wait.ts",
+    "scripts/core/bus-adapter.ts",
+    "scripts/core/identifiers.ts",
+    "scripts/core/legacy-history.ts",
+    "scripts/core/bus-history.ts",
+    "scripts/core/archive.ts",
+    "scripts/core/bus-read/index.ts",
+    "scripts/ports/worktree-home.ts"
+  ]
 }

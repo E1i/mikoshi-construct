@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { MODULE_OWNS } from '../../contract/factory/module-owns.js'
+import { MODULE_CONTRACTS, MODULE_OWNS } from '../../contract/factory/module-owns.js'
 import { DRAWN, MODULE_GRAPH, moduleOwnershipProblems, moduleOwnsOf, renderModuleOwns, writeModuleOwns } from '../../contract/factory/modules.js'
 import { ownerOf, sourceFiles } from '../../contract/module-graph/ownership.js'
 import { ownershipOf, readDeclarations } from '../../core/declarations.js'
@@ -12,6 +12,7 @@ import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const DECLARED = readDeclarations(REPO_ROOT).modules
+const RECORDED = { owns: MODULE_OWNS, contracts: MODULE_CONTRACTS }
 const MOVED = 'scripts/cli/board-warnings.ts'
 const STRAY = 'scripts/stray/'
 const WRITER = path.join(REPO_ROOT, 'scripts/contract/factory/modules.ts')
@@ -30,24 +31,43 @@ describe('the module ownership of the module graph is generated from declaration
     const quality = declarationOf('quality')
     const moved = [...withDeclaration({ ...board, paths: board.paths.filter(entry => entry !== MOVED) }).filter(declared => declared.module !== 'quality'), { ...quality, paths: [...quality.paths, MOVED] }]
 
-    const { owns, problems } = moduleOwnsOf(moved)
+    const { owns, contracts, problems } = moduleOwnsOf(moved)
 
     expect(problems).toEqual([])
     expect(owns.board).not.toContain(MOVED)
     expect(owns.quality).toContain(MOVED)
     expect(owns).not.toEqual(MODULE_OWNS)
-    expect(renderModuleOwns(owns)).not.toBe(renderModuleOwns(MODULE_OWNS))
+    expect(renderModuleOwns({ owns, contracts })).not.toBe(renderModuleOwns(RECORDED))
   })
 
-  it('the generated file on the tree is what the declarations produce, and the graph takes its owns from it', () => {
+  it('a contract change in a declaration changes the generated contracts and nothing else', () => {
+    const ui = declarationOf('ui')
+
+    const { owns, contracts } = moduleOwnsOf(withDeclaration({ ...ui, contract: [...ui.contract!, 'src/ui/lore/'] }))
+
+    expect(owns).toEqual(MODULE_OWNS)
+    expect(contracts.ui).toEqual([...MODULE_CONTRACTS.ui!, 'src/ui/lore/**'])
+    expect(renderModuleOwns({ owns, contracts })).not.toBe(renderModuleOwns(RECORDED))
+  })
+
+  it('the generated file on the tree is what the declarations produce, and the graph takes its owns and contracts from it', () => {
     const generated = readFileSync(path.join(REPO_ROOT, GENERATED_FILES.moduleOwns.path), 'utf8')
 
     expect(GENERATED_PATHS).toContain(GENERATED_FILES.moduleOwns.path)
-    expect(generated).toBe(renderModuleOwns(moduleOwnsOf(DECLARED).owns))
-    expect(moduleOwnershipProblems(MODULE_OWNS, DECLARED)).toEqual([])
+    expect(generated).toBe(renderModuleOwns(moduleOwnsOf(DECLARED)))
+    expect(moduleOwnershipProblems(RECORDED, DECLARED)).toEqual([])
     expect(Object.keys(MODULE_GRAPH.modules)).toEqual(Object.keys(DRAWN))
     for (const [id, spec] of Object.entries(MODULE_GRAPH.modules))
       expect(spec.owns.filter(glob => !glob.startsWith('!'))).toEqual(MODULE_OWNS[id])
+    for (const [id, contract] of Object.entries(MODULE_CONTRACTS))
+      expect(MODULE_GRAPH.modules[id]!.contract).toEqual(contract)
+  })
+
+  it('a module with no declared contract has its owns for a contract, and a tool has none', () => {
+    expect(MODULE_CONTRACTS.rules).toBeUndefined()
+    expect(MODULE_GRAPH.modules.rules!.contract).toEqual(MODULE_GRAPH.modules.rules!.owns)
+    expect(MODULE_GRAPH.modules['contract-generator']!.status).toBe('tool')
+    expect(MODULE_GRAPH.modules['contract-generator']!.contract).toEqual([])
   })
 
   it('every source file the graph gives a module, the declarations give the same module', () => {
@@ -61,12 +81,28 @@ describe('the module ownership of the module graph is generated from declaration
   })
 
   it('a mismatch between the declarations and the generated ownership fails the check', () => {
-    const handEdited = { ...MODULE_OWNS, board: [...MODULE_OWNS.board!, 'scripts/cli/extra.ts'] }
+    const handEdited = { ...RECORDED, owns: { ...MODULE_OWNS, board: [...MODULE_OWNS.board!, 'scripts/cli/extra.ts'] } }
     const board = declarationOf('board')
     const stale = withDeclaration({ ...board, paths: board.paths.filter(entry => entry !== MOVED) })
 
     expect(moduleOwnershipProblems(handEdited, DECLARED)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the owns of board differ from declarations/modules/board.json; run pnpm declarations:update`])
-    expect(moduleOwnershipProblems(MODULE_OWNS, stale)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the owns of board differ from declarations/modules/board.json; run pnpm declarations:update`])
+    expect(moduleOwnershipProblems(RECORDED, stale)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the owns of board differ from declarations/modules/board.json; run pnpm declarations:update`])
+  })
+
+  it('a contract that differs from its declaration fails the check, in either direction', () => {
+    const ui = declarationOf('ui')
+    const handEdited = { ...RECORDED, contracts: { ...MODULE_CONTRACTS, ui: [...MODULE_CONTRACTS.ui!, 'src/ui/extra.ts'] } }
+    const undeclared = withDeclaration({ module: ui.module, layer: ui.layer, paths: ui.paths, exclude: ui.exclude, shared: ui.shared })
+    const differs = `${GENERATED_FILES.moduleOwns.path}: the contract of ui differs from declarations/modules/ui.json; run pnpm declarations:update`
+
+    expect(moduleOwnershipProblems(handEdited, DECLARED)).toEqual([differs])
+    expect(moduleOwnershipProblems(RECORDED, undeclared)).toEqual([differs])
+  })
+
+  it('an empty contract declared where the generated file records none fails the check', () => {
+    const emptied = withDeclaration({ ...declarationOf('rules'), contract: [] })
+
+    expect(moduleOwnershipProblems(RECORDED, emptied)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the contract of rules differs from declarations/modules/rules.json; run pnpm declarations:update`])
   })
 
   it('a module present in only one of the declarations and the hand-edited graph fails the check', () => {
@@ -75,8 +111,8 @@ describe('the module ownership of the module graph is generated from declaration
     const { owns } = moduleOwnsOf(declaredOnly)
     const drawnOnly = { ...DRAWN, ghost: DRAWN.ui! }
 
-    expect(moduleOwnershipProblems(owns, declaredOnly)).toEqual(['declarations/modules/stray.json gives stray source files, and the hand-drawn part of the module graph draws no stray'])
-    expect(moduleOwnershipProblems(MODULE_OWNS, DECLARED, drawnOnly)).toEqual(['the hand-drawn part of the module graph draws ghost, and no declaration gives it a source file'])
+    expect(moduleOwnershipProblems({ ...RECORDED, owns }, declaredOnly)).toEqual(['declarations/modules/stray.json gives stray source files, and the hand-drawn part of the module graph draws no stray'])
+    expect(moduleOwnershipProblems(RECORDED, DECLARED, drawnOnly)).toEqual(['the hand-drawn part of the module graph draws ghost, and no declaration gives it a source file'])
   })
 
   it('a declared path outside the source trees, a composition root or an excluded folder gives the graph no owns', () => {
@@ -95,6 +131,15 @@ describe('the module ownership of the module graph is generated from declaration
       'declarations/modules/ui.json: exclude entry "src/ui/lore.ts" lies in a source tree, and the module graph carves out only files another module names',
       'declarations/modules/ui.json: "src/ui/*.ts" is a pattern, and the module graph holds only files and whole folders',
     ])
+  })
+
+  it('a pattern in a contract is a problem as it is in paths, and the generated contract leaves it out', () => {
+    const ui = declarationOf('ui')
+
+    const { contracts, problems } = moduleOwnsOf(withDeclaration({ ...ui, contract: ['src/ui/theme.ts', 'src/ui/lore/*.ts'] }))
+
+    expect(problems).toEqual(['declarations/modules/ui.json: "src/ui/lore/*.ts" is a pattern, and the module graph holds only files and whole folders'])
+    expect(contracts.ui).toEqual(['src/ui/theme.ts'])
   })
 
   it('the writer refuses declarations that carry a problem, names it and leaves the generated file as it was', () => {
@@ -117,7 +162,7 @@ describe('the module ownership of the module graph is generated from declaration
       declare({ ...ui, paths: ['src/ui/'], exclude: [], shared: [] })
 
       expect(writeModuleOwns(root)).toEqual([])
-      expect(existsSync(target) && readFileSync(target, 'utf8')).toBe(renderModuleOwns({ ui: ['src/ui/**'] }))
+      expect(existsSync(target) && readFileSync(target, 'utf8')).toBe(renderModuleOwns({ owns: { ui: ['src/ui/**'] }, contracts: { ui: [...ui.contract!] } }))
     }
     finally {
       rmSync(root, { recursive: true, force: true })

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 
 const MODULES_FILE = 'scripts/contract/factory/modules.ts'
+const PORTS_DECLARATION = 'declarations/modules/ports.json'
 const TASK_START_FILE = 'scripts/ports/task-start.ts'
 const RATCHET_FILE = 'contract/ratchet.json'
 const MOVED_TYPES = ['TaskStartDeps', 'TaskStartContract', 'TaskStartFlags']
@@ -39,10 +40,10 @@ describe('ports/task-start.ts is a composition root, out of the ports contract, 
     expect(roots).toContain(`factory('ports/task-start.ts')`)
   })
 
-  it('the PORTS_CONTRACT array no longer names task-start.ts', () => {
-    const contract = statementOf(modules, /const PORTS_CONTRACT\b/)
-    expect(contract, 'PORTS_CONTRACT is in modules.ts').not.toBe('')
-    expect(contract).not.toContain('task-start.ts')
+  it('the contract of the ports declaration no longer names task-start.ts', () => {
+    const { contract } = JSON.parse(readFileSync(path.join(REPO_ROOT, PORTS_DECLARATION), 'utf8')) as { contract?: string[] }
+    expect(contract, `${PORTS_DECLARATION} declares a contract`).toBeDefined()
+    expect(contract!.filter(file => file.endsWith('task-start.ts'))).toEqual([])
   })
 
   it('ports/task-start.ts declares none of the task start types', () => {

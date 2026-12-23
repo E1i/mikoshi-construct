@@ -5,5 +5,12 @@
     "src/ui/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "src/ui/console.ts",
+    "src/ui/limit-lore.ts",
+    "src/ui/lore/index.ts",
+    "src/ui/signal.ts",
+    "src/ui/theme.ts"
+  ]
 }

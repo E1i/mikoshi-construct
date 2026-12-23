@@ -6,5 +6,13 @@
     "scripts/ports/card-tree.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/answer/answer-worker.ts",
+    "scripts/ports/card-tree.ts",
+    "scripts/nodes/answer/answer-executor.ts",
+    "scripts/nodes/answer/answer-candidates.ts",
+    "scripts/nodes/answer/answered-stop-route.ts",
+    "scripts/nodes/answer/duties/source.ts"
+  ]
 }

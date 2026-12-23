@@ -5,5 +5,9 @@
     "scripts/nodes/review/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/review/review-worker.ts",
+    "scripts/nodes/review/review-executor.ts"
+  ]
 }

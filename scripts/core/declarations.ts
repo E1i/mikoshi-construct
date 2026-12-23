@@ -15,6 +15,7 @@ export interface ModuleDeclaration {
   paths: readonly string[]
   exclude: readonly string[]
   shared: readonly string[]
+  contract?: readonly string[]
 }
 
 export interface ContentionArea {
@@ -301,7 +302,10 @@ function moduleOf(key: string, value: Record<string, unknown>, problem: Problem)
     for (const entry of value.shared.filter(entry => !isExact(entry)))
       report(`shared names "${entry}", which is a pattern, not one file`)
   }
-  return fine ? { module: key, layer: value.layer as string, paths: value.paths as string[], exclude: value.exclude as string[], shared: value.shared as string[] } : null
+  if (value.contract !== undefined && !isTextList(value.contract))
+    report('contract is not a list of non-empty strings')
+  const declared: ModuleDeclaration = { module: key, layer: value.layer as string, paths: value.paths as string[], exclude: value.exclude as string[], shared: value.shared as string[] }
+  return fine ? (value.contract === undefined ? declared : { ...declared, contract: value.contract as string[] }) : null
 }
 
 function areaOf(key: string, value: Record<string, unknown>, problem: Problem): ContentionArea | null {
