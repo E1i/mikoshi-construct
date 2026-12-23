@@ -220,6 +220,8 @@ function sessionTextOf(report: string | null): SessionText {
 }
 
 function cutAtAWord(text: string, limit: number): string {
+  if (Buffer.byteLength(text) <= limit)
+    return text
   return firstBytes(text, limit).replace(PARTIAL_LAST_WORD, '').trimEnd()
 }
 

@@ -106,8 +106,8 @@ its number, `D-<N>`, into `decision`.
 
   ```
   ## edit map
-  - scripts/core/queue.ts · leaseTask · refuse a lease past its term · done
-  - scripts/tests/core/queue.test.ts · lines 40-72 · add the case of the expired lease · todo
+  - package.json · scripts.test · run the tests once, without the watch mode · done
+  - README.md · lines 40-72 · name the new test command · todo
   ```
 
   The heading and its lines start at the first column of the report. A session that ends with no code edit, so with
