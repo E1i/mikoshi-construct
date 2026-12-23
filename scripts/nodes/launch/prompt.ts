@@ -1,6 +1,6 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { ShiftGate } from '../../../src/manifest.js'
-import { CONTINUE_PROMPT, HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { CONTINUE_PROMPT, EDIT_MAP_HEADING, HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 
 const PROBE_SKILL = '.claude/skills/probe/SKILL.md'
 const PROBE_SKILL_LINE = `Прочитай ${PROBE_SKILL} целиком и работай по нему`
@@ -51,7 +51,11 @@ export function renderPrompt(header: string, task: ShiftTask, places: PromptPlac
 }
 
 export function continuationBody(task: ShiftTask, places: PromptPlaces): string {
-  return `${CONTINUE_PROMPT}: the shift report \`${places.report}\`, the handoff and the commits on \`${task.branch}\` say where the last session stopped.`
+  return [
+    `${CONTINUE_PROMPT}: the shift report \`${places.report}\`, the handoff and the commits on \`${task.branch}\` say where the last session stopped.`,
+    `Where the handoff holds places under \`${EDIT_MAP_HEADING}\`, open only the places the map names, do not read again whole a file the map covers, and mark each place \`done\` in the map as you go.`,
+    'Where it holds none, open first the code the nearest step changes, and edit it; open the tests of the card when that code is written.',
+  ].join('\n')
 }
 
 function bodyOf(task: ShiftTask): string {

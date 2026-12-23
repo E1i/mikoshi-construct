@@ -15,7 +15,7 @@ import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events.j
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, MAX_RESTARTS, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
+import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, eddiesEvidence, MAX_RESTARTS, NO_EDIT_MAP, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
 import { gitChangedPaths, pathTokens } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { transcriptFile } from '../../nodes/launch/session-journal.js'
@@ -27,7 +27,7 @@ import { processGit } from '../../ports/git.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { HANDOFF_LIMIT } from '../../window/handoff-check.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, handoffBuilderOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, starterPortsOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, handoffBuilderOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, sessionResultsOnFake, starterPortsOnFakeStore } from './bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
@@ -40,6 +40,11 @@ function treeFile(file: string): { content: string, mtimeMs: number } | null {
   return existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null
 }
 
+const TREE_READS = {
+  commitsAhead: (worktree: string, base: string) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]),
+  changedPaths: gitChangedPaths,
+}
+const { handoffWrittenSince } = sessionResultsOnFake({ reportPath, treeFile, ...TREE_READS, refusal: continuationRefusal, eddiesJournalPath, evidence: eddiesEvidence })
 const handoffBuilder = handoffBuilderOnFakeStore({
   reportPath,
   treeFile,
@@ -48,7 +53,7 @@ const handoffBuilder = handoffBuilderOnFakeStore({
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(file, text)
   },
-  changedPaths: gitChangedPaths,
+  ...TREE_READS,
   diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
   lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
 })
@@ -120,7 +125,7 @@ function assistantLine(content: object[]): string {
   return JSON.stringify({ type: 'assistant', message: { content } })
 }
 
-const LEFTOVERS = { cardId: 1801, session: 's-1801', report: null, diff: 'diff --git a/x b/x', body: 'the body', steps: ['Edit x'] }
+const LEFTOVERS = { cardId: 1801, session: 's-1801', report: null, diff: 'diff --git a/x b/x', body: 'the body', steps: ['Edit x'], owesEditMap: false }
 
 describe('the session at the context warn with no valid handoff', () => {
   it('a launch session at the context warn with no handoff continues in a fresh session with no push', async () => {
@@ -411,7 +416,7 @@ describe('the text of a refused handoff', () => {
     expect(twice).toContain('\n> queue: #9\n')
     expect(prose).toContain('\n> ## queue\n- #1801\nthen the rest\nnote: x\n')
     expect(busPart(prose)[0]).toBe('queue: #1801')
-    expect([twice, prose].map(continuationRefusal)).toEqual([null, null])
+    expect([twice, prose].map(built => continuationRefusal(built))).toEqual([null, null])
   })
 
   it('cuts only the end of a longer text, at a word, and says how many bytes it kept of how many', () => {
@@ -514,6 +519,113 @@ describe('the evidence after the text of the session', () => {
       '## tree diff: left out, read it whole in the tree',
       '## card body: left out, read it whole in the task',
     ])
+  })
+})
+
+const EDIT_MAP = [
+  '## edit map',
+  '- scripts/own.ts · parse · split the parser: one part per rule · done',
+  '- scripts/tests/own.test.ts · lines 4-9 · add the empty case · todo',
+]
+const MISSING_MAP = /^handoff-invalid: \[handoff:check\] missing: edit map \(edit-map, what continuing needs\)$/
+
+describe('the edit map of a session', () => {
+  it('a session that edited no code hands over no handoff without an edit map', () => {
+    const root = tempRoot()
+    const tree = path.join(root, 'tree')
+    const launchDir = path.join(root, 'launch')
+    mkdirSync(path.join(tree, '.changeset'), { recursive: true })
+    mkdirSync(path.join(tree, '.construct'))
+    mkdirSync(launchDir)
+    git(tree, 'init', '--quiet')
+    git(tree, 'commit', '--quiet', '--allow-empty', '-m', 'base')
+    const card: StartedCard = { session: 's-1801', worktree: tree, branch: 'feat/x', base: git(tree, 'rev-parse', 'HEAD'), pid: 1, pgid: 1, contour: 'cheap' }
+    const start: SessionStart = { cardId: 1801, ts: '2026-11-05T05:00:00.000Z' }
+    const accepted = (lines: readonly string[], from = card): boolean => {
+      writeFileSync(reportPath(launchDir, '1801'), lines.join('\n'))
+      return handoffWrittenSince(launchDir)(from, start)
+    }
+    writeFileSync(path.join(tree, '.changeset', 'a.md'), 'a note\n')
+    writeFileSync(path.join(tree, '.construct', 'report.md'), 'the report\n')
+
+    expect(accepted(RECORDED)).toBe(false)
+    expect(accepted([...RECORDED, ...EDIT_MAP])).toBe(true)
+    expect(accepted(RECORDED, { ...card, worktree: path.join(root, 'gone') })).toBe(true)
+
+    writeFileSync(path.join(tree, 'own.ts'), 'edited\n')
+    expect(accepted(RECORDED)).toBe(true)
+    git(tree, 'add', 'own.ts')
+    git(tree, 'commit', '--quiet', '-m', 'work')
+    expect(accepted(RECORDED)).toBe(true)
+  })
+
+  it('the refusal of a handoff without the mandatory map names the field, and none is asked where the session edited', () => {
+    expect(continuationRefusal(RECORDED.join('\n'), true)).toMatch(MISSING_MAP)
+    expect(continuationRefusal(RECORDED.join('\n'), false)).toBeNull()
+    expect(continuationRefusal([...without('done'), ...EDIT_MAP].join('\n'), true)).toMatch(/missing: done/)
+  })
+
+  it.each([
+    ['no place', []],
+    ['a place with no state', ['- scripts/own.ts · parse · split it']],
+    ['a place with another state', ['- scripts/own.ts · parse · split it · later']],
+    ['a place with no symbol', ['- scripts/own.ts · split it · todo']],
+    ['a place with an empty part', ['- scripts/own.ts ·  · split it · todo']],
+    ['one place in the form and one out of it', [EDIT_MAP[1]!, '- the rest']],
+    ['prose', ['I read the parser']],
+    ['the words of the bus', [NO_EDIT_MAP]],
+  ])('a map with %s is refused', (_, places) => {
+    expect(continuationRefusal([...RECORDED, '## edit map', ...places].join('\n'), true)).toMatch(MISSING_MAP)
+  })
+
+  it('reads the map among the other fields, with empty lines in it and a separator in what to do', () => {
+    const map = ['## edit map', '', EDIT_MAP[1]!, '', '- a.ts · b · join x · y · todo', '']
+    expect(continuationRefusal([RECORDED[0]!, ...map, ...RECORDED.slice(1)].join('\n'), true)).toBeNull()
+    expect(continuationRefusal([...RECORDED, ...map, '## notes', '- a note'].join('\r\n'), true)).toBeNull()
+  })
+
+  it('the edit map a session wrote reaches the next session whole', () => {
+    const map = EDIT_MAP.join('\n')
+    const refused = [...without('done'), ...EDIT_MAP]
+    const longEnd = `${padded(without('done'), 9000)}\n${map}\nresult: stopped`
+    const longStart = padded(refused, 9000)
+    for (const report of [refused.join('\n'), longEnd, longStart]) {
+      const built = builtFrom(report, { owesEditMap: true })
+
+      expect(sessionWrittenPart(built)).toContain(`\n${map}`)
+      expect(built.split('\n').filter(line => line === '## edit map')).toHaveLength(1)
+      expect(built).not.toContain(NO_EDIT_MAP)
+      expect(Buffer.byteLength(built)).toBeLessThanOrEqual(HANDOFF_LIMIT)
+      expect(continuationRefusal(built, true)).toBeNull()
+      expect(builtFrom(built, { owesEditMap: true })).toBe(built)
+    }
+    expect(sessionWrittenPart(builtFrom(longEnd)).split('\n').slice(-4)).toEqual([...EDIT_MAP, expect.stringMatching(/^> \.\.\. the end of the session's text is cut: kept \d+ of \d+ bytes$/)])
+  })
+
+  it('a map longer than the handoff keeps whole places from its start', () => {
+    const places = Array.from({ length: 200 }, (_, at) => `- scripts/own-${at}.ts · parse · split the parser of the rule · todo`)
+
+    const built = builtFrom([...RECORDED, '## edit map', ...places].join('\n'), { owesEditMap: true })
+
+    const kept = sessionWrittenPart(built).split('\n').filter(line => line.startsWith('- '))
+    expect(kept.length).toBeGreaterThan(50)
+    expect(kept).toEqual(places.slice(0, kept.length))
+    expect(sessionWrittenPart(built).startsWith(`${RECORDED.join('\n')}\n## edit map\n`)).toBe(true)
+    expect(Buffer.byteLength(built)).toBeLessThanOrEqual(HANDOFF_LIMIT)
+    expect(continuationRefusal(built, true)).toBeNull()
+  })
+
+  it('the bus says that the session recorded no map only where the map is mandatory', () => {
+    const bare = builtFrom(RECORDED.join('\n'), { owesEditMap: true })
+    const malformed = builtFrom([...RECORDED, '## edit map', '- the parser'].join('\n'), { owesEditMap: true })
+    const nothing = builtHandoff({ ...LEFTOVERS, owesEditMap: true })
+
+    for (const built of [bare, malformed, nothing]) {
+      expect(built).toContain(`\n## edit map\n${NO_EDIT_MAP}\n`)
+      expect(continuationRefusal(built, true)).toBeNull()
+    }
+    expect(sessionWrittenPart(malformed)).toContain('\n## edit map\n- the parser')
+    expect(builtFrom(RECORDED.join('\n'))).not.toContain('edit map')
   })
 })
 
