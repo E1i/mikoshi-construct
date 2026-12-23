@@ -1,0 +1,109 @@
+import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+
+export type NativeLoader = (file: string) => string | null
+
+export interface RefusedNative { file: string, why: string }
+
+const STORE = ['node_modules', '.pnpm'] as const
+const ADDON = '.node'
+const ESBUILD = path.join('bin', 'esbuild')
+const SCRIPT_START = '#!'
+const LOAD_MS = 60_000
+const REQUIRE_ONLY = 'require(process.argv[1]); process.exit(0)'
+const UNIVERSAL = 'universal'
+const NAMED_PLATFORM = /(?<![a-z0-9])(aix|android|darwin|freebsd|linux|linuxmusl|netbsd|openbsd|openharmony|sunos|win32)-((?:arm64|arm|ia32|loong64|mips64el|ppc64|riscv64|s390x|universal|x64)(?:\+(?:arm64|x64))*)(?![a-z0-9])/g
+
+function isForThisHost(file: string): boolean {
+  return [...file.matchAll(NAMED_PLATFORM)].every(([, platform, archs]) => platform === process.platform && archs!.split('+').some(arch => arch === process.arch || arch === UNIVERSAL))
+}
+
+function isScript(file: string): boolean {
+  return readFileSync(file).toString('latin1', 0, SCRIPT_START.length) === SCRIPT_START
+}
+
+function isNative(file: string): boolean {
+  return file.endsWith(ADDON) || (file.endsWith(`${path.sep}${ESBUILD}`) && !isScript(file))
+}
+
+function storeOf(tree: string): string | null {
+  let at = tree
+  for (const name of STORE) {
+    at = path.join(at, name)
+    if (lstatSync(at, { throwIfNoEntry: false })?.isDirectory() !== true)
+      return null
+  }
+  return at
+}
+
+function filesFollowingNoLink(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const held = path.join(dir, entry.name)
+    if (entry.isDirectory())
+      return filesFollowingNoLink(held)
+    return entry.isFile() ? [held] : []
+  })
+}
+
+export function nativeFiles(tree: string): string[] {
+  const store = storeOf(tree)
+  if (store === null)
+    return []
+  return filesFollowingNoLink(store)
+    .filter(file => isNative(file) && isForThisHost(path.relative(store, file)))
+    .sort()
+}
+
+function replaceByFreshCopy(file: string): void {
+  const fresh = `${file}.${process.pid}.tmp`
+  try {
+    writeFileSync(fresh, readFileSync(file))
+    chmodSync(fresh, statSync(file).mode)
+    renameSync(fresh, file)
+  }
+  catch (error) {
+    rmSync(fresh, { force: true })
+    throw error
+  }
+}
+
+export function ownNativeFiles(tree: string): string[] {
+  const files = nativeFiles(tree)
+  files.filter(file => statSync(file).nlink > 1).forEach(replaceByFreshCopy)
+  return files
+}
+
+const CHILD: SpawnSyncOptionsWithStringEncoding = { env: {}, encoding: 'utf8', timeout: LOAD_MS, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'] }
+
+function errorLineOf(stderr: string): string | undefined {
+  const lines = stderr.split('\n').map(line => line.trim()).filter(line => line !== '')
+  return lines.find(line => line.startsWith('Error: ')) ?? lines.at(-1)
+}
+
+export const loadsInAChild: NativeLoader = (file) => {
+  const isAddon = file.endsWith(ADDON)
+  const ran = isAddon ? spawnSync(process.execPath, ['-e', REQUIRE_ONLY, file], CHILD) : spawnSync(file, ['--version'], CHILD)
+  if (ran.error !== undefined)
+    return ran.error.message
+  if (ran.signal !== null)
+    return `killed by ${ran.signal}`
+  return isAddon && ran.status !== 0 ? errorLineOf(ran.stderr) ?? `exit ${ran.status}` : null
+}
+
+export function refusedNativeFiles(tree: string, load: NativeLoader = loadsInAChild): RefusedNative[] {
+  return ownNativeFiles(tree).flatMap((file) => {
+    if (load(file) === null)
+      return []
+    replaceByFreshCopy(file)
+    const why = load(file)
+    return why === null ? [] : [{ file, why }]
+  })
+}
+
+export function refusedNativesLine(tree: string, load?: NativeLoader): string | null {
+  const refused = refusedNativeFiles(tree, load)
+  return refused.length === 0 ? null : `native files of ${tree} do not load, a fresh copy of each included: ${refused.map(({ file, why }) => `${path.relative(tree, file)}: ${why}`).join('; ')}`
+}

@@ -62,13 +62,16 @@ one command now, and a derived file it leaves out must say why.
 **Law.** The gate gives the same verdict in any tree and in any session that runs it.
 
 The same commit was green in one place and red in another. The causes were the variables of the launching session,
-tools killed by the host, and packages linked from a neighbour tree.
+tools killed by the host, packages linked from a neighbour tree, and a native file macOS refused in every tree that
+shared its inode with the pnpm store.
 
 - Card #2907: `the shared test setup clears every variable that names the launching session`, in `scripts/tests/scratch/session-env-cleared.test.ts`.
 - Card #3027: `a witness the host kills once is run again and takes the second verdict`, in `scripts/tests/nodes/witness/killed-check-is-not-red.test.ts`.
 - Card #3027: `a launcher killed with 137 is recreated with the same content and the step is repeated once`, in `scripts/tests/ports/bin-launcher.test.ts`.
 - Card #3098: `every start of a launcher goes through the repair or carries its reason`, in `scripts/tests/ports/every-bin-launch-is-repaired.test.ts`.
 - Card #3028: `a tree whose package links into a neighbour tree is not whole and is installed again`, in `scripts/tests/ports/tree-with-foreign-modules.test.ts`.
+- Card #3147: `an install leaves executables and .node files as copies and the other files linked`, in `scripts/tests/ports/native-files-load.test.ts`.
+- Card #3147: `a native file that does not load is replaced by a fresh copy before the session starts`, in `scripts/tests/ports/native-files-load.test.ts`.
 
 ## C8 — a shown command works where it is shown
 

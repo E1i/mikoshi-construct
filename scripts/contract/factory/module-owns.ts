@@ -441,6 +441,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/main-merge.ts`,
     `${FACTORY_ROOT}/ports/meter.ts`,
     `${FACTORY_ROOT}/ports/mutant-process.ts`,
+    `${FACTORY_ROOT}/ports/native-files.ts`,
     `${FACTORY_ROOT}/ports/process-table.ts`,
     `${FACTORY_ROOT}/ports/review-planner.ts`,
     `${FACTORY_ROOT}/ports/session-liveness.ts`,

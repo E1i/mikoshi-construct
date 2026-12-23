@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
+import { ownNativeFiles } from './native-files.js'
 import { witnessEnv } from './session.js'
 
 export const TECHNOLOGY_WORDS = ['git', 'pnpm', 'shell'] as const
@@ -26,6 +27,7 @@ const ADD_FOUND_ANOTHER_CUT = /already exists/
 export const FREE_TREES = '.free'
 const CLEAN_ALL_BUT_INSTALLED = ['clean', '-fdxq', '-e', 'node_modules']
 const LINK_FROM_THE_SHARED_STORE = '--config.packageImportMethod=hardlink'
+const START_NO_BUILD = '--ignore-scripts'
 const NEVER_INDEX_MARKER = '.metadata_never_index'
 
 export const FREE_TREE_CAPACITY = 8
@@ -119,8 +121,19 @@ export function stageSketch(tree: string, base: string, sketchSha: string): void
   gitIn(tree, ['read-tree', '-m', '-u', base, sketchSha])
 }
 
-export function pnpmInstall(cwd: string, args: string[]): void {
+function linkedInstall(cwd: string, args: string[]): void {
   execFileSync('pnpm', [...args, LINK_FROM_THE_SHARED_STORE], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+export function pnpmInstall(cwd: string, args: string[]): void {
+  try {
+    linkedInstall(cwd, args)
+  }
+  catch {
+    ownNativeFiles(cwd)
+    linkedInstall(cwd, [...args, START_NO_BUILD])
+  }
+  ownNativeFiles(cwd)
 }
 
 export function freeTreeHome(tree: string): string {

@@ -670,6 +670,7 @@ describe('the answer node', () => {
     const { trees, lease } = questionUnderShard(made, made.clock.now(), null)
     const worktree = path.join(trees, 'mc-905')
     writeFileSync(path.join(worktree, 'pnpm-lock.yaml'), '')
+    mkdirSync(path.join(worktree, 'node_modules'))
     writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: ['pnpm typecheck', 'pnpm lint', PREPUSH_COMMAND] } })}\n`)
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
     const seconds = (count: number): void => made.clock.advance(count * 1_000)
