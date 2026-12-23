@@ -10,16 +10,15 @@ import { CARD_ADMITTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, RATCHET
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { raisedRatchet, RATCHET_RECORD_PATH, UpdateExecutor } from '../../nodes/update/update-executor.js'
+import { raisedRatchet, RATCHET_RECORD_PATH } from '../../nodes/update/update-executor.js'
 import { mergePolicy } from '../../policy/policy.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, ratchetThresholdSetsOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, REPO, sha } from '../bus/github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from '../bus/update-detection.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
+import { detectUpdate, updateExecutorOf } from '../bus/update-detection.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const ratchetThresholdSets = ratchetThresholdSetsOnFakeStore(Rejection)
 
 const PR = 1150
@@ -77,7 +76,7 @@ function updateBench(sets: (bench: MergeBench) => void, answers: ContentsAnswers
     written.push({ endpoint, fields })
     return answers.write
   }
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub, put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, thresholds: ratchetThresholdSets(bench.db) })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub, put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, thresholds: ratchetThresholdSets(bench.db) })
   const outcome = executor.update(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!)
   return { bench, outcome, reads, written }
 }

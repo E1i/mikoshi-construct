@@ -21,7 +21,6 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { busAllowances } from '../../nodes/launch/tree-pr-process.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { allowancesOf, grownEntries, judgeDerived, removesEntriesOnly, unallowedGrowth } from '../../policy/derived-files.js'
 import { cardAllowancesIn, DERIVED_REGISTRY, derivedHoldOf } from '../../policy/touch-scope.js'
@@ -31,10 +30,9 @@ import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
+import { detectUpdate, updateExecutorOf } from './update-detection.js'
 
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const openOwnerWait = LAUNCH_BUS.ownerWait
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -325,7 +323,7 @@ function update(name: ScenarioName, decide: (made: MergeBench) => void = () => {
   made.tick()
   detectUpdate(made)
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (card, scope, files) => derivedHoldOf(scope, files, () => treeReading(gitIn, tree, 'origin/main', fakeRerun), () => cardAllowances(made.db)(card)) })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (card, scope, files) => derivedHoldOf(scope, files, () => treeReading(gitIn, tree, 'origin/main', fakeRerun), () => cardAllowances(made.db)(card)) })
   return { made, outcome: executor.update(lease) }
 }
 

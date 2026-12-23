@@ -22,21 +22,18 @@ import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
-import { UPDATE as UPDATE_READS } from './update-detection.js'
+import { updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, leaseNext, openBus, queueTask, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
     registerCardFunctions(db, CARD_BLOCKS)
@@ -250,12 +247,12 @@ function busReading(failed: readonly string[], abandoned: readonly string[], fai
   tick()
   const ts = clock.now().toISOString()
   const answers = answerCandidates(db, ts, ANSWER).filter(task => task.pr === PR).length
-  const updates = updateCandidates(db, ts, UPDATE).filter(task => task.pr === PR)
+  const updates = updateCandidatesOf(db, ts).filter(task => task.pr === PR)
   for (const task of updates)
     queueTaskWithin(db, ts, task)
   const lease = leaseNext(db, pullRequests(db), ts, 'update', 'worker:update:worker-1')
   if (lease !== null)
-    new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} }).update(lease)
+    updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} }).update(lease)
   const rerunEvents = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ? AND pr = ?').get(CI_RERUN_REQUESTED, PR) as { n: number }).n)
   db.close()
   return { blocking, answers, updates: updates.length, reruns: gitHub.reruns, rerunEvents }

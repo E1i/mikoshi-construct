@@ -4,11 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { liveBench, mainMovesPastEveryPr } from './merge-bench.js'
-import { detectUpdate, UPDATE } from './update-detection.js'
+import { detectUpdate, updateCandidatesOf } from './update-detection.js'
 
 const { appendEvent, dependencyUpdateDueOn } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -32,7 +31,7 @@ function now(bench: MergeBench): string {
 }
 
 function updatesOf(bench: MergeBench): (number | undefined)[] {
-  return updateCandidates(bench.db, now(bench), UPDATE).map(task => task.pr)
+  return updateCandidatesOf(bench.db, now(bench)).map(task => task.pr)
 }
 
 function updateTasksOf(bench: MergeBench, pr: number): unknown[] {
