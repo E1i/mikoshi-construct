@@ -12,7 +12,7 @@ export const MACHINE_OVERLOADED_MARK = 'машина перегружена'
 
 const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
 const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
-const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d)[^?]*$/
+const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:no PR|PR #\d+|verification: (?:measurement|code-reading|run|review|mutation|browser|human-gate))[\s.*`]*$/
 const QUOTED_MESSAGE = / — (?:Error: )?(.+); CI judges$/
 const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
 const PATH_OR_WORD = /[\w@./-]*\w/g

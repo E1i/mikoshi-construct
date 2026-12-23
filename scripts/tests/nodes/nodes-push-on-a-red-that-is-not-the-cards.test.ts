@@ -9,7 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -41,7 +41,7 @@ const RED_OF_THE_CARD = 'failed: scripts/tests/ci/select.test.ts > holds — Ass
 const REFUSED_BY_GIT = 'fatal: Unable to create \'/repo/.git/index.lock\': Operation not permitted'
 const BARE_QUESTION = 'check-matrix: timeout; may the bus push?'
 
-interface Red { gate: string, question: string, stopReason?: string, greenTree?: string | null }
+interface Red { gate: string, question: string, stopReason?: string, greenTree?: string | null, refusedCommit?: boolean }
 
 const NOT_THE_CARDS: Readonly<Record<string, Red>> = {
   'a timeout the question names by its bare test': { gate: TIMEOUT_RED, question: BARE_QUESTION },
@@ -60,6 +60,10 @@ const STILL_ASKED: Readonly<Record<string, Red>> = {
   'the question starts as a no-PR line': { gate: TIMEOUT_RED, question: 'no PR yet: does the owner want the flag renamed?' },
   'the question starts as an action line': { gate: TIMEOUT_RED, question: 'action: may I delete the released decisions?' },
   'a line after the question asks as an action line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\naction: may I delete the released decisions?` },
+  'a line after the question states another matter as a pull request line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\nPR #2540 changes the same function and the owner has to choose which of the two holds.` },
+  'a line after the question states another matter as an action line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\naction: delete the released decisions before the push` },
+  'a line after the question states another matter as a contract line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\ncontract: the /v1 field is removed, the owner has to accept the break` },
+  'a line after the question states another matter as a no-PR line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\nno PR until the owner names the flag.` },
   'another matter shares the sentence of the red': { gate: TIMEOUT_RED, question: 'check-matrix timed out, and does the owner want the flag renamed?' },
   'another matter uses a word of the gate': { gate: TIMEOUT_RED, question: 'check-matrix timed out. Should the package be published without a changeset?' },
   'a witness is red beside it': { gate: TIMEOUT_RED, question: 'check-matrix timed out and W2 fails on its assertion; may the bus push?' },
@@ -102,7 +106,7 @@ function admittedBench(): MergeBench {
 
 interface Ended { made: MergeBench, published: number, continued: number }
 
-async function launchEndingOn({ gate, question, stopReason, greenTree = GREEN_TREE }: Red): Promise<Ended> {
+async function launchEndingOn({ gate, question, stopReason, greenTree = GREEN_TREE, refusedCommit = false }: Red): Promise<Ended> {
   const made = admittedBench()
   let published = 0
   let continued = 0
@@ -116,9 +120,10 @@ async function launchEndingOn({ gate, question, stopReason, greenTree = GREEN_TR
   }
   const publish = (_card: StartedCard, _start: SessionStart): void => {
     published += 1
-    record(made, PR_OPENED, { pr: PR }, PR)
+    if (!refusedCommit)
+      record(made, PR_OPENED, { pr: PR }, PR)
   }
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${stopReason === undefined ? '' : `stop reason: ${stopReason}\n`}${question === '' ? '' : `question: ${question}\n`}`, committed: () => false, publish, greenGate: () => greenTree, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${stopReason === undefined ? '' : `stop reason: ${stopReason}\n`}${question === '' ? '' : `question: ${question}\n`}`, committed: () => refusedCommit, publish, greenGate: () => greenTree, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
@@ -203,6 +208,13 @@ describe('a red the gate named as not the card\'s (law 2 of 0.52, D-359, D-441 (
     expect({ published, continued }).toEqual({ published: 0, continued: 0 })
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault' })])
     expect((await launchEndingOn({ gate: SANDBOX_RED, question: '', stopReason: 'reviewer.test.ts is red in the sandbox' })).published).toBe(1)
+  })
+
+  it('a session that asks nothing and whose commit tree-pr did not publish stops on that refusal, not as machine overloaded', async () => {
+    const { made, published, continued } = await launchEndingOn({ gate: SANDBOX_RED, question: '', refusedCommit: true })
+
+    expect({ published, continued, waiting: eventsOf(made.db, CARD_WAITING) }).toEqual({ published: 1, continued: 0, waiting: [] })
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining('it opened no pull request') })])
   })
 
   it('the lines of a report publish nothing while no green gate is recorded on the tree as the session left it', async () => {

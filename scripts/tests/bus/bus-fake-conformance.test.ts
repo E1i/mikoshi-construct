@@ -756,7 +756,7 @@ const TREE = { path: '/trees/mc-7', head: HEAD, localCommits: [], dirty: true }
 const ACTOR = 'worker:merge:w1'
 const OUTSIDE_RED = 'outside the change: a/b.test.ts > holds — Test timed out in 5000ms.; CI judges'
 const GATES = ['', OUTSIDE_RED, `- ${OUTSIDE_RED}\noutside the change: a/c.test.ts > holds — EPERM: operation not permitted; CI judges`, `${OUTSIDE_RED}\nfailed: a/c.test.ts > holds — AssertionError`]
-const QUESTIONS_ON_A_RED = ['', 'a/b.test.ts timed out under load', 'b: timeout; may the bus push?', `b is red in the sandbox\nresult: stopped`, 'may the bus push?', 'a/b.test.ts and a/d.test.ts timed out', 'b timed out; does the owner want the flag renamed?', 'b timed out, and does the owner want the flag renamed?', 'may I b a flag?', 'b a timeout test?', 'PR #2540 changes b; which should hold?', 'b: timeout\naction: may I delete it?', 'b timed out and the witnesses are red', `${OUTSIDE_RED}\nmay the bus push the tree anyway?`, 'таймаут под нагрузкой: a/b.test.ts, свидетели зелёные']
+const QUESTIONS_ON_A_RED = ['', 'a/b.test.ts timed out under load', 'b: timeout; may the bus push?', `b is red in the sandbox\nno PR\nverification: run`, 'may the bus push?', 'a/b.test.ts and a/d.test.ts timed out', 'b timed out; does the owner want the flag renamed?', 'b timed out, and does the owner want the flag renamed?', 'may I b a flag?', 'b a timeout test?', 'PR #2540 changes b; which should hold?', 'b: timeout\naction: may I delete it?', 'b timed out and the witnesses are red', `${OUTSIDE_RED}\nmay the bus push the tree anyway?`, 'таймаут под нагрузкой: a/b.test.ts, свидетели зелёные']
 const NOT_ONLY_ABOUT_THE_RED: readonly (readonly [string, string])[] = [
   ['check-matrix', 'PR #2540 changes the same function; which of the two should hold?'],
   ['check-matrix', 'no PR yet: does the owner want the flag renamed?'],
@@ -764,8 +764,27 @@ const NOT_ONLY_ABOUT_THE_RED: readonly (readonly [string, string])[] = [
   ['check-matrix', 'check-matrix timed out, and does the owner want the flag renamed?'],
   ['check-matrix', 'check-matrix timed out. Should the package be published without a changeset?'],
   ['check-matrix', 'check-matrix timed out and W2 fails on its assertion; may the bus push?'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\nPR #2540 changes the same function and the owner has to choose which of the two holds.'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\naction: delete the released decisions before the push'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\ncontract: the /v1 field is removed, the owner has to accept the break'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\nno PR until the owner names the flag.'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\nexpect: the owner renames the flag'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\nresult: half of the migration is written'],
+  ['check-matrix', 'check-matrix timed out; may the bus push?\nverification: the owner opens the page'],
+  ['gate', 'gate: may the bus push?'],
+  ['pre-push', 'may the bus push the tree under a pre-push timeout?'],
   ['add', 'May I add a new runtime dependency?'],
   ['select', 'Which option should the owner select for the flag name?'],
+]
+const REFUSED_RED = 'outside the change: scripts/tests/ci/check-matrix.test.ts > holds — Error: EPERM: operation not permitted, mkdir; CI judges'
+const ONLY_ABOUT_THE_RED = [
+  'check-matrix is red on EPERM: operation not permitted, mkdir',
+  'check-matrix is red, outside the touches',
+  'check-matrix is red, outside the change of this card',
+  'check-matrix is red; the witnesses are green',
+  'check-matrix is red; all witnesses stay green',
+  'check-matrix is red; CI judges',
+  'check-matrix timed out at 600 s',
 ]
 const OTHER_ACTOR = 'worker:merge:w2'
 
@@ -1465,6 +1484,11 @@ describe('the answer, launch and board readings of the fake answer as the real o
   it('a question with any matter beside the red outside the change is not about the red alone, on the real bus and on the fake', () => {
     const dropped = NOT_ONLY_ABOUT_THE_RED.flatMap(([test, question]) => [CARDS.bus, cardTransitionsOnTheFake().bus].map(bus => ({ question, dropped: bus.timeoutUnderLoadOutside(question, paths => paths, OUTSIDE_RED.replace('a/b.test.ts', `scripts/tests/ci/${test}.test.ts`)) })))
     expect(dropped.filter(each => each.dropped)).toEqual([])
+  })
+
+  it('a question that says only what the gate says of its red is about the red alone, on the real bus and on the fake', () => {
+    const asked = ONLY_ABOUT_THE_RED.flatMap(question => [CARDS.bus, cardTransitionsOnTheFake().bus].filter(bus => !bus.timeoutUnderLoadOutside(question, paths => paths, REFUSED_RED)).map(() => question))
+    expect(asked).toEqual([])
   })
 
   it('the answer bus reads the stops, releases, answers and bodies of a card', () => {
