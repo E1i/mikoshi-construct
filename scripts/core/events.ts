@@ -175,7 +175,7 @@ export const EVENT_PAYLOADS = {
   [ANSWER_STEP]: ['seconds', 'step'],
   [ARTIFACT_KEPT]: ['by', 'parked', 'path'],
   [ARTIFACT_REMOVED]: ['by', 'parked', 'patch', 'path'],
-  [BOARD_ALARM]: ['cause', 'detail', 'digest', 'failures', 'lease', 'lease_gen', 'path', 'reason', 'ref', 'task_key', 'worker'],
+  [BOARD_ALARM]: ['cause', 'detail', 'digest', 'failures', 'lease', 'lease_gen', 'path', 'paths', 'reason', 'ref', 'task_key', 'worker'],
   [BOARD_ALARM_CLEARED]: ['alarm', 'digest', 'reason'],
   [CUTOVER]: [],
   [BUS_HEAL_HELD]: ['backup', 'failure'],

@@ -33,6 +33,7 @@ const BUS_VERSION_BEFORE_HOLD_LIFT = 6
 const BUS_VERSION_BEFORE_GATE_TREE = 7
 const BUS_VERSION_BEFORE_ADMISSION_CLOSURE = 8
 const BUS_VERSION_BEFORE_AMEND_REVIVE = 9
+const BUS_VERSION_BEFORE_ALARM_PATHS = 10
 const CARD_VERSION_BEFORE_TOUCH_SCOPE = 1
 const CARD_VERSION_BEFORE_PLACEMENT_IMPORTS = 2
 const CARD_VERSION_BEFORE_GRAMMAR_READERS = 3
@@ -229,6 +230,7 @@ describe('the node versions', () => {
     ['gate.run tree', BUS_VERSION_BEFORE_GATE_TREE],
     ['card.admitted closure', BUS_VERSION_BEFORE_ADMISSION_CLOSURE],
     ['window.request amend revive', BUS_VERSION_BEFORE_AMEND_REVIVE],
+    ['board.alarm paths', BUS_VERSION_BEFORE_ALARM_PATHS],
   ])('a bus stamped before %s keeps its stamp and a node of this build still takes its work', async (_event, stamp) => {
     const db = openBus(busPath())
     const clock = new Clock()
@@ -238,12 +240,13 @@ describe('the node versions', () => {
     queueTaskWithin(db, clock.now().toISOString(), task)
     const node = new DeclaredNode(db, clock, [task])
 
-    expect(UNDERSTOOD_NOW.bus).toEqual([UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION])
+    expect(UNDERSTOOD_NOW.bus).toEqual([UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION])
     expect(BUS_VERSION_BEFORE_HOLD_LIFT).toBe(BUS_VERSION_BEFORE_WAIT_LIFT + 1)
     expect(BUS_VERSION_BEFORE_GATE_TREE).toBe(BUS_VERSION_BEFORE_HOLD_LIFT + 1)
     expect(BUS_VERSION_BEFORE_ADMISSION_CLOSURE).toBe(BUS_VERSION_BEFORE_GATE_TREE + 1)
     expect(BUS_VERSION_BEFORE_AMEND_REVIVE).toBe(BUS_VERSION_BEFORE_ADMISSION_CLOSURE + 1)
-    expect(BUS_VERSION).toBe(BUS_VERSION_BEFORE_AMEND_REVIVE + 1)
+    expect(BUS_VERSION_BEFORE_ALARM_PATHS).toBe(BUS_VERSION_BEFORE_AMEND_REVIVE + 1)
+    expect(BUS_VERSION).toBe(BUS_VERSION_BEFORE_ALARM_PATHS + 1)
     await runOnce(node)
     expect(node.handled).toHaveLength(1)
     expect(busVersionOf(db)).toBe(stamp)
@@ -294,7 +297,7 @@ describe('the node versions', () => {
     const lease: Lease = { taskKey: `review:${CARD}:-:-`, queue: 'review', cardId: CARD, pr: null, head: null, leaseGen: 1, actor: 'worker:review:versions' }
     expect(refusesForeignCard(db, lease, DECLARATION.understands)).toBeNull()
     stampBusVersion(db, FOREIGN)
-    await expect(runOnce(new DeclaredNode(db, new Clock()))).rejects.toMatchObject({ message: `the bus carries bus version ${FOREIGN}, and this node understands bus versions ${UNRECORDED_VERSION}, ${BUS_VERSION_BEFORE_LADDER_RUN}, ${BUS_VERSION_BEFORE_GATE_RUN}, ${BUS_VERSION_BEFORE_THRESHOLD_SET}, ${BUS_VERSION_BEFORE_WAIT_LIFT}, ${BUS_VERSION_BEFORE_HOLD_LIFT}, ${BUS_VERSION_BEFORE_GATE_TREE}, ${BUS_VERSION_BEFORE_ADMISSION_CLOSURE}, ${BUS_VERSION_BEFORE_AMEND_REVIVE}, ${BUS_VERSION}; it takes no work from it` })
+    await expect(runOnce(new DeclaredNode(db, new Clock()))).rejects.toMatchObject({ message: `the bus carries bus version ${FOREIGN}, and this node understands bus versions ${UNRECORDED_VERSION}, ${BUS_VERSION_BEFORE_LADDER_RUN}, ${BUS_VERSION_BEFORE_GATE_RUN}, ${BUS_VERSION_BEFORE_THRESHOLD_SET}, ${BUS_VERSION_BEFORE_WAIT_LIFT}, ${BUS_VERSION_BEFORE_HOLD_LIFT}, ${BUS_VERSION_BEFORE_GATE_TREE}, ${BUS_VERSION_BEFORE_ADMISSION_CLOSURE}, ${BUS_VERSION_BEFORE_AMEND_REVIVE}, ${BUS_VERSION_BEFORE_ALARM_PATHS}, ${BUS_VERSION}; it takes no work from it` })
     db.close()
   })
 })

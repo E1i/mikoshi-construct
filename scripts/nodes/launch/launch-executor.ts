@@ -17,7 +17,7 @@ import process from 'node:process'
 import { launchStartKey, launchStartLease } from '../../core/card-automaton.js'
 import { cardBodyText, cardOfBranch } from '../../core/card-bodies.js'
 import { messageOf } from '../../core/errors.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
@@ -230,7 +230,19 @@ export interface LaunchParts {
 
 const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, SANDBOX_UNMET])
 
-const STOPPING_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set([HELD_TREE_CHANGED, SANDBOX_UNMET])
+export const LAUNCH_REFUSAL_LIFTS_ITSELF: Readonly<Record<LaunchTechnicalReason, boolean>> = {
+  held_tree_changed: false,
+  sandbox_unmet: false,
+  card_not_queued: true,
+  card_unreadable: true,
+  start_failed: true,
+  not_detached: true,
+  ladder_running: true,
+  ladder_fault: true,
+  stale_admission: true,
+  disk_low: true,
+  no_isolation: true,
+}
 
 function staleAdmissionDetail(bus: LaunchBus, db: DatabaseSync, lease: Lease): string | null {
   const current = bus.replacingAdmission(db, lease.cardId, bus.generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
@@ -407,9 +419,13 @@ export class LaunchExecutor {
       this.parts.bus.releaseTask(this.parts.db, this.parts.cards, ts, lease, denial.reason, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
-    const stopped: BusEvent[] = STOPPING_REASONS.has(denial.reason)
-      ? [{ ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${denial.reason}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${denial.reason}: ${denial.detail}`, paths: denial.paths ?? [] }, legacy: false }]
-      : []
+    const paths = denial.paths ?? []
+    const stopped: BusEvent[] = LAUNCH_REFUSAL_LIFTS_ITSELF[denial.reason]
+      ? []
+      : [
+          { ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${denial.reason}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${denial.reason}: ${denial.detail}`, paths }, legacy: false },
+          { ts, type: BOARD_ALARM, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${denial.reason}:${lease.taskKey}`, payload: { task_key: lease.taskKey, reason: denial.reason, detail: denial.detail, paths }, legacy: false },
+        ]
     const withdraw = WITHDRAW_REASONS.has(denial.reason) || denial.reason === this.parts.bus.STALE_ADMISSION
     const next = this.parts.bus.failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw }, this.parts.silentMs, [event, ...stopped])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }

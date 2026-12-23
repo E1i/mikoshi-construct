@@ -1,7 +1,7 @@
 {"key":"answer.step","value":{"complete":true,"keys":["seconds","step"]}}
 {"key":"artifact.kept","value":{"complete":true,"keys":["by","parked","path"]}}
 {"key":"artifact.removed","value":{"complete":true,"keys":["by","parked","patch","path"]}}
-{"key":"board.alarm","value":{"complete":true,"keys":["cause","detail","digest","failures","lease","lease_gen","path","reason","ref","task_key","worker"]}}
+{"key":"board.alarm","value":{"complete":true,"keys":["cause","detail","digest","failures","lease","lease_gen","path","paths","reason","ref","task_key","worker"]}}
 {"key":"board.alarm.cleared","value":{"complete":true,"keys":["alarm","digest","reason"]}}
 {"key":"bus.cutover","value":{"complete":true,"keys":[]}}
 {"key":"bus.heal.held","value":{"complete":true,"keys":["backup","failure"]}}
