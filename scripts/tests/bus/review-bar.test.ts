@@ -9,6 +9,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
+import { UNCHECKED } from '../../ci/gate-mutations.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -253,6 +254,9 @@ describe('mutation findings after the session gate', () => {
     expect(reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
     expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
     expect(ESCAPED_MUTATIONS_LINE).toContain('only when it escaped that run')
-    expect(ESCAPED_MUTATIONS_LINE).toContain('do not re-run or re-report a catalog mutation the session already killed')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('the mutations its gate generated on the lines it changed')
+    expect(ESCAPED_MUTATIONS_LINE).toContain(`the gate has no operator for it or printed it under ${UNCHECKED}`)
+    expect(ESCAPED_MUTATIONS_LINE).toContain('do not re-run or re-report a mutation the session already killed')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('Repeat each of those lines word for word in findings and in survivingMutations')
   })
 })

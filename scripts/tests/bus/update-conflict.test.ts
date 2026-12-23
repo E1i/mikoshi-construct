@@ -13,16 +13,13 @@ import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_OPENED, UPDATE_DONE } from '../
 import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerPartsOnFakeStore, busOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, taskState } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, taskState } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -96,7 +93,7 @@ function conflictBench(file: string, pr: number) {
   bench.gitHub.open({ number: pr, head: conflict.head, mergeable_state: 'dirty', review: 'success' })
   bench.tick()
   detectUpdate(bench)
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => conflict.tree) })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => conflict.tree) })
   const lease = (): Lease | null => leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')
   return { bench, conflict, cardId, lease, executor }
 }
@@ -104,7 +101,7 @@ function conflictBench(file: string, pr: number) {
 describe('the update node on a pull request in conflict with main', () => {
   it('a conflicting card pull request is routed to the update node and to no answer', () => {
     const { bench, cardId } = conflictBench(CHANGESET, 1092)
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), UPDATE).map(task => task.cardId)).toEqual([cardId])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.cardId)).toEqual([cardId])
     expect(answerCandidates(bench.db, bench.clock.now().toISOString(), ANSWER)).toEqual([])
     bench.close()
   })

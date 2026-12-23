@@ -1,150 +1,313 @@
-import type { GateMatrix, GateMutation, GateResult, MutationRunner } from '../../ci/gate-mutations.js'
-import type { SizedBudget } from '../../ci/select.js'
-import type { TestWeights } from '../../ci/shard.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type { ChangedCode, MutatedChange, MutationGateParts } from '../../ci/gate-mutations.js'
+import type { ChildAnswer, ChildOrder } from '../../ci/mutants/run.js'
+import type { Git, MutationHost } from '../../ci/prepush.js'
+import type { MutantProcess } from '../../ports/mutant-process.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { fitMutations, mutationGate, mutationSeconds, mutationStep, RUNS_PER_MUTATION, SURVIVED_HEADER, UNCHECKED } from '../../ci/gate-mutations.js'
-import { budgetOf, budgetPlan, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { mutationGate, SURVIVED_HEADER, UNCHECKED } from '../../ci/gate-mutations.js'
+import { everyLine, MutantGenerator } from '../../ci/mutants/generate.js'
+import { runMutants } from '../../ci/mutants/run.js'
+import { prepush, processMutationGate } from '../../ci/prepush.js'
+import { budgetOf } from '../../ci/select.js'
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+const HEAD = 'e'.repeat(40)
 const FILE = 'scripts/ci/changed.ts'
-const UNTOUCHED = 'scripts/ci/untouched.ts'
 const WITNESS = 'scripts/tests/ci/changed-witness.test.ts'
-const CHEAP = 'scripts/tests/ci/changed-cheap.test.ts'
-const HEAVY = 'scripts/tests/ci/changed-heavy.test.ts'
-const LAYER_TEST = 'scripts/tests/ci/changed-layer.test.ts'
-const SOURCE = 'export const a = 1\nexport const b = 2\nexport const c = 3\n'
-const WEIGHTS: TestWeights = { [WITNESS]: 5, [CHEAP]: 10, [HEAVY]: 100, [LAYER_TEST]: 250 }
-const roots: string[] = []
+const WHOLE = 'scripts/tests/ci/changed-whole.test.ts'
+const SAME = 'export const same = a === b\n'
+const NOT_THE_SAME = 'export const same = a !== b\n'
+const SURVIVED_ON_SAME = [SURVIVED_HEADER, `survived: ${FILE}:1 code:=== (=== → !==)`]
 
-afterEach(() => {
-  for (const root of roots.splice(0))
-    rmSync(root, { recursive: true, force: true })
+type Kills = (code: string, test: string) => boolean
+
+let generator: MutantGenerator
+
+beforeAll(async () => {
+  generator = await MutantGenerator.load()
 })
 
-interface Mutation extends GateMutation { readonly replacement: string }
-
-function tree(): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'mutations-before-push-'))
-  roots.push(root)
-  for (const [file, text] of [[FILE, SOURCE], [UNTOUCHED, SOURCE]] as const) {
-    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
-    writeFileSync(path.join(root, file), text)
-  }
-  return root
+function answer(outcome: ChildAnswer['outcome']): { kind: 'answer', answer: ChildAnswer } {
+  return { kind: 'answer', answer: { outcome, why: null, ms: 1 } }
 }
 
-function mutation(file: string, name: 'a' | 'b' | 'c', killedBy: string): Mutation {
-  return { file, operator: `${name} → 0`, find: `${name} = `, replacement: `${name} = 0 + `, killedBy }
-}
-
-const UNPREDICTED = mutation(FILE, 'a', CHEAP)
-const PREDICTED = mutation(FILE, 'b', WITNESS)
-const OVER_BUDGET = mutation(FILE, 'c', HEAVY)
-const ELSEWHERE = mutation(UNTOUCHED, 'a', CHEAP)
-
-function matrixOf(mutations: Mutation[]): GateMatrix<Mutation> {
-  return { full: null, layers: [{ mutations }] }
-}
-
-const CARD = { witnesses: [WITNESS] }
-
-function fakeRunner(root: string, ran: string[], killers: readonly string[] = []): MutationRunner<Mutation> {
-  return async (mutations) => {
-    const results: GateResult<Mutation>[] = []
-    for (const one of mutations) {
-      const target = path.join(root, one.file)
-      const original = readFileSync(target, 'utf8')
-      ran.push(`${one.killedBy}:clean`)
-      writeFileSync(target, original.replace(one.find!, one.replacement))
-      ran.push(`${one.killedBy}:mutated`)
-      writeFileSync(target, original)
-      results.push({ mutation: one, outcome: killers.includes(one.killedBy!) ? 'killed' : 'survived', why: null })
+function processThatKills(kills: Kills, ran: string[]): () => MutantProcess {
+  return () => {
+    let tests: readonly string[] = []
+    return {
+      ask: async (message) => {
+        const order = message as ChildOrder
+        if (order.order === 'open')
+          tests = order.tests
+        if (order.order !== 'mutant')
+          return answer('survived')
+        ran.push(order.code)
+        return answer(tests.some(test => kills(order.code, test)) ? 'killed' : 'survived')
+      },
+      stop: async () => {},
     }
-    return results
   }
 }
 
-function sGateBudget(): SizedBudget {
-  const limit = budgetOf('S')
-  const plan = budgetPlan([LAYER_TEST, WITNESS], CARD.witnesses, [LAYER_TEST], WEIGHTS, limit)
-  return { trimmed: plan.trimmed, seconds: plan.seconds, limit, size: 'S' }
+function gateParts(source: string, kills: Kills, rest: Partial<MutationGateParts> & { seconds?: number, ran?: string[] } = {}): MutationGateParts {
+  const { seconds = 60, ran = [], ...parts } = rest
+  const changed: ChangedCode = new Map([[FILE, everyLine(source)]])
+  return {
+    changed,
+    touched: [FILE],
+    read: () => source,
+    generator,
+    catalog: () => ({ full: null, layers: [] }),
+    testsOf: () => ({ screen: [WITNESS], confirm: [WHOLE, WITNESS] }),
+    weights: {},
+    run: tasks => runMutants(tasks, { start: processThatKills(kills, ran), seconds, lanes: 1 }),
+    ...parts,
+  }
 }
 
-describe('mutations before push: the card session mutates its own changed code', () => {
-  it('a surviving mutation no witness predicted, on a changed file, fails the session gate, so the bus does not push', async () => {
-    const root = tree()
-    const ran: string[] = []
-    const lines: string[] = []
+const nothingKills: Kills = () => false
 
-    const code = await mutationStep([FILE], new Map(), CARD, {
-      log: line => lines.push(line),
-      mutations: (changed, _graph, witnesses) => mutationGate({ matrix: () => matrixOf([UNPREDICTED]), run: fakeRunner(root, ran), witnesses, changed, root }),
-    })
+function noBus(): never {
+  throw new Error('no bus here')
+}
+
+async function pushWith(kills: Kills, testStatus: 'passed' | 'failed' = 'passed', testMs = 0): Promise<{ code: number, printed: string, seconds: number[] }> {
+  const printed: string[] = []
+  const seconds: number[] = []
+  let now = Date.now()
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const read: Git = args => args[0] === 'status' ? ` M ${FILE}` : args[0] === 'diff' ? `${FILE}\0` : args[0] === 'rev-parse' ? HEAD : ''
+  const code = await prepush({
+    argv: ['--round', HEAD],
+    git: read,
+    ci: { successfulRunsOnMain: noBus },
+    cruise: () => new Map([[FILE, []], [WITNESS, [FILE]]]),
+    card: () => ({ kind: 'card', card: 1, touches: [FILE], reading: { layers: [], paths: [], tests: [] }, witnesses: [WITNESS], size: 'M' }),
+    testText: () => '',
+    exists: () => true,
+    lint: () => ({ pid: 1, output: [], stdout: '', stderr: '', status: 0, signal: null }),
+    suite: {
+      vitest: () => {
+        now += testMs
+        return { status: testStatus === 'passed' ? 0 : 1, error: null, report: { testResults: [{ name: path.join(REPO_ROOT, WITNESS), status: testStatus, assertionResults: [{ ancestorTitles: [], title: 'holds', status: testStatus, failureMessages: [] }] }] } }
+      },
+      liveness: () => [],
+      queue: async step => step(),
+    },
+    log: line => printed.push(line),
+    root: path.join(REPO_ROOT, 'no-such-tree'),
+    bus: { open: noBus, appendEvent: noBus },
+    busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
+    map: { files: {}, folders: {} },
+    mutations: (change) => {
+      seconds.push(change.seconds)
+      return mutationGate(gateParts(SAME, kills))
+    },
+  })
+  return { code, printed: printed.join('\n'), seconds }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('the card session kills the mutations of the lines it changed before its push', () => {
+  it('a confirmed survivor is printed and leaves the gate green', async () => {
+    const { code, printed } = await pushWith(nothingKills)
+
+    expect(printed).toContain(SURVIVED_ON_SAME.join('\n'))
+    expect(code).toBe(0)
+  })
+
+  it('the measured seconds of the tests are taken off the budget of the size', async () => {
+    const { seconds } = await pushWith(nothingKills, 'passed', 90_000)
+
+    expect(seconds).toEqual([budgetOf('M') - 90])
+  })
+
+  it('red tests stay red and start no mutation', async () => {
+    const { code, printed } = await pushWith(nothingKills, 'failed')
 
     expect(code).toBe(1)
-    expect(ran).toEqual([`${CHEAP}:clean`, `${CHEAP}:mutated`])
-    expect(lines.join('\n')).toBe([SURVIVED_HEADER, `survived: ${FILE}:1 ${UNPREDICTED.operator}`].join('\n'))
-    expect(readFileSync(path.join(root, FILE), 'utf8')).toBe(SOURCE)
+    expect(printed).not.toContain('survived: ')
   })
 
-  it('once a test kills it the same gate is green and the push goes', async () => {
-    const root = tree()
+  it('a mutation no test kills is named with what to do about it, the test first', async () => {
+    const gate = await mutationGate(gateParts(SAME, nothingKills))
 
-    const gate = await mutationGate({ matrix: () => matrixOf([UNPREDICTED]), run: fakeRunner(root, [], [CHEAP]), witnesses: [WITNESS], changed: [FILE], root })
-
-    expect(gate).toEqual({ lines: [], code: 0 })
+    expect(gate).toEqual(SURVIVED_ON_SAME)
+    expect(SURVIVED_HEADER).toContain('Make a test kill them')
+    expect(SURVIVED_HEADER).toContain('word for word in the body of the pull request')
   })
 
-  it('stays scoped to the changed code: a mutation on a file the change did not touch never runs', async () => {
-    const root = tree()
+  it('a mutation a witness kills leaves the gate green and says nothing', async () => {
     const ran: string[] = []
+    const gate = await mutationGate(gateParts(SAME, (_, test) => test === WITNESS, { ran }))
 
-    const gate = await mutationGate({ matrix: () => matrixOf([ELSEWHERE]), run: fakeRunner(root, ran), witnesses: [WITNESS], changed: [FILE], root })
-
-    expect(gate).toEqual({ lines: [], code: 0 })
-    expect(ran).toEqual([])
+    expect(gate).toEqual([])
+    expect(ran).toEqual([NOT_THE_SAME])
   })
 
-  it('on an S fixture the gate run with the widened mutations stays within the session gate budget, cutting the mutation set and not the budget', async () => {
-    const root = tree()
-    const budget = sGateBudget()
+  it('a survivor of the screen that the whole test files kill does not turn the gate red', async () => {
     const ran: string[] = []
-    const lines: string[] = []
-    const offered: (number | null)[] = []
-    const ceilings: number[] = []
-    const runner = fakeRunner(root, ran, [WITNESS, CHEAP, HEAVY])
+    const gate = await mutationGate(gateParts(SAME, (_, test) => test === WHOLE, { ran }))
 
-    const code = await mutationStep([FILE], new Map(), CARD, {
-      log: line => lines.push(line),
-      mutations: async (changed, _graph, witnesses, seconds) => {
-        offered.push(seconds)
-        return mutationGate({ matrix: () => matrixOf([OVER_BUDGET, UNPREDICTED, PREDICTED]), run: async (mutations, ceilingMs) => {
-          ceilings.push(ceilingMs)
-          return runner(mutations, ceilingMs)
-        }, witnesses, changed, root, budget: { seconds: seconds!, weights: WEIGHTS } })
+    expect(gate).toEqual([])
+    expect(ran).toEqual([NOT_THE_SAME, NOT_THE_SAME])
+  })
+
+  it('mutants past the budget of the size are printed by number and by list and never as checked', async () => {
+    const source = 'export const same = a === b\nexport const word = /x|y/\n'
+    const gate = await mutationGate(gateParts(source, nothingKills, { seconds: 0 }))
+
+    expect(gate).toEqual([`${UNCHECKED}: 3`, `${FILE}:1 code:===`, `${FILE}:2 regex:drop-branch`, `${FILE}:2 regex:drop-branch`])
+  })
+
+  it('a mutant that ran no test is printed as unchecked with its reason', async () => {
+    const gate = await mutationGate(gateParts(SAME, nothingKills, { testsOf: () => ({ screen: [], confirm: [] }) }))
+
+    expect(gate).toEqual([`${UNCHECKED}: 1`, `${FILE}:1 code:=== — no test loads its file`])
+  })
+
+  it('the surviving branches of one regular expression are one survived line', async () => {
+    const source = 'export const said = /^(?:one|two)(?: (?:more|less))? end$/\nexport const other = /x|y/\n'
+    const gate = await mutationGate(gateParts(source, code => code.includes('(?:one)') || !code.includes('/x|y/')))
+
+    expect(gate.filter(line => line.startsWith('survived: '))).toEqual([`survived: ${FILE}:1 the regular expression without the branches one ¦ more ¦ less and the optional groups (?: (?:more|less))?`])
+  })
+
+  it('the survivors of one statement of ordinary code are one survived line, and another statement is another', async () => {
+    const gate = await mutationGate(gateParts('export const same = a === b && c\nexport const more = d + e\n', nothingKills))
+
+    expect(gate.filter(line => line.startsWith('survived: '))).toEqual([
+      `survived: ${FILE}:1 code:&& (&& → ||); code:=== (=== → !==)`,
+      `survived: ${FILE}:2 code:+ (+ → -)`,
+    ])
+  })
+
+  it('a line names the survivors of its gap the whole test files did not judge, and lists them as unchecked too', async () => {
+    const run: MutationGateParts['run'] = async tasks => tasks.map((_, at) => at === 0 ? { outcome: 'survived', why: null, screened: true } : { outcome: 'unchecked', why: null, screened: at === 1 })
+    const gate = await mutationGate(gateParts('export const word = /x|y|z/\n', nothingKills, { run }))
+
+    expect(gate[1]).toBe(`survived: ${FILE}:1 the regular expression without the branches x; the witnesses do not kill these either, and the whole test files did not judge them: the regular expression without the branches y`)
+    expect(gate.slice(2)).toEqual([`${UNCHECKED}: 2`, `${FILE}:1 regex:drop-branch`, `${FILE}:1 regex:drop-branch`])
+  })
+
+  it('a mutant that does not load is unchecked and never named among those the witnesses do not kill', async () => {
+    const start = (): MutantProcess => ({
+      ask: async message => (message as ChildOrder).order === 'mutant' && (message as { code: string }).code.includes('||') ? answer('broken') : answer('survived'),
+      stop: async () => {},
+    })
+    const gate = await mutationGate(gateParts('export const same = a === b && c\n', nothingKills, { run: tasks => runMutants(tasks, { start, seconds: 60, lanes: 1 }) }))
+
+    expect(gate).toEqual([SURVIVED_HEADER, `survived: ${FILE}:1 code:=== (=== → !==)`, `${UNCHECKED}: 1`, `${FILE}:1 code:&&`])
+  })
+
+  it('cuts a long mutated text in the survived line', async () => {
+    const long = `call(${'a, '.repeat(60)}b)`
+    const gate = await mutationGate(gateParts(long, nothingKills))
+
+    expect(gate[1]).toBe(`survived: ${FILE}:1 code:drop-statement (${long.slice(0, 80)}… → ;)`)
+  })
+
+  it('leaves a mutated text of eighty characters whole', async () => {
+    const whole = `call(${'a'.repeat(74)})`
+    const gate = await mutationGate(gateParts(whole, nothingKills))
+
+    expect(gate[1]).toBe(`survived: ${FILE}:1 code:drop-statement (${whole} → ;)`)
+  })
+
+  it('names the first line of a gap that spans several, and a text that starts on a new line without its indent', async () => {
+    const spanning = await mutationGate(gateParts('export const same = a\n  === b\n  && c\n', nothingKills))
+    const indented = await mutationGate(gateParts('export const kept = a\n  .filter(b)\n', nothingKills))
+
+    expect(spanning[1]).toBe(`survived: ${FILE}:2 code:&& (&& → ||); code:=== (=== → !==)`)
+    expect(indented[1]).toBe(`survived: ${FILE}:1 code:drop-call (.filter(b) → )`)
+  })
+})
+
+describe('the gate on the tree of the session', () => {
+  const GONE = 'scripts/ci/gone.ts'
+  const POLICY = 'eslint.config.mjs'
+  const LEFT_OUT = 'scripts/tests/ci/left-out.test.ts'
+  const NAMED = 'scripts/tests/ci/named.test.ts'
+  const roots: string[] = []
+
+  afterEach(() => {
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true })
+  })
+
+  function treeWith(files: Record<string, string>): string {
+    const root = mkdtempSync(path.join(tmpdir(), 'mutations-before-push-'))
+    roots.push(root)
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+      writeFileSync(path.join(root, file), text)
+    }
+    return root
+  }
+
+  async function gateOn(changed: string[], rest: Partial<MutationHost> = {}): Promise<{ lines: string[], orders: ChildOrder[], within: number[], asked: string[] }> {
+    let now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const orders: ChildOrder[] = []
+    const within: number[] = []
+    const asked: string[] = []
+    const change: MutatedChange = { changed, base: HEAD, graph: new Map([[WITNESS, [FILE]], [LEFT_OUT, [FILE]], [NAMED, [FILE]], [FILE, []]]), witnesses: [WITNESS], seconds: 60 }
+    const lines = await processMutationGate(change, {
+      root: treeWith({ [FILE]: SAME, [POLICY]: SAME, 'scripts/ci/test-weights.json': '{}' }),
+      read: (args) => {
+        if (args[0] !== 'diff')
+          return ''
+        now += 10_000
+        asked.push(args.at(-1)!)
+        return '@@ -1 +1 @@'
       },
-    }, budget)
+      catalog: () => ({ full: null, layers: [] }),
+      failing: [{ file: LEFT_OUT, test: '', refused: 'npm registry 403' }, { file: NAMED, test: 'one test', refused: 'npm registry 403' }],
+      start: () => ({
+        ask: async (message, withinMs) => {
+          orders.push(message as ChildOrder)
+          within.push(withinMs)
+          return answer('survived')
+        },
+        stop: async () => {},
+      }),
+      ...rest,
+    })
+    return { lines, orders, within, asked }
+  }
 
-    const ranSeconds = ran.reduce((sum, run) => sum + WEIGHTS[run.split(':')[0]!]!, 0)
-    expect(budget.limit).toBe(SIZE_BUDGET_SECONDS.S)
-    expect(budget.seconds).toBe(255)
-    expect(offered).toEqual([budget.limit - budget.seconds])
-    expect(ceilings).toEqual([(budget.limit - budget.seconds) * 1000])
-    expect(code).toBe(0)
-    expect(ran).toEqual([`${WITNESS}:clean`, `${WITNESS}:mutated`, `${CHEAP}:clean`, `${CHEAP}:mutated`])
-    expect(budget.seconds + ranSeconds).toBeLessThanOrEqual(budgetOf('S'))
-    expect(lines).toEqual([`${UNCHECKED}: 1 mutations on the changed files did not fit the 45 s the session gate's budget leaves after its tests; review checks them`])
+  it('mutates only the changed code that is on the disk', async () => {
+    const { lines, asked } = await gateOn([POLICY, FILE, GONE])
+
+    expect(asked).toEqual([FILE])
+    expect(lines).toEqual(SURVIVED_ON_SAME)
   })
 
-  it('fits witness-predicted mutations first, then the cheapest, and never plans past the seconds it is given', () => {
-    const fit = fitMutations([OVER_BUDGET, UNPREDICTED, PREDICTED], [WITNESS], { seconds: 45, weights: WEIGHTS })
+  it('judges the catalog on every changed path, and says so of one that is gone', async () => {
+    const row = { operator: 'by hand', find: '===', replacement: '!==', killedBy: WITNESS }
+    const { lines, orders } = await gateOn([POLICY, GONE], { catalog: changed => ({ full: null, layers: [{ mutations: changed.map(file => ({ ...row, file })) }] }) })
 
-    expect(fit.kept).toEqual([PREDICTED, UNPREDICTED])
-    expect(fit.cut).toEqual([OVER_BUDGET])
-    expect(fit.seconds).toBe(RUNS_PER_MUTATION * (WEIGHTS[WITNESS]! + WEIGHTS[CHEAP]!))
-    expect(mutationSeconds(OVER_BUDGET, WEIGHTS)).toBeGreaterThan(45 - fit.seconds)
-    expect(fitMutations([PREDICTED], [WITNESS], { seconds: 0, weights: WEIGHTS }).kept).toEqual([])
+    expect(orders).toContainEqual({ order: 'mutant', file: POLICY, code: NOT_THE_SAME })
+    expect(lines).toEqual([SURVIVED_HEADER, `survived: ${POLICY}:1 by hand (=== → !==)`, `${UNCHECKED}: 1`, `${GONE}:? by hand — the find text of the check catalog does not occur exactly once`])
+  })
+
+  it('leaves out a test file the sandbox refuses whole, and only the named test of another', async () => {
+    const { orders } = await gateOn([FILE])
+
+    expect(orders.filter(({ order }) => order === 'open')).toEqual([
+      { order: 'open', tests: [WITNESS], skipping: '^(?!(?:one test)$)' },
+      { order: 'open', tests: [WITNESS, NAMED].sort(), skipping: '^(?!(?:one test)$)' },
+    ])
+  })
+
+  it('takes the time spent before the first mutant off the budget', async () => {
+    const { within } = await gateOn([FILE])
+
+    expect(within[0]).toBe((60 - 10) * 1000 / 2)
   })
 })

@@ -4,7 +4,8 @@
   "path": ".dependency-cruiser-known-violations.json",
   "rebuild": [
     "exec",
-    "depcruise",
+    "node",
+    "node_modules/dependency-cruiser/bin/dependency-cruiser.mjs",
     "--config",
     ".dependency-cruiser.mjs",
     "--output-type",

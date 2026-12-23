@@ -102,7 +102,7 @@ export function outsideTouchesStopsReadBy(busCardReads: HeldCardReads, db: Datab
 }
 
 export function stalePassCountOf(bus: Pick<BoardBus, 'events'>, db: DatabaseSync): number {
-  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(bus, db, row.pr, row.head))).length, 0)
+  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(query => bus.events(db, query), row.pr, row.head))).length, 0)
 }
 
 export function boardWarnings(readings: WarningReadings): BoardWarning[] {
