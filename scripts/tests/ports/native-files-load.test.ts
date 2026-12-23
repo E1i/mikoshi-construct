@@ -213,7 +213,7 @@ describe('an install leaves the native files of a tree as its own copies', () =>
     const said = path.join(root, 'said')
     const stored = path.join(sharedStore(root), String(NATIVE.indexOf(ESBUILD)))
     const esbuild = inStore(tree, ESBUILD)
-    fakePnpm(root, `echo "$*" >> ${said}\nstat -f %l ${esbuild} >> ${said} 2>/dev/null || stat -c %h ${esbuild} >> ${said}\ncase "$*" in *--ignore-scripts*) ln -f ${stored} ${esbuild};; *) exit 1;; esac`)
+    fakePnpm(root, `echo "$*" >> ${said}\nls -ln ${esbuild} | awk '{ print $2 }' >> ${said}\ncase "$*" in *--ignore-scripts*) ln -f ${stored} ${esbuild};; *) exit 1;; esac`)
 
     pnpmInstall(tree, ['install'])
 
