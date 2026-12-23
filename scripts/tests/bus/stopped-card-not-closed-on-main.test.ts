@@ -9,13 +9,13 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { realTimedShell } from '../../nodes/witness/witness-executor.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, keyOf, witnessExecutorBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { witnessExecutorOf } from './witness-detection.js'
 
-const WITNESS_BUS = witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 2349
@@ -98,7 +98,7 @@ async function witnessOnMain(w: World): Promise<void> {
   queueTask(w.db, TS, task)
   const lease = leaseQueued(w.db, TS, keyOf(task), 'worker:witness:stopped-on-main')!
   const turns = new SetupTurns()
-  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+  await witnessExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
   reduce(w.db, 'pending', projectionsOnTheFake())
 }
 

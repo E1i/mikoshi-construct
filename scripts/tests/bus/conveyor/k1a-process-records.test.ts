@@ -12,7 +12,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { witnessesOf } from '../../../../src/card/witness-fields.js'
 import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
 import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
@@ -22,11 +21,8 @@ import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
 import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
-import { WITNESS_NODE } from '../../../nodes/node-rows.js'
 import { realReviewStart } from '../../../nodes/review/reviewer.js'
-import { witnessCandidates } from '../../../nodes/witness/witness-candidates.js'
-import { realTimedShell, WitnessExecutor } from '../../../nodes/witness/witness-executor.js'
-import { witnessScopeOf } from '../../../nodes/witness/witness-worker.js'
+import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
@@ -36,9 +32,9 @@ import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { detachedChildIdentity, generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, snapshotIdentities, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
-import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, reviewBusOnFakeStore, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
-import { contract, RULES } from '../merge-detection.js'
+import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, reviewBusOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { WITNESS_NODE_WIRING } from '../witness-detection.js'
 
 const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog, instanceOf } = LAUNCH_BUS
@@ -48,15 +44,10 @@ const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity, uuid: randomUUID })
 const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities() })
 const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
-const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 const WITNESS = {
   rejection: Rejection,
   supply: nodeSupply(),
-  declared: WITNESS_NODE,
-  scopeOf: witnessScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
-  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
-  executor: WitnessExecutor,
+  ...WITNESS_NODE_WIRING,
   identity: detachedChildIdentity(),
 }
 
