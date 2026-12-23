@@ -39,7 +39,7 @@ function intake(root: string, draft: unknown, files: Record<string, string>, opt
     writeFileSync(path.join(repo, file), text)
   }
   const draftFile = path.join(root, 'draft.json')
-  writeFileSync(draftFile, JSON.stringify(draft))
+  writeFileSync(draftFile, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', ...(draft as object) }))
   return runIntake({ draft: draftFile, taken: '-', parking: path.join(root, 'parking'), parkingRoot: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: true, readStdin: () => '1', ...options })
 }
 
@@ -85,11 +85,11 @@ describe('intake cuts cards that run without window edits', () => {
   })
 
   it('the witness kind is a field, not the phrase red on main', () => {
-    const parsed = parseDraft(JSON.stringify({ cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`pnpm exec vitest run tests/a.test.ts` exits 0', kind: 'acceptance' }, '`pnpm exec vitest run tests/b.test.ts` exits 0'] })] }))
+    const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`pnpm exec vitest run tests/a.test.ts` exits 0', kind: 'acceptance' }, '`pnpm exec vitest run tests/b.test.ts` exits 0'] })] }))
     if (parsed.kind !== 'draft')
       throw new Error(parsed.reasons.join('; '))
     expect(parsed.cards[0]!.witnesses).toEqual(['`pnpm exec vitest run tests/a.test.ts` exits 0 · acceptance', '`pnpm exec vitest run tests/b.test.ts` exits 0'])
-    expect(parseDraft(JSON.stringify({ cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`x`', kind: 'red' }] })] })).kind).toBe('refused')
+    expect(parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('one', ['src/a.ts'], 'Do it.', { witnesses: [{ witness: '`x`', kind: 'red' }] })] })).kind).toBe('refused')
 
     const acceptance = '`pnpm exec vitest run tests/a.test.ts` exits 0 · acceptance'
     const invariant = '`pnpm exec vitest run tests/a.test.ts` exits 0 · invariant'

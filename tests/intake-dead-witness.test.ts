@@ -179,8 +179,10 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     for (const [door, through] of Object.entries(doors)) {
       for (const [reason, run] of Object.entries(UNFIT)) {
         const w = world()
-        expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...W1, run }, W2]) }, () => NOW).status).toBe('admitted')
-        reduce(w.db, 'pending', projectionsOnTheFake())
+        for (const witnesses of [[W2], [{ ...W1, run }, W2]]) {
+          expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body(witnesses) }, () => NOW).status).toBe('admitted')
+          reduce(w.db, 'pending', projectionsOnTheFake())
+        }
         expect({ door, reason, outcome: through(w) }).toEqual({ door, reason, outcome: 'amended' })
         expect(w.db.prepare('SELECT count(*) AS n FROM owner_waits').get()).toEqual({ n: 0 })
         w.db.close()

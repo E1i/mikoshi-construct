@@ -80,7 +80,7 @@ function intake(cards: Record<string, unknown>[], options: Partial<IntakeOptions
   const root = options.root ?? scratch()
   const parking = path.join(root, 'parking')
   const draftFile = path.join(root, 'draft.json')
-  writeFileSync(draftFile, JSON.stringify({ cards }))
+  writeFileSync(draftFile, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards }))
   const result = runIntake({ draft: draftFile, parking, dir: root, dryRun: false, autoConfirm: true, readStdin: () => options.taken ?? '1', ...options, taken: '-' })
   return { result, parking, draftFile }
 }
@@ -88,6 +88,8 @@ function intake(cards: Record<string, unknown>[], options: Partial<IntakeOptions
 function written(result: IntakeResult, parking: string, id: number): string {
   if (result.status === 'refused')
     throw new Error(`refused: ${result.refusal} ${result.detail.join('; ')}`)
+  if (result.status === 'openChoices')
+    return result.cards.find(held => held.id === id)!.text
   return readFileSync(path.join(parking, `${id}.md`), 'utf8')
 }
 
@@ -186,8 +188,8 @@ describe('intake fact check', () => {
       card({ touches: ['src/new/feature.ts', 'src/commands/intake/index.ts'], creates: ['src/new/feature.ts', 'src/commands/intake/index.ts'] }),
       card({ name: 'second-card', touches: ['src/new/feature.ts', 'lib/util.ts', 'src/commands/intake/index.ts'], creates: ['src/new/feature.ts'], task: `${TASK} Second.` }),
     ], { dir })
-    expect(printed(result)).toContain('corrected: creates — src/commands/intake/index.ts → (exists, not new) — src/commands/intake/index.ts already exists')
     const second = written(result, parking, 3)
+    expect(written(result, parking, 2)).toContain('corrected: creates — src/commands/intake/index.ts → (exists, not new) — src/commands/intake/index.ts already exists')
     expect(second).toContain('unclear: touches — \'lib/util.ts\' does not exist and 2 paths: src/a/util.ts, tests/b/util.ts are named \'util.ts\'; list it under creates if the change makes it')
     expect(second).not.toMatch(/(un)?clear(ed)?: (touches|creates) — .*feature\.ts/)
     expect(second).toContain('touches: src/new/feature.ts, lib/util.ts, src/commands/intake/index.ts')
@@ -261,9 +263,9 @@ describe('intake fact check', () => {
     const parked = written(result, parking, 2)
     expect(parked).toMatch(/^unclear: witnesses — witness "`echo 'unterminated` exits 0" fails bash -n: .*unexpected EOF/m)
     expect(parked).toMatch(/^who: window$/m)
-    const { status, parked: admittedFile } = admitParked(dir, 'src/a.ts', witness)
-    expect(status).toBe('admitted')
-    expect(readFileSync(admittedFile, 'utf8')).toMatch(/^unclear: witnesses — witness "`echo 'unterminated` exits 0" fails bash -n: .*unexpected EOF/m)
+    const { status, open } = admitParked(dir, 'src/a.ts', witness)
+    expect(status).toBe('openChoices')
+    expect(open.join('\n')).toMatch(/^witnesses — witness "`echo 'unterminated` exits 0" fails bash -n: .*unexpected EOF/m)
   })
 
   it('the real intake admits a witness that passes bash -n', () => {
@@ -307,12 +309,12 @@ describe('intake fact check', () => {
     const dir = repository(['src/a.ts'])
     const absolute = path.join(dir, 'src/a.ts')
     const witness = `\`grep -q done ${absolute}\` exits 0`
-    const reason = `unclear: witnesses — ${outside(witness, absolute)}`
+    const reason = `witnesses — ${outside(witness, absolute)}`
     const { result, parking } = intake([card({ witnesses: [witness] })], { dir })
     expect(written(result, parking, 2)).toContain(reason)
-    const { status, parked } = admitParked(dir, 'src/a.ts', witness)
-    expect(status).toBe('admitted')
-    expect(readFileSync(parked, 'utf8')).toContain(reason)
+    const { status, open } = admitParked(dir, 'src/a.ts', witness)
+    expect(status).toBe('openChoices')
+    expect(open).toContain(reason)
   })
 
   it('a test-name pattern or an output redirect target that looks absolute is no path the witness reads', () => {
@@ -333,9 +335,9 @@ describe('intake fact check', () => {
   it('the real admit refuses a witness that reads a home file', () => {
     const dir = repository(['src/a.ts'])
     const witness = '`test -f ~/.construct/probes/report.md` exits 0'
-    const { status, parked } = admitParked(dir, 'src/a.ts', witness)
-    expect(status).toBe('admitted')
-    expect(readFileSync(parked, 'utf8')).toContain(`unclear: witnesses — ${outside(witness, '~/.construct/probes/report.md')}`)
+    const { status, open } = admitParked(dir, 'src/a.ts', witness)
+    expect(status).toBe('openChoices')
+    expect(open).toContain(`witnesses — ${outside(witness, '~/.construct/probes/report.md')}`)
   })
 
   it('checks every backticked command of a witness and names the second one when it does not resolve', () => {
@@ -398,7 +400,7 @@ describe('intake fact check', () => {
 
   it('keeps every original value in the card and never edits the draft file', () => {
     const dir = repository(['src/commands/sync/index.ts'])
-    const draftBefore = JSON.stringify({ cards: [card({ number: 12, touches: ['src/command/sync/**'], contour: 'fast', depends: ['#7'] })] })
+    const draftBefore = JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card({ number: 12, touches: ['src/command/sync/**'], contour: 'fast', depends: ['#7'] })] })
     const { result, parking, draftFile } = intake(JSON.parse(draftBefore).cards, { dir, cardStates: () => new Map([['7', 'merged']]), taken: '12' })
     const text = written(result, parking, 13)
     for (const was of ['#12', 'src/command/sync/**', 'fast', '#7'])
@@ -477,12 +479,12 @@ describe('intake fact check', () => {
     return dir
   }
 
-  function admitParked(dir: string, touches: string, witness?: string): { status: string, parked: string } {
+  function admitParked(dir: string, touches: string, witness?: string): { status: string, parked: string, open: string[] } {
     const parked = path.join(dir, 'parking', '80.md')
     const witnesses = witness === undefined ? '' : `\nWitnesses:\n- ${witness}\n`
     put(dir, 'parking/80.md', `card: #80 admit-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-80\ntouches: ${touches}\ncontinue: stop\nwho: shift\n\nDo the thing.\n${witnesses}`)
-    const { status } = runAdmit({ file: parked, dir, dryRun: false, autoConfirm: true, parkingRoot: path.join(dir, 'parking') })
-    return { status, parked }
+    const result = runAdmit({ file: parked, dir, dryRun: false, autoConfirm: true, parkingRoot: path.join(dir, 'parking') })
+    return { status: result.status, parked, open: result.status === 'openChoices' ? result.open : [] }
   }
 
   function changesetCorrections(result: IntakeResult): string[] {

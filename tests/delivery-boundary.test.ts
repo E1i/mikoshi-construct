@@ -112,7 +112,7 @@ describe('the product boundary of dist/cli.js', () => {
     mkdirSync(path.join(repo, 'src'), { recursive: true })
     writeFileSync(path.join(repo, 'src', 'a.ts'), '')
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'boundary-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: ['src/a.ts'], task: 'Cross the boundary.', witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'boundary-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: ['src/a.ts'], task: 'Cross the boundary.', witnesses: ['`pnpm run quality` is green'] }] }))
     const taken = path.join(root, 'taken.txt')
     writeFileSync(taken, '12\n')
     const parking = path.join(root, 'parking')

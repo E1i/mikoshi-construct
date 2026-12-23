@@ -34,7 +34,7 @@ function world(touches: readonly string[], fields: Record<string, unknown> = {})
     writeFileSync(path.join(repo, entry), '')
   }
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'], ...fields }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'], ...fields }] }))
   return { repo, parking: path.join(root, 'parking'), draft, bus: new BusFake() }
 }
 

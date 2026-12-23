@@ -210,7 +210,7 @@ describe('a refused witness downgrade hands the owner the decision admit accepts
 
 function drafted(w: World, decision: string | undefined, touches: readonly string[]): IntakeResult {
   const draft = path.join(path.dirname(w.repo), 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'drafted-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision, who: 'shift', touches, task: 'Do the thing.', witnesses: ['`pnpm test` passes'] }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'drafted-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision, who: 'shift', touches, task: 'Do the thing.', witnesses: ['`pnpm test` passes'] }] }))
   return runIntake({ draft, taken: '-', parking: w.parking, dir: w.repo, dryRun: true, autoConfirm: false, readStdin: () => '600' })
 }
 

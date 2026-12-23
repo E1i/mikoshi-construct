@@ -171,7 +171,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   intakeRefusedInvalidTestPattern: string
   intakeRefusedSharedCodeMask: string
   intakeWritten: (file: string, card: string) => string
-  intakeUnclear: (count: number, who: string) => string
+  intakeOpenChoices: (count: number, wait: string | null) => string
   intakeCorrected: (text: string) => string
   intakeCorrections: (count: number) => string
   intakeConfirmed: (count: number, autoConfirm: boolean, inBus: boolean, windowShard: string | null) => string

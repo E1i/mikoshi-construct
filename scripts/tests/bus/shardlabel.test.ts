@@ -43,7 +43,7 @@ function bench(): Bench {
   const repo = path.join(root, 'repo')
   mkdirSync(path.join(repo, 'src'), { recursive: true })
   writeFileSync(path.join(repo, 'src', 'a.ts'), 'export const a = 1\n')
-  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ cards: [{ number: 12, name: 'first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Change a.', witnesses: ['`true` exits 0'] }] }))
+  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ number: 12, name: 'first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Change a.', witnesses: ['`test -f src/a.ts` exits 0'] }] }))
   writeFileSync(path.join(root, 'taken.txt'), '12\n')
   return { root, repo, bus: path.join(root, 'bus.db') }
 }

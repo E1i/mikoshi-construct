@@ -38,7 +38,7 @@ function intakeAll(draftCards: readonly DraftCard[], sources: Record<string, str
     mkdirSync(path.dirname(path.join(repo, touch)), { recursive: true })
     writeFileSync(path.join(repo, touch), sources[touch] ?? '')
   }
-  const draft = { cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: TASK_NAMING_THE_WORK, witnesses: ['`pnpm test` exits 0'], ...card })) }
+  const draft = { choices: [], choicesChecked: 'the drafted paths were read', cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: TASK_NAMING_THE_WORK, witnesses: ['`pnpm test` exits 0'], ...card })) }
   const draftFile = path.join(root, 'draft.json')
   writeFileSync(draftFile, JSON.stringify(draft))
   return runIntake({ draft: draftFile, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun, autoConfirm: false, readStdin: () => '1' })

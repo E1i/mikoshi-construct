@@ -83,7 +83,7 @@ function draftIn(root: string): string[] {
   mkdirSync(path.join(repo, 'src'), { recursive: true })
   writeFileSync(path.join(repo, 'src', 'a.ts'), 'export const a = 1\n')
   const card = { name: 'first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Change a.', witnesses: ['`pnpm exec vitest run` exits 0'] }
-  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ cards: [card] }))
+  writeFileSync(path.join(root, 'draft.json'), JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }))
   writeFileSync(path.join(root, 'taken.txt'), '1\n')
   return ['--draft', path.join(root, 'draft.json'), '--taken', path.join(root, 'taken.txt'), '--dir', repo, '--parking', path.join(root, 'parking'), '--auto-confirm', '--plain']
 }

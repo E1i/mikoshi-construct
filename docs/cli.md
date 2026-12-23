@@ -2266,7 +2266,7 @@ It runs no model and no `gh`.
 
 | Option | Default | What it does |
 |---|---|---|
-| `--draft <file\|->` | — | The sliced cards, `{ "cards": [ … ] }`, from a file or stdin. Required. |
+| `--draft <file\|->` | — | The sliced cards and the choices they rest on, `{ "choices": [ … ], "choicesChecked": "…", "cards": [ … ] }`, from a file or stdin. Required. |
 | `--taken <file\|->` | — | The pull request and issue numbers already taken, separated by whitespace, from a file or stdin. Required. |
 | `--parking <dir>` | `~/.construct/parking` | Where the cards are written, outside the repository. |
 | `--dir <dir>` | `.` | The repository the `touches`, `creates` and witness checks read. Never written. |
@@ -2287,7 +2287,25 @@ exist; an entry is `<path>` or `<path> (<kind>)`, the kind `ghosts` or `plain`, 
 for a new file under `scripts/ladder/` in place of a row in `architecture/ghosts-files.md`; an entry
 of any other form is refused, and `--admit` marks it `unclear:`), `number` and `unclear` (a list of `{ "field", "reason" }`). `depends` and `blocks` name
 another card of the draft by its `name` or an existing card as `#<id>`; a card another one depends on
-gets the matching `blocks` entry.
+gets the matching `blocks` entry. A card of size `L` also needs `whole`, the reason it cannot be cut,
+written into the card as its `whole:` line; without it the draft is refused, and so are an `--admit` of an
+`L` card whose text has no `whole:` line and an `--amend` of one that edits more than its priority. An
+amend of the priority alone changes neither size nor text and is not checked for it.
+
+**Choices are declared.** A draft carries `choices`, the list of every choice it makes, each
+`{ "question", "options", "answer", "by" }`: the question, at least two options, the answer and who gave
+it. `answer` and `by` come together, and both are left out while the choice is open. The field is
+required, and an empty list needs `choicesChecked`, a sentence saying what was checked, such as
+`"read the module boundaries; no new import between modules"`. A draft with no `choices`, or with an
+empty list and no such sentence, is refused. The limit: intake cannot prove that a declared empty list is
+true. It holds what the draft names as open, and a choice the draft states as a fact passes.
+
+**An open choice is asked once.** A choice with no `answer`, and any `unclear` field of any card, holds
+the whole draft: nothing is admitted, no file is written, and the exit is `3`. The command prints every
+open choice with its options, and a bus-wired run opens one owner wait that lists them all; the same
+draft run again names the same wait. Write each answer into the draft — `answer` and `by` on the choice,
+the settled value in place of the unclear field — and run the command again. `--dry-run` prints the open
+choices with the same exit and opens no wait.
 
 **Witness fields and runs.** Beside text, `witnesses` takes a list of fields, and a draft holds either
 fields or text in one card, never both. The card then carries each list as one line of JSON, with no
@@ -2318,9 +2336,9 @@ malformed field.
 with both paths from the repository root: the importing file and the file it imports. It is a draft
 field only and is not written into the parking card. Intake maps each import to its boundary row with the
 module ownership of `contract/factory.json` that the ratchet's boundary report uses, and every row whose
-count after the added imports exceeds its count in `contract/ratchet.json` becomes an `unclear:` line
-on `touches` naming the row, its count now and after, and the from and to files, so the card stays
-`who: window` until a person re-places it. A row a new pair of modules opens counts from zero. A
+count after the added imports exceeds its count in `contract/ratchet.json` becomes an unclear field
+on `touches` naming the row, its count now and after, and the from and to files, so the draft is held
+until a person re-places the change. A row a new pair of modules opens counts from zero. A
 repository with no `contract/ratchet.json` or `contract/factory.json` measures nothing; an entry that is
 not `{ from, to }` refuses the draft.
 
@@ -2372,7 +2390,7 @@ already touches a test. A row applies only in a repository that keeps the file t
 `tests/`), and a companion is added only where it exists. These corrections need no confirmation. A path with no single
 candidate, a `#<id>` that is neither parked, done nor merged, and a witness with no backticked command, a
 command that is not on `PATH`, or a command `bash -n -c` rejects (the line names the witness and the
-shell's message) are marked `unclear:` and kept. A kind outside the grammar is still
+shell's message) are unclear fields, and they hold the draft as an open choice does. A kind outside the grammar is still
 refused.
 
 **Corrected is confirmed.** When any card carries a correction, nothing is parked by default: the
@@ -2386,7 +2404,7 @@ corrections in advance: the cards are parked at once. When a caller wires a bus 
 corrections it accepted — and `bodySha`, the digest of the card's `touches` line and its text below its
 header, the task and its witnesses. The bus is the record: closed and merged cards, numbers,
 admissions and amendments are read from it alone, and intake reads no journal file. The published CLI
-has no bus and records nothing beyond the parked file. A bus-wired run writes no parking file and lays no lane directory: the card's text travels in its `card.admitted` alone, the bus lays its lane, and `pnpm intake --export` below is how that text reaches a file. A confirmed card keeps the `who` of the draft, unless it is held for the window by an `unclear:` line or by the split signal below.
+has no bus and records nothing beyond the parked file. A bus-wired run writes no parking file and lays no lane directory: the card's text travels in its `card.admitted` alone, the bus lays its lane, and `pnpm intake --export` below is how that text reaches a file. A confirmed card keeps the `who` of the draft, unless it is held for the window by the split signal below.
 
 **Too big to take whole.** Before a card is parked, intake counts four signals of complexity from its
 `touches` and its `unclear:` lines: more than 6 `touches` entries or more than 2 areas (mechanism,
@@ -2437,8 +2455,11 @@ then. `--dry-run` prints the card it would admit. A first admission whose `depen
 is parked, done or known to the bus, and is not merged, is not admitted: before any confirmation is
 asked, the file stays as it is, a bus-wired run appends a `card.waiting` naming those
 cards, and the exit is `3`; `--dry-run` reports the same wait with the same exit and writes nothing; run
-`--admit` again once they merge. A `depends` on a card that is neither parked, known to the bus, done nor
-merged does not wait: the card is admitted with an `unclear:` mark. An amend of an admitted card never waits.
+`--admit` again once they merge. A first admission of a card with an `unclear:` line, or with a field the
+check cannot settle, such as a `depends` on a card that is neither parked, known to the bus, done nor
+merged, is not admitted either: the open points are printed, a bus-wired run opens one owner wait for all
+of them, and the exit is `3`, also under `--dry-run`, which opens no wait. An amend of an admitted card
+waits for neither.
 
 **Moving a parked card.** `construct intake --move <#N> --to <dir>` moves a parked card between the
 parking root and its direct subdirectories (`--parking` names the root; `--to` is a subdirectory of it,
@@ -2508,11 +2529,10 @@ admits nothing and is answered with `request.refused` and its reason. A changed 
 base runs there first, as in `pnpm intake`, for at most 2 minutes; past that the refusal names
 `pnpm intake --amend`, which has 20.
 
-**Unclear is written down.** A missing `contour` becomes `ladder` and a missing `decision` of an
-`implement` card becomes `owner`, and each default is written into the card as an `unclear:` line under
-the witnesses, beside every entry of the draft's own `unclear` list. A card with any `unclear:` line is
-written with `who: window`, so the shift does not take it until a person settles it. A missing field
-with no default refuses the draft.
+**Unclear is not admitted.** A missing `contour` becomes `ladder` and a missing `decision` of an
+`implement` card becomes `owner`, and each default is an unclear field beside every entry of the draft's
+own `unclear` list. Any of them holds the draft as an open choice does, until the field is written in the
+draft. A missing field with no default refuses the draft.
 
 **Read back at the start.** `pnpm task:start <branch> --card "<card>" [--parking <dir>]` reads the
 card's `touches` from `<dir>/<id>.md`, `~/.construct/parking` by default, into the `CONTRACT` of the
@@ -2525,7 +2545,8 @@ the move still holds; a card none of whose admissions carries a `bodySha` is not
 `"schema":2`; the one `ghosts:launch` writes carries no `schema` and stays version 1.
 
 One refused card refuses the whole draft and nothing is written. Exit `0` when the cards were written
-or printed, `1` when the draft was refused, `2` when corrections wait for a person's confirmation.
+or printed, `1` when the draft was refused, `2` when corrections wait for a person's confirmation, `3`
+when open choices wait for an answer.
 
 ### A visual-only card
 

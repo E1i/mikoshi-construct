@@ -435,7 +435,7 @@ describe('the launch queue', () => {
     const parking = path.join(root, 'parking')
     const slice = (name: string, touches: string[]): Record<string, unknown> => ({ name, kind: 'implement', milestone: 'operator', size: 'M', contour: 'cheap', decision: 'auto', who: 'shift', touches, task: `The ${name} part of card A.`, witnesses: ['`pnpm run quality` is green'] })
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [
       slice('owner-loop-r1', ['scripts/ladder/hash.ts', 'scripts/ladder/approval.ts', 'scripts/tests/ghosts/hash.test.ts', 'scripts/core/queue.ts', 'scripts/tests/bus/merge-queue.test.ts', 'scripts/construct/check-acceptance.mjs', 'templates/ai/claude/scripts/construct/check-acceptance.mjs', 'scripts/ladder/launch.ts', '.changeset/**']),
       slice('owner-loop-r3', ['scripts/core/inbox.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/core/lease.ts', 'scripts/window/watch.ts', 'scripts/nodes/launch/launch-worker.ts', '.changeset/**']),
       slice('owner-loop-item-3', ['scripts/core/queue.ts', 'scripts/policy/round-limit-decision.ts', '.changeset/**']),

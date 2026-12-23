@@ -70,7 +70,7 @@ function draft(w: World, shape: CardShape): ReturnType<typeof runIntake> {
   const card = { name: 'closed-path', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', task: 'Do the thing.', depends: [], blocks: [], witnesses: [FIELD], ...shape }
   const file = path.join(w.root, 'draft.json')
   const taken = path.join(w.root, 'taken.txt')
-  writeFileSync(file, JSON.stringify({ cards: [card] }))
+  writeFileSync(file, JSON.stringify({ choices: [], choicesChecked: 'read the touches of the card', cards: [card] }))
   writeFileSync(taken, '1\n')
   return runIntake({ draft: file, taken, parking: w.parking, parkingRoot: w.parking, dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => '', events: w.events, cardStates: () => new Map(), admissions: w.admissions })
 }

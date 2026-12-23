@@ -93,7 +93,7 @@ function whyOf(result: ReturnType<typeof runAdmit>): string {
 function draft(w: World, field: WitnessField): ReturnType<typeof runIntake> {
   const card = { name: 'red-first', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts', TEST_FILE], task: 'Do the thing.', depends: [], blocks: [], witnesses: [field] }
   const file = path.join(w.root, 'draft.json')
-  writeFileSync(file, JSON.stringify({ cards: [card] }))
+  writeFileSync(file, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }))
   writeFileSync(path.join(w.root, 'taken.txt'), '1\n')
   return runIntake({ draft: file, taken: path.join(w.root, 'taken.txt'), parking: w.parking, parkingRoot: w.parking, dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => '', events: w.events, cardStates: () => new Map(), admissions: admissionsOf(w) })
 }

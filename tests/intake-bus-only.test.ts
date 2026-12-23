@@ -56,7 +56,7 @@ function world(): World {
 
 function draftOf(w: World, cards: Record<string, unknown>[]): string {
   const draft = path.join(w.root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards }))
   return draft
 }
 

@@ -3,7 +3,7 @@ import type { PastCard } from '../../src/card/complexity.js'
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { CardAdmissionsPort, CardEventPort, EverAdmitted, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
-import type { BusContract } from '../core/bus-contract.js'
+import type { BusContract, BusInTransaction, BusOpenOwnerWait, BusWaitLift } from '../core/bus-contract.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declarations.js'
 import type { EventType, PayloadKey } from '../core/events.js'
@@ -14,8 +14,9 @@ import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
 import { archivePathOf } from '../core/bus-path.js'
 import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
+import { OWNER_ANSWER_START } from '../core/consumer-commands.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { OWNER } from '../core/inbox.js'
 import { pnpmCommand } from '../core/owner-commands.js'
@@ -258,6 +259,27 @@ export function busCardEvents(bus: IntakeBus, db: DatabaseSync, session: string 
     bus.inTransaction(db, () => events.forEach(record))
   }
   return Object.assign((event: CardEvent) => recordAll([event]), { allOrNothing: recordAll })
+}
+
+export interface ChoiceWaitSlices {
+  where: (filter: { actor?: string }) => ChoiceWaitSlices
+  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[]) => { fields: { readonly [P in K]?: unknown } }[]
+}
+
+export interface ChoiceWaitBus {
+  slicesOf: (db: DatabaseSync) => ChoiceWaitSlices
+  inTransaction: BusInTransaction
+  openOwnerWait: BusOpenOwnerWait
+  ownerAnswerLift: BusWaitLift
+}
+
+export function openChoicesWait(bus: ChoiceWaitBus, db: DatabaseSync, text: string, at: Date, session: string = SESSION_BY_HAND): string {
+  return bus.inTransaction(db, () => {
+    const asked = bus.slicesOf(db).where({ actor: INTAKE_ACTOR_PREFIX }).slice(OWNER_WAIT_OPENED, ['id', 'text']).find(opened => opened.fields.text === text)
+    return typeof asked?.fields.id === 'string'
+      ? asked.fields.id
+      : bus.openOwnerWait(db, at.toISOString(), `${INTAKE_ACTOR_PREFIX}${session}`, { need: 'decision', text, command: OWNER_ANSWER_START, lift: bus.ownerAnswerLift })
+  })
 }
 
 export interface HeldCardReads extends SliceBus {

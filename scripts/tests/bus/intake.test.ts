@@ -16,7 +16,8 @@ import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
+import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
@@ -24,13 +25,14 @@ import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { BOARD_BUS } from './board-on-fake.js'
-import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, releaseWaitBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardEvents } = INTAKE_BUS
 const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const CHOICE_WAIT_BUS = releaseWaitBusOnFakeStore(Rejection)
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
@@ -401,6 +403,25 @@ describe('pnpm intake writes card events to bus.db', () => {
   })
 })
 
+describe('the owner wait of a draft with open choices', () => {
+  const asked = (db: DatabaseSync): Record<string, unknown>[] => (db.prepare(`SELECT actor, card_id, payload FROM events WHERE type = '${OWNER_WAIT_OPENED}' ORDER BY id`).all() as { actor: string, card_id: number | null, payload: string }[])
+    .map(({ actor, card_id, payload }) => ({ actor, card: card_id, ...JSON.parse(payload) as Record<string, unknown> }))
+
+  it('is one wait for a decision, lifted by the owner\'s answer, and the same draft run again opens no second', () => {
+    const db = openBus(world().bus)
+    try {
+      const first = intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', NOW, 's1')
+      expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
+      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
+      expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of c', NOW)).not.toBe(first)
+      expect(asked(db)).toHaveLength(2)
+    }
+    finally {
+      db.close()
+    }
+  })
+})
+
 describe('a card event written to the bus', () => {
   function admission(cardId: number, text: string | undefined, depends: number[] = []): CardEvent {
     return { type: CARD_ADMITTED, cardId, ts: NOW.toISOString(), dedupeKey: `${CARD_ADMITTED}:${cardId}:${text ?? 'none'}`, payload: { card: `#${cardId}`, depends, ...(text === undefined ? {} : { text, textSha: `sha-${text}` }) } }
@@ -483,7 +504,7 @@ describe('the bus the built intake opens', () => {
     const worktree = path.join(w.root, 'worktree')
     git('worktree', 'add', '-q', '-b', 'feat/tree', worktree)
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'a-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Do the thing.', witnesses: ['`true` exits 0'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'a-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/a.ts'], task: 'Do the thing.', witnesses: ['`test -f src/a.ts` exits 0'] }] }))
     writeFileSync(path.join(w.root, 'taken.txt'), '')
     return { ...w, worktree: realpathSync(worktree), home: path.join(w.root, 'home'), draft }
   }
@@ -538,6 +559,23 @@ describe('the bus the built intake opens', () => {
     const run = intakeFrom(w, w.bus)
     expect(run.status, run.stderr).toBe(0)
     expect(admittedIn(w.bus)).toBe(1)
+  })
+
+  it('a draft with an open choice opens its owner wait on the bus the command opened, once for two runs', () => {
+    const w = worktreeWorld()
+    const { cards } = JSON.parse(readFileSync(w.draft, 'utf8')) as { cards: unknown[] }
+    writeFileSync(w.draft, JSON.stringify({ choices: [{ question: 'which port', options: ['the bus', 'the window'] }], cards }))
+    for (const run of [intakeFrom(w, w.bus), intakeFrom(w, w.bus)])
+      expect(run.status, run.stderr).toBe(3)
+    const db = openBus(w.bus)
+    try {
+      const waits = db.prepare(`SELECT payload FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).all() as { payload: string }[]
+      expect(waits.map(wait => (JSON.parse(wait.payload) as { text: string }).text)).toEqual([expect.stringContaining('which port — options: the bus | the window')])
+    }
+    finally {
+      db.close()
+    }
+    expect(admittedIn(w.bus)).toBe(0)
   })
 
   it('takes a named bus outside the construct home, the machine bus and the repository\'s own bus', () => {

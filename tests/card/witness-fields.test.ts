@@ -23,7 +23,7 @@ function cardText(body: string): string {
 }
 
 function draftOf(witnesses: unknown[], extra: Record<string, unknown> = {}): string {
-  return JSON.stringify({ cards: [{ name: 'thing', kind: 'implement', milestone: 'construct', size: 'S', touches: ['src/board/run.ts'], task: 'Do the thing.', witnesses, ...extra }] })
+  return JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'thing', kind: 'implement', milestone: 'construct', size: 'S', touches: ['src/board/run.ts'], task: 'Do the thing.', witnesses, ...extra }] })
 }
 
 const REPOSITORY = {

@@ -35,7 +35,7 @@ function world(cards: Record<string, unknown>[]): World {
   const root = mkdtempSync(path.join(tmpdir(), 'intake-confirm-'))
   roots.push(root)
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards }))
   return { root, repo: repositoryOf(root, cards), parking: path.join(root, 'parking'), draft, bus: [] }
 }
 
@@ -217,7 +217,7 @@ describe('intake confirmation gate', () => {
   it('card A of probe 1075 passes intake into cards with depends with no manual step', () => {
     const touches = ['scripts/ladder/hash.ts', 'scripts/ladder/approval.ts', 'scripts/tests/ghosts/hash.test.ts', 'scripts/core/inbox.ts', 'scripts/core/queue.ts', 'scripts/policy/round-limit-decision.ts', 'scripts/nodes/update/update-done.ts', 'scripts/nodes/merge/merge-executor.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/ci/update-branch.ts', 'scripts/tests/bus/round-limit-decision.test.ts', 'scripts/tests/bus/merge-queue.test.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/core/lease.ts', 'scripts/tests/bus/answer-node.test.ts', 'scripts/window/watch.ts', 'scripts/window/watch-store.ts', 'scripts/tests/miko/watch.test.ts', 'scripts/construct/check-acceptance.mjs', 'templates/ai/claude/scripts/construct/check-acceptance.mjs', 'scripts/ladder/launch.ts', 'scripts/nodes/launch/launch-worker.ts', 'package.json', 'architecture/window.md', '.changeset/**']
     const witness = '`pnpm exec vitest run scripts/tests/ghosts/hash.test.ts scripts/tests/bus/round-limit-decision.test.ts scripts/tests/bus/merge-queue.test.ts scripts/tests/bus/answer-node.test.ts scripts/tests/miko/watch.test.ts` exits 0'
-    const w = world([card({ name: 'owner-loop-without-relay', milestone: 'operator', size: 'L', touches, task: 'Card A owner-loop-without-relay, eight items as one task.', witnesses: [witness] })])
+    const w = world([card({ name: 'owner-loop-without-relay', milestone: 'operator', size: 'M', touches, task: 'Card A owner-loop-without-relay, eight items as one task.', witnesses: [witness] })])
     writeFileSync(path.join(w.repo, 'package.json'), '{}\n')
     writeFileSync(path.join(w.repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
     const held = intake(w)
@@ -226,8 +226,8 @@ describe('intake confirmation gate', () => {
     expect(confirmed.status).toBe('written')
     const parked = confirmed.status === 'written' ? confirmed.cards : []
     expect(parked.map(entry => entry.line)).toEqual([
-      '#13 owner-loop-without-relay-slice-1 [implement/operator/L/cheap/owner] · depends #14 · blocks —',
-      '#14 owner-loop-without-relay-slice-2 [implement/operator/L/cheap/owner] · depends — · blocks #13',
+      '#13 owner-loop-without-relay-slice-1 [implement/operator/M/cheap/owner] · depends #14 · blocks —',
+      '#14 owner-loop-without-relay-slice-2 [implement/operator/M/cheap/owner] · depends — · blocks #13',
     ])
     expect(parked.map(entry => entry.who)).toEqual(['shift', 'shift'])
     expect(parked.every(entry => entry.slices.length === 0 && entry.unclear.length === 0)).toBe(true)

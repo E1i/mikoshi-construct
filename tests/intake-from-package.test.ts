@@ -58,7 +58,7 @@ const WRITER_HOLDS_LOCK_MS = 500
 const ANOTHER_TESTS_BUS_RUN = 'setInterval(() => {}, 1000)\n'
 const FIXTURE_MACHINE_SESSIONS = 8
 const FIXTURE_LOAD_PER_CORE = 1_000
-const DRAFT = { cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
+const DRAFT = { choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
 
 interface Foreign {
   root: string
@@ -431,7 +431,7 @@ describe('a factory installed from the packed package', () => {
     reduced()
     const draft = path.join(foreign.root, `${name}.draft.json`)
     const taken = path.join(foreign.root, `${name}.taken.txt`)
-    writeFileSync(draft, JSON.stringify({ cards: DRAFT.cards.map(card => ({ ...card, name, touches: [`${name}.md`], creates: [`${name}.md`] })) }))
+    writeFileSync(draft, JSON.stringify({ choices: DRAFT.choices, choicesChecked: DRAFT.choicesChecked, cards: DRAFT.cards.map(card => ({ ...card, name, touches: [`${name}.md`], creates: [`${name}.md`] })) }))
     writeFileSync(taken, '')
     const admitted = boundedSpawn(path.join(foreign.prefix, 'bin', INTAKE_BIN), ['--draft', draft, '--taken', taken, '--auto-confirm', '--plain'], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
     expect(admitted.status, `${admitted.stdout}\n${admitted.stderr}`).toBe(0)

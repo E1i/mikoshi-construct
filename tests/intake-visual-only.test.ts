@@ -11,7 +11,7 @@ const PLAIN = { id: 'W1', run: 'pnpm exec vitest run tests/look.test.ts', test: 
 interface Case { touches: string[], creates?: string[], witness?: object, contour?: string, records?: Record<string, unknown> }
 
 function admitted({ touches, creates = [], witness = GEOMETRY, contour = 'cheap', records = { 'construct.json': { visual: VISUAL } } }: Case): string {
-  const draft = parseDraft(JSON.stringify({ cards: [{ name: 'look', kind: 'implement', milestone: 'construct', size: 'S', contour, touches, creates, task: 'Widen the field.', witnesses: [witness] }] }))
+  const draft = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'look', kind: 'implement', milestone: 'construct', size: 'S', contour, touches, creates, task: 'Widen the field.', witnesses: [witness] }] }))
   if (draft.kind !== 'draft')
     throw new Error(draft.reasons.join('; '))
   const repository = { exists: () => true, pathsNamed: () => [], commandResolves: () => true, testsCovering: () => [], read: (file: string) => file in records ? JSON.stringify(records[file]) : null }
