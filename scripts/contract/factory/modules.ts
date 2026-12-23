@@ -537,7 +537,7 @@ const BUS_PARTS: readonly DrawnPart[] = [
   { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
-const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'declared.ts', 'factory-bump.ts', 'factory-laws.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
+const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'debt-counters.ts', 'declared.ts', 'factory-bump.ts', 'factory-laws.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
 
 const CONTRACT_GENERATOR_PARTS: readonly DrawnPart[] = [
   { id: 'factory', owns: [tree('contract/factory'), factory('contract/factory.ts'), factory('nodes/laws.ts')], contract: OWNS_ARE_THE_CONTRACT },
