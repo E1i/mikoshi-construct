@@ -74,7 +74,7 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean, gateSays?: string, question?: string, outsideTouches?: AnswerRequest['outsideTouches'], underLoad?: AnswererTools['underLoad'] }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean, gateSays?: string, gateRed?: boolean, question?: string, outsideTouches?: AnswerRequest['outsideTouches'], underLoad?: AnswererTools['underLoad'] }
 
 async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
@@ -97,7 +97,7 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
     spawn: async (run) => {
       runs.push(run)
       if (spend.gateSays !== undefined)
-        gateLines([TREE_GATE], false, spend.gateSays).forEach(line => run.onLine?.(line))
+        gateLines([TREE_GATE], spend.gateRed === true, spend.gateSays).forEach(line => run.onLine?.(line))
       else if (spend.gated !== false)
         ranTheGreenGate(run)
       if (spend.question !== undefined)
@@ -210,6 +210,13 @@ describe('the answerer', () => {
     expect(retried.published).toEqual(['feat/card-1207'])
     expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question, OUTSIDE_RED)))
     expect([inside, unnamed, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
+  })
+
+  it('a gate that ended red is asked about even when its output names a red as outside the change', async () => {
+    const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
+    const { answered, published } = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, gateRed: true, outsideTouches: paths => [...paths], underLoad: ANSWER_BUS })
+
+    expect({ owner: answered.owner, published }).toEqual({ owner: question, published: [] })
   })
 
   it('the real tools read the machine load through the bus they are given', () => {

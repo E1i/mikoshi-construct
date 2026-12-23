@@ -94,6 +94,7 @@ export interface LaunchNodeParts {
   spendStopped?: (card: StartedCard) => boolean
   buildHandoff?: (card: StartedCard, start: SessionStart, body: string | null) => void
   publish?: (card: StartedCard, start: SessionStart) => void
+  greenGate?: (card: StartedCard, start: SessionStart) => string | null
   committed?: (card: StartedCard) => boolean
   continuer?: SessionContinuer
   isolation: IsolationReader
@@ -355,7 +356,7 @@ export class LaunchDuty {
     if (card.contour === 'cheap' && this.launchParts.continuer !== undefined && handedOff)
       return this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
     const refusal = gitRefusalIn(this.reportBesideTheGateReds(session))
-    if (refusal !== null && !this.asksOnlyAboutRedsOutside(start, session))
+    if (refusal !== null && !(this.askedIn(session).questions.length > 0 && this.endedOnRedsOutside(start, card, session)))
       return this.stopGitDenied(start, card, refusal)
     if (!(this.launchParts.resulted?.(card, session) ?? false))
       return this.stopDeadSession(start, card)
@@ -599,9 +600,10 @@ export class LaunchDuty {
     return this.bus.timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')), this.gateIn(session))
   }
 
-  private asksOnlyAboutRedsOutside(start: RunningStart, session: SessionStart): boolean {
-    const { questions } = this.askedIn(session)
-    return questions.length > 0 && questions.every(question => this.redsAreOutside(start, session, question))
+  private endedOnRedsOutside(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
+    const reason = this.reportedStopReason(start)
+    const said = [...this.askedIn(session).questions, ...(reason === null ? [] : [reason])]
+    return this.redsAreOutside(start, session, '') && said.every(each => this.redsAreOutside(start, session, each)) && (this.launchParts.greenGate?.(card, session) ?? null) !== null
   }
 
   private reportBesideTheGateReds(session: SessionStart): string | null {
@@ -611,7 +613,7 @@ export class LaunchDuty {
 
   private stopWithoutPullRequest(start: RunningStart, card: StartedCard, session: SessionStart, refusal: string | null): boolean {
     const { questions, windowQuestions } = this.askedIn(session)
-    if (questions.length === 0 ? refusal === null && this.redsAreOutside(start, session, '') : this.asksOnlyAboutRedsOutside(start, session))
+    if ((questions.length > 0 || refusal === null) && this.endedOnRedsOutside(start, card, session))
       return this.retryUnderLoad(start, card, session, questions, this.gateIn(session))
     if (questions.length > 0)
       return this.launchParts.continuer !== undefined && this.continuationsUsed(start) < MAX_RESTARTS && lacksItsPackages(card.worktree) ? this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.widenOrStop(start, card, session, { questions, windowQuestions }, refusal)

@@ -69,7 +69,7 @@ async function relaunched(recut: string | null): Promise<{ starter: BranchStarte
   roots.push(oldTree)
   admit(made, FIRST_BRANCH, `admission-${CARD}`)
   const starter = new BranchStarter(oldTree)
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\n`, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\n`, committed: () => false, greenGate: () => 'a-green-tree', machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const run = async (): Promise<void> => {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })

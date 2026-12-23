@@ -2966,28 +2966,46 @@ const CARD_RELEASED: EventType = 'card.released'
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/
 const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
 const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
-const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d).*$/gm
-const SENTENCE_END = /[.?!;](?=\s|$)|\n/
-const NAMED_FILE = /[\w@./-]+\.(?:[cm]?[jt]s|jsonl?|ya?ml|md)\b/g
+const BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d)[^?]*$/
+const MESSAGE_OF_A_RED = / — (?:Error: )?(.+); CI judges$/
 const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
-const ABOUT_THE_GATE = /\b(?:push(?:ed|es)?|publish(?:ed)?|pre-?push|gate|CI|red|green|witness(?:es)?|sandbox|time[ds]?[ -]?out|(?:over)?load(?:ed)?|outside)\b|пуш|гейт|красн|зел[её]н|свидетел|песочниц|таймаут|нагрузк/i
+const SAID_AS_A_RED = /^\s*(?::|,|(?:and|is|are|was|were|timed)\b)/
+const GATE_PHRASES = [
+  /\b(?:may|can|could|should) the bus push(?: it| the tree)?(?: anyway)?\b/gi,
+  /\boutside the (?:touches|change)(?: of (?:the|this) card)?\b/gi,
+  /\b(?:all )?(?:the )?witness(?:es)? (?:is|are|stay|stayed) green\b/gi,
+  /\bCI judges\b/gi,
+  /\b\d+ ?m?s\b/gi,
+  /свидетели зел[её]ные/gi,
+]
+const GATE_WORDS = new Set('a an the is are was were and both in on at of by with under test tests file files red reds time timed out timeout timeouts time-out time-outs sandbox machine load loaded overload overloaded refusal refusals gate prepush pre-push в на и из-за под тест тесты гейт красный красная красные песочница песочнице песочницы таймаут таймауты нагрузка нагрузки нагрузкой'.split(' '))
 const TREE_CARRIER_QUEUE: Queue = 'answer'
 const MACHINE_OVERLOADED = 'machine-overloaded'
 
+const isGateWord = (word: string): boolean => GATE_WORDS.has(word.toLowerCase())
 const stemOfFile = (file: string): string => file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
 const redsOutsideTheChange = (gate: string): { line: string, file: string }[] => [...gate.matchAll(RED_OUTSIDE_THE_CHANGE)].map(([, line, file]) => ({ line, file }))
 
 function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string): boolean {
-  const files = [...new Set(redsOutsideTheChange(gate).map(red => red.file))]
+  const reds = redsOutsideTheChange(gate)
+  const files = [...new Set(reds.map(red => red.file))]
   if (files.length === 0 || RED_OF_THE_CARD.test(gate) || outsideTouches(files).length !== files.length)
     return false
-  const stems = files.map(stemOfFile)
-  const sentences = question.replace(LINE_BESIDE_THE_QUESTION, '').split(SENTENCE_END).map(part => part.trim()).filter(part => part !== '').map(sentence => ({
-    namesARed: sentence.split(/[^\w.-]+/).some(word => stems.includes(stemOfFile(word))),
-    namesAnother: (sentence.match(NAMED_FILE) ?? []).some(named => !files.some(file => file === named || file.endsWith(`/${named}`))),
-    aboutTheGate: ABOUT_THE_GATE.test(sentence),
-  }))
-  return sentences.length === 0 || (sentences.some(each => each.namesARed) && sentences.every(each => !each.namesAnother && (each.namesARed || each.aboutTheGate)))
+  const [first = '', ...rest] = question.trim().split('\n')
+  let asked = [first, ...rest.filter(line => !BESIDE_THE_QUESTION.test(line))].join('\n')
+  if (asked === '')
+    return true
+  for (const { file, line } of reds)
+    asked = asked.split(line).join(file).split(MESSAGE_OF_A_RED.exec(line)?.[1] ?? line).join(' ')
+  let named = false
+  let left = asked.replace(/[\w@./-]*\w/g, (word, at: number) => {
+    const isARed = files.some(file => file === word || file.endsWith(`/${word}`) || (stemOfFile(file) === word && !isGateWord(word) && (word.includes('-') || SAID_AS_A_RED.test(asked.slice(at + word.length)))))
+    named ||= isARed
+    return isARed ? ' ' : word
+  })
+  for (const phrase of GATE_PHRASES)
+    left = left.replace(phrase, ' ')
+  return named && (left.match(/[\p{L}\p{N}_@#./-]*[\p{L}\p{N}_]/gu) ?? []).every(isGateWord)
 }
 
 export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): AnswerBus & StalledBus {

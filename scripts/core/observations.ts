@@ -12,11 +12,14 @@ export const MACHINE_OVERLOADED_MARK = 'машина перегружена'
 
 const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
 const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
-const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d).*$/gm
-const SENTENCE_END = /[.?!;](?=\s|$)|\n/
-const NAMED_FILE = /[\w@./-]+\.(?:[cm]?[jt]s|jsonl?|ya?ml|md)\b/g
+const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:(?:outside the change|contract|expect|action|result|verification): |no PR\b|PR #\d)[^?]*$/
+const QUOTED_MESSAGE = / — (?:Error: )?(.+); CI judges$/
 const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
-const ABOUT_THE_GATE = /\b(?:push(?:ed|es)?|publish(?:ed)?|pre-?push|gate|CI|red|green|witness(?:es)?|sandbox|time[ds]?[ -]?out|(?:over)?load(?:ed)?|outside)\b|пуш|гейт|красн|зел[её]н|свидетел|песочниц|таймаут|нагрузк/i
+const PATH_OR_WORD = /[\w@./-]*\w/g
+const ANY_WORD = /[\p{L}\p{N}_@#./-]*[\p{L}\p{N}_]/gu
+const SUBJECT_OF_A_RED = /^\s*(?::|,|(?:and|is|are|was|were|timed)\b)/
+const SAID_OF_THE_GATE = /\b(?:may|can|could|should) the bus push(?: it| the tree)?(?: anyway)?\b|\boutside the (?:touches|change)(?: of (?:the|this) card)?\b|\b(?:all )?(?:the )?witness(?:es)? (?:is|are|stay|stayed) green\b|\bCI judges\b|\b\d+ ?m?s\b|свидетели зел[её]ные/gi
+const WORD_OF_THE_GATE = /^(?:an?|the|is|are|was|were|and|both|in|on|at|of|by|with|under|tests?|files?|reds?|time|timed|out|time-?outs?|sandbox|machine|(?:over)?load(?:ed)?|refusals?|gate|pre-?push|в|на|и|из-за|под|тесты?|гейт|красн(?:ый|ая|ые)|песочниц[аеы]|таймауты?|нагрузк(?:а|и|ой))$/i
 
 interface RedOutside { file: string, line: string }
 
@@ -24,24 +27,32 @@ function redsOutsideTheChange(gate: string): RedOutside[] {
   return [...gate.matchAll(RED_OUTSIDE_THE_CHANGE)].map(([, line, file]) => ({ file, line }))
 }
 
-function stemOf(file: string): string {
-  return file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
+function namesTheTest(word: string, after: string, file: string): boolean {
+  if (file === word || file.endsWith(`/${word}`))
+    return true
+  const stem = file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
+  return word === stem && !WORD_OF_THE_GATE.test(word) && (word.includes('-') || SUBJECT_OF_A_RED.test(after))
 }
 
-function namesTheTest(sentence: string, file: string): boolean {
-  return sentence.split(/[^\w.-]+/).some(word => stemOf(word) === stemOf(file))
+function withoutItsReportLines(question: string): string {
+  return question.trim().split('\n').filter((line, at) => at === 0 || !LINE_BESIDE_THE_QUESTION.test(line)).join('\n')
 }
 
-function asksOnlyAboutTheReds(question: string, files: readonly string[]): boolean {
-  const sentences = question.replace(LINE_BESIDE_THE_QUESTION, '').split(SENTENCE_END).map(part => part.trim()).filter(part => part !== '')
-  const namesOne = (sentence: string): boolean => files.some(file => namesTheTest(sentence, file))
-  const namesAnother = (sentence: string): boolean => (sentence.match(NAMED_FILE) ?? []).some(named => !files.some(file => file === named || file.endsWith(`/${named}`)))
-  return sentences.length === 0 || (sentences.some(namesOne) && sentences.every(sentence => !namesAnother(sentence) && (namesOne(sentence) || ABOUT_THE_GATE.test(sentence))))
+function withoutQuotesOf(reds: readonly RedOutside[], question: string): string {
+  return reds.reduce((text, { file, line }) => text.replaceAll(line, file).replaceAll(QUOTED_MESSAGE.exec(line)?.[1] ?? line, ' '), question)
+}
+
+function asksOnlyAboutTheReds(question: string, reds: readonly RedOutside[]): boolean {
+  const asked = withoutQuotesOf(reds, withoutItsReportLines(question))
+  const beside = asked.replace(PATH_OR_WORD, (word, at: number) => reds.some(({ file }) => namesTheTest(word, asked.slice(at + word.length), file)) ? ' ' : word)
+  const words = beside.replace(SAID_OF_THE_GATE, ' ').match(ANY_WORD) ?? []
+  return asked === '' || (beside !== asked && words.every(word => WORD_OF_THE_GATE.test(word)))
 }
 
 export function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string): boolean {
-  const files = [...new Set(redsOutsideTheChange(gate).map(red => red.file))]
-  return files.length > 0 && !RED_OF_THE_CARD.test(gate) && outsideTouches(files).length === files.length && asksOnlyAboutTheReds(question, files)
+  const reds = redsOutsideTheChange(gate)
+  const files = [...new Set(reds.map(red => red.file))]
+  return files.length > 0 && !RED_OF_THE_CARD.test(gate) && outsideTouches(files).length === files.length && asksOnlyAboutTheReds(question, reds)
 }
 
 export function machineOverloadedLine(cardId: number, question: string, gate: string): string {

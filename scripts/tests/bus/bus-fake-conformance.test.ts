@@ -756,7 +756,17 @@ const TREE = { path: '/trees/mc-7', head: HEAD, localCommits: [], dirty: true }
 const ACTOR = 'worker:merge:w1'
 const OUTSIDE_RED = 'outside the change: a/b.test.ts > holds — Test timed out in 5000ms.; CI judges'
 const GATES = ['', OUTSIDE_RED, `- ${OUTSIDE_RED}\noutside the change: a/c.test.ts > holds — EPERM: operation not permitted; CI judges`, `${OUTSIDE_RED}\nfailed: a/c.test.ts > holds — AssertionError`]
-const QUESTIONS_ON_A_RED = ['', 'a/b.test.ts timed out under load', 'b: timeout; may the bus push?', `result: stopped\nb is red in the sandbox`, 'may the bus push?', 'a/b.test.ts and a/d.test.ts timed out', 'b timed out; does the owner want the flag renamed?']
+const QUESTIONS_ON_A_RED = ['', 'a/b.test.ts timed out under load', 'b: timeout; may the bus push?', `b is red in the sandbox\nresult: stopped`, 'may the bus push?', 'a/b.test.ts and a/d.test.ts timed out', 'b timed out; does the owner want the flag renamed?', 'b timed out, and does the owner want the flag renamed?', 'may I b a flag?', 'b a timeout test?', 'PR #2540 changes b; which should hold?', 'b: timeout\naction: may I delete it?', 'b timed out and the witnesses are red', `${OUTSIDE_RED}\nmay the bus push the tree anyway?`, 'таймаут под нагрузкой: a/b.test.ts, свидетели зелёные']
+const NOT_ONLY_ABOUT_THE_RED: readonly (readonly [string, string])[] = [
+  ['check-matrix', 'PR #2540 changes the same function; which of the two should hold?'],
+  ['check-matrix', 'no PR yet: does the owner want the flag renamed?'],
+  ['check-matrix', 'action: may I delete the released decisions?'],
+  ['check-matrix', 'check-matrix timed out, and does the owner want the flag renamed?'],
+  ['check-matrix', 'check-matrix timed out. Should the package be published without a changeset?'],
+  ['check-matrix', 'check-matrix timed out and W2 fails on its assertion; may the bus push?'],
+  ['add', 'May I add a new runtime dependency?'],
+  ['select', 'Which option should the owner select for the flag name?'],
+]
 const OTHER_ACTOR = 'worker:merge:w2'
 
 const open = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'open', head })
@@ -1452,6 +1462,11 @@ describe('the answer, launch and board readings of the fake answer as the real o
     return Object.fromEntries(Object.entries(row).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) as unknown : value]))
   }
 
+  it('a question with any matter beside the red outside the change is not about the red alone, on the real bus and on the fake', () => {
+    const dropped = NOT_ONLY_ABOUT_THE_RED.flatMap(([test, question]) => [CARDS.bus, cardTransitionsOnTheFake().bus].map(bus => ({ question, dropped: bus.timeoutUnderLoadOutside(question, paths => paths, OUTSIDE_RED.replace('a/b.test.ts', `scripts/tests/ci/${test}.test.ts`)) })))
+    expect(dropped.filter(each => each.dropped)).toEqual([])
+  })
+
   it('the answer bus reads the stops, releases, answers and bodies of a card', () => {
     const db = seeded()
     const lease = leaseModule.leaseQueued(db, at(2), keyOf(task('answer', CARD, { stop: 1 })), ACTOR)!
@@ -1463,7 +1478,7 @@ describe('the answer, launch and board readings of the fake answer as the real o
       GATES.map(gate => QUESTIONS_ON_A_RED.map(question => [(paths: readonly string[]) => paths, () => []].map(outside => bus.timeoutUnderLoadOutside(question, outside, gate)))),
     ]
     expect(read(cardTransitionsOnTheFake().bus)).toEqual(read(CARDS.bus))
-    expect(QUESTIONS_ON_A_RED.map(question => CARDS.bus.timeoutUnderLoadOutside(question, paths => paths, OUTSIDE_RED))).toEqual([true, true, true, true, false, false, false])
+    expect(QUESTIONS_ON_A_RED.map(question => CARDS.bus.timeoutUnderLoadOutside(question, paths => paths, OUTSIDE_RED))).toEqual([true, true, true, true, false, false, false, false, false, false, false, false, false, true, true])
     expect(cardTransitionsOnTheFake().bus.latestWidenStopOf(db, CARD)?.widen).toEqual(['a.ts'])
     db.close()
   })

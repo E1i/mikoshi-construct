@@ -31,8 +31,9 @@ description: >-
   `scripts/nodes/launch/tree-pr.ts`. A missing report, a git refusal or a session with no result stops the
   card in `card.stopped`. A session that ended with no pull request, or with a stop at the context line or
   a handoff, goes through `stopWithoutPullRequest`, which stops only some of them: when the gate
-  named every red as outside the change, a sandbox refusal or a timeout under load, and the session asked
-  about nothing else, `retryUnderLoad` holds the card in `card.waiting` as machine overloaded, gives a cheap
+  named every red as outside the change, a sandbox refusal or a timeout under load, a green gate is recorded
+  on the tree as the session left it (`greenGateOfCard`), and neither a question nor the `stop reason:` of the
+  session is about anything else, `retryUnderLoad` holds the card in `card.waiting` as machine overloaded, gives a cheap
   card its pull request through `tree-pr`, and otherwise continues it through `continueSession`; with no pull
   request opened and no continuer wired the card goes to `relaunchOnItsTree`, which readmits the launch task
   on the tree the card holds, up to `SESSION_DEATH_CAP` times; a question asked from a tree whose lockfile

@@ -33,6 +33,7 @@ const GATE = 'pnpm run gate'
 const TEXT = `card: #${CARD} a-card [implement/construct/M/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts, scripts/a.test.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
 
 const outsideLine = (file: string, line: string): string => `outside the change: ${file} > holds — ${line}; CI judges`
+const GREEN_TREE = 'c'.repeat(40)
 const TIMEOUT_RED = outsideLine('scripts/tests/ci/check-matrix.test.ts', 'Error: Test timed out in 5000ms.')
 const SANDBOX_RED = outsideLine('scripts/tests/review/reviewer.test.ts', 'fatal: could not create leading directories: Operation not permitted')
 const RED_IN_THE_TOUCHES = outsideLine('scripts/a.test.ts', 'Error: Test timed out in 5000ms.')
@@ -40,7 +41,7 @@ const RED_OF_THE_CARD = 'failed: scripts/tests/ci/select.test.ts > holds — Ass
 const REFUSED_BY_GIT = 'fatal: Unable to create \'/repo/.git/index.lock\': Operation not permitted'
 const BARE_QUESTION = 'check-matrix: timeout; may the bus push?'
 
-interface Red { gate: string, question: string }
+interface Red { gate: string, question: string, stopReason?: string, greenTree?: string | null }
 
 const NOT_THE_CARDS: Readonly<Record<string, Red>> = {
   'a timeout the question names by its bare test': { gate: TIMEOUT_RED, question: BARE_QUESTION },
@@ -55,6 +56,17 @@ const STILL_ASKED: Readonly<Record<string, Red>> = {
   'the red is in the touches of the card': { gate: RED_IN_THE_TOUCHES, question: 'scripts/a.test.ts: timeout; may the bus push?' },
   'the question names another red': { gate: TIMEOUT_RED, question: 'check-matrix timed out and scripts/tests/ci/select.test.ts fails; may the bus push?' },
   'the question carries another matter': { gate: TIMEOUT_RED, question: 'check-matrix timed out. Does the owner want the flag renamed?' },
+  'the question starts as a pull request line': { gate: TIMEOUT_RED, question: 'PR #2540 changes the same function; which of the two should hold?' },
+  'the question starts as a no-PR line': { gate: TIMEOUT_RED, question: 'no PR yet: does the owner want the flag renamed?' },
+  'the question starts as an action line': { gate: TIMEOUT_RED, question: 'action: may I delete the released decisions?' },
+  'a line after the question asks as an action line': { gate: TIMEOUT_RED, question: `${BARE_QUESTION}\naction: may I delete the released decisions?` },
+  'another matter shares the sentence of the red': { gate: TIMEOUT_RED, question: 'check-matrix timed out, and does the owner want the flag renamed?' },
+  'another matter uses a word of the gate': { gate: TIMEOUT_RED, question: 'check-matrix timed out. Should the package be published without a changeset?' },
+  'a witness is red beside it': { gate: TIMEOUT_RED, question: 'check-matrix timed out and W2 fails on its assertion; may the bus push?' },
+  'the witnesses are red in the words of the gate': { gate: TIMEOUT_RED, question: 'check-matrix timed out and the witnesses are red; may the bus push?' },
+  'the test is named by a verb of the question': { gate: outsideLine('scripts/tests/cli/add.test.ts', 'Error: Test timed out in 5000ms.'), question: 'May I add a new runtime dependency?' },
+  'the test is named by a verb beside words of the gate': { gate: outsideLine('scripts/tests/cli/add.test.ts', 'Error: Test timed out in 5000ms.'), question: 'add a timeout test?' },
+  'the test is named by a verb of an option': { gate: outsideLine('scripts/tests/ci/select.test.ts', 'Error: Test timed out in 5000ms.'), question: 'Which option should the owner select for the flag name?' },
 }
 
 const benches: MergeBench[] = []
@@ -90,7 +102,7 @@ function admittedBench(): MergeBench {
 
 interface Ended { made: MergeBench, published: number, continued: number }
 
-async function launchEndingOn({ gate, question }: Red): Promise<Ended> {
+async function launchEndingOn({ gate, question, stopReason, greenTree = GREEN_TREE }: Red): Promise<Ended> {
   const made = admittedBench()
   let published = 0
   let continued = 0
@@ -106,7 +118,7 @@ async function launchEndingOn({ gate, question }: Red): Promise<Ended> {
     published += 1
     record(made, PR_OPENED, { pr: PR }, PR)
   }
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${question === '' ? '' : `question: ${question}\n`}`, committed: () => false, publish, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${stopReason === undefined ? '' : `stop reason: ${stopReason}\n`}${question === '' ? '' : `question: ${question}\n`}`, committed: () => false, publish, greenGate: () => greenTree, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
@@ -183,6 +195,23 @@ describe('a red the gate named as not the card\'s (law 2 of 0.52, D-359, D-441 (
 
     expect(published).toBe(1)
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
+  })
+
+  it('a session that asks nothing and names another stop reason stops with no pull request', async () => {
+    const { made, published, continued } = await launchEndingOn({ gate: SANDBOX_RED, question: '', stopReason: 'the migration of the second table is not written' })
+
+    expect({ published, continued }).toEqual({ published: 0, continued: 0 })
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault' })])
+    expect((await launchEndingOn({ gate: SANDBOX_RED, question: '', stopReason: 'reviewer.test.ts is red in the sandbox' })).published).toBe(1)
+  })
+
+  it('the lines of a report publish nothing while no green gate is recorded on the tree as the session left it', async () => {
+    const silent = await launchEndingOn({ gate: `${SANDBOX_RED}\nselect.test.ts fails on its assertion too`, question: '', greenTree: null })
+    const asking = await launchEndingOn({ gate: TIMEOUT_RED, question: BARE_QUESTION, greenTree: null })
+
+    expect([silent, asking].map(({ published, continued }) => ({ published, continued }))).toEqual([{ published: 0, continued: 0 }, { published: 0, continued: 0 }])
+    expect(eventsOf(silent.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault' })])
+    expect(eventsOf(asking.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
   })
 
   it('a refusal of git itself beside a red outside the change still stops the card on the refusal', async () => {
