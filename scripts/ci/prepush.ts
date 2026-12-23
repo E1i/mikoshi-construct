@@ -1,9 +1,8 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
-import type { MatrixMutation, RunTest } from '../cli/check-matrix.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, QualityBus } from './card-runs.js'
-import type { MutationGate, MutationRunner, MutationsOfChange } from './gate-mutations.js'
+import type { ChangedCode, MutatedChange, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
@@ -13,12 +12,12 @@ import type { TestWeights } from './shard.js'
 import type { VitestRun } from './test-command.js'
 import type { TestOutcome } from './vitest-report.js'
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
-import { busMatrix, holdSignalsUntilRestored, MutationGuard, runMatrix, vitestRun } from '../cli/check-matrix.js'
+import { busMatrix } from '../cli/check-matrix.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { cardBodyText } from '../core/card-bodies.js'
@@ -30,9 +29,11 @@ import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
-import { mutationGate, mutationStep } from './gate-mutations.js'
+import { isMutated, mutationGate, mutationStep, remainingSeconds, testsOfChange } from './gate-mutations.js'
 import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
 import { isSeal, isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sealsIn, sessionRun, touchesShared } from './layers.js'
+import { changedLines, everyLine, MutantGenerator } from './mutants/generate.js'
+import { mutantChild, runMutants } from './mutants/run.js'
 import { CAPABILITIES, normLine, outsideLine, outsideTheChange, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
 import { baseTextOf, budgetLine, cruise, hasNarrowGate, lastGreenMain, planBesideSeals, readTest, readTestWeights, runSummary } from './select.js'
@@ -114,8 +115,13 @@ function literal(name: string): string {
 export function sessionArgs(run: Run, list: readonly SandboxFailing[]): string[] {
   const out = leftOut(run, list)
   const files = out.filter(entry => entry.test === '').flatMap(entry => ['--exclude', entry.file])
-  const names = [...new Set(out.filter(entry => entry.test !== '').map(entry => literal(entry.test)))]
-  return [...ciArgs(run), ...files, ...(names.length === 0 ? [] : ['-t', `^(?!(?:${names.join('|')})$)`])]
+  const pattern = withoutTests(out)
+  return [...ciArgs(run), ...files, ...(pattern === null ? [] : ['-t', pattern])]
+}
+
+function withoutTests(list: readonly SandboxFailing[]): string | null {
+  const names = [...new Set(list.filter(entry => entry.test !== '').map(entry => literal(entry.test)))]
+  return names.length === 0 ? null : `^(?!(?:${names.join('|')})$)`
 }
 
 export function testsVerdict(run: VitestRun, root = REPO_ROOT): Verdict {
@@ -529,23 +535,25 @@ export interface PrepushParts {
   recordedGreen?: (tree: string, card: BranchCard | null) => boolean
 }
 
-export function guardedRunner(root: string, runTest: RunTest = vitestRun, guard: MutationGuard = new MutationGuard()): MutationRunner<MatrixMutation> {
-  return async (mutations, ceilingMs) => {
-    const timer = setTimeout(() => guard.abandon(), ceilingMs)
-    try {
-      return await runMatrix({ full: null, layers: [{ layer: 'gate', tests: [], mutations: [...mutations] }], skipped: [] }, root, runTest, guard)
-    }
-    finally {
-      clearTimeout(timer)
-    }
-  }
+export function changedCode(files: readonly string[], base: string, read: Git, text: (file: string) => string): ChangedCode {
+  const untracked = new Set(read(['ls-files', '--others', '--exclude-standard', '-z']).split('\0'))
+  return new Map(files.map(file => [file, untracked.has(file) ? everyLine(text(file)) : changedLines(read(['diff', '--no-ext-diff', '--no-renames', '-U0', base, '--', file]))]))
 }
 
-export async function processMutationGate(changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null, testText: (test: string) => string, root: string, bus: BusReader): Promise<MutationGate> {
-  const guard = new MutationGuard()
-  holdSignalsUntilRestored(guard)
-  const budget = seconds === null ? {} : { budget: { seconds, weights: readTestWeights(root) } }
-  return mutationGate({ matrix: () => busMatrix(changed, graph, testText, bus), run: guardedRunner(root, vitestRun, guard), witnesses, changed, root, ...budget })
+export async function processMutationGate({ changed, base, graph, witnesses, seconds }: MutatedChange, read: Git, testText: (test: string) => string, root: string, bus: BusReader): Promise<string[]> {
+  const started = Date.now()
+  const text = (file: string): string => readFileSync(path.join(root, file), 'utf8')
+  const mutated = changed.filter(file => isMutated(file) && existsSync(path.join(root, file)))
+  const generator = await MutantGenerator.load()
+  return mutationGate({
+    changed: changedCode(mutated, base, read, text),
+    read: text,
+    generator,
+    catalog: () => busMatrix(changed, graph, testText, bus),
+    testsOf: testsOfChange(graph, witnesses, SANDBOX_FAILING.filter(entry => entry.test === '').map(entry => entry.file)),
+    weights: readTestWeights(root),
+    run: tasks => runMutants(tasks, { start: () => mutantChild(root), seconds: seconds - (Date.now() - started) / 1000, skipping: withoutTests(SANDBOX_FAILING) }),
+  })
 }
 
 export async function prepush(parts: PrepushParts): Promise<number> {
@@ -554,6 +562,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   let card: BranchCard | null
   let head: string
   let graph: Graph
+  let baseSha: string
   try {
     round = roundOf(parts.argv)
     const clean = cleanTreeGate(parts.git)
@@ -563,7 +572,8 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     }
     const base = gateBase(parts.git, round, parts.ci)
     parts.log(`prepush: the diff from ${base.why}`)
-    const changed = changesSince(parts.git, base.sha)
+    baseSha = base.sha
+    const changed = changesSince(parts.git, baseSha)
     graph = changed.length === 0 ? new Map() : parts.cruise()
     card = parts.card(parts.git, graph)
     selection = gateSelection(changed, graph, card, parts.testText, parts.map, SESSION_LISTS, baseTextOf(parts.git, base.sha))
@@ -594,8 +604,10 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   }
   const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
   const ran: GateOutcome[] = []
-  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
-  const code = tested === 0 ? await mutationStep(selection.changed, graph, card, parts, selection.skipped?.budget) : tested
+  const code = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
+  const seconds = remainingSeconds(card?.size, selection.skipped?.budget, ran.reduce((sum, outcome) => sum + outcome.seconds, 0))
+  if (code === 0)
+    await mutationStep({ changed: selection.changed, base: baseSha, graph, seconds }, card, parts)
   ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
   return code
 }
@@ -641,7 +653,7 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     log: line => console.log(line),
     root: REPO_ROOT,
     bus,
-    mutations: (changed, graph, witnesses, seconds) => processMutationGate(changed, graph, witnesses, seconds, readTest, REPO_ROOT, bus),
+    mutations: change => processMutationGate(change, git, readTest, REPO_ROOT, bus),
     tree: () => workingTreeHash(REPO_ROOT),
     recordedGreen: recordedGreenOfTree(bus),
   }
