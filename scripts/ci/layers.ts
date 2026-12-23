@@ -344,6 +344,32 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
 
 export const REGISTRY_TIER_FOLDERS: readonly string[] = [CONTRACT_RECORD_TESTS, 'scripts/tests/contract/', 'scripts/tests/policy/', 'scripts/tests/bus/conveyor/']
 export const REGISTRY_TIER_NAMED: readonly string[] = ['tests/changesets-one-line.test.ts', 'scripts/tests/cli/board-ui-v4.test.ts', 'scripts/tests/core/dead-code-cleanup.test.ts']
+export const SEAL_TESTS: readonly string[] = [
+  'scripts/tests/contract/module-graph-boundary.test.ts',
+  'scripts/tests/contract/module-graph-inner.test.ts',
+  'scripts/tests/contract/queue-contour.test.ts',
+  'scripts/tests/contract/lease-contour.test.ts',
+  'scripts/tests/contract/reducer-contour.test.ts',
+  'scripts/tests/contract/boundary-rows-closed.test.ts',
+  'scripts/tests/contract/target-closed.test.ts',
+  'scripts/tests/ci/contour-rules-retired.test.ts',
+  'tests/contract/ratchet.test.ts',
+  'tests/contract/factory.test.ts',
+  'scripts/tests/bus/conveyor/r-paths.test.ts',
+  'scripts/tests/bus/conveyor/r0-declarations.test.ts',
+  'scripts/tests/policy/placement-growth.test.ts',
+  'scripts/tests/client/seal.test.ts',
+  'scripts/tests/core/owner-commands.test.ts',
+]
+
+export function isSeal(test: string): boolean {
+  return SEAL_TESTS.includes(test)
+}
+
+export function sealsIn(graph: Graph): string[] {
+  return SEAL_TESTS.filter(test => graph.has(test))
+}
+
 const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
 const LAYER_MAP_MODULE = 'scripts/core/layer-map.ts'
 const SHARED_FILES: ReadonlySet<string> = new Set([...BUS_SHARED, RATCHET_FILE.path, LAYER_MAP, LAYER_MAP_MODULE])

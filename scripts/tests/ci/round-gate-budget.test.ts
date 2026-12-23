@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { narrowRun } from '../../ci/layers.js'
+import { isSeal, narrowRun } from '../../ci/layers.js'
 import { budgetLine, budgetOf, budgetPlan, readTestWeights, SIZE_BUDGET_SECONDS, SIZE_FLAG, UNSIZED_BUDGET_SECONDS, windowCardOf, windowPlan, WITNESS_FLAG } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 
@@ -77,7 +77,7 @@ describe('the window gate is sized from the card the window names', () => {
     const plan = windowPlan(run, round.changed, graph, card, WEIGHTS, MAP)
     expect(plan.budget).toMatchObject({ limit: 480, size: 'M' })
     expect(plan.budget.seconds).toBeLessThanOrEqual(480)
-    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(480)
+    expect(plannedSeconds(plan.run.tests.filter(test => !isSeal(test)))).toBeLessThanOrEqual(480)
     expect(plan.run.tests).toEqual(expect.arrayContaining(round.witnesses))
     expect(plan.budget.trimmed.length).toBeGreaterThan(0)
   })

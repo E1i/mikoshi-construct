@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { greenOnTree } from '../../ci/gate-runs.js'
-import { selectRun } from '../../ci/layers.js'
+import { isSeal, SEAL_TESTS, selectRun } from '../../ci/layers.js'
 import { changesSince, CI_DIFF, gateBase, prepush, recordedGreenLine, ROUND_FLAG, sessionSelection, testStep } from '../../ci/prepush.js'
 import { budgetOf, readTestWeights } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
@@ -277,7 +277,8 @@ describe('an answer round gate, run through prepush, gets the same budget as the
     expect(ran.length).toBeGreaterThan(round.witnesses.length)
     expect(ran).toEqual(expect.arrayContaining(round.witnesses))
     expect(ran).not.toContain(BEFORE_THE_ROUND_TEST)
-    expect(plannedSeconds(ran)).toBeLessThanOrEqual(budgetOf(round.size))
+    expect(ran).toEqual(expect.arrayContaining([...SEAL_TESTS]))
+    expect(plannedSeconds(ran.filter(test => !isSeal(test)))).toBeLessThanOrEqual(budgetOf(round.size))
     expect(plannedSeconds(ran)).toBeLessThan(RECORDED_ROUND_SECONDS.lowest)
     const output = lines.join('\n')
     expect(output).toContain(`prepush: the diff from the head the round started on`)
