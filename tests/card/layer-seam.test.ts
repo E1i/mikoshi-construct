@@ -1,13 +1,10 @@
 import type { SliceSources } from '../../src/card/grammar.js'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardLineOf, CHARACTERS_PER_TOKEN, EDDIES_FILE, readingBudget, START_TOKENS, volumeLines, volumeSignal } from '../../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, readingBudget, volumeLines, volumeSignal } from '../../src/card/complexity.js'
 import { SLICE_PREFIX } from '../../src/card/risk.js'
 
-const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const KILOBYTE = 1_000
-const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
+const RAISED_SESSION_LIMITS = JSON.stringify({ cardContextLine: 300_000, cardContextLineBySize: { XS: 300_000, S: 300_000, M: 300_000, L: 900_000 } })
 const NAMED_LINE_CHARACTERS = 50
 
 const TOUCHES = ['scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/lane-assign.ts', 'scripts/cli/board-warnings.ts', 'scripts/tests/bus/launch-node.test.ts']
@@ -21,12 +18,12 @@ function namedText(symbol: string, characters: number): string {
 
 function sourcesOf(sizes: Record<string, number>): SliceSources {
   return {
-    read: relative => relative === EDDIES_FILE ? EDDIES : sizes[relative] === undefined ? null : namedText(SYMBOLS[TOUCHES.indexOf(relative)]!, sizes[relative]),
+    read: relative => sizes[relative] === undefined ? null : namedText(SYMBOLS[TOUCHES.indexOf(relative)]!, sizes[relative]),
     filesUnder: () => [],
   }
 }
 
-describe('the reading budget is a share of the context line of the card size', () => {
+describe('the reading budget is the norm of the card size', () => {
   it('an M card whose named work holds about 120 KB is told to raise its size to L or is proposed a cut', () => {
     const sources = sourcesOf({ [TOUCHES[0]!]: 40 * KILOBYTE, [TOUCHES[1]!]: 30 * KILOBYTE, [TOUCHES[2]!]: 20 * KILOBYTE, [TOUCHES[3]!]: 30 * KILOBYTE })
     const verdict = volumeSignal(TOUCHES, sources, 'M', TASK)
@@ -47,13 +44,34 @@ describe('the reading budget is a share of the context line of the card size', (
     expect(verdict.slices).toEqual([])
   })
 
-  it('the M budget is the M line less the start and a reasoning reserve, about 50–60k and not 100k', () => {
-    const sources = sourcesOf({})
-    const budget = readingBudget(cardLineOf('M', sources))
+  it('the M budget is about 50–60k and not 100k', () => {
+    expect(readingBudget('M')).toBeGreaterThanOrEqual(50_000)
+    expect(readingBudget('M')).toBeLessThanOrEqual(60_000)
+  })
 
-    expect(budget).toBeGreaterThanOrEqual(50_000)
-    expect(budget).toBeLessThanOrEqual(60_000)
-    expect(budget).toBeLessThan(cardLineOf('M', sources) - START_TOKENS)
+  it('each size has its own budget, and a card of unknown size has one too', () => {
+    expect(['XS', 'S', 'M', 'L', 'XXL', null].map(readingBudget)).toEqual([55_000, 55_000, 55_000, 265_000, 55_000, 55_000])
+  })
+
+  it('an M card keeps its reading budget when the session line of M is raised to 300000', () => {
+    const files = sourcesOf({ [TOUCHES[0]!]: 80 * KILOBYTE, [TOUCHES[1]!]: 80 * KILOBYTE })
+    const raised: SliceSources = { ...files, read: relative => relative === '.claude/eddies.json' ? RAISED_SESSION_LIMITS : files.read(relative) }
+    const verdict = volumeSignal(TOUCHES.slice(0, 2), raised, 'M', TASK)
+
+    expect(verdict).toEqual(volumeSignal(TOUCHES.slice(0, 2), files, 'M', TASK))
+    expect(verdict.budget).toBe(readingBudget('M'))
+    expect(verdict.over).toBe(true)
+  })
+
+  it('the seam names the budget as the norm of the size, not a share of a session line', () => {
+    const sources = sourcesOf({ [TOUCHES[0]!]: 80 * KILOBYTE, [TOUCHES[1]!]: 80 * KILOBYTE })
+    const [ofM] = volumeLines(volumeSignal(TOUCHES.slice(0, 2), sources, 'M', TASK))
+    const [ofUnknown] = volumeLines(volumeSignal(TOUCHES.slice(0, 2), sources, null, TASK))
+
+    expect(ofM).toContain(`more than ${readingBudget('M')}, the reading budget of an M card, the norm of its size; raise its size to L`)
+    expect(ofUnknown).toContain(`more than ${readingBudget(null)}, the reading budget of a card of unknown size, the norm of its size`)
+    expect(ofM).toContain('a norm of that size and not a share of any session limit')
+    expect(ofM).not.toContain('context line')
   })
 
   it('the same reading fits an L card whole', () => {
