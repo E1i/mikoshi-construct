@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, SCOPE_WIDENED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SCOPE_WIDENED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -26,6 +26,7 @@ import { RULES } from './merge-detection.js'
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CARD = 1495
 const PR = CARD - 100
+const OTHER_CARD = CARD + 1
 const HEAD = sha('a')
 const TOUCHED = 'scripts/a.ts'
 const OUTSIDE = ['scripts/z.ts', 'package.json']
@@ -39,16 +40,16 @@ afterEach(() => {
     made.close()
 })
 
-function put(made: MergeBench, type: string, payload: Record<string, unknown>, on: { pr?: number, head?: string } = {}): void {
+function put(made: MergeBench, type: string, payload: Record<string, unknown>, on: { card?: number, pr?: number, head?: string } = {}): void {
   sequence += 1
-  appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:fixture:1', cardId: CARD, pr: on.pr ?? null, head: on.head ?? null, dedupeKey: `${type}:fixture:${sequence}`, payload, legacy: false })
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:fixture:1', cardId: on.card ?? CARD, pr: on.pr ?? null, head: on.head ?? null, dedupeKey: `${type}:fixture:${sequence}`, payload, legacy: false })
   reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
-function admit(made: MergeBench, touches: readonly string[]): void {
+function admit(made: MergeBench, touches: readonly string[], card = CARD): void {
   const generation = `body-${sequence + 1}`
-  const text = `card: #${CARD} refused [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/refused\ntouches: ${touches.join(', ')}\ncontinue: stop\nwho: shift\n\nDo it, ${generation}.\n`
-  put(made, CARD_ADMITTED, { card: `#${CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: generation, text, textSha: textSha(text), bodySha: generation })
+  const text = `card: #${card} refused [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/refused-${card}\ntouches: ${touches.join(', ')}\ncontinue: stop\nwho: shift\n\nDo it, ${generation}.\n`
+  put(made, CARD_ADMITTED, { card: `#${card}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: generation, text, textSha: textSha(text), bodySha: generation }, { card })
 }
 
 function room(files: readonly string[]): MergeBench {
@@ -223,6 +224,38 @@ describe('a merge refusal that does not lift itself wakes the window', () => {
     expect(swept(made)).toEqual([])
   })
 
+  it('a pull request that is closed, merged or merged on its head raises no alarm for its standing refusal', () => {
+    const endings: [string, string, (made: MergeBench) => void][] = [
+      ['closed', 'closed', made => made.gitHub.close(PR, false)],
+      ['merged', 'merged', made => made.gitHub.close(PR, true)],
+      ['merged on its head', 'open', made => put(made, MERGE_DONE, { sha: sha('c') }, { pr: PR, head: HEAD })],
+    ]
+    for (const [ending, state, end] of endings) {
+      const made = refusedOutside()
+      expect(skipsOf(made).skips, ending).toHaveLength(1)
+      end(made)
+      recheck(made)
+      expect(pullRequests(made.db), ending).toMatchObject([{ pr: PR, head: HEAD, state }])
+      expect(skipsOf(made).skips, ending).toEqual([])
+      expect(raised(made), ending).toEqual([])
+    }
+  })
+
+  it('the admission of another card neither ends the refusal of this card nor clears its alarm', () => {
+    const made = refusedOutside()
+    const before = skipsOf(made).skips
+    expect(before).toHaveLength(1)
+
+    admit(made, [TOUCHED, ...OUTSIDE], OTHER_CARD)
+    expect(skipsOf(made).skips).toEqual(before)
+    const alarms = raised(made)
+    expect(alarms).toHaveLength(1)
+
+    admit(made, ['scripts/other.ts'], OTHER_CARD)
+    expect(swept(made)).toEqual([])
+    expect(raised(made)).toEqual(alarms)
+  })
+
   it('only the latest merge refusal of the current head counts, with or without a review pass', () => {
     const made = liveBench()
     benches.push(made)
@@ -265,12 +298,13 @@ describe('a launch refusal that does not lift itself wakes the window', () => {
   it('an amend or a start of the card clears the alarm of either launch refusal', () => {
     for (const reason of [HELD_TREE_CHANGED, SANDBOX_UNMET] as const) {
       const amended = refusedLaunch(reason, [SKILL])
+      admit(amended, [TOUCHED], OTHER_CARD)
       expect(swept(amended), reason).toEqual([])
       admit(amended, [TOUCHED])
       expect(swept(amended), reason).toEqual([expect.stringMatching(/was admitted again$/)])
 
       const started = refusedLaunch(reason, [SKILL])
-      put(started, CARD_STARTED, { session: 's-1', worktree: '/trees/1', branch: 'feat/refused', base: HEAD })
+      put(started, CARD_STARTED, { session: 's-1', worktree: '/trees/1', branch: `feat/refused-${CARD}`, base: HEAD })
       expect(swept(started), reason).toEqual([expect.stringMatching(new RegExp(`card #${CARD} started$`))])
     }
   })
