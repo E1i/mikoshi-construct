@@ -61,7 +61,7 @@ const BUS_CONTRACT = [
 ]
 
 const SESSION_CONTRACT = [
-  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts', 'window-live.ts'),
+  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts', 'window-live.ts', 'roles.ts'),
   factory('intake/witness-fields-backfill.ts'),
   ...within(factory('window'), 'eddies-measure.ts', 'handoff-check.ts'),
   factory('nodes/launch/continuation.ts'),
@@ -181,7 +181,7 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'node-close': node('close', ...within(factory('nodes/close'), 'task-close.ts', 'task-merged.ts')),
   'node-launch': node('launch', ...within(factory('nodes/launch'), 'lane-assign.ts', 'launch-candidates.ts', 'launch-starter.ts')),
   'node-merge': node('merge', ...within(factory('nodes/merge'), 'merge-candidates.ts', 'weights-drift.ts')),
-  'node-restart': node('restart', ...within(factory('nodes/restart'), 'role.ts', 'role-readings.ts')),
+  'node-restart': node('restart', ...within(factory('nodes/restart'), 'role.ts')),
   'node-review': node('review', factory('nodes/review/review-executor.ts')),
   'node-update': node('update', ...within(factory('nodes/update'), 'update-executor.ts', 'update-candidates.ts')),
   'node-witness': node('witness', factory('nodes/witness/witness-candidates.ts')),

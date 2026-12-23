@@ -47,7 +47,7 @@ import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '..
 import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-root.js'
-import { RestartWorker } from '../../nodes/restart/restart-root.js'
+import { restartRepositoriesOf, RestartWorker } from '../../nodes/restart/restart-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun, ReviewNode } from '../../nodes/review/review-root.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
@@ -512,7 +512,7 @@ function abandonedRunIsRerun(): void {
 type LaunchedNode = RunsOnce & { readonly actor: string }
 
 function restartLaunched(made: NodeBench, session: string): LaunchedNode {
-  const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session })
+  const worker = new RestartWorker({ ...restartRepositoriesOf(made.db, SILENT_MS), processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session })
   return { actor: worker.actor, run: async () => {
     worker.step()
     worker.step()
@@ -1566,7 +1566,7 @@ function restartTakesTheWindowDrop(): void {
     underTheWindowShard(made.db, made.clock.now())
     appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
     made.tick()
-    const step = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z3' }).step()
+    const step = new RestartWorker({ ...restartRepositoriesOf(made.db, SILENT_MS), processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z3' }).step()
     const chains = step.kind === 'dead_chains' ? step.chains.map(chain => `${chain.cardId}:${chain.state}`).sort().join() : step.kind
     if (chains !== `${DROPPED_CARD_BY_THE_WINDOW}:stopped,${OPEN_CARD_BESIDE_IT}:fault`)
       throw new Error(`the restart node did not read the window's drop under its shard as an ended card: ${chains}`)
@@ -1649,7 +1649,7 @@ function restartWaitsForTheBoundary(): void {
     chainAt(false)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
-    const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z4' })
+    const worker = new RestartWorker({ ...restartRepositoriesOf(made.db, SILENT_MS), processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z4' })
     const waiting = worker.step()
     if (waiting.kind !== 'waiting')
       throw new Error(`a chain between its boundaries was not waited on: ${waiting.kind}`)
@@ -1995,7 +1995,7 @@ async function restartHandsTheDirtyTreeToLaunch(): Promise<void> {
     observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' }, ROLE_BUS)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: DIRTY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
-    const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })
+    const worker = new RestartWorker({ ...restartRepositoriesOf(made.db, SILENT_MS), processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })
     const handed = worker.step()
     if (handed.kind !== 'handed' || !handed.cardStopped || signalled.join() !== String(BOUNDARY_LEADER))
       throw new Error(`a chain stopped at its boundary with a dirty tree was not handed to launch: ${JSON.stringify(handed)}`)

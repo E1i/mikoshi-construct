@@ -1,15 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusFailure, BusLease } from '../../core/bus-contract.js'
-import type { CardEventReads, EitherJournal } from '../../core/card-reads.js'
-import type { ChainLog, ChainRow, ChainState } from '../../core/chain.js'
+import type { BusAfterFailure, BusEventDraft, BusFailure, BusLease } from '../../core/bus-contract.js'
+import type { CardReads } from '../../core/card-reads.js'
+import type { ChainRepository, ChainRow, ChainState } from '../../core/chain.js'
+import type { Role } from '../../core/roles.js'
 import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { ProcessTable } from './chain-process.js'
-import type { Role, RoleReads } from './role.js'
 import { CLOSED_CARD, DROPPED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
-import { cardReadsOf } from '../../core/card-reads.js'
-import { chainOfCard, chainOfDir, observeChain } from '../../core/chain.js'
 import { messageOf } from '../../core/errors.js'
-import { CARD_STOPPED, CHAIN_OBSERVED, CHAIN_RESTARTED, POLICY_DENIED } from '../../core/events.js'
+import { CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { chainProcess, stopChain } from './chain-process.js'
 
 export type RestartReason = 'no_chain' | 'chain_current' | 'chain_dead' | 'launch_off' | 'stop_failed'
@@ -29,47 +26,35 @@ export interface DeadChain {
 
 export type Lease = BusLease<ReturnType<typeof reviewCandidates>[number]['queue']>
 
-export interface RestartBus extends ChainLog, RoleReads {
-  cardReads: (db: DatabaseSync) => CardEventReads
-  assertHeld: (db: DatabaseSync, lease: Lease) => void
-  completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, outcome: BusEventDraft[]) => void
-  failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, failure: BusFailure, silentMs: number, context: BusEventDraft[]) => BusAfterFailure
-  releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, reason: string) => void
+export interface RestartTasks {
+  assertHeld: (lease: Lease) => void
+  complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
+  fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
+  release: (ts: string, lease: Lease, reason: string) => void
+  inTransaction: <T>(work: () => T) => T
   isStaleLease: (error: unknown) => boolean
 }
 
 export interface RestartParts {
-  bus: RestartBus
-  db: DatabaseSync
-  cards: BusCardTransitions
+  chains: ChainRepository
+  cards: Pick<CardReads, 'cardStatesAmong'>
+  tasks: RestartTasks
   processes: ProcessTable
   launchSwitchedOn: () => boolean
   clock: () => Date
-  silentMs: number
 }
 
 export function relaunchKey(role: Role): string {
   return `relaunch:${role}`
 }
 
-const EITHER_JOURNAL: EitherJournal = 'either'
-
 const WITHDRAWN_REASONS: ReadonlySet<RestartReason> = new Set(['no_chain', 'chain_current', 'chain_dead', 'launch_off'])
 
 const ENDED_CARD_STATES: readonly (string | null | undefined)[] = [CLOSED_CARD, DROPPED_CARD]
 
-function byDir(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0
-}
-
-function chainDirsOnTheBus(bus: RestartBus, db: DatabaseSync): string[] {
-  const dirs = bus.events(db, { types: [CHAIN_OBSERVED, CHAIN_RESTARTED], legacy: EITHER_JOURNAL }).map(event => event.data?.dir)
-  return [...new Set(dirs.filter((dir): dir is string => typeof dir === 'string'))].sort(byDir)
-}
-
-function unstoppedChains(bus: RestartBus, db: DatabaseSync): ChainRow[] {
-  return chainDirsOnTheBus(bus, db).flatMap((dir) => {
-    const chain = chainOfDir(db, dir)
+function unstoppedChains(chains: ChainRepository): ChainRow[] {
+  return chains.dirsOnTheBus().flatMap((dir) => {
+    const chain = chains.ofDir(dir)
     return chain === undefined || chain.state === 'stopped' ? [] : [chain]
   })
 }
@@ -77,8 +62,8 @@ function unstoppedChains(bus: RestartBus, db: DatabaseSync): ChainRow[] {
 export class RestartExecutor {
   constructor(private readonly parts: RestartParts) {}
 
-  private get bus(): RestartBus {
-    return this.parts.bus
+  private get tasks(): RestartTasks {
+    return this.parts.tasks
   }
 
   private ts(): string {
@@ -87,9 +72,9 @@ export class RestartExecutor {
 
   restart(lease: Lease): RestartOutcome {
     try {
-      this.bus.assertHeld(this.parts.db, lease)
+      this.tasks.assertHeld(lease)
       const to = lease.head!
-      const chain = chainOfCard(this.parts.db, lease.cardId)
+      const chain = this.parts.chains.ofCard(lease.cardId)
       if (chain === undefined)
         return this.denied(lease, 'no_chain', `no chain of card #${lease.cardId} is on the bus`)
       if (chain.state !== 'stopped' && this.processGone(chain))
@@ -101,7 +86,7 @@ export class RestartExecutor {
       return this.handed(lease, chain, true)
     }
     catch (error) {
-      if (this.bus.isStaleLease(error))
+      if (this.tasks.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
     }
@@ -109,7 +94,7 @@ export class RestartExecutor {
 
   deadChains(actor: string): DeadChain[] {
     const found: DeadChain[] = []
-    for (const chain of unstoppedChains(this.bus, this.parts.db)) {
+    for (const chain of unstoppedChains(this.parts.chains)) {
       if (!this.processGone(chain))
         continue
       const state = this.cardEnded(chain.card_id) ? 'stopped' : 'fault'
@@ -122,7 +107,7 @@ export class RestartExecutor {
   }
 
   private cardStateOf(cardId: number): string | null | undefined {
-    return cardReadsOf(this.parts.db, this.bus.cardReads(this.parts.db)).cardStatesAmong([cardId]).get(cardId)
+    return this.parts.cards.cardStatesAmong([cardId]).get(cardId)
   }
 
   private processGone(chain: ChainRow): boolean {
@@ -148,12 +133,12 @@ export class RestartExecutor {
   }
 
   private observe(lease: Lease, chain: ChainRow, state: ChainState): void {
-    this.bus.assertHeld(this.parts.db, lease)
+    this.tasks.assertHeld(lease)
     this.observeAs(lease.actor, chain, state)
   }
 
   private observeAs(actor: string, chain: ChainRow, state: ChainState): void {
-    observeChain(this.parts.db, this.ts(), actor, { dir: chain.dir, parking: chain.parking, cardId: chain.card_id, sha: chain.sha, pid: chain.pid, leader: chain.leader, boundary: chain.boundary === 1, state }, this.bus)
+    this.parts.chains.observe(this.ts(), actor, { dir: chain.dir, parking: chain.parking, cardId: chain.card_id, sha: chain.sha, pid: chain.pid, leader: chain.leader, boundary: chain.boundary === 1, state })
   }
 
   private cardRunning(cardId: number): boolean {
@@ -161,9 +146,9 @@ export class RestartExecutor {
   }
 
   private stoppedAtTheBoundary(lease: Lease, seen: ChainRow, boundary: boolean): ChainRow | null {
-    return this.bus.inTransaction(this.parts.db, () => {
-      this.bus.assertHeld(this.parts.db, lease)
-      const chain = chainOfDir(this.parts.db, seen.dir)
+    return this.tasks.inTransaction(() => {
+      this.tasks.assertHeld(lease)
+      const chain = this.parts.chains.ofDir(seen.dir)
       if (chain === undefined || (boundary && chain.boundary === 0))
         return null
       stopChain(chain, this.parts.processes)
@@ -177,7 +162,7 @@ export class RestartExecutor {
       chain = this.stoppedAtTheBoundary(lease, seen, boundary)
     }
     catch (error) {
-      if (this.bus.isStaleLease(error))
+      if (this.tasks.isStaleLease(error))
         throw error
       return this.denied(lease, 'stop_failed', messageOf(error))
     }
@@ -188,19 +173,19 @@ export class RestartExecutor {
     const events: BusEventDraft[] = cardStopped
       ? [{ ts: this.ts(), type: CARD_STOPPED, actor: lease.actor, cardId: chain.card_id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${lease.taskKey}`, payload: { reason: 'fault', detail: `the chain in ${chain.dir} was handed to the launch node` }, legacy: false }]
       : []
-    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, events)
+    this.tasks.complete(this.ts(), lease, events)
     return { kind: 'handed', taskKey: lease.taskKey, dir: chain.dir, cardId: chain.card_id, cardStopped }
   }
 
   private waiting(lease: Lease, chain: ChainRow, why: RestartWait): RestartOutcome {
-    this.bus.releaseTask(this.parts.db, this.parts.cards, this.ts(), lease, why)
+    this.tasks.release(this.ts(), lease, why)
     return { kind: 'waiting', taskKey: lease.taskKey, dir: chain.dir, why }
   }
 
   private denied(lease: Lease, reason: RestartReason, detail: string): RestartOutcome {
     const ts = this.ts()
     const event: BusEventDraft = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: null, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'restart', kind: 'technical', reason, detail }, legacy: false }
-    const next = this.bus.failTask(this.parts.db, this.parts.cards, ts, lease, { reason, withdraw: WITHDRAWN_REASONS.has(reason) }, this.parts.silentMs, [event])
+    const next = this.tasks.fail(ts, lease, { reason, withdraw: WITHDRAWN_REASONS.has(reason) }, [event])
     return { kind: 'denied', taskKey: lease.taskKey, reason, detail, next }
   }
 }

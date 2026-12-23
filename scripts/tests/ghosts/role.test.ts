@@ -7,10 +7,11 @@ import { describe, expect, it } from 'vitest'
 import { REJECTED, ROLE_RETURNED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { replayDifferences } from '../../core/report.js'
+import { roleRepositoryOf, rolesProjection, WINDOW_ENDS } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cloudOn } from '../../ladder/cloud-key.js'
 import { roleOutcome } from '../../ladder/role.js'
-import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner, WINDOW_ENDS } from '../../nodes/restart/role.js'
+import { observeRoleStop, returnEndedRole, returnSilentRole, roleToOwner } from '../../nodes/restart/role.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -66,9 +67,9 @@ describe('the window role with the owner', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'role-owner-'))
     const file = path.join(root, 'bus.db')
     const db = openBus(file)
-    observeRoleStop(ROLE_BUS, db, at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', PROJECTIONS)
-    expect(roleToOwner(ROLE_BUS, db, at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', PROJECTIONS)
     return { db, file, close: () => {
       db.close()
@@ -81,23 +82,23 @@ describe('the window role with the owner', () => {
   it('an owner session that ended without miko:exit returns the role once its window is silent, and the bus sends it to the owner again', () => {
     const bus = ownerBus()
     requestFromWindow(WINDOW_REQUEST_BUS, bus.db, at(1000), 'owner-session', { kind: 'status' })
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(1000 + LEASE_MS - 1), 'worker:restart:w')).toBeNull()
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(1000 + LEASE_MS - 1), 'worker:restart:w')).toBeNull()
 
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(1001 + LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(1000) })
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(1001 + LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(1000) })
     expect(roleRow(bus.db)).toEqual({ state: 'stopped', raises: 0, failures: 0 })
     const live = projectionDump(bus.db)
     reduce(bus.db, 'pending', PROJECTIONS)
     expect(projectionDump(bus.db)).toBe(live)
-    expect(roleToOwner(ROLE_BUS, bus.db, at(1002 + LEASE_MS), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko', handoff: HANDOFF })
+    expect(roleToOwner(roleRepositoryOf(bus.db, ROLE_BUS), at(1002 + LEASE_MS), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko', handoff: HANDOFF })
     bus.close()
   })
 
   it('a role with the owner stays there while no owner session has shown itself, or while its window is live', () => {
     const bus = ownerBus()
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(10 * LEASE_MS), 'worker:restart:w')).toBeNull()
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(10 * LEASE_MS), 'worker:restart:w')).toBeNull()
     requestFromWindow(WINDOW_REQUEST_BUS, bus.db, at(10 * LEASE_MS), 'owner-session', { kind: 'status' })
     requestFromWindow(WINDOW_REQUEST_BUS, bus.db, at(10.5 * LEASE_MS), 'owner-session', { kind: 'status' })
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(11.2 * LEASE_MS), 'worker:restart:w')).toBeNull()
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(11.2 * LEASE_MS), 'worker:restart:w')).toBeNull()
     expect(roleRow(bus.db)).toEqual({ state: 'owner', raises: 0, failures: 0 })
     bus.close()
   })
@@ -107,13 +108,13 @@ describe('the window role with the owner', () => {
     requestFromWindow(WINDOW_REQUEST_BUS, bus.db, at(1000), 'owner-session', { kind: 'status' })
     const beats = [0.5, 1, 1.5, 2, 2.5, 3].map(lease => at(1000 + lease * LEASE_MS))
     for (const beat of beats) {
-      expect(returnSilentRole(ROLE_BUS, bus.db, beat, 'worker:restart:w')).toBeNull()
+      expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), beat, 'worker:restart:w')).toBeNull()
       expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, beat, 'owner-session')).toBe(true)
     }
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(1000 + 3.9 * LEASE_MS), 'worker:restart:w')).toBeNull()
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(1000 + 3.9 * LEASE_MS), 'worker:restart:w')).toBeNull()
     expect(roleRow(bus.db)).toMatchObject({ state: 'owner' })
 
-    expect(returnSilentRole(ROLE_BUS, bus.db, at(1001 + 4 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: beats.at(-1) })
+    expect(returnSilentRole(roleRepositoryOf(bus.db, ROLE_BUS), at(1001 + 4 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: beats.at(-1) })
     bus.close()
   })
 
@@ -145,24 +146,24 @@ describe('the window role with the owner', () => {
     requestFromWindow(WINDOW_REQUEST_BUS, bus.db, at(1000), 'owner-session', { kind: 'status' })
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, at(2000), 'owner-session')
 
-    expect(returnEndedRole(ROLE_BUS, bus.db, at(3000), 'worker:miko:7', 'miko', end)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(3000) })
+    expect(returnEndedRole(roleRepositoryOf(bus.db, ROLE_BUS), at(3000), 'worker:miko:7', 'miko', end)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(3000) })
     const returned = bus.db.prepare('SELECT ts, payload FROM events WHERE type = ?').all(ROLE_RETURNED) as { ts: string, payload: string }[]
     expect(returned.map(row => ({ ts: row.ts, ended: (JSON.parse(row.payload) as { ended: string }).ended }))).toEqual([{ ts: at(3000), ended: end }])
     expect(roleRow(bus.db)).toEqual({ state: 'stopped', raises: 0, failures: 0 })
-    expect(returnEndedRole(ROLE_BUS, bus.db, at(3001), 'worker:miko:7', 'miko', end)).toBeNull()
+    expect(returnEndedRole(roleRepositoryOf(bus.db, ROLE_BUS), at(3001), 'worker:miko:7', 'miko', end)).toBeNull()
 
     const live = projectionDump(bus.db)
     reduce(bus.db, 'pending', PROJECTIONS)
     expect(projectionDump(bus.db)).toBe(live)
-    expect(roleToOwner(ROLE_BUS, bus.db, at(3002), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko', handoff: HANDOFF })
+    expect(roleToOwner(roleRepositoryOf(bus.db, ROLE_BUS), at(3002), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko', handoff: HANDOFF })
     bus.close()
   })
 
   it('a window that ends while the role is not with the owner writes no event, and the observer the loop and miko:exit use writes it through the bus file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'role-end-'))
     const db = openBus(path.join(root, 'bus.db'))
-    observeRoleStop(ROLE_BUS, db, at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
-    expect(returnEndedRole(ROLE_BUS, db, at(1), 'worker:miko:7', 'miko', 'close')).toBeNull()
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
+    expect(returnEndedRole(roleRepositoryOf(db, ROLE_BUS), at(1), 'worker:miko:7', 'miko', 'close')).toBeNull()
     expect(db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(ROLE_RETURNED)).toEqual({ n: 0 })
     db.close()
     rmSync(root, { recursive: true, force: true })
