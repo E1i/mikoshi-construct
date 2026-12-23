@@ -1,6 +1,7 @@
 import type { BusAfterFailure, BusEventDraft, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { CardReads } from '../../core/card-reads.js'
-import type { ChainRepository, ChainRow, ChainState } from '../../core/chain.js'
+import type { ChainRow, ChainState } from '../../core/chain.js'
+import type { ChainRepository } from '../../core/repositories/chain-repository.js'
 import type { Role } from '../../core/roles.js'
 import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { ProcessTable } from './chain-process.js'

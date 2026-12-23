@@ -1,4 +1,5 @@
-import type { ChainObservation, ChainRepository, ChainRow } from '../../core/chain.js'
+import type { ChainObservation, ChainRow } from '../../core/chain.js'
+import type { ChainRepository } from '../../core/repositories/chain-repository.js'
 import type { Lease, RestartTasks } from '../../nodes/restart/restart-executor.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
