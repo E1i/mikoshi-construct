@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { BuildRun } from '../../core/built-entry.js'
 import type { DetachedLaunch, Starter } from '../../supervisor/bg.js'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -59,6 +59,17 @@ function scratchCheckout(): string {
   writeFileSync(path.join(root, 'bin', 'nohup'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 })
   writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { 'bus:answer': `node --import tsx ${FACTORY_WORKERS.answer}` } }))
   return root
+}
+
+function checkoutWithKilledLauncher(kills: number): { root: string, launcher: string, runs: () => number } {
+  const root = scratchCheckout()
+  const launcher = path.join(root, 'node_modules', '.bin', 'bundler')
+  const runs = path.join(root, 'runs')
+  mkdirSync(path.dirname(launcher), { recursive: true })
+  writeFileSync(runs, '')
+  writeFileSync(launcher, `#!/bin/sh\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -gt ${kills} ] || kill -9 $$\nmkdir -p '${path.join(root, CHECKOUT_BUILD_DIR)}'\n`, { mode: 0o755 })
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { build: 'bundler' } }))
+  return { root, launcher, runs: () => readFileSync(runs, 'utf8').split('\n').length - 1 }
 }
 
 function countedBuild(): { run: BuildRun, runs: string[] } {
@@ -178,6 +189,24 @@ describe('a bus node starts from the built entry of its checkout', () => {
     const passing = scratchCheckout()
     writeFileSync(path.join(passing, 'package.json'), JSON.stringify({ scripts: { build: 'exit 0' } }))
     expect(pnpmBuild(passing).ok).toBe(true)
+  })
+
+  it('a factory build whose launcher the host kills once is repaired and built', () => {
+    const { root, launcher, runs } = checkoutWithKilledLauncher(1)
+    const inode = statSync(launcher).ino
+    expect(checkoutBuildOf(root, null)!.ensure(HEAD).join('\n')).toContain(`built the factory once for ${HEAD}`)
+    expect(buildOf(root, HEAD)).toBe(root)
+    expect(runs()).toBe(2)
+    expect(statSync(launcher).ino).not.toBe(inode)
+  })
+
+  it('a factory build whose launcher the host kills again fails and names the launcher in its last line', () => {
+    const { root, launcher, runs } = checkoutWithKilledLauncher(100)
+    const said = checkoutBuildOf(root, null)!.ensure(HEAD).join('\n')
+    expect(said).toContain(`the factory build of ${HEAD} failed`)
+    expect(said).toContain(`the host killed the launcher ${launcher} (exit 137)`)
+    expect(said).toContain(`check it with: pnpm --dir '${root}' exec bundler --version`)
+    expect(runs()).toBe(2)
   })
 
   it('the supervisor starts its nodes, relaunches itself and bus:bg starts its processes through the checkout build', () => {

@@ -1,4 +1,4 @@
-import type { LauncherAsk } from '../../ports/bin-launcher.js'
+import type { LauncherAsk, StepEnd } from '../../ports/bin-launcher.js'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
-import { killedLauncherPath, launcherOf, launcherWait, openNotedLauncherWait, repairedLauncher, repeatedAfterAKill } from '../../ports/bin-launcher.js'
+import { killedAgainLine, killedLauncherPath, launcherOf, launcherWait, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedStep, repeatedAfterAKill } from '../../ports/bin-launcher.js'
 import { treePrPublisher } from '../../ports/tree-publish.js'
 import { BusFakeStore, openBusWaitOnFakeStore } from '../bus/bus-fake.js'
 
@@ -35,7 +35,7 @@ function checkout(kills: number): Checkout {
   const tree = path.join(root, 'it\'s a tree')
   const bin = path.join(tree, 'node_modules', '.bin')
   mkdirSync(bin, { recursive: true })
-  writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ scripts: { check: `NODE_ENV=test ${TOOL} --all`, both: `${TOOL} && ${TOOL}`, other: 'node other.js' } }))
+  writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ scripts: { check: `NODE_ENV=test ${TOOL} --all`, both: `${TOOL} && ${TOOL}`, other: 'node other.js', build: TOOL, prepack: 'pnpm --silent build --silent', here: 'pnpm run there', there: 'pnpm here' } }))
   const launcher = path.join(bin, TOOL)
   const runs = path.join(root, 'runs')
   writeFileSync(runs, '')
@@ -152,6 +152,40 @@ describe('a launcher the host kills', () => {
   })
 })
 
+describe('a step repaired without a card', () => {
+  function endingWith(...statuses: number[]): () => StepEnd {
+    return () => ({ status: statuses.shift()!, signal: null })
+  }
+
+  it('returns the second result, and names nothing when the repeated step does not end with 137', () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    expect(repairedStep('pnpm pack', made.tree, endingWith(137, 3))).toEqual({ end: { status: 3, signal: null }, killedAgain: null })
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+    expect(killedAgainLine(null)).toBe('')
+  })
+
+  it.each([
+    { status: 1, stderr: 'prepack: `tool` exited with exit status: 137', read: 137 },
+    { status: 1, stderr: 'prepack: `tool` exited with signal: 9 (SIGKILL)', read: 137 },
+    { status: 1, stderr: 'prepack: `tool` exited with exit status: 13', read: 1 },
+    { status: 0, stderr: 'prepack: `tool` exited with exit status: 137', read: 0 },
+  ])('a pnpm step that ended with $status and said "$stderr" is read as $read', ({ status, stderr, read }) => {
+    const said = `Error: ERR_PNPM_EXECUTOR_LIFECYCLE_SCRIPT_FAILED\n${stderr}\n`
+    expect(lifecycleEnd({ status, signal: null, stdout: null, stderr: said }).status).toBe(read)
+    expect(lifecycleEnd({ status, signal: null, stdout: said, stderr: null }).status).toBe(read)
+    expect(lifecycleEnd({ status, signal: null, stdout: null, stderr }).status).toBe(status)
+  })
+
+  it('names the launcher, its repair and the command that checks it when the repeated step ends with 137 again', () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const { end, killedAgain } = repairedStep('pnpm pack', made.tree, endingWith(137, 137))
+    expect(end.status).toBe(137)
+    expect(killedAgain).toMatchObject({ launcher: { file: made.launcher, recreated: true }, command: `pnpm --dir '${made.tree.replaceAll('\'', '\'\\\'\'')}' exec ${TOOL} --version` })
+    expect(killedAgainLine(killedAgain)).toBe(`\n${killedAgain!.text}; check it with: ${killedAgain!.command}`)
+    expect(killedAgain!.text).toContain(made.launcher)
+  })
+})
+
 describe('the launcher a command starts through', () => {
   it.each([
     `pnpm exec ${TOOL} run a.test.ts -t 'one; two & "three"'`,
@@ -163,6 +197,25 @@ describe('the launcher a command starts through', () => {
   ])('%s starts through the launcher of its tree', (command) => {
     const made = checkout(RUNS_EVERY_TIME)
     expect(launcherOf(command, made.tree)?.file).toBe(made.launcher)
+  })
+
+  it('pnpm pack starts through the launcher its prepack script ends in', () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    expect(launcherOf('pnpm pack --pack-destination /packs', made.tree)).toEqual({ tree: made.tree, name: TOOL, file: made.launcher })
+    writeFileSync(path.join(made.tree, 'package.json'), JSON.stringify({ scripts: { pack: TOOL } }))
+    expect(launcherOf('pnpm pack', made.tree)).toBeNull()
+    expect(launcherOf('pnpm run pack', made.tree)?.file).toBe(made.launcher)
+  })
+
+  it('a script that is one pnpm command in another tree is followed into that tree', () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const outer = path.dirname(made.tree)
+    writeFileSync(path.join(outer, 'package.json'), JSON.stringify({ scripts: { build: `pnpm --dir "${made.tree}" build` } }))
+    expect(launcherOf('pnpm build', outer)?.file).toBe(made.launcher)
+  })
+
+  it.each(['pnpm here', 'pnpm run there'])('"%s" runs scripts that call each other and names no launcher', (command) => {
+    expect(launcherOf(command, checkout(RUNS_EVERY_TIME).tree)).toBeNull()
   })
 
   it.each(['', 'node a.js', 'pnpm', 'pnpm install', 'pnpm exec absent', `pnpm exec ../.bin/${TOOL}`, 'pnpm other', 'pnpm both', `true && pnpm exec ${TOOL}`, `pnpm exec ${TOOL} | cat`, `/elsewhere/node_modules/.bin/${TOOL}`])('"%s" names no launcher', (command) => {

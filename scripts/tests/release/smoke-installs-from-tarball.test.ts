@@ -1,9 +1,9 @@
 import type { ConsumerShell, ConsumerSmokeOptions, RoleSession, SmokeRole, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { PACKED_CHECKOUT_FLAG, smokeArgs } from '../../nodes/merge/version-smoke.js'
 import { constructBinOf, consumerSmoke, installFromTarball, NATIVE_INSTALL_SCRIPTS, packedTarballOf, prepareConsumer } from '../../release/consumer-smoke.js'
 
@@ -22,10 +22,27 @@ function scratchRoot(): string {
   return root
 }
 
+afterEach(() => vi.unstubAllEnvs())
+
 afterAll(() => scratch.forEach(root => rmSync(root, { recursive: true, force: true })))
 
 function flagValue(args: readonly string[], flag: string): string {
   return args[args.indexOf(flag) + 1]!
+}
+
+function checkoutWithKilledLauncher(kills: number, prepack = 'pnpm --silent build --silent'): { checkout: string, root: string, launcher: string, runs: () => number } {
+  const base = realpathSync(scratchRoot())
+  const [checkout, root, tools] = ['checkout', 'root', 'tools'].map(name => path.join(base, name)) as [string, string, string]
+  const launcher = path.join(checkout, 'node_modules', '.bin', 'bundler')
+  const runs = path.join(base, 'runs')
+  for (const directory of [path.dirname(launcher), root, tools])
+    mkdirSync(directory, { recursive: true })
+  writeFileSync(runs, '')
+  writeFileSync(launcher, `#!/bin/sh\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -gt ${kills} ] || kill -9 $$\n`, { mode: 0o755 })
+  writeFileSync(path.join(checkout, 'package.json'), JSON.stringify({ name: 'mikoshi-construct', version: '0.50.0', scripts: { build: 'bundler', prepack } }))
+  writeFileSync(path.join(tools, 'npm'), '#!/bin/sh\nmkdir -p "$4/bin" && : > "$4/bin/construct"\n', { mode: 0o755 })
+  vi.stubEnv('PATH', `${tools}${path.delimiter}${process.env.PATH ?? ''}`)
+  return { checkout, root, launcher, runs: () => readFileSync(runs, 'utf8').split('\n').length - 1 }
 }
 
 class PackingShell {
@@ -65,6 +82,34 @@ describe('the factory certifies the package pnpm pack makes, installed into its 
     expect(NATIVE_INSTALL_SCRIPTS).toBe('--allow-scripts=node-pty')
     expect(bin).toBe(path.join(root, 'prefix', 'bin', 'construct'))
     expect(bin).not.toContain(CHECKOUT_CLI)
+  })
+
+  it('a pack whose prepack launcher the host kills once is repaired and packs the tarball', () => {
+    const { checkout, root, launcher, runs } = checkoutWithKilledLauncher(1)
+    const inode = statSync(launcher).ino
+    expect(installFromTarball(checkout, root)).toBe(constructBinOf(path.join(root, 'prefix')))
+    expect(packedTarballOf(path.join(root, 'pack'))).toBe(path.join(root, 'pack', TARBALL_NAME))
+    expect(runs()).toBe(2)
+    expect(statSync(launcher).ino).not.toBe(inode)
+  })
+
+  it('a prepack that starts the launcher itself is repaired as well', () => {
+    const { checkout, root, runs } = checkoutWithKilledLauncher(1, 'bundler')
+    expect(installFromTarball(checkout, root)).toBe(constructBinOf(path.join(root, 'prefix')))
+    expect(runs()).toBe(2)
+  })
+
+  it('a prepack that fails by itself is run once and keeps its exit code', () => {
+    const { checkout, root, runs } = checkoutWithKilledLauncher(0, 'bundler && exit 3')
+    expect(() => installFromTarball(checkout, root)).toThrow(/\(exit 1\): [\s\S]*exit status: 3/)
+    expect(runs()).toBe(1)
+  })
+
+  it('a pack whose prepack launcher the host kills again fails with the exit code and the launcher', () => {
+    const { checkout, root, launcher, runs } = checkoutWithKilledLauncher(100)
+    const install = (): string => installFromTarball(checkout, root)
+    expect(install).toThrow(new RegExp(`failed in ${checkout} \\(exit 137\\): [\\s\\S]*the host killed the launcher ${launcher} \\(exit 137\\)[\\s\\S]*check it with: pnpm --dir '${checkout}' exec bundler --version`))
+    expect(runs()).toBe(2)
   })
 
   it('refuses a tarball whose install leaves no construct bin in the prefix', () => {

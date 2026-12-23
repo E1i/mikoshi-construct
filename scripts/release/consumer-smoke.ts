@@ -18,6 +18,7 @@ import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { killedAgainLine, lifecycleEnd, repairedStep, shellWord } from '../ports/tree-publish.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
 
 export const SMOKE_ROLES = ['launch', 'answer', 'review', 'window'] as const
@@ -524,9 +525,9 @@ export function postSmokeStatus(repo: string, head: string, status: SmokeStatus,
 export type ConsumerShell = (command: string, args: string[], cwd: string) => string
 
 function spawnShell(command: string, args: string[], cwd: string): string {
-  const ran = spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
+  const { end: ran, killedAgain } = repairedStep([command, ...args].map(shellWord).join(' '), cwd, () => lifecycleEnd(spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })))
   if (ran.status !== 0)
-    throw new Error(`${command} ${args.join(' ')} failed in ${cwd}: ${ran.stderr || ran.stdout || String(ran.error)}`)
+    throw new Error(`${command} ${args.join(' ')} failed in ${cwd} (exit ${ran.status ?? ran.signal}): ${ran.stderr || ran.stdout || String(ran.error)}${killedAgainLine(killedAgain)}`)
   return ran.stdout
 }
 
