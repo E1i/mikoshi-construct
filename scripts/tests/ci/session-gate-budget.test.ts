@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { NARROW_WHY, NO_BASE } from '../../ci/layers.js'
+import { isSeal, NARROW_WHY, NO_BASE } from '../../ci/layers.js'
 import { cardOfBranch, cardSizeOf, gateSelection, skippedLines } from '../../ci/prepush.js'
 import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
@@ -53,11 +53,15 @@ function plannedSeconds(tests: readonly string[]): number {
   return Math.round(tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0) * 10) / 10
 }
 
+function chargedSeconds(tests: readonly string[]): number {
+  return plannedSeconds(tests.filter(test => !isSeal(test)))
+}
+
 describe('the session gate of an XS or S card has a five-minute budget', () => {
   it.each(TODAYS_S_CARDS)('the session gate of an S card is planned within 300 s and keeps its witnesses (#$card)', (fixture) => {
     const graph = everyTestReaches(fixture)
     const selection = gateSelection(fixture.changed, graph, cardOf(fixture, 'S'), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
-    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
+    expect(chargedSeconds(selection.run.tests)).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
     expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
     expect(selection.skipped?.budget?.seconds).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
     expect(selection.skipped?.budget?.trimmed.length).toBeGreaterThan(0)
@@ -79,7 +83,7 @@ describe('the session gate of an XS or S card has a five-minute budget', () => {
   it('an XS card is budgeted like an S card', () => {
     const fixture = TODAYS_S_CARDS[1]!
     const selection = gateSelection(fixture.changed, everyTestReaches(fixture), cardOf(fixture, 'XS'), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
-    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
+    expect(chargedSeconds(selection.run.tests)).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
     expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
   })
 
@@ -87,8 +91,8 @@ describe('the session gate of an XS or S card has a five-minute budget', () => {
     const graph = everyTestReaches(fixture)
     const planned = gateSelection(fixture.changed, graph, cardOf(fixture, 'M'), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
     expect(planned.skipped?.budget?.limit).toBe(SIZE_BUDGET_SECONDS.M)
-    expect(plannedSeconds(planned.run.tests)).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.M!)
-    expect(plannedSeconds(planned.run.tests)).toBeGreaterThan(SESSION_BUDGET_SECONDS)
+    expect(chargedSeconds(planned.run.tests)).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.M!)
+    expect(chargedSeconds(planned.run.tests)).toBeGreaterThan(SESSION_BUDGET_SECONDS)
     expect(planned.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
   })
 
@@ -205,7 +209,7 @@ describe('the session gate of an M or L card has the budget of its size', () => 
     const graph = everyTestReaches(fixture)
     expect(plannedSeconds([...graph.keys()].filter(file => file.endsWith('.test.ts')))).toBeGreaterThan(budgetOf(size))
     const selection = gateSelection(fixture.changed, graph, cardOf(fixture, size), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
-    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(budgetOf(size))
+    expect(chargedSeconds(selection.run.tests)).toBeLessThanOrEqual(budgetOf(size))
     expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
     expect(selection.skipped?.budget).toMatchObject({ limit: budgetOf(size), size })
     expect(selection.skipped!.budget!.trimmed.length).toBeGreaterThan(0)

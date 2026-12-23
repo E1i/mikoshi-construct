@@ -10,7 +10,7 @@ import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { narrowRun, selectRun, windowGate } from './layers.js'
+import { isSeal, narrowRun, sealsIn, selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -156,11 +156,13 @@ export interface SizedBudget {
   seconds: number
   limit: number
   size?: string
+  seals?: { count: number, seconds: number }
 }
 
 export function budgetLine(gate: string, budget: SizedBudget): string {
   const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept; ${over}`
+  const beside = budget.seals === undefined ? '' : `; ${budget.seals.count} seals run beside it, ${budget.seals.seconds} s not charged to it`
+  return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept${beside}; ${over}`
 }
 
 function secondsOf(tests: readonly string[], weights: TestWeights): number {
@@ -187,6 +189,22 @@ export function budgetPlan(tests: readonly string[], always: readonly string[], 
     seconds += weight
   }
   return { kept: kept.sort(), trimmed: trimmed.sort(), seconds: tenths(seconds) }
+}
+
+export interface SealedPlan { tests: string[], budget: SizedBudget }
+
+export function planBesideSeals(tests: readonly string[], graph: Graph, card: WindowCard, preferred: readonly string[], weights: TestWeights): SealedPlan {
+  const seals = sealsIn(graph)
+  const limit = budgetOf(card.size)
+  const plan = budgetPlan(tests.filter(test => !isSeal(test)), card.witnesses, preferred, weights, limit)
+  const budget: SizedBudget = {
+    trimmed: plan.trimmed,
+    seconds: plan.seconds,
+    limit,
+    ...(card.size === undefined ? {} : { size: card.size }),
+    ...(seals.length === 0 ? {} : { seals: { count: seals.length, seconds: tenths(secondsOf(seals, weights)) } }),
+  }
+  return { tests: [...plan.kept, ...seals].sort(), budget }
 }
 
 export function readTestWeights(root: string = REPO_ROOT): TestWeights {
@@ -231,9 +249,8 @@ export function windowPlan(run: Run, changed: readonly string[], graph: Graph, c
   const near = narrowRun(changed, graph, map)
   const reached = run.kind === 'layers' ? run : near
   const witnesses = card.witnesses.filter(test => graph.has(test))
-  const limit = budgetOf(card.size)
-  const plan = budgetPlan([...new Set([...reached.tests, ...witnesses])], witnesses, near.tests, weights, limit)
-  return { run: { kind: 'layers', layers: reached.layers, tests: plan.kept }, budget: { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) } }
+  const { tests, budget } = planBesideSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights)
+  return { run: { kind: 'layers', layers: reached.layers, tests }, budget }
 }
 
 export function windowGatePlan(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string, card: WindowCard, weights: TestWeights): WindowPlan {
