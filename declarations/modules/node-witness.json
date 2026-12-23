@@ -5,5 +5,9 @@
     "scripts/nodes/witness/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/witness/witness-worker.ts",
+    "scripts/nodes/witness/witness-candidates.ts"
+  ]
 }
