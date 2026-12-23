@@ -10,14 +10,9 @@ export const MAX_AREAS = 2
 export const MAX_UNCLEAR = 2
 export const SIGNALS_TO_SPLIT = 2
 export const CHARACTERS_PER_TOKEN = 2
-export const START_TOKENS = 35_000
-export const REASONING_SHARE = 0.4
-export const DEFAULT_CARD_LINE = 150_000
 export const CARD_SIZES = ['XS', 'S', 'M', 'L'] as const
-export const EDDIES_FILE = '.claude/eddies.json'
-const LINE_BY_SIZE_FIELD = 'cardContextLineBySize'
-const LINE_FIELD = 'cardContextLine'
-const PERCENT = 100
+const READING_BUDGET_BY_SIZE: Readonly<Record<typeof CARD_SIZES[number], number>> = { XS: 55_000, S: 55_000, M: 55_000, L: 265_000 }
+const READING_BUDGET_OF_UNKNOWN_SIZE = 55_000
 const VOLUME_LABEL = 'volume'
 const MECHANISM_A_TASK_RUNS_ON = [
   ...FACTORY_FORMER_FOLDERS.ghosts,
@@ -35,7 +30,7 @@ const AREA_ROOTS: readonly (readonly [string, Area])[] = [
 ]
 const UNSLICEABLE = 'alone hold more reading than one session, so no slice of the volume seam fits; narrow them by hand'
 const SLICES_MIX_RISK = 'its slices by area would still hold R1 together with R3–R4 work, so the risk seam slices instead'
-const VOLUME_PRINCIPLE = 'size the work, not the files: a card reads the symbols and sections it names with their direct neighbours, one entry of a registry per entry it changes, one example of a mechanical migration whose edit is scripted, and nothing of a generated file, which its generator rebuilds unless the card concerns that generator; touches declare the boundary and ownership, so a large touched file never raises the size by itself, and a large file the card names nothing in is unclear scope that takes a short probe and a re-estimate, not a larger size; when the named work passes the reading budget of the size, the context line less the start of a session and a reserve for reasoning, the card raises its size to one whose budget holds it or is cut into slices that each fit; a generated file stays with its sources, a lock file with its manifest and a template with its twin; a person confirms the size or the slices, or keeps the card whole with the reason written'
+const VOLUME_PRINCIPLE = 'size the work, not the files: a card reads the symbols and sections it names with their direct neighbours, one entry of a registry per entry it changes, one example of a mechanical migration whose edit is scripted, and nothing of a generated file, which its generator rebuilds unless the card concerns that generator; touches declare the boundary and ownership, so a large touched file never raises the size by itself, and a large file the card names nothing in is unclear scope that takes a short probe and a re-estimate, not a larger size; when the named work passes the reading budget of the size, a norm of that size and not a share of any session limit, the card raises its size to one whose budget holds it or is cut into slices that each fit; a generated file stays with its sources, a lock file with its manifest and a template with its twin; a person confirms the size or the slices, or keeps the card whole with the reason written'
 const UNCLEAR_SCOPE = 'name no symbol or section of the card in a large file, so their scope is unclear: a short probe names what changes and the card is re-estimated, not raised'
 export const LARGE_FILE_LINES = 400
 export const LARGE_FILE_CHARACTERS = 24_000
@@ -112,7 +107,6 @@ export interface VolumeVerdict {
   over: boolean
   tokens: number
   size: string | null
-  line: number
   budget: number
   raiseTo: string | null
   slices: string[][]
@@ -316,34 +310,14 @@ function tokensOf(characters: number): number {
   return Math.ceil(characters / CHARACTERS_PER_TOKEN)
 }
 
-function positive(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+export function readingBudget(size: string | null): number {
+  const known = CARD_SIZES.find(each => each === size)
+  return known === undefined ? READING_BUDGET_OF_UNKNOWN_SIZE : READING_BUDGET_BY_SIZE[known]
 }
 
-function eddiesOf(sources: SliceSources): Record<string, unknown> {
-  try {
-    const parsed = JSON.parse(sources.read(EDDIES_FILE) ?? '{}') as unknown
-    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
-  }
-  catch {
-    return {}
-  }
-}
-
-export function cardLineOf(size: string | null, sources: SliceSources): number {
-  const eddies = eddiesOf(sources)
-  const bySize = eddies[LINE_BY_SIZE_FIELD]
-  const sized = size !== null && bySize !== null && typeof bySize === 'object' ? positive((bySize as Record<string, unknown>)[size]) : null
-  return sized ?? positive(eddies[LINE_FIELD]) ?? DEFAULT_CARD_LINE
-}
-
-export function readingBudget(line: number): number {
-  return Math.max(0, Math.floor(line * (1 - REASONING_SHARE)) - START_TOKENS)
-}
-
-function sizeThatHolds(size: string | null, tokens: number, sources: SliceSources): string | null {
+function sizeThatHolds(size: string | null, tokens: number): string | null {
   const from = CARD_SIZES.findIndex(each => each === size)
-  return CARD_SIZES.slice(from + 1).find(larger => tokens <= readingBudget(cardLineOf(larger, sources))) ?? null
+  return CARD_SIZES.slice(from + 1).find(larger => tokens <= readingBudget(larger)) ?? null
 }
 
 function packedByVolume(touches: readonly string[], characters: readonly number[], budgetCharacters: number): { touches: string[], characters: number }[] {
@@ -430,11 +404,10 @@ export function volumeSignal(touches: readonly string[], sources: SliceSources, 
   const unclear = readings.filter(reading => reading.unclear).map(reading => reading.touch)
   const total = characters.reduce((sum, count) => sum + count, 0)
   const named = readings.reduce((sum, reading) => sum + (reading.unclear ? 0 : reading.characters), 0)
-  const line = cardLineOf(size, sources)
-  const budget = readingBudget(line)
+  const budget = readingBudget(size)
   const budgetCharacters = budget * CHARACTERS_PER_TOKEN
   const tokens = tokensOf(total)
-  const measured = { tokens, size, line, budget, unclear, fromHistory: sizeFromHistory(tokens, history) }
+  const measured = { tokens, size, budget, unclear, fromHistory: sizeFromHistory(tokens, history) }
   if (total <= budgetCharacters)
     return { ...measured, over: false, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
   if (unclear.length > 0 && named <= budgetCharacters)
@@ -443,7 +416,7 @@ export function volumeSignal(touches: readonly string[], sources: SliceSources, 
   const unsliceable = packed.filter(slice => slice.characters > budgetCharacters).flatMap(slice => slice.touches)
   const slices = unsliceable.length > 0 ? [] : packed.map(slice => slice.touches)
   const mixed = slices.length > 1 && slices.some(mixesRisk)
-  return { ...measured, over: true, raiseTo: sizeThatHolds(size, tokens, sources), slices: slices.length > 1 && !mixed ? slices : [], mixed, unsliceable }
+  return { ...measured, over: true, raiseTo: sizeThatHolds(size, tokens), slices: slices.length > 1 && !mixed ? slices : [], mixed, unsliceable }
 }
 
 export function splitSignal(input: ComplexityInput): SplitVerdict {
@@ -472,7 +445,7 @@ export function seamLines(verdict: SplitVerdict, depends: readonly (readonly num
 
 function budgetOrigin(verdict: VolumeVerdict): string {
   const card = verdict.size === null ? 'a card of unknown size' : `an ${verdict.size} card`
-  return `of ${card}: its line ${verdict.line} less ${START_TOKENS} for the start and ${REASONING_SHARE * PERCENT}% of the line for reasoning`
+  return `of ${card}, the norm of its size`
 }
 
 function raiseLine(verdict: VolumeVerdict): string {
