@@ -1,5 +1,6 @@
-import type { BusCardTransitions } from '../../core/bus-contract.js'
-import type { RestartRun, RestartStep, RestartWorkerParts } from './restart-worker.js'
+import type { RoleRepository } from '../../core/roles.js'
+import type { RestartRepositories, RestartRun, RestartStep, RestartWorkerParts } from './restart-worker.js'
+import type { RoleToOwner } from './role.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -7,25 +8,55 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { chainRepositoryOf } from '../../core/chain.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
+import { roleRepositoryOf } from '../../core/roles.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { cardTransitions, nodeLiveness, pullRequests, RESTART_BUS, roleToOwnerAtTheThresholds, workerIdentity } from '../../supervisor/composition.js'
+import { cardTransitions, nodeLiveness, pullRequests, RESTART_BUS, workerIdentity } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { snapshotProcesses } from './chain-process.js'
 import { relaunchKey, RestartExecutor } from './restart-executor.js'
 import { launchSwitchedOn, PREFIX } from './restart-worker.js'
-import { returnSilentRole } from './role.js'
+import { returnSilentRole, roleToOwner } from './role.js'
+
+type BusConnection = ReturnType<typeof RESTART_BUS.open>
+
+export function restartRepositoriesOf(db: BusConnection, silentMs: number): RestartRepositories {
+  const transitions = cardTransitions()
+  return {
+    chains: chainRepositoryOf(db, RESTART_BUS),
+    cards: cardReadsOf(db, RESTART_BUS.cardReads(db)),
+    roles: roleRepositoryOf(db, RESTART_BUS),
+    tasks: {
+      assertHeld: lease => RESTART_BUS.assertHeld(db, lease),
+      complete: (ts, lease, outcome) => RESTART_BUS.completeTask(db, transitions, ts, lease, outcome),
+      fail: (ts, lease, failure, context) => RESTART_BUS.failTask(db, transitions, ts, lease, failure, silentMs, context),
+      release: (ts, lease, reason) => RESTART_BUS.releaseTask(db, transitions, ts, lease, reason),
+      inTransaction: work => RESTART_BUS.inTransaction(db, work),
+      isStaleLease: RESTART_BUS.isStaleLease,
+      recordStart: (ts, identity) => void RESTART_BUS.recordWorkerIdentity(db, ts, identity),
+      expireLeases: ts => void RESTART_BUS.expireLeases(db, transitions, ts, silentMs),
+      leaseNext: (ts, actor) => RESTART_BUS.leaseNext(db, pullRequests(db), ts, 'restart', actor),
+      isLocked: RESTART_BUS.isLocked,
+    },
+  }
+}
+
+export function roleToOwnerAtTheThresholds(roles: RoleRepository, ts: string, actor: string): RoleToOwner | null {
+  return roleToOwner(roles, ts, actor, THRESHOLDS)
+}
 
 export class RestartWorker {
   readonly actor: string
   private readonly executor: RestartExecutor
-  private readonly cards: BusCardTransitions = cardTransitions()
   private startRecorded = false
 
   constructor(private readonly parts: RestartWorkerParts) {
     this.actor = `worker:restart:${parts.session}`
-    this.executor = new RestartExecutor({ ...parts, bus: RESTART_BUS, cards: this.cards })
+    this.executor = new RestartExecutor(parts)
   }
 
   step(): RestartStep {
@@ -33,29 +64,30 @@ export class RestartWorker {
       return this.next()
     }
     catch (error) {
-      if (!RESTART_BUS.isLocked(error))
+      if (!this.parts.tasks.isLocked(error))
         throw error
       return { kind: 'locked' }
     }
   }
 
   private next(): RestartStep {
-    const ts = this.parts.clock().toISOString()
+    const { clock, roles, tasks } = this.parts
+    const ts = clock().toISOString()
     if (!this.startRecorded) {
-      RESTART_BUS.recordWorkerIdentity(this.parts.db, ts, workerIdentity(this.actor, this.parts.self ?? ownStart()))
+      tasks.recordStart(ts, workerIdentity(this.actor, this.parts.self ?? ownStart()))
       this.startRecorded = true
     }
-    RESTART_BUS.expireLeases(this.parts.db, this.cards, ts, this.parts.silentMs)
-    const lease = RESTART_BUS.leaseNext(this.parts.db, pullRequests(this.parts.db), ts, 'restart', this.actor)
+    tasks.expireLeases(ts)
+    const lease = tasks.leaseNext(ts, this.actor)
     if (lease !== null)
       return this.executor.restart(lease)
     const chains = this.executor.deadChains(this.actor)
     if (chains.length > 0)
       return { kind: 'dead_chains', chains }
-    const returned = returnSilentRole(RESTART_BUS, this.parts.db, ts, this.actor)
+    const returned = returnSilentRole(roles, ts, this.actor)
     if (returned !== null)
       return { kind: 'returned', ...returned }
-    const toOwner = roleToOwnerAtTheThresholds(this.parts.db, ts, this.actor)
+    const toOwner = roleToOwnerAtTheThresholds(roles, ts, this.actor)
     return toOwner === null ? { kind: 'idle' } : { kind: 'to_owner', ...toOwner }
   }
 }
@@ -87,7 +119,7 @@ export async function runRestartWorker(argv: string[], run: RestartRun): Promise
   }
   const db = RESTART_BUS.open(run.busPath)
   try {
-    const worker = new RestartWorker({ ...nodeLiveness(), db, processes: run.processes, launchSwitchedOn: run.launchSwitchedOn, clock: () => new Date(), session: run.session })
+    const worker = new RestartWorker({ ...restartRepositoriesOf(db, nodeLiveness().silentMs), processes: run.processes, launchSwitchedOn: run.launchSwitchedOn, clock: () => new Date(), session: run.session })
     console.log(`${PREFIX}${run.busPath}: the restart worker ${worker.actor} takes the restart queue`)
     for (;;) {
       const step = worker.step()

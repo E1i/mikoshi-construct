@@ -1,4 +1,4 @@
-import type { RoleStop, WindowEnd } from '../../nodes/restart/role.js'
+import type { RoleStop, WindowEnd } from '../../core/roles.js'
 import type { ExitLine, ExitReadings } from '../../window/eddies-measure.js'
 import type { MikoExitDeps, ProcessRow } from '../../window/exit.js'
 import { spawn } from 'node:child_process'

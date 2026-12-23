@@ -1,16 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RoleStop, RoleWrites } from '../nodes/restart/role.js'
+import type { RolePort, RoleStop } from '../core/roles.js'
 import type { FirstOfTypesOrNewHeadSince } from './operator-work.js'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
+import { roleRepositoryOf } from '../core/roles.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
 import { operatorWorkSince } from './operator-work.js'
 
 export type OpenRoleBus = (busPath: string) => DatabaseSync
 
 export interface RoleBus {
-  writes: RoleWrites
+  writes: RolePort
   open: OpenRoleBus
   busPath: string
   pid: number
@@ -28,7 +29,7 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
     try {
       const db = bus.open(bus.busPath)
       try {
-        observeRoleStop(bus.writes, db, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
+        observeRoleStop(roleRepositoryOf(db, bus.writes), bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
       }
       finally {
         db.close()
@@ -40,7 +41,7 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   }
 }
 
-export function realRoleStopObserver(writes: RoleWrites & { open: OpenRoleBus }, err: (line: string) => void): (stop: RoleStop) => void {
+export function realRoleStopObserver(writes: RolePort & { open: OpenRoleBus }, err: (line: string) => void): (stop: RoleStop) => void {
   return roleStopObserver({ writes, open: writes.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
 }
 

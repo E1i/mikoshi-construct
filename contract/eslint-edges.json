@@ -93,6 +93,7 @@
     "core/plan-readings.js",
     "core/pr-readings.js",
     "core/process-listing.js",
+    "core/roles.js",
     "core/verification.js"
   ],
   "allowedFactoryImports": {
@@ -153,7 +154,7 @@
       "core/owner-commands.js",
       "core/verification.js",
       "core/pr-readings.js",
-      "nodes/restart/role-readings.js",
+      "core/roles.js",
       "core/plan-readings.js"
     ],
     "src/commands/doctor": [

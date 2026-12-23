@@ -11,12 +11,14 @@ import type { backfillPendingSliceParents, bodyNotFoldedYet, cardSessionsIn } fr
 import type { ContinuationReads } from '../../core/card-decisions.js'
 import type * as cardHold from '../../core/card-hold.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads, cardReadsOf, OwnerWaitRow } from '../../core/card-reads.js'
+import type { chainRepositoryOf } from '../../core/chain.js'
 import type { EventType, REVIVE_SOURCE, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../core/events.js'
 import type { handoffDirOf } from '../../core/handoff-dir.js'
 import type { firstLiveVerdict, LiveVerdictBus, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import type { headOf } from '../../core/pr-readings.js'
 import type { StatusBus } from '../../core/pr-status.js'
 import type { ReportBus } from '../../core/report.js'
+import type { RolePort, roleRepositoryOf } from '../../core/roles.js'
 import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type * as busIntake from '../../intake/bus-intake.js'
 import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../intake/bus-intake.js'
@@ -45,10 +47,9 @@ import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { VersionHeadWatch } from '../../nodes/merge/version-smoke.js'
 import type { driftLine } from '../../nodes/merge/weights-drift.js'
 import type { UnderstoodVersions } from '../../nodes/node-rows.js'
-import type { RestartBus, RestartExecutor } from '../../nodes/restart/restart-executor.js'
-import type { RestartRun, RestartStep, RestartWorkerParts } from '../../nodes/restart/restart-worker.js'
+import type { RestartExecutor } from '../../nodes/restart/restart-executor.js'
+import type { RestartRepositories, RestartRun, RestartStep, RestartWorkerParts } from '../../nodes/restart/restart-worker.js'
 import type * as roleModule from '../../nodes/restart/role.js'
-import type { RolePort } from '../../nodes/restart/role.js'
 import type { ReadOnlyOpener, ReviewStartBus, SliceBus } from '../../nodes/review/depth-sources.js'
 import type { DivergenceBus } from '../../nodes/review/divergence-alarm.js'
 import type { CloseBus, RecutBus } from '../../nodes/review/pr-close.js'
@@ -5482,14 +5483,37 @@ export interface FakeRestartWiring {
   contract: MergeExecutorBus
   roles: RolePort
   role: Pick<typeof roleModule, 'returnSilentRole' | 'roleToOwner'>
+  repositories: { roleRepositoryOf: typeof roleRepositoryOf, chainRepositoryOf: typeof chainRepositoryOf, cardReadsOf: typeof cardReadsOf }
   executor: typeof RestartExecutor
   cards: BusCardTransitions
   pullRequests: (db: DatabaseSync) => readonly PullHead[]
   thresholds: readonly string[]
 }
 
-export function restartBusOnFakeStore({ rejection, contract, roles }: Pick<FakeRestartWiring, 'rejection' | 'contract' | 'roles'>): RestartBus {
-  return { ...contract, ...roles, cardReads: cardJournalOnFakeStore(rejection) }
+export interface FakeRestartParts extends Omit<RestartWorkerParts, keyof RestartRepositories> {
+  db: DatabaseSync
+  silentMs: number
+}
+
+export function restartRepositoriesOnFakeStore({ rejection, contract, roles, repositories, cards, pullRequests }: Omit<FakeRestartWiring, 'role' | 'executor' | 'thresholds'>, db: DatabaseSync, silentMs: number): RestartRepositories {
+  const queue = new TaskQueueFake(new BusFakeStore(db, rejection), {})
+  return {
+    chains: repositories.chainRepositoryOf(db, { ...contract, ...roles }),
+    cards: repositories.cardReadsOf(db, cardJournalOnFakeStore(rejection)(db)),
+    roles: repositories.roleRepositoryOf(db, roles),
+    tasks: {
+      assertHeld: lease => contract.assertHeld(db, lease),
+      complete: (ts, lease, outcome) => contract.completeTask(db, cards, ts, lease, outcome),
+      fail: (ts, lease, failure, context) => contract.failTask(db, cards, ts, lease, failure, silentMs, context),
+      release: (ts, lease, reason) => contract.releaseTask(db, cards, ts, lease, reason),
+      inTransaction: work => roles.inTransaction(db, work),
+      isStaleLease: contract.isStaleLease,
+      recordStart: (ts, identity) => void queue.recordWorkerIdentity(ts, identity),
+      expireLeases: ts => void queue.expireLeases(cards, ts, silentMs),
+      leaseNext: (ts, actor) => queue.leaseNext(pullRequests(db), ts, 'restart', actor),
+      isLocked: error => error instanceof Error && error.message.includes(FAKE_DATABASE_LOCKED),
+    },
+  }
 }
 
 const FAKE_RESTART_PREFIX = '[bus:restart] '
@@ -5554,14 +5578,14 @@ export async function runRestartOnFakeStore({ open, silentMs, cadence: { checkMs
 export class RestartWorkerOnFakeStore {
   readonly actor: string
   private readonly executor: RestartExecutor
-  private readonly tasks: TaskQueueFake
+  private readonly repositories: RestartRepositories
   private startRecorded = false
 
-  constructor(private readonly wiring: FakeRestartWiring, private readonly parts: RestartWorkerParts) {
+  constructor(private readonly wiring: FakeRestartWiring, private readonly parts: FakeRestartParts) {
     this.actor = `worker:restart:${parts.session}`
-    this.tasks = new TaskQueueFake(new BusFakeStore(parts.db, wiring.rejection), {})
-    const { executor: Executor, cards } = wiring
-    this.executor = new Executor({ ...parts, bus: restartBusOnFakeStore(wiring), cards })
+    this.repositories = restartRepositoriesOnFakeStore(wiring, parts.db, parts.silentMs)
+    const { executor: Executor } = wiring
+    this.executor = new Executor({ ...parts, ...this.repositories })
   }
 
   step(): RestartStep {
@@ -5569,7 +5593,7 @@ export class RestartWorkerOnFakeStore {
       return this.next()
     }
     catch (error) {
-      if (!(error instanceof Error && error.message.includes(FAKE_DATABASE_LOCKED)))
+      if (!this.repositories.tasks.isLocked(error))
         throw error
       return { kind: 'locked' }
     }
@@ -5577,26 +5601,26 @@ export class RestartWorkerOnFakeStore {
 
   private recordStart(ts: string): void {
     if (!this.startRecorded)
-      this.tasks.recordWorkerIdentity(ts, workerStartOf(this.actor, this.parts.self ?? { pid: FAKE_NODE_PID, started: ts }, {}, null))
+      this.repositories.tasks.recordStart(ts, workerStartOf(this.actor, this.parts.self ?? { pid: FAKE_NODE_PID, started: ts }, {}, null))
     this.startRecorded = true
   }
 
   private next(): RestartStep {
-    const { cards, pullRequests, role, roles, thresholds } = this.wiring
-    const { db, clock, silentMs } = this.parts
-    const ts = clock().toISOString()
+    const { role, thresholds } = this.wiring
+    const { roles, tasks } = this.repositories
+    const ts = this.parts.clock().toISOString()
     this.recordStart(ts)
-    this.tasks.expireLeases(cards, ts, silentMs)
-    const lease = this.tasks.leaseNext(pullRequests(db), ts, 'restart', this.actor)
+    tasks.expireLeases(ts)
+    const lease = tasks.leaseNext(ts, this.actor)
     if (lease !== null)
       return this.executor.restart(lease)
     const chains = this.executor.deadChains(this.actor)
     if (chains.length > 0)
       return { kind: 'dead_chains', chains }
-    const returned = role.returnSilentRole(roles, db, ts, this.actor)
+    const returned = role.returnSilentRole(roles, ts, this.actor)
     if (returned !== null)
       return { kind: 'returned', ...returned }
-    const toOwner = role.roleToOwner(roles, db, ts, this.actor, thresholds)
+    const toOwner = role.roleToOwner(roles, ts, this.actor, thresholds)
     return toOwner === null ? { kind: 'idle' } : { kind: 'to_owner', ...toOwner }
   }
 }

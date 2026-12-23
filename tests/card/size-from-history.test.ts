@@ -1,6 +1,6 @@
 import type { PastCard } from '../../src/card/complexity.js'
 import type { SliceSources } from '../../src/card/grammar.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -16,7 +16,7 @@ import { BOARD_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
-import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
 import { createMain } from '../../src/command-tree.js'
 import { runIntake } from '../../src/commands/intake/index.js'
 
@@ -25,8 +25,6 @@ const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, ca
 const { busCardHistory } = INTAKE
 const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 
-const REPOSITORY = path.resolve(import.meta.dirname, '../..')
-const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
 const TOUCH = 'src/card/small.ts'
 const CARD_TOKENS = 10_000
 const TASK = 'Change `sizeTheWork`.'
@@ -40,7 +38,7 @@ afterEach(() => {
 
 function sourcesOf(): SliceSources {
   const text = 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)
-  return { read: relative => (relative === EDDIES_FILE ? EDDIES : relative === TOUCH ? text : null), filesUnder: () => [] }
+  return { read: relative => (relative === TOUCH ? text : null), filesUnder: () => [] }
 }
 
 function closed(card: number, reading: number, minutes: number, rounds: number): PastCard {
@@ -111,10 +109,8 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
-      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
-      writeFileSync(path.join(repo, file), text)
-    }
+    mkdirSync(path.dirname(path.join(repo, TOUCH)), { recursive: true })
+    writeFileSync(path.join(repo, TOUCH), 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN))
     const draft = path.join(root, 'draft.json')
     writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const db = openBus(path.join(root, 'bus.db'))
@@ -174,10 +170,8 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-entry-'))
     roots.push(root)
     const repo = path.join(root, 'repo')
-    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
-      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
-      writeFileSync(path.join(repo, file), text)
-    }
+    mkdirSync(path.dirname(path.join(repo, TOUCH)), { recursive: true })
+    writeFileSync(path.join(repo, TOUCH), 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN))
     const draft = path.join(root, 'draft.json')
     writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const taken = path.join(root, 'taken.txt')

@@ -9,9 +9,10 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { reduce, reducedThrough } from '../../core/reducer.js'
 import { foldedOnAppend, replayDifferences } from '../../core/report.js'
+import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
+import { observeRoleStop, returnEndedRole, returnSilentRole, roleToOwner } from '../../nodes/restart/role.js'
 import { busProjections, cardTransitions, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -26,19 +27,19 @@ const at = (ms: number): string => new Date(START + ms).toISOString()
 const ACTOR = 'worker:restart:w'
 
 function stop(db: DatabaseSync, ms: number, role: 'miko' | 'operator', handoff: string): void {
-  observeRoleStop(ROLE_BUS, db, at(ms), `worker:${role}:7`, { role, handoff, status: 'CONTINUE', reason: 'context', raised: false })
+  observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(ms), `worker:${role}:7`, { role, handoff, status: 'CONTINUE', reason: 'context', raised: false })
 }
 
 function liveRoles(): DatabaseSync {
   const db = openBus(':memory:')
   stop(db, 0, 'miko', '/handoff/miko.md')
   reduce(db, 'pending', busProjections())
-  roleToOwner(ROLE_BUS, db, at(10), ACTOR, THRESHOLDS)
+  roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), ACTOR, THRESHOLDS)
   requestFromWindow(windowRequestBus(), db, at(20), 'owner-session', { kind: 'status' })
   recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(30), 'owner-session')
-  returnSilentRole(ROLE_BUS, db, at(40 + LEASE_MS), ACTOR)
+  returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(40 + LEASE_MS), ACTOR)
   stop(db, 50 + LEASE_MS, 'operator', '/handoff/operator.md')
-  roleToOwner(ROLE_BUS, db, at(60 + LEASE_MS), ACTOR, THRESHOLDS)
+  roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(60 + LEASE_MS), ACTOR, THRESHOLDS)
   return db
 }
 
@@ -124,7 +125,7 @@ describe('roles are a projection the reducer alone writes', () => {
     expect(reducedThrough(db)).toBeLessThan(watermarkOf(db, 'roles'))
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
     stop(db, 70 + LEASE_MS, 'miko', '/handoff/miko.md')
-    returnEndedRole(ROLE_BUS, db, at(80 + LEASE_MS), ACTOR, 'miko', 'close')
+    returnEndedRole(roleRepositoryOf(db, ROLE_BUS), at(80 + LEASE_MS), ACTOR, 'miko', 'close')
     stop(db, 90 + LEASE_MS, 'operator', '/handoff/operator.md')
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
     reduce(db, 'pending', busProjections())
