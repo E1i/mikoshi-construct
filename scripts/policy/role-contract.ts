@@ -1,0 +1,142 @@
+import type { QuestionKind } from '../core/question.js'
+import type { Role, SessionPolicy } from '../ports/client/contract.js'
+import { createHash } from 'node:crypto'
+import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
+import { QUESTION_KINDS } from '../core/question.js'
+
+const ROLE_CONTRACT = 1
+
+export type RoleWrite = 'tree' | 'question-file' | 'proofs-file'
+
+export interface RoleRights {
+  profile: SessionPolicy['profile']
+  mcpOff: boolean
+  writes: readonly RoleWrite[]
+}
+
+export interface RoleRecord {
+  name: string
+  schema: string | null
+}
+
+export interface RoleContract {
+  contract: typeof ROLE_CONTRACT
+  version: number
+  rights: RoleRights
+  accepts: readonly RoleRecord[]
+  returns: readonly RoleRecord[]
+  decides: readonly QuestionKind[]
+  instruction: readonly string[]
+}
+
+function withoutSchema(name: string): RoleRecord {
+  return { name, schema: null }
+}
+
+const QUESTION: RoleRecord = { name: 'question', schema: 'question' }
+const ANSWER: RoleRecord = { name: 'answer', schema: 'answer' }
+const LADDER_VERDICT: RoleRecord = { name: 'ladder-verdict', schema: 'review-verdict' }
+const LEDGER_ROW: RoleRecord = { name: 'ledger-row', schema: 'ledger-row' }
+const CARD = withoutSchema('card')
+const HANDOFF = withoutSchema('handoff')
+const REPORT = withoutSchema('report')
+const BRIEF = withoutSchema('brief')
+const BUS_VERDICT = withoutSchema('bus-verdict')
+const PROOFS = withoutSchema('proofs')
+
+function factoryFile(file: string): string {
+  return `${FACTORY_ROOT}/${file}`
+}
+
+const REVIEW_AGENT = '.claude/agents/review.md'
+const CARD_DECISIONS = factoryFile('core/card-decisions.ts')
+const TREE_PR = factoryFile('nodes/launch/tree-pr.ts')
+const WITNESSES = factoryFile('ports/witnesses.ts')
+const SHIFT_PROMPT = [FACTORY_RUNTIME.shiftHeader, factoryFile('nodes/launch/prompt.ts'), factoryFile('core/handoff-fields.ts'), CARD_DECISIONS]
+
+const WINDOW_DECIDES = (Object.keys(QUESTION_KINDS) as QuestionKind[]).filter(kind => QUESTION_KINDS[kind] === 'window')
+
+export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
+  launch: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'sandboxed', mcpOff: true, writes: ['tree'] },
+    accepts: [CARD, HANDOFF],
+    returns: [REPORT, HANDOFF, QUESTION],
+    decides: [],
+    instruction: [
+      ...SHIFT_PROMPT,
+      factoryFile('nodes/launch/launch-root.ts'),
+      factoryFile('nodes/launch/launch-starter.ts'),
+      factoryFile('nodes/launch/sandbox-contract.ts'),
+      factoryFile('nodes/launch/tree-pr-process.ts'),
+      TREE_PR,
+      WITNESSES,
+      '.claude/skills/probe/SKILL.md',
+    ],
+  },
+  answer: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'sandboxed', mcpOff: true, writes: ['tree', 'question-file', 'proofs-file'] },
+    accepts: [CARD, BUS_VERDICT, ANSWER, HANDOFF],
+    returns: [QUESTION, PROOFS, HANDOFF],
+    decides: [],
+    instruction: [
+      factoryFile('nodes/answer/duties/prompt.ts'),
+      factoryFile('nodes/answer/duties/source.ts'),
+      factoryFile('nodes/answer/answerer.ts'),
+      factoryFile('ports/wide-vitest-guard.ts'),
+      CARD_DECISIONS,
+      TREE_PR,
+      WITNESSES,
+      'src/commands/ci/state.ts',
+    ],
+  },
+  review: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'client-default', mcpOff: true, writes: [] },
+    accepts: [CARD],
+    returns: [BUS_VERDICT],
+    decides: [],
+    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
+  },
+  ladder: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'client-default', mcpOff: false, writes: ['tree'] },
+    accepts: [CARD, BRIEF],
+    returns: [BRIEF, REPORT, LADDER_VERDICT],
+    decides: [],
+    instruction: [...SHIFT_PROMPT, factoryFile('ladder/ladder.ts'), '.claude/agents/brief.md', '.claude/agents/scan.md', REVIEW_AGENT],
+  },
+  ghost: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'client-default', mcpOff: true, writes: ['tree'] },
+    accepts: [BRIEF],
+    returns: [LEDGER_ROW, REPORT],
+    decides: [],
+    instruction: ['.claude/skills/implement/SKILL.md', 'scripts/construct/implement.workflow'],
+  },
+  window: {
+    contract: ROLE_CONTRACT,
+    version: 1,
+    rights: { profile: 'client-default', mcpOff: true, writes: ['tree'] },
+    accepts: [HANDOFF, REPORT, QUESTION],
+    returns: [ANSWER, CARD, HANDOFF],
+    decides: WINDOW_DECIDES,
+    instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts')],
+  },
+}
+
+export function instructionShaOf(role: Role, read: (file: string) => string | null): string {
+  const texts = ROLE_CONTRACTS[role].instruction.map((file) => {
+    const text = read(file)
+    if (text === null)
+      throw new Error(`the instruction of the role ${role} is missing its file ${file}`)
+    return [file, text]
+  })
+  return createHash('sha256').update(JSON.stringify(texts)).digest('hex')
+}

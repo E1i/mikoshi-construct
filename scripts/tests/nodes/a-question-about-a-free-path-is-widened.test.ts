@@ -27,6 +27,7 @@ import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+import { questionBlock } from './question-report.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
@@ -68,6 +69,7 @@ const ASKED_WITH_ITS_REASON = [
   `may I edit ${FREE}, which is outside the touches?`,
 ]
 const HANDOFF = [`current card: #${CARD}`, `queue: #${CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: a question', 'continue when: now'].join('\n')
+const asksToWiden = (text: string, ...paths: string[]): string => questionBlock(text, { kind: 'outside-touches', paths })
 const roots: string[] = []
 const benches: MergeBench[] = []
 
@@ -257,7 +259,7 @@ function stoppedBefore(paths: readonly string[], reason: string = QUESTION_AGENT
 
 describe('a question about a free path is widened (law 1 of 0.52)', () => {
   it('a session that ends on a question about free paths is continued with the paths widened, at launch and at answer', async () => {
-    const launched = await launchEndingOn(`question: ${FREE_QUESTION}`)
+    const launched = await launchEndingOn(asksToWiden(FREE_QUESTION, FREE))
 
     expect(launched.starter.continued).toBe(1)
     expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE], admission: expect.any(Number) })])
@@ -275,12 +277,12 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a question that names a reserved path or another matter still opens its wait', async () => {
-    const reserved = await launchEndingOn(`question: ${RESERVED_QUESTION}`)
+    const reserved = await launchEndingOn(asksToWiden(RESERVED_QUESTION, FREE, RESERVED))
     expect(reserved.starter.continued).toBe(0)
     expect(stopsOf(reserved.made)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [RESERVED], widen: [RESERVED] })])
     expect(eventsOf(reserved.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
 
-    for (const lines of [`question: ${FREE_QUESTION}\nquestion: ${OTHER_MATTER}`, `question: ${FREE_QUESTION}\nwindow-question: ${OTHER_MATTER} · D-441`]) {
+    for (const lines of [null, 'D-441'].map(decision => `${asksToWiden(FREE_QUESTION, FREE)}\n${questionBlock(OTHER_MATTER, { decision })}`)) {
       const mixed = await launchEndingOn(lines)
       expect(mixed.starter.continued).toBe(0)
       expect(stopsOf(mixed.made)).toEqual([expect.objectContaining({ code: OPEN_QUESTION, blocker: expect.stringContaining(OTHER_MATTER) })])
@@ -304,7 +306,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a reserved path that does not exist yet stops the question that names it, at both nodes', async () => {
-    const launched = await launchEndingOn(`question: ${NEW_RESERVED_QUESTION}`)
+    const launched = await launchEndingOn(asksToWiden(NEW_RESERVED_QUESTION, FREE, RESERVED_AND_NEW))
     expect(launched.starter.continued).toBe(0)
     expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [RESERVED_AND_NEW], widen: [RESERVED_AND_NEW] })])
@@ -321,7 +323,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a question on another matter that only cites a free path is kept, at both nodes', async () => {
-    for (const line of [`window-question: ${CITED_IN_A_WINDOW_QUESTION} · D-441`, `question: ${CITED_IN_A_QUESTION}`, `question: ${CITED_WITH_THE_WORD_SCOPE}`]) {
+    for (const line of [questionBlock(CITED_IN_A_WINDOW_QUESTION, { decision: 'D-441', paths: [FREE] }), questionBlock(CITED_IN_A_QUESTION, { paths: [FREE] }), questionBlock(CITED_WITH_THE_WORD_SCOPE)]) {
       const launched = await launchEndingOn(line)
       expect(launched.starter.continued).toBe(0)
       expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
@@ -340,7 +342,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a question of an owner kind that names a free path still opens its wait, at both nodes', async () => {
-    const launched = await launchEndingOn(`question: ${OWNERS_KIND_QUESTION}`)
+    const launched = await launchEndingOn(questionBlock(OWNERS_KIND_QUESTION, { kind: 'dropped-witness', paths: [FREE] }))
     expect(launched.starter.continued).toBe(0)
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ reason: QUESTION_OWNER })])
     expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
@@ -352,7 +354,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a path only owner-merges.md keeps is not widened, at launch and by an old stop', async () => {
-    const launched = await launchEndingOn(`question: the touches do not cover ${KEPT_BY_OWNER_MERGES}; widen them`)
+    const launched = await launchEndingOn(asksToWiden(`the touches do not cover ${KEPT_BY_OWNER_MERGES}; widen them`, KEPT_BY_OWNER_MERGES))
     expect(launched.starter.continued).toBe(0)
     expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ code: OUTSIDE_TOUCHES, widen: [KEPT_BY_OWNER_MERGES] })])
@@ -412,7 +414,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a ladder session is not continued, and its stop records the free paths and the question', async () => {
-    const launched = await launchEndingOn(`question: ${FREE_QUESTION}`, 'ladder')
+    const launched = await launchEndingOn(asksToWiden(FREE_QUESTION, FREE), 'ladder')
     expect(launched.starter.continued).toBe(0)
     expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ code: OUTSIDE_TOUCHES, paths: [FREE], widen: [FREE], blocker: FREE_QUESTION })])
@@ -488,7 +490,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a question put to the window about free paths alone is widened too', async () => {
-    const run = await launchEndingOn(`window-question: ${FREE_QUESTION} · D-441`)
+    const run = await launchEndingOn(questionBlock(FREE_QUESTION, { kind: 'outside-touches', paths: [FREE], decision: 'D-441' }))
     expect(run.starter.continued).toBe(1)
     expect(eventsOf(run.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [FREE] })])
     expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toEqual([])
@@ -496,7 +498,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
 
   it('a question on another matter not put as a question is kept, at both nodes', async () => {
     for (const question of NOT_PUT_AS_A_QUESTION) {
-      for (const line of [`question: ${question}`, `window-question: ${question} · D-441`]) {
+      for (const line of [null, 'D-441'].map(decision => questionBlock(question, { paths: [FREE], decision }))) {
         const launched = await launchEndingOn(line)
         expect(launched.starter.continued).toBe(0)
         expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([])
@@ -513,7 +515,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   it('a free path that does not exist yet is widened, alone and beside an existing one, at both nodes', async () => {
     for (const paths of [[NEW_FREE], [FREE, NEW_FREE]]) {
       const question = `the touches do not cover ${paths.join(' and ')}; widen them`
-      const launched = await launchEndingOn(`question: ${question}`)
+      const launched = await launchEndingOn(asksToWiden(question, ...paths))
       expect(launched.starter.continued).toBe(1)
       expect(eventsOf(launched.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths, admission: expect.any(Number) })])
       expect(stopsOf(launched.made)).toEqual([])
@@ -535,7 +537,7 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   it('an ordinary request to widen the card or its touches is widened, at both nodes', async () => {
     const requests = ['may the card be widened to it?', 'may they be widened?'].map(request => `the touches do not cover ${FREE}; ${request}`)
     for (const question of [...requests, ...ASKED_WITH_ITS_REASON]) {
-      const launched = await launchEndingOn(`question: ${question}`)
+      const launched = await launchEndingOn(asksToWiden(question, FREE))
       expect(launched.starter.continued).toBe(1)
       expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([])
 
@@ -579,12 +581,12 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a launch stop records a named word that is no repository path as dropped', async () => {
-    const launched = await launchEndingOn(`question: the touches do not cover ${RESERVED} and ${SHORT_NAME}; widen them`)
+    const launched = await launchEndingOn(asksToWiden(`the touches do not cover ${RESERVED} and ${SHORT_NAME}; widen them`, RESERVED, SHORT_NAME))
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ widen: [RESERVED], dropped: [SHORT_NAME] })])
   })
 
   it('a window question about a free path opens no wait beside a question on another matter', async () => {
-    const launched = await launchEndingOn(`window-question: ${FREE_QUESTION} · D-441\nquestion: ${OTHER_MATTER}`)
+    const launched = await launchEndingOn(`${questionBlock(FREE_QUESTION, { kind: 'outside-touches', paths: [FREE], decision: 'D-441' })}\n${questionBlock(OTHER_MATTER)}`)
     expect(eventsOf(launched.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ text: expect.stringContaining(OTHER_MATTER) })])
     expect(stopsOf(launched.made)).toHaveLength(1)
     expect(stopsOf(launched.made)[0]).not.toHaveProperty('window')
@@ -613,9 +615,9 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
   })
 
   it('a session that keeps asking about widened paths ends in a fault at the bound, at launch and at answer', async () => {
-    const launched = await launchEndingOn(`question: ${FREE_QUESTION}`)
+    const launched = await launchEndingOn(asksToWiden(FREE_QUESTION, FREE))
     for (let ended = 1; ended <= MAX_RESTARTS; ended += 1)
-      launched.ends(`question: ${FREE_QUESTION}`)
+      launched.ends(asksToWiden(FREE_QUESTION, FREE))
     expect(launched.starter.continued).toBe(MAX_RESTARTS)
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringMatching(/^continuation-limit: /) })])
 

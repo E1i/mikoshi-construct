@@ -37,6 +37,7 @@ export interface Question {
   options: QuestionOption[]
   recommended: number
   why: string
+  decision?: string | null
 }
 
 export interface Answer {
@@ -64,14 +65,15 @@ function refusedUnless(holds: (value: unknown) => boolean, expected: string): Ch
   return (value, at) => holds(value) ? [] : [`${at}: expected ${expected}`]
 }
 
-function fieldsOf(fields: Readonly<Record<string, Check>>): Check {
+function fieldsOf(fields: Readonly<Record<string, Check>>, optional: Readonly<Record<string, Check>> = {}): Check {
   return (value, at) => {
     if (!isRecord(value))
       return [`${at}: expected an object`]
     const faults = Object.entries(fields).flatMap(([key, check]) =>
       Object.hasOwn(value, key) ? check(value[key], `${at}.${key}`) : [`${at}.${key}: missing`])
-    const unknown = Object.keys(value).filter(key => !Object.hasOwn(fields, key)).map(key => `${at}.${key}: unknown key`)
-    return [...faults, ...unknown]
+    const optionalFaults = Object.entries(optional).flatMap(([key, check]) => Object.hasOwn(value, key) ? check(value[key], `${at}.${key}`) : [])
+    const unknown = Object.keys(value).filter(key => !Object.hasOwn(fields, key) && !Object.hasOwn(optional, key)).map(key => `${at}.${key}: unknown key`)
+    return [...faults, ...optionalFaults, ...unknown]
   }
 }
 
@@ -97,6 +99,7 @@ const isKind = refusedUnless(
   value => typeof value === 'string' && Object.hasOwn(QUESTION_KINDS, value),
   `a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`,
 )
+const isDecision = refusedUnless(value => typeof value === 'string' && /^D-\d+$/.test(value), 'a decision in force, D-<N>')
 const areOptions = listOf(fieldsOf({ label: isFilledText, effect: isFilledText }))
 
 function enoughOptions(value: unknown, at: string): string[] {
@@ -113,7 +116,7 @@ const questionFaults = fieldsOf({
   options: (value, at) => [...areOptions(value, at), ...enoughOptions(value, at)],
   recommended: isWholeNumber,
   why: isFilledText,
-})
+}, { decision: orNull(isDecision) })
 
 const answerFaults = fieldsOf({
   contract: versionIs(ANSWER_CONTRACT),

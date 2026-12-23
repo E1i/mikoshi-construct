@@ -63,13 +63,15 @@ const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'gh-account.ts', 'disk
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
+const NODE_COMPOSITIONS = supervisor('composition-answer', 'composition-close', 'composition-launch', 'composition-merge', 'composition-review', 'composition-update', 'composition-witness')
+
 export const BUS_PORTS: readonly string[] = [factory('cli/board-page/board-bus.ts'), INTAKE_PORTS, factory('owner/shell-bus.ts')]
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
 const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'exit-root.ts', 'handoff-check-root.ts', 'handoff-write-root.ts', 'loop-root.ts', 'owner-command-root.ts', 'turn-watch-root.ts', 'watch-root.ts', 'window-requests-root.ts', 'window-root.ts', 'window-subagents-root.ts')
 
-export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, WINDOW_DOOR, ...WINDOW_ROOTS]
+export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
 
 export const OWNS_ARE_THE_CONTRACT = 'owns'
 
