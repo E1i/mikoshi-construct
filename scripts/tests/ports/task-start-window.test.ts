@@ -34,6 +34,8 @@ const TASK_START = path.resolve(import.meta.dirname, '../../cli/task-start-root.
 const TSX_LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const CUT_TIMEOUT_MS = 120_000
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const { packageManager: PINNED_PNPM } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { packageManager: string }
+const PIN_WITHOUT_THE_REGISTRY = 'pmOnFail: ignore\n'
 const PORT_FILE = path.join(REPO_ROOT, 'scripts/ports/task-start.ts')
 const PORTS_TO_BUS = `${BOUNDARY_PREFIX}ports->bus`
 const PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT = 0
@@ -82,7 +84,10 @@ function newWorld(files: Record<string, string>): World {
 
 function cliWorld(): World {
   const script = `node --import ${JSON.stringify(TSX_LOADER)} ${JSON.stringify(TASK_START)}`
-  return newWorld({ 'package.json': JSON.stringify({ name: 'world', private: true, scripts: { 'task:start': script } }) })
+  return newWorld({
+    'package.json': JSON.stringify({ name: 'world', private: true, packageManager: PINNED_PNPM, scripts: { 'task:start': script } }),
+    'pnpm-workspace.yaml': PIN_WITHOUT_THE_REGISTRY,
+  })
 }
 
 function envOf(world: World, marks: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
