@@ -29,6 +29,8 @@ const RECREATE = [
 export interface Launcher { tree: string, name: string, file: string }
 export interface KilledLauncher extends Launcher { recreated: boolean }
 export interface StepEnd { status: number | null, signal: string | null }
+export interface KilledAgain { launcher: KilledLauncher, text: string, command: string }
+export interface RepairedStep<T extends StepEnd> { end: T, killedAgain: KilledAgain | null }
 export type TreeLife = 'lasting' | 'passing'
 export type LauncherAsk = BusOwnerAsk & { lift: BusWaitLift }
 export type LauncherWaits = (ask: LauncherAsk) => void
@@ -67,14 +69,25 @@ function scriptOf(tree: string, name: string): string | null {
   }
 }
 
-function launcherOfScript(tree: string, name: string): Launcher | null {
+const PACK_VERB = 'pack'
+const PACK_SCRIPT = 'prepack'
+
+function launcherOfScript(tree: string, name: string, followed: readonly string[]): Launcher | null {
+  const step = JSON.stringify([tree, name])
   const script = scriptOf(tree, name)
-  return launcherAt(tree, script === null ? name : wordsOfOneCommand(script)?.[0] ?? '')
+  if (script === null || followed.includes(step))
+    return null
+  const program = wordsOfOneCommand(script)?.[0] ?? ''
+  return program === 'pnpm' ? launcherFollowed(script, tree, [...followed, step]) : launcherAt(tree, program)
 }
 
 const TREE_FLAGS: readonly string[] = ['--dir', '-C']
 
 export function launcherOf(command: string, cwd: string): Launcher | null {
+  return launcherFollowed(command, cwd, [])
+}
+
+function launcherFollowed(command: string, cwd: string, followed: readonly string[]): Launcher | null {
   const [program, ...words] = wordsOfOneCommand(command) ?? []
   if (program !== 'pnpm') {
     const file = path.resolve(cwd, program ?? '')
@@ -89,7 +102,10 @@ export function launcherOf(command: string, cwd: string): Launcher | null {
   const [verb = '', named = ''] = words
   if (verb === 'exec')
     return launcherAt(tree, named)
-  return launcherOfScript(tree, verb === 'run' ? named : verb)
+  if (verb === PACK_VERB)
+    return launcherOfScript(tree, PACK_SCRIPT, followed)
+  const name = verb === 'run' ? named : verb
+  return scriptOf(tree, name) === null ? launcherAt(tree, name) : launcherOfScript(tree, name, followed)
 }
 
 function recreated(launcher: Launcher): boolean {
@@ -112,23 +128,47 @@ function launcherCheck({ tree, name }: Launcher, life: TreeLife): string {
   return life === 'passing' ? pnpmCommand('exec', name, '--version') : pnpmCommand('--dir', shellWord(tree), 'exec', name, '--version')
 }
 
-export function launcherWait(launcher: KilledLauncher, status: number | null, card: number, life: TreeLife = 'lasting'): LauncherAsk | null {
+function killedAgainOf(launcher: KilledLauncher, status: number | null, life: TreeLife): KilledAgain | null {
   if (status !== KILLED)
     return null
   const repair = launcher.recreated ? 'the bus recreated it with the same content' : 'the bus could not recreate it'
-  return { need: 'command', text: `the host killed the launcher ${launcher.file} (exit ${KILLED}); ${repair}, and the repeated step ended with ${KILLED} again`, command: launcherCheck(launcher, life), card, lift: { on: ['owner-answer'] } }
+  return { launcher, text: `the host killed the launcher ${launcher.file} (exit ${KILLED}); ${repair}, and the repeated step ended with ${KILLED} again`, command: launcherCheck(launcher, life) }
+}
+
+export function killedAgainLine(killed: KilledAgain | null): string {
+  return killed === null ? '' : `\n${killed.text}; check it with: ${killed.command}`
+}
+
+function askOf({ text, command }: KilledAgain, card: number): LauncherAsk {
+  return { need: 'command', text, command, card, lift: { on: ['owner-answer'] } }
+}
+
+export function launcherWait(launcher: KilledLauncher, status: number | null, card: number, life: TreeLife = 'lasting'): LauncherAsk | null {
+  const killed = killedAgainOf(launcher, status, life)
+  return killed === null ? null : askOf(killed, card)
+}
+
+const KILLED_LIFECYCLE = /ERR_PNPM_EXECUTOR_LIFECYCLE_SCRIPT_FAILED[\s\S]* exited with (?:exit status: 137|signal: 9)\b/
+
+export function lifecycleEnd<T extends StepEnd & { stdout: string | null, stderr: string | null }>(end: T): T {
+  const killed = end.status !== 0 && [end.stderr, end.stdout].some(said => KILLED_LIFECYCLE.test(said ?? ''))
+  return killed ? { ...end, status: KILLED } : end
+}
+
+export function repairedStep<T extends StepEnd>(command: string, cwd: string, step: () => T): RepairedStep<T> {
+  const first = step()
+  if (!killedByTheHost(first.status, first.signal))
+    return { end: first, killedAgain: null }
+  const launcher = repairedLauncher(command, cwd, first.status)
+  const end = step()
+  return { end, killedAgain: launcher === null ? null : killedAgainOf(launcher, end.status, 'lasting') }
 }
 
 export function repeatedAfterAKill<T extends StepEnd>(command: string, cwd: string, card: number, step: () => T, waits: LauncherWaits): T {
-  const first = step()
-  if (!killedByTheHost(first.status, first.signal))
-    return first
-  const launcher = repairedLauncher(command, cwd, first.status)
-  const second = step()
-  const ask = launcher === null ? null : launcherWait(launcher, second.status, card)
-  if (ask !== null)
-    waits(ask)
-  return second
+  const { end, killedAgain } = repairedStep(command, cwd, step)
+  if (killedAgain !== null)
+    waits(askOf(killedAgain, card))
+  return end
 }
 
 export function killedLauncherPath(launchDir: string, cardId: number): string {
