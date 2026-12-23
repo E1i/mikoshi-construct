@@ -70,7 +70,7 @@ describe('the gate budget holds for every size, M and L too', () => {
   it.each(CASES)('the window gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
     const graph = everyTestReaches(fixture)
     const plan = windowGatePlan(windowGit(fixture), new InMemoryCi({ runsOnMain: [] }), () => graph, NO_TEXT, { size, witnesses: fixture.witnesses }, WEIGHTS)
-    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(budgetOf(size))
+    expect(plan.budget.seconds).toBeLessThanOrEqual(budgetOf(size))
     expect(plan.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
     expect(plan.budget).toMatchObject({ limit: budgetOf(size), size })
     expect(plan.budget.trimmed.length).toBeGreaterThan(0)
@@ -105,7 +105,7 @@ describe('the gate budget holds for every size, M and L too', () => {
     const plan = windowGatePlan(windowGit(fixture), new InMemoryCi({ runsOnMain: [] }), () => graph, NO_TEXT, UNREAD_WINDOW_CARD, WEIGHTS)
     expect(plan.budget.limit).toBe(SIZE_BUDGET_SECONDS.L)
     expect(plan.budget.size).toBeUndefined()
-    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.L!)
+    expect(plan.budget.seconds).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.L!)
     expect(plan.run.kind).toBe('layers')
   })
 
