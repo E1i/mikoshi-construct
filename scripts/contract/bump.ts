@@ -22,6 +22,11 @@ const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const SURFACE_FILE = GENERATED_FILES.surface.path
 const FACTORY_FILE = GENERATED_FILES.factory.path
 const UNVERSIONED_SURFACE = 1
+const NO_TAG_REACHED = /No names found|No (?:annotated )?tags can describe/
+
+export const UNCHECKED_EXIT = 3
+
+class Unchecked extends Error {}
 
 export interface RefReading {
   reading: SurfaceReading
@@ -158,6 +163,23 @@ function readingAt(root: string, ref: string, role: Role): RefReading {
   return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, why => generatedFromCode(root, ref, role, why, TAG_CLI))
 }
 
+function recordedReadingAt(root: string, ref: string, role: Role): RefReading {
+  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, (why) => {
+    throw new Unchecked(`${why}, so its code has to be checked out and installed`)
+  })
+}
+
+function reachedTag(root: string): string {
+  try {
+    return baseTag(root)
+  }
+  catch (error) {
+    if (NO_TAG_REACHED.test(String(error)))
+      throw new Unchecked('the tree reaches no release tag')
+    throw error
+  }
+}
+
 function requiredLines(tag: string, reading: RefReading, head: SurfaceReading, version: string): { required: BumpLevel, lines: string[] } {
   const change = requiredChange(reading.reading, head)
   const required = requiredLevel(change.level, version)
@@ -182,10 +204,10 @@ function runPair(root: string, baseRef: string, headRef: string): number {
   return 0
 }
 
-function run(root: string): number {
-  const tag = baseTag(root)
+function run(root: string, baseReadingAt: typeof readingAt): number {
+  const tag = reachedTag(root)
   const head = JSON.parse(readFileSync(path.join(root, SURFACE_FILE), 'utf8')) as Surface
-  const base = readingAt(root, tag, 'base')
+  const base = baseReadingAt(root, tag, 'base')
   const { required, lines } = requiredLines(tag, base, head, headVersion(root))
   const declared = declaredLevel(root, tag)
   lines.splice(2, 0, `declared: ${declared}`)
@@ -204,14 +226,26 @@ function weakerLine(declared: BumpLevel, required: BumpLevel): string | null {
   return isWeaker(declared, required) ? `declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct` : null
 }
 
-function main(): number {
-  const { values } = parseArgs({ options: { base: { type: 'string' }, head: { type: 'string' } } })
+function checkedOrUnchecked(check: () => number): number {
+  try {
+    return check()
+  }
+  catch (error) {
+    if (!(error instanceof Unchecked))
+      throw error
+    console.error(error.message)
+    return UNCHECKED_EXIT
+  }
+}
+
+export function bump(args: string[], root = REPO_ROOT): number {
+  const { values } = parseArgs({ args, options: { 'base': { type: 'string' }, 'head': { type: 'string' }, 'recorded-base': { type: 'boolean' } } })
   if (values.base == null && values.head == null)
-    return run(REPO_ROOT)
+    return checkedOrUnchecked(() => run(root, values['recorded-base'] === true ? recordedReadingAt : readingAt))
   if (values.base == null || values.head == null)
     throw new Error('--base and --head go together: give both or neither')
-  return runPair(REPO_ROOT, values.base, values.head)
+  return runPair(root, values.base, values.head)
 }
 
 if (process.argv[1]?.endsWith('bump.ts'))
-  process.exit(main())
+  process.exit(bump(process.argv.slice(2)))

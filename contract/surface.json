@@ -2177,6 +2177,7 @@
         "head",
         "help",
         "match",
+        "recorded-base",
         "tags"
       ],
       "json": false,
