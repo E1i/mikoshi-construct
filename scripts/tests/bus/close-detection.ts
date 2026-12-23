@@ -16,7 +16,11 @@ function probeClosings(db: DatabaseSync): QueuedTask[] {
   })
 }
 
+export function closeCandidatesOf(db: DatabaseSync, ts: string): ReturnType<typeof closeCandidates> {
+  return closeCandidates(db, ts, RULES)
+}
+
 export function detectClose(db: DatabaseSync, clock: () => Date, scope: DetectionScope = {}): void {
   const ts = clock().toISOString()
-  detectedOnFakeStore(Rejection, 'close', db, ts, [...closeCandidates(db, ts, RULES), ...probeClosings(db)].filter(task => inCloseScope(task, scope)))
+  detectedOnFakeStore(Rejection, 'close', db, ts, [...closeCandidatesOf(db, ts), ...probeClosings(db)].filter(task => inCloseScope(task, scope)))
 }

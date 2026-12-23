@@ -4,26 +4,22 @@ import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { registerCardFunctions } from '../../../src/card/grammar.js'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerSource } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { updateSource } from '../../nodes/update/update-candidates.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
-import { reviewCandidates } from '../../supervisor/derive-queues.js'
-import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
-import { cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
-import { RULES } from '../bus/merge-detection.js'
-import { UPDATE } from '../bus/update-detection.js'
+import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
+import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
+import { cardBusOnTheFake } from '../bus/merge-bench.js'
+import { mergeCandidatesOf } from '../bus/merge-detection.js'
+import { reviewCandidatesOf } from '../bus/review-detection.js'
+import { UPDATE_SOURCE } from '../bus/update-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const composeBus = composeBusOnFakeStore({
@@ -34,14 +30,14 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const SOURCES: Readonly<Record<string, BusQueueSource>> = {
-  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })),
-  update: updateSource(UPDATE),
-  launch: launchSource(LAUNCH_BUS),
+  answer: ANSWER_QUEUE_SOURCE,
+  update: UPDATE_SOURCE,
+  launch: LAUNCH_SOURCE,
 }
 const CANDIDATES: readonly NodeCandidates[] = [
   ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
-  { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, RULES).map(task => task.cardId) },
-  { node: 'merge', selects: (db, ts) => mergeCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'review', selects: (db, ts) => reviewCandidatesOf(db, ts).map(task => task.cardId) },
+  { node: 'merge', selects: (db, ts) => mergeCandidatesOf(db, ts).map(task => task.cardId) },
 ]
 
 function deadEndEvents(db: DatabaseSync): DeadEndEvents {

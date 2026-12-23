@@ -11,44 +11,38 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
+import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
-import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as legacy from '../../intake/import.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
 import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { AMEND_KEEPS_CHANGES, earlierVerdict, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
-import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { answerPartsOnFakeStore, busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey, witnessBusOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf, answerExecutorOf } from './answer-detection.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
-import { contract, RULES } from './merge-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { mergeCandidatesOf } from './merge-detection.js'
+import { witnessCandidatesOf } from './witness-detection.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
-const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
@@ -139,7 +133,7 @@ function questionUnderShard(made: ReturnType<typeof mergeBench>, answerer: Answe
   const stop = Number((made.db.prepare(`SELECT max(id) AS id FROM events WHERE type = ?`).get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: 905, stop })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
+  const executor = answerExecutorOf({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), dirty, shardDecider: () => ({ answer: 'finish inside the touches' }) })
   return async () => executor.answer(leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!)
 }
 
@@ -172,7 +166,7 @@ describe('the review loop', () => {
     made.tick()
 
     expect(answerTasksOf(made.db, 1160)).toEqual([{ task_key: leased.taskKey, state: 'leased' }])
-    expect(answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).filter(task => task.cardId === 1160)).toEqual([])
+    expect(answerCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.cardId === 1160)).toEqual([])
     made.close()
   })
 
@@ -302,7 +296,7 @@ describe('the review loop', () => {
       },
     })
     const cardTrees: CardTreeTools = { home: worktree, exists: existsSync, branchOf: () => `feat/card-${cardId}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
+    const executor = answerExecutorOf({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${cardId}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${cardId}`, base: sha('1') }, legacy: false })
     made.gitHub.open({ number: pr, required: 'failure', failed: ['vitest 4/4'], ...review })
     const answer = async (): Promise<AnswerOutcome> => {
@@ -352,7 +346,7 @@ describe('the review loop', () => {
 
     expect(changesRoundsOf(made.db, RULE_READS, 1062)).toBe(0)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
-    expect(mergeCandidates(made.db, made.clock.now().toISOString(), RULES).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
+    expect(mergeCandidatesOf(made.db, made.clock.now().toISOString()).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
     made.close()
   })
 
@@ -362,11 +356,11 @@ describe('the review loop', () => {
     appendEvent(db, { ts: NOW, type: 'main.advanced', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'main.advanced:m', payload: { sha: sha('d'), touches_mechanics: false }, legacy: false })
     appendEvent(db, { ts: NOW, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1170`, payload: { card: '#1170', lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, WITNESS_READS).filter(task => task.cardId === 1170)).toEqual([])
+    expect(witnessCandidatesOf(db, NOW).filter(task => task.cardId === 1170)).toEqual([])
 
     appendEvent(db, { ts: NOW, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1170, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1170`, payload: { session: 's', worktree: '/tree', branch: 'feat/done-on-main', base: sha('1') }, legacy: false })
     reduce(db, 'pending', busProjections())
-    expect(witnessCandidates(db, NOW, WITNESS_READS).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
+    expect(witnessCandidatesOf(db, NOW).filter(task => task.cardId === 1170)).toMatchObject([{ queue: 'witness', cardId: 1170, head: sha('d') }])
     db.close()
   })
 
