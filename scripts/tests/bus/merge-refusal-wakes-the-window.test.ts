@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { HELD_TREE_CHANGED, LAUNCH_REFUSAL_LIFTS_ITSELF, LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { SANDBOX_UNMET } from '../../nodes/launch/sandbox-contract.js'
-import { MERGE_REFUSAL_LIFTS, mergeSkips, raiseReadyUnmerged, READY_UNMERGED, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
+import { MERGE_REFUSAL_LIFTS, READY_UNMERGED, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { AlarmClears, LAUNCH_REFUSAL_ALARMS, OUTSIDE_TOUCHES_CAUSE, READY_UNMERGED_ALARM } from '../../supervisor/alarm-clears.js'
@@ -21,7 +21,7 @@ import { WAIT_LIFT_ACTOR } from '../../supervisor/wait-lifts.js'
 import { busOnFakeStore, waitLiftPartsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { mergeSkipsOf, raiseReadyUnmergedOf } from './merge-detection.js'
 
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CARD = 1495
@@ -77,7 +77,7 @@ function recheck(made: MergeBench): void {
 }
 
 function skipsOf(made: MergeBench): MergePartition {
-  return mergeSkips(made.db, made.clock.now().toISOString(), RULES)
+  return mergeSkipsOf(made.db, made.clock.now().toISOString())
 }
 
 interface Alarm {
@@ -94,7 +94,7 @@ function alarmsOf(made: MergeBench): Alarm[] {
 
 function raised(made: MergeBench): Alarm[] {
   const logged: string[] = []
-  raiseReadyUnmerged(made.db, made.clock.now().toISOString(), RULES, { actor: 'worker:merge:node-1', append: event => appendEvent(made.db, event as Parameters<typeof appendEvent>[1]), log: line => logged.push(line) })
+  raiseReadyUnmergedOf(made.db, made.clock.now().toISOString(), { actor: 'worker:merge:node-1', append: event => appendEvent(made.db, event as Parameters<typeof appendEvent>[1]), log: line => logged.push(line) })
   expect(logged).toEqual([])
   return alarmsOf(made)
 }

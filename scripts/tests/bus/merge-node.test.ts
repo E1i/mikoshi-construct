@@ -1061,8 +1061,8 @@ describe('a ready pull request names why it is not merged', () => {
 
   it('the merge node raises the alarms on its tick beside the candidates it derives', () => {
     const derived = /derivedCandidates\(ts: string\).*?\n {2}\}/s.exec(readFileSync(path.join(ROOT, 'scripts/nodes/merge/merge-root.ts'), 'utf8'))?.[0]
-    expect(derived).toContain('raiseReadyUnmerged(this.db, ts, rules, {')
-    expect(derived).toContain('return mergeCandidates(this.db, ts, rules)')
+    expect(derived).toContain('raiseReadyUnmerged(this.merges, ts, {')
+    expect(derived).toContain('return mergeCandidates(this.merges, ts)')
   })
 })
 
