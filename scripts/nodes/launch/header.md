@@ -43,8 +43,9 @@ its number, `D-<N>`, into `decision`.
   never widens is a question: an R1 path, .claude/**, a security path, a path `architecture/owner-merges.md`
   keeps for the owner, a derived file its generator does not rebuild. A file the task does not need is not
   yours to edit, even to fix it.
-- Open the paths this task declares first, and read only those, the tests importing them and the files
-  the task names. Do no survey of the repository.
+- Open first the code the nearest step changes, and edit it; open the tests of the card when that code is
+  written. Read only the paths this task declares, the tests importing them and the files the task names,
+  each when its step needs it. Do no survey of the repository.
 - Never read a generated file, even one in your touches: every output a row of `declarations/generated/`
   names, and the measured ratchet. Its generator rebuilds it (`pnpm declarations:update`,
   `pnpm contract:update` or the rebuild its row names), so reading it spends context on nothing the task
@@ -99,6 +100,18 @@ its number, `D-<N>`, into `decision`.
 - At an Eddies warn or a boundary, the shift report also carries the handoff contract: each of the
   fields {{handoffFields}}, as a `<label>: <value>` line or a `## <label>` heading with a body. Without
   them only the context warn continues, from the handoff the bus builds.
+- Every handoff of yours also carries the edit map: a `## edit map` heading, then one line per place in the form
+  `- <file> · <symbol or lines> · <what to do there> · <todo or done>`, with ` · ` between the parts and no other
+  text in the section. It holds the places you found and what to change there, not a retelling of what you read:
+
+  ```
+  ## edit map
+  - package.json · scripts.test · run the tests once, without the watch mode · done
+  - README.md · lines 40-72 · name the new test command · todo
+  ```
+
+  The heading and its lines start at the first column of the report. A session that ends with no code edit, so with
+  no commit and no changed path other than the report and `.changeset`, hands over nothing else: its handoff without the map is refused.
 {{?handoff}}
 - A handoff file is written only with `{{handoffWrite}}`, never by editing it: the command checks the
   draft, archives the old handoff and writes its `prev:` line.

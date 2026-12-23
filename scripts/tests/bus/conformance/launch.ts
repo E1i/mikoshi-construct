@@ -36,7 +36,7 @@ import { Rejection } from '../../../core/stored.js'
 import { approvalSha256, canonicalImplementText } from '../../../ladder/approval.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../../ladder/ladder.js'
 import { reviewOf } from '../../../ladder/verdict.js'
-import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
+import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, NO_EDIT_MAP, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
 import { launchWaitsOf } from '../../../nodes/launch/lane-assign.js'
 import { launchSource } from '../../../nodes/launch/launch-candidates.js'
 import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, LaunchNode, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../../nodes/launch/launch-root.js'
@@ -361,10 +361,14 @@ export function launchCases(): void {
         built: builtHandoff,
         write: (file, text) => void written(file, text),
         changedPaths: gitChangedPaths,
+        commitsAhead: (worktree, from) => processGit.read(worktree, ['rev-list', '--count', `${from}..HEAD`]),
         diff: (worktree, from) => processGit.read(worktree, ['diff', from]),
         lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
       })
+      const cleanTree = path.join(root, 'clean')
+      git('worktree', 'add', '-q', '--detach', cleanTree)
       const cases: readonly [StartedCard, string | null, string | null, string][] = [
+        [startedIn(cleanTree, base), 'what the session wrote', 'Make it.', `## edit map\n${NO_EDIT_MAP}\n`],
         [startedIn(tree, base), 'what the session wrote', 'Make it.', 'what the session wrote'],
         [startedIn(tree, base), null, null, 'a.txt'],
         [startedIn(path.join(root, 'no-tree')), null, 'Make it.', 'the tree diff cannot be read'],
@@ -390,7 +394,7 @@ export function launchCases(): void {
       const shiftTask: ShiftTask = { file: '', number: String(CARD), id: String(CARD), card: parsed.card, branch: 'feat/a-card', touches: ['src/a.ts'], body: 'Change a.', continue: 'stop' }
       const places = { worktree: '/trees/mc-7', report: '/reports/7.md', gate: { prepush: ['pnpm lint'] } } as unknown as Parameters<StarterPorts['prompt']>[1]
       const own = written(path.join(root, 'own.md'), 'what the session wrote')
-      const built = written(path.join(root, 'built.md'), builtHandoff({ cardId: CARD, session: 's-7', report: 'what the session wrote', diff: 'a.txt', body: null, steps: null }))
+      const built = written(path.join(root, 'built.md'), builtHandoff({ cardId: CARD, session: 's-7', report: 'what the session wrote', diff: 'a.txt', body: null, steps: null, owesEditMap: false }))
       const read = (ports: StarterPorts): { prompt: string, reports: (string | null)[] } => ({ prompt: ports.prompt(shiftTask, places), reports: [own, built, path.join(root, 'absent.md')].map(file => ports.readReport(file)) })
       const prompts = [['D-5: do it so'], []].map((decided) => {
         const real = read(realStarterPorts(claudeClient, root, {}, header, () => 'u', () => null, () => [], null, path.join(root, 'bus.db'), () => {}, undefined, () => decided))
@@ -480,7 +484,7 @@ export function launchCases(): void {
     }
 
     const REPORTS: fakeModule.FakeLaunchReports = { reportPath, treeFile: readTreeFile }
-    const FAKE_RESULTS = fakeModule.sessionResultsOnFake({ ...REPORTS, refusal: continuationRefusal, commitsAhead: (worktree, base) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]), eddiesJournalPath, evidence: eddiesEvidence })
+    const FAKE_RESULTS = fakeModule.sessionResultsOnFake({ ...REPORTS, refusal: continuationRefusal, commitsAhead: (worktree, base) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]), changedPaths: gitChangedPaths, eddiesJournalPath, evidence: eddiesEvidence })
     const REAL_RESULTS: fakeModule.SessionResultsOnFake = { eddiesWarned, handoffWrittenSince, hasCommitsAhead, reportResultLine, reportWrittenSince }
     const HANDOFF = `#${CARD} a-card\nresult: handed off\n${HANDOFF_FIELDS.map(field => `${field.label}: ${field.id === 'queue' ? `#${CARD}` : `the ${field.id} of the card`}`).join('\n')}\nboundary: eddies warn\n`
 
@@ -495,10 +499,11 @@ export function launchCases(): void {
         ['a brief alone', dir => written(path.join(dir, `report-${CARD}-brief.md`), 'result: brief'), { report: true, handoff: false, line: null }],
         ['an old handoff beside a new brief', dir => [written(saved(dir), HANDOFF, NOW), written(path.join(dir, `report-${CARD}-brief.md`), 'brief')], { report: true, handoff: false, line: 'result: handed off' }],
       ]
+      const goneTree = (dir: string): StartedCard => ({ session: 's1', worktree: path.join(dir, 'gone'), branch: 'b', base: 'HEAD', pid: 1, pgid: 1, contour: 'cheap' })
       for (const [name, lay, answered] of laid) {
         const dir = scratch()
         lay(dir)
-        const read = (results: fakeModule.SessionResultsOnFake): unknown => ({ report: results.reportWrittenSince(dir, START), handoff: results.handoffWrittenSince(dir)(START), line: results.reportResultLine(dir)(START) })
+        const read = (results: fakeModule.SessionResultsOnFake): unknown => ({ report: results.reportWrittenSince(dir, START), handoff: results.handoffWrittenSince(dir)(goneTree(dir), START), line: results.reportResultLine(dir)(START) })
         expect([read(REAL_RESULTS), read(FAKE_RESULTS)], name).toEqual([answered, answered])
       }
 
@@ -512,7 +517,18 @@ export function launchCases(): void {
       const readTree = (results: fakeModule.SessionResultsOnFake): boolean[] => [card, { ...card, session: 's2' }, { ...card, worktree: path.join(tree, 'gone') }].flatMap(each => [results.hasCommitsAhead(each), results.eddiesWarned(each)])
       const both = (): boolean[][] => [REAL_RESULTS, FAKE_RESULTS].map(readTree)
       expect(both()).toEqual(Array.from({ length: 2 }).fill([false, false, false, false, true, false]))
+      const launchDir = scratch()
+      written(saved(launchDir), HANDOFF)
+      const handedOver = (): boolean[] => [REAL_RESULTS, FAKE_RESULTS].map(results => results.handoffWrittenSince(launchDir)(card, START))
+      expect(handedOver(), 'a clean tree').toEqual([false, false])
+      written(path.join(tree, '.changeset', 'a.md'), 'a note')
+      written(treeReportPath(tree), 'the report')
+      expect(handedOver(), 'only the report and a changeset').toEqual([false, false])
+      written(path.join(tree, 'own.ts'), 'edited')
+      expect(handedOver(), 'a changed file').toEqual([true, true])
+      rmSync(path.join(tree, 'own.ts'))
       git('commit', '-q', '--allow-empty', '-m', 'work')
+      expect(handedOver(), 'a commit ahead').toEqual([true, true])
       written(eddiesJournalPath(tree), `${JSON.stringify({ event: 'budget-warn', session_id: 's1' })}\n`)
       expect(both()).toEqual(Array.from({ length: 2 }).fill([true, true, true, false, true, false]))
     })
