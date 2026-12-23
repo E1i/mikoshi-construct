@@ -55,7 +55,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { chainRepositoryOf } from '../../core/chain.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, GHOST_LINE, LEASES_DRAINING, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, PROCESS_JUDGED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, GHOST_LINE, LEASES_DRAINING, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, PROCESS_JUDGED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
@@ -1837,6 +1837,49 @@ describe('the node, review, answerer and report parts of the fake answer as the 
     const realRun = await ran(runRestartWorker)
     expect(await ran((argv, parts) => fakeModule.runRestartOnFakeStore({ ...FAKE_RESTART, open: FAKE_TASK_BUS.openBus, silentMs: SILENT_MS, cadence: FAKE_SUPPLY.cadence }, argv, parts))).toEqual(realRun)
     expect(realRun).toMatchObject({ off: 0, stopped: 'stopped', pauses: [CHECK_MS, CHECK_MS], lines: [expect.stringContaining('switched off'), expect.stringContaining('worker:restart:s1')] })
+  })
+
+  const REAL_AND_FAKE_RESTART = [
+    { side: 'real', repositoriesOf: restartRepositoriesOf, workerOf: ({ db, silentMs, ...parts }: fakeModule.FakeRestartParts) => new RestartWorker({ ...parts, ...restartRepositoriesOf(db, silentMs) }) },
+    { side: 'fake', repositoriesOf: (db: DatabaseSync, silentMs: number) => fakeModule.restartRepositoriesOnFakeStore(FAKE_RESTART, db, silentMs), workerOf: (parts: fakeModule.FakeRestartParts) => new fakeModule.RestartWorkerOnFakeStore(FAKE_RESTART, parts) },
+  ] as const
+  const restartPartsAt = (db: DatabaseSync, ts: string): fakeModule.FakeRestartParts => ({ db, processes: NO_PROCESS, launchSwitchedOn: () => false, clock: () => new Date(ts), session: 's1', silentMs: SILENT_MS, self: { pid: 21, started: at(-5) } })
+
+  it.each(REAL_AND_FAKE_RESTART)('the $side restart worker expires the lapsed lease of another worker and takes its task', ({ workerOf }) => {
+    const db = openComposedBus(':memory:')
+    const restart = task('restart', CARD, { head: HEAD })
+    queueModule.queueTask(db, NOW, restart)
+    const lost = leaseModule.leaseQueued(db, NOW, keyOf(restart), 'worker:restart:lost')!
+    const inTheLease = new Date(START + leaseModule.LEASE_MS - 1).toISOString()
+    const pastTheLease = new Date(START + leaseModule.LEASE_MS + 1).toISOString()
+
+    expect(workerOf(restartPartsAt(db, inTheLease)).step()).toEqual({ kind: 'idle' })
+    expect(workerOf(restartPartsAt(db, pastTheLease)).step()).toMatchObject({ kind: 'denied', taskKey: lost.taskKey, reason: 'no_chain' })
+    expect(events(db, { types: [TASK_EXPIRED] }).map(({ ts, data }) => ({ ts, reason: data?.reason }))).toEqual([{ ts: pastTheLease, reason: leaseModule.LEASE_EXPIRED }])
+    db.close()
+  })
+
+  it.each(REAL_AND_FAKE_RESTART.flatMap(sides => ['context', 'spend'].map(reason => ({ ...sides, reason }))))('the $side restart worker hands a role stopped at the $reason threshold to the owner', ({ repositoriesOf, workerOf, reason }) => {
+    const db = openComposedBus(':memory:')
+    roleModule.observeRoleStop(repositoriesOf(db, SILENT_MS).roles, NOW, 'worker:miko:7', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason, raised: false })
+    expect(workerOf(restartPartsAt(db, at(1))).step()).toMatchObject({ kind: 'to_owner', role: 'miko', handoff: '/handoff/miko.md', wait: 'Q1' })
+    db.close()
+  })
+
+  it.each(REAL_AND_FAKE_RESTART)('the last failure of a $side restart task waits while its holder beat within the silence and stops it after', ({ repositoriesOf }) => {
+    const lastFailureAt = (minute: number): unknown => {
+      const db = openComposedBus(':memory:')
+      const restart = task('restart', CARD, { head: HEAD })
+      const { tasks } = repositoriesOf(db, SILENT_MS)
+      const failed = (ts: string): unknown => tasks.fail(ts, leaseModule.leaseQueued(db, ts, keyOf(restart), 'worker:restart:s1')!, { reason: 'stop_failed', withdraw: false }, [])
+      queueModule.queueTask(db, NOW, restart)
+      appendEvent(db, event({ type: SESSION_HEARTBEAT, dedupeKey: 'beat', ts: NOW, cardId: CARD, payload: { task_key: keyOf(restart), lease_gen: 1 } }))
+      const answers = [...Array.from({ length: queueModule.FAILURES_TO_STOP - 1 }, () => failed(at(1))), failed(at(minute))]
+      db.close()
+      return answers.at(-1)
+    }
+    const silentMinutes = SILENT_MS / 60_000
+    expect([lastFailureAt(silentMinutes - 1), lastFailureAt(silentMinutes + 1)]).toEqual(['queued', 'stopped'])
   })
 
   it('a worker proves its table row by its own pid and records its start as the real one does', () => {

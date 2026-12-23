@@ -3,14 +3,15 @@ import type { ChainObservation } from '../../core/chain.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { chainRepositoryOf } from '../../core/chain.js'
-import { ROLE_LEASED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
+import { OWNER_WAIT_CLOSED, ROLE_LEASED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
 import { roleRepositoryOf, rolesProjection, windowRoleRows } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
+import { returnEndedRole, roleToOwner } from '../../nodes/restart/role.js'
 import { busOnFakeStore, LEASE_MS, roleBusOnFakeStore } from '../bus/bus-fake.js'
-import { BUS_CONTRACT } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
-const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const START = Date.parse('2026-12-23T10:00:00.000Z')
 const at = (ms: number): string => new Date(START + ms).toISOString()
 
@@ -57,6 +58,37 @@ describe('the role repository', () => {
     expect(roles.rowOf('miko')).toBeUndefined()
     ROLE_BUS.reduceRoles(db)
     expect(roles.rowOf('miko')).toMatchObject({ state: 'stopped' })
+    db.close()
+  })
+
+  it('a returned window is a beat that answers a start wait, and is no sign of a live window', () => {
+    const db = openBus(':memory:')
+    const roles = roleRepositoryOf(db, ROLE_BUS)
+    roles.record(stopped(0, 'miko', 'context'))
+    expect(roleToOwner(roles, at(1), 'worker:restart:w', ['context'])).toMatchObject({ role: 'miko', wait: 'Q1' })
+    const opened = roles.openedWaits()[0]!.id
+    expect(roles.windowBeatsAfter(opened)).toEqual([])
+
+    returnEndedRole(roles, at(2), 'worker:restart:w', 'miko', 'close')
+    const [returned] = roles.windowReturns()
+    expect(roles.windowBeatsAfter(opened)).toEqual([{ id: returned!.id, ts: at(2) }])
+    expect(roles.windowSignsAfter(opened)).toEqual([])
+
+    roleToOwner(roles, at(3), 'worker:restart:w', [])
+    expect(roles.waitIdsClosedByAnEvent()).toEqual(['Q1'])
+    db.close()
+  })
+
+  it('a wait is among the closed ones once its close is folded', () => {
+    const db = openBus(':memory:')
+    const roles = roleRepositoryOf(db, ROLE_BUS)
+    const ask = { need: 'command', text: 'miko stopped', command: 'miko' } as const
+    const [closed, open] = [roles.openOwnerAnswerWait(at(0), 'policy', ask), roles.openOwnerAnswerWait(at(1), 'policy', { ...ask, command: 'miko again' })]
+    expect([closed, open]).toEqual(['Q1', 'Q2'])
+    roles.append(roleEvent(2, OWNER_WAIT_CLOSED, { id: closed, answer: 'started' }))
+    expect(roles.closedWaitIds()).toEqual([])
+    reduce(db, 'pending', projectionsOnTheFake())
+    expect(roles.closedWaitIds()).toEqual([closed])
     db.close()
   })
 })
