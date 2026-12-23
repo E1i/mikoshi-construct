@@ -37,10 +37,56 @@ export interface TailParent {
   touches: readonly string[]
 }
 
+export interface OutsideTouchMark {
+  finding: string
+  path: string
+}
+
 export interface MarkedFindings {
   findings: readonly string[]
   survivingMutations?: readonly string[]
   prBodyNotes?: readonly string[]
+  outsideTouches?: readonly OutsideTouchMark[]
+}
+
+function isOutsideTouchMark(value: unknown): value is OutsideTouchMark {
+  const mark = value as Partial<Record<keyof OutsideTouchMark, unknown>> | null
+  return typeof mark?.finding === 'string' && typeof mark.path === 'string'
+}
+
+export function outsideTouchMarksOf(value: unknown, session: string): { outsideTouches?: OutsideTouchMark[] } {
+  if (value === undefined)
+    return {}
+  if (!Array.isArray(value) || !value.every(isOutsideTouchMark))
+    throw new Error(`the review of session ${session} has an outsideTouches that is no list of findings with their paths`)
+  return { outsideTouches: value.map(({ finding, path }) => ({ finding, path })) }
+}
+
+export interface MarkBounds {
+  markable: readonly string[]
+  reserved: readonly string[]
+}
+
+const NOTHING_MARKABLE: MarkBounds = { markable: [], reserved: [] }
+
+export function acceptedMarks({ findings, outsideTouches = [] }: MarkedFindings, { markable, reserved }: MarkBounds = NOTHING_MARKABLE, busFinding: string | null = null): OutsideTouchMark[] {
+  const reported = new Set(findings.filter(finding => finding !== busFinding).map(finding => finding.trim()))
+  const refused = new Set(outsideTouches.filter(mark => !markable.includes(mark.path)).map(mark => mark.finding.trim()))
+  return outsideTouches.filter(({ finding }) => reported.has(finding.trim()) && !refused.has(finding.trim()) && !reserved.some(file => finding.includes(file)))
+}
+
+export function findingsThatCount({ findings, outsideTouches = [] }: MarkedFindings): string[] {
+  const notes = new Set(outsideTouches.map(mark => mark.finding.trim()))
+  return findings.filter(finding => !notes.has(finding.trim()))
+}
+
+type JudgedFindings = MarkedFindings & { verdict: 'pass' | 'changes', advice?: readonly string[] }
+
+export function notesNeverMakeChanges<R extends JudgedFindings>(review: R): R {
+  const counted = findingsThatCount(review)
+  const advice = new Set((review.advice ?? []).map(finding => finding.trim()))
+  const onlyNotesLeft = counted.length < review.findings.length && counted.every(finding => advice.has(finding.trim()))
+  return onlyNotesLeft ? { ...review, verdict: 'pass' } : review
 }
 
 export function mutationOnlyFindings(review: MarkedFindings): string[] | null {
@@ -49,9 +95,10 @@ export function mutationOnlyFindings(review: MarkedFindings): string[] | null {
   const mutations = new Set((review.survivingMutations ?? []).map(finding => finding.trim()))
   const bodyNotes = new Set((review.prBodyNotes ?? []).map(finding => finding.trim()))
   const isMutation = (finding: string): boolean => mutations.has(finding.trim())
-  if (!review.findings.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
+  const counted = findingsThatCount(review)
+  if (!counted.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
     return null
-  return review.findings.filter(isMutation)
+  return counted.filter(isMutation)
 }
 
 function headerOf(text: string): Map<string, string> {

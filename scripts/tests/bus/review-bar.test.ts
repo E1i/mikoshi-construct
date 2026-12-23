@@ -36,6 +36,7 @@ const TOUCHED = 'src/atlas/index.ts'
 const UNRELATED_TEST = 'scripts/tests/other/unrelated.test.ts'
 const GENERATED = 'contract/surface.json'
 const SOURCE = 'src/foo.ts'
+const R1_SOURCE = 'src/sync/write.ts'
 const MUTATION = 'src/atlas/index.ts:9 flipping the comparison survives the suite'
 const DEFECT = 'src/atlas/index.ts:12 drops the second row'
 const REACH = { touches: [TOUCHED], added: new Set<string>(), compositionRecords: [] }
@@ -112,11 +113,18 @@ describe('a file outside the touches, first bar', () => {
     expect(plan.touchNotes).toEqual([line(GENERATED)])
   })
 
-  it('a source file outside the touches stays a finding', () => {
+  it('a source file outside the touches that nothing reserves is a note and not a finding', () => {
     const plan = firstPlan(SOURCE)
-    expect(plan.touchFindings).toEqual([line(SOURCE)])
+    expect(plan.touchFindings).toEqual([])
+    expect(plan.touchNotes).toEqual([line(SOURCE)])
+    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).not.toContain(`Report as a finding of this review: ${line(SOURCE)}`)
+  })
+
+  it('an R1 source file outside the touches stays a finding the prompt asks for', () => {
+    const plan = firstPlan(R1_SOURCE)
+    expect(plan.touchFindings).toEqual([line(R1_SOURCE)])
     expect(plan.touchNotes).toEqual([])
-    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(SOURCE)}`)
+    expect(reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')).toContain(`Report as a finding of this review: ${line(R1_SOURCE)}`)
   })
 
   it.each([
@@ -133,11 +141,17 @@ describe('a file outside the touches, first bar', () => {
     'scripts/tests/bus/helper.ts',
     'tests/fixtures/a.json',
     'README.md',
+  ])('%s is neither a test nor a generated file, and nothing reserves it, so it is a note', (file) => {
+    expect(followsTouches(file, REACH)).toBe(false)
+    expect(firstPlan(file)).toMatchObject({ touchFindings: [], touchNotes: [line(file)] })
+  })
+
+  it.each([
     'contract/accepted.json',
     'architecture/composition/doctor.yaml',
-  ])('%s is neither a test nor a generated file, so it stays a finding', (file) => {
+  ])('%s is reserved, so it stays a finding', (file) => {
     expect(followsTouches(file, REACH)).toBe(false)
-    expect(firstPlan(file).touchFindings).toEqual([line(file)])
+    expect(firstPlan(file)).toMatchObject({ touchFindings: [line(file)], touchNotes: [] })
   })
 
   it('the recorded ratchet is a generated file that follows, and the merge rule still reads it', () => {
