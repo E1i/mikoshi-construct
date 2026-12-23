@@ -23,7 +23,7 @@ import type { RunningProcess } from '../../supervisor/bg.js'
 import type { HeartbeatBus } from '../../supervisor/heartbeat.js'
 import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -739,10 +739,11 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
   })
 
   it('the fake imports no bus file but the types of its contract', () => {
-    const source = readFileSync(new URL('./bus-fake.ts', import.meta.url), 'utf8')
-    const imports = source.split('\n').filter(line => line.startsWith('import '))
-    expect(imports.length).toBeGreaterThan(0)
-    expect(imports.every(line => line.startsWith('import type '))).toBe(true)
+    const folder = new URL('./fake/', import.meta.url)
+    const sources = readdirSync(folder).map(file => readFileSync(new URL(file, folder), 'utf8'))
+    const imports = sources.flatMap(source => source.split('\n').filter(line => line.startsWith('import ')))
+    expect(imports.filter(line => line.startsWith('import type ')).length).toBeGreaterThan(0)
+    expect(imports.filter(line => !line.startsWith('import type ') && !/ from '\.\/[\w-]+\.js'$/.test(line))).toEqual([])
   })
 })
 
