@@ -207,6 +207,27 @@ describe('an install leaves the native files of a tree as its own copies', () =>
     expect(nativeFiles(tree)).toEqual(named.slice(0, 2).map(file => inStore(tree, file)).sort())
   })
 
+  it('a file under a directory of another platform or architecture is not native, and one under the directories of this host is', () => {
+    const tree = scratch()
+    const [otherPlatform, itsArch] = ELSEWHERE.split('-') as [string, string]
+    const otherArch = OTHER_ARCH.split('-')[1]!
+    const placed = (...dirs: string[]): string => ['a@1.0.0/node_modules/a/bin/napi-v3', ...dirs, 'a.node'].join('/')
+    const own = placed(process.platform, process.arch)
+    for (const file of [own, placed(otherPlatform, itsArch), placed(otherPlatform, process.arch), placed(process.platform, otherArch), placed(otherPlatform), placed(otherArch)]) {
+      mkdirSync(path.dirname(inStore(tree, file)), { recursive: true })
+      writeFileSync(inStore(tree, file), '')
+    }
+    expect(nativeFiles(tree)).toEqual([inStore(tree, own)])
+  })
+
+  it('a name that only ends in the name of another platform is native here', () => {
+    const tree = scratch()
+    const file = inStore(tree, `a@1.0.0/node_modules/a/build/not${ELSEWHERE}.node`)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, '')
+    expect(nativeFiles(tree)).toEqual([file])
+  })
+
   it('an install a build fails is copied and repeated once with no build, and a file the repeat links again is copied after it', () => {
     const root = scratch()
     const tree = lockedTree(root)
@@ -335,6 +356,22 @@ describe('the loader asks a child process', () => {
     const unstartable = esbuildOf('exit 0')
     chmodSync(unstartable, 0o644)
     expect(loadsInAChild(unstartable)).toContain('EACCES')
+  })
+
+  it('a child that does not end within its limit has not loaded', () => {
+    expect(loadsInAChild(esbuildOf('exec /bin/sleep 20'), 200)).toContain('ETIMEDOUT')
+  })
+
+  it('the child inherits no variable of the process that asks', () => {
+    vi.stubEnv('CONSTRUCT_ASKING_PROCESS', 'the bus')
+    expect(loadsInAChild(esbuildOf('[ -z "$CONSTRUCT_ASKING_PROCESS" ] || kill -9 $$'))).toBeNull()
+  })
+
+  it('an addon that keeps the event loop alive has loaded', () => {
+    const addon = path.join(scratch(), 'alive.node')
+    mkdirSync(addon)
+    writeFileSync(path.join(addon, 'index.js'), 'setInterval(() => {}, 1000)\n')
+    expect(loadsInAChild(addon, 20_000)).toBeNull()
   })
 
   it('a .node file that is no library is refused with the error of the load', () => {

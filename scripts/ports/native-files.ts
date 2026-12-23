@@ -17,8 +17,15 @@ const REQUIRE_ONLY = 'require(process.argv[1]); process.exit(0)'
 const UNIVERSAL = 'universal'
 const NAMED_PLATFORM = /(?<![a-z0-9])(aix|android|darwin|freebsd|linux|linuxmusl|netbsd|openbsd|openharmony|sunos|win32)-((?:arm64|arm|ia32|loong64|mips64el|ppc64|riscv64|s390x|universal|x64)(?:\+(?:arm64|x64))*)(?![a-z0-9])/g
 
+const PLATFORMS = ['aix', 'android', 'darwin', 'freebsd', 'linux', 'linuxmusl', 'netbsd', 'openbsd', 'openharmony', 'sunos', 'win32']
+const ARCHS = ['arm', 'arm64', 'ia32', 'loong64', 'mips64el', 'ppc64', 'riscv64', 's390x', 'x64']
+
+function isUnderAForeignDirectory(file: string): boolean {
+  return path.dirname(file).split(path.sep).some(name => (PLATFORMS.includes(name) && name !== process.platform) || (ARCHS.includes(name) && name !== process.arch))
+}
+
 function isForThisHost(file: string): boolean {
-  return [...file.matchAll(NAMED_PLATFORM)].every(([, platform, archs]) => platform === process.platform && archs!.split('+').some(arch => arch === process.arch || arch === UNIVERSAL))
+  return !isUnderAForeignDirectory(file) && [...file.matchAll(NAMED_PLATFORM)].every(([, platform, archs]) => platform === process.platform && archs!.split('+').some(arch => arch === process.arch || arch === UNIVERSAL))
 }
 
 function isScript(file: string): boolean {
@@ -76,16 +83,17 @@ export function ownNativeFiles(tree: string): string[] {
   return files
 }
 
-const CHILD: SpawnSyncOptionsWithStringEncoding = { env: {}, encoding: 'utf8', timeout: LOAD_MS, killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'] }
+const CHILD: SpawnSyncOptionsWithStringEncoding = { env: {}, encoding: 'utf8', killSignal: 'SIGKILL', stdio: ['ignore', 'ignore', 'pipe'] }
 
 function errorLineOf(stderr: string): string | undefined {
   const lines = stderr.split('\n').map(line => line.trim()).filter(line => line !== '')
   return lines.find(line => line.startsWith('Error: ')) ?? lines.at(-1)
 }
 
-export const loadsInAChild: NativeLoader = (file) => {
+export function loadsInAChild(file: string, limitMs: number = LOAD_MS): string | null {
   const isAddon = file.endsWith(ADDON)
-  const ran = isAddon ? spawnSync(process.execPath, ['-e', REQUIRE_ONLY, file], CHILD) : spawnSync(file, ['--version'], CHILD)
+  const child = { ...CHILD, timeout: limitMs }
+  const ran = isAddon ? spawnSync(process.execPath, ['-e', REQUIRE_ONLY, file], child) : spawnSync(file, ['--version'], child)
   if (ran.error !== undefined)
     return ran.error.message
   if (ran.signal !== null)
