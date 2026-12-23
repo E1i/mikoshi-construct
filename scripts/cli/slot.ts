@@ -1,9 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusHeavyRun } from '../core/bus-contract.js'
+import type { StepEnd } from '../ports/tree-publish.js'
 import type { SlotBus } from '../supervisor/scheduler.js'
 import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
+import process from 'node:process'
 import { cardIdOf } from '../ports/identifier-shapes.js'
+import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
 
 export const CARD_FLAG = '--card'
@@ -37,14 +40,17 @@ export function slotCall(argv: string[], { heavyRuns, usage }: SlotForm): SlotCa
 
 export async function spawnInherited(command: string[]): Promise<number> {
   const [file, ...args] = command
-  return new Promise((resolve) => {
+  const { end, killedAgain } = await repairedRun(launchLine(command), process.cwd(), () => new Promise<StepEnd>((resolve) => {
     const child = spawn(file!, args, { stdio: 'inherit' })
     child.on('error', (error) => {
       console.error(`${PREFIX}${file} did not start: ${error.message}`)
-      resolve(1)
+      resolve({ status: 1, signal: null })
     })
-    child.on('close', (code, signal) => resolve(code ?? SIGNALLED + (signal === null ? 0 : constants.signals[signal])))
-  })
+    child.on('close', (status, signal) => resolve({ status, signal }))
+  }))
+  if (killedAgain !== null)
+    console.error(`${PREFIX}${killedAgainLine(killedAgain).trim()}`)
+  return end.status ?? SIGNALLED + (end.signal === null ? 0 : constants.signals[end.signal as NodeJS.Signals])
 }
 
 export interface SlotRunBus extends SlotBus {

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { killedAgainLine, launchLine, repairedStep } from '../ports/tree-publish.js'
 import { CHANGESET_DIR, pendingChangesets } from './changesets.js'
 import { isVersionPr } from './version-pr-guard.js'
 
@@ -24,6 +25,7 @@ export const GIT_STEP_MS = 60_000
 export const PACKAGE_STEP_MS = 180_000
 
 const CHANGESET_CONFIG = path.join(CHANGESET_DIR, 'config.json')
+const VERSION_LAUNCHER = 'changeset'
 const OUTPUT_TAIL_LINES = 40
 const VIOLATION_FILE = /^(\S+?):\d+: /m
 const SNAPSHOT_ARCHIVE = 'head.tar'
@@ -42,16 +44,22 @@ export type RehearsalVerdict
   = | { passed: true, lines: string[] }
     | { passed: false, step: string, file: string | null, lines: string[] }
 
+interface PackageLaunch { launcher: string, owner: string }
+
 interface Ran { status: number | null, output: string, timedOutAfter: number | null }
 
-function ranOf(ran: SpawnSyncReturns<string>, timeoutMs: number): Ran {
+function ranOf(ran: SpawnSyncReturns<string>, timeoutMs: number, killed: string): Ran {
   const timedOut = (ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
-  return { status: ran.status, output: `${ran.stdout ?? ''}${ran.stderr ?? ''}${ran.error === undefined ? '' : `\n${ran.error.message}`}`, timedOutAfter: timedOut ? timeoutMs : null }
+  return { status: ran.status, output: `${ran.stdout ?? ''}${ran.stderr ?? ''}${ran.error === undefined ? '' : `\n${ran.error.message}`}${killed}`, timedOutAfter: timedOut ? timeoutMs : null }
 }
 
-function command(program: string, args: readonly string[], cwd: string, timeoutMs: number): Ran {
-  const ran = spawnSync(program, [...args], { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: OUTPUT_LIMIT, env: { ...process.env, CI: 'true', GIT_TERMINAL_PROMPT: '0' } })
-  return ranOf(ran, timeoutMs)
+function withoutItsOwnStop(ran: SpawnSyncReturns<string>): SpawnSyncReturns<string> {
+  return ran.error === undefined ? ran : { ...ran, signal: null }
+}
+
+function command(program: string, args: readonly string[], cwd: string, timeoutMs: number, { launcher, owner }: PackageLaunch = { launcher: launchLine([program, ...args]), owner: cwd }): Ran {
+  const { end, killedAgain } = repairedStep(launcher, owner, () => withoutItsOwnStop(spawnSync(program, [...args], { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: OUTPUT_LIMIT, env: { ...process.env, CI: 'true', GIT_TERMINAL_PROMPT: '0' } })))
+  return ranOf(end, timeoutMs, killedAgainLine(killedAgain))
 }
 
 function tail(output: string): string[] {
@@ -92,11 +100,11 @@ function snapshotFailure(root: string, scratch: string, tree: string): Ran | nul
   return null
 }
 
-function versionedTreeVerdict(tree: string, tests: readonly string[], progress: (line: string) => void, packageStepMs: number): RehearsalVerdict {
+function versionedTreeVerdict(tree: string, owner: string, tests: readonly string[], progress: (line: string) => void, packageStepMs: number): RehearsalVerdict {
   if (pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR))).length === 0)
     return { passed: true, lines: [NOTHING_TO_REHEARSE] }
   progress(`version rehearsal: ${VERSION_STEP}`)
-  const version = command('pnpm', ['run', VERSION_STEP], tree, packageStepMs)
+  const version = command('pnpm', ['run', VERSION_STEP], tree, packageStepMs, { launcher: launchLine([VERSION_LAUNCHER]), owner })
   if (version.status !== 0)
     return failedRun(VERSION_STEP, null, version)
   const unconsumed = pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR)))
@@ -110,7 +118,7 @@ function versionedTreeVerdict(tree: string, tests: readonly string[], progress: 
 
   for (const test of tests) {
     progress(`version rehearsal: ${TEST_STEP} ${test}`)
-    const ran = command('pnpm', ['exec', TEST_STEP, 'run', test], tree, packageStepMs)
+    const ran = command('pnpm', ['exec', TEST_STEP, 'run', test], tree, packageStepMs, { launcher: launchLine([TEST_STEP]), owner })
     if (ran.status !== 0)
       return failedRun(TEST_STEP, test, ran)
   }
@@ -132,7 +140,7 @@ export function rehearseVersion({ root, modules = path.join(root, 'node_modules'
       return failedRun(SNAPSHOT_STEP, null, failed, `no one-commit snapshot of HEAD could be made under ${scratch}`)
     symlinkSync(modules, path.join(tree, 'node_modules'), 'dir')
     readOffline(tree)
-    return versionedTreeVerdict(tree, tests, progress, packageStepMs)
+    return versionedTreeVerdict(tree, path.dirname(realpathSync(modules)), tests, progress, packageStepMs)
   }
   finally {
     rmSync(scratch, { recursive: true, force: true })
