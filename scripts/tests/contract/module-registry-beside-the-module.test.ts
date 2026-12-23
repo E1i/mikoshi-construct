@@ -81,7 +81,7 @@ describe('the contract and the parts of a module are held beside the module, in 
     expect(parts.filter(({ owns }) => heldBy(owns, 'scripts/owner/answer.ts'))).toEqual([])
   })
 
-  it('a folder a part owns is inside the part even when every file in it lies in another part', () => {
+  it('a folder a part owns is inside the part even when every file in it lies in another part, and a file it carves out is not', () => {
     const files = ['scripts/alpha/one.ts', 'scripts/alpha/two.ts']
     const owns = ['scripts/alpha/**']
     const spec = {
@@ -94,11 +94,15 @@ describe('the contract and the parts of a module are held beside the module, in 
           { id: 'one', owns: ['scripts/alpha/one.ts'], contract: ['scripts/alpha/one.ts'] },
           { id: 'rest', owns: ['scripts/alpha/**', '!scripts/alpha/one.ts', '!scripts/alpha/two.ts'], contract: ['scripts/alpha/**', 'scripts/alpha/elsewhere/**'] },
           { id: 'two', owns: ['scripts/alpha/two.ts'], contract: ['scripts/alpha/two.ts'] },
+          { id: 'carved', owns: ['scripts/alpha/one.ts', '!scripts/alpha/one.ts'], contract: ['scripts/alpha/one.ts'] },
         ],
       },
     }
 
-    expect(ownershipFaults(spec, files).map(faultLine)).toEqual(['alpha: the contract scripts/alpha/elsewhere/** of part rest is not inside the part'])
+    expect(ownershipFaults(spec, files).map(faultLine)).toEqual([
+      'alpha: the contract scripts/alpha/elsewhere/** of part rest is not inside the part',
+      'alpha: the contract scripts/alpha/one.ts of part carved is not inside the part',
+    ])
   })
 
   it('a declared empty contract is an empty contract, not the owns', () => {
