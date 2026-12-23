@@ -1,7 +1,6 @@
 import type { Graph } from './layers.js'
 import type { Mutant, MutantGenerator } from './mutants/generate.js'
 import type { MutantResult, MutantTask } from './mutants/run.js'
-import type { SizedBudget } from './select.js'
 import type { TestWeights } from './shard.js'
 import { messageOf } from '../core/errors.js'
 import { FACTORY_FOLDERS, FACTORY_ROOT } from '../core/factory-paths.js'
@@ -24,6 +23,7 @@ export type ChangedCode = ReadonlyMap<string, ReadonlySet<number>>
 
 export interface MutationGateParts {
   changed: ChangedCode
+  touched: readonly string[]
   read: (file: string) => string
   generator: Pick<MutantGenerator, 'mutantsOf' | 'mutantAt'>
   catalog: () => GateMatrix
@@ -54,8 +54,8 @@ export function isMutated(file: string): boolean {
   return MUTATED_CODE.test(file) && !DECLARATIONS_ONLY.test(file) && !isTest(file) && !file.startsWith(`${FACTORY_FOLDERS.tests[0]}/`) && generatorOf(file) === null
 }
 
-export function remainingSeconds(size: string | undefined, planned: SizedBudget | undefined, measuredSeconds: number): number {
-  return Math.max(0, budgetOf(size) - Math.min(planned?.seconds ?? measuredSeconds, measuredSeconds))
+export function remainingSeconds(size: string | undefined, testSeconds: number): number {
+  return Math.max(0, budgetOf(size) - testSeconds)
 }
 
 function reachedFrom(test: string, graph: Graph): Set<string> {
@@ -133,7 +133,7 @@ function catalogued(parts: MutationGateParts): { candidates: Candidate[], unchec
   const candidates: Candidate[] = []
   const unchecked: string[] = []
   for (const { file, killedBy, find, replacement, operator } of matrix.layers.flatMap(layer => layer.mutations)) {
-    if (killedBy === null || find === null || replacement === null || !parts.changed.has(file))
+    if (killedBy === null || find === null || replacement === null || !parts.touched.includes(file))
       continue
     const source = parts.read(file)
     if (find === '' || source.split(find).length !== 2) {

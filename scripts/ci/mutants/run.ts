@@ -87,7 +87,7 @@ class MutantStep {
       await this.close(open)
   }
 
-  private async close(open: OpenProcess): Promise<void> {
+  private async close(open: Pick<OpenProcess, 'process'>): Promise<void> {
     await open.process.stop({ order: 'close' } satisfies ChildOrder, Math.min(CLOSE_MS, this.left()))
   }
 
@@ -102,7 +102,7 @@ class MutantStep {
     if (answer.outcome === 'survived')
       return { key, process, deadlineMs: Math.max(this.parts.leastDeadlineMs ?? LEAST_DEADLINE_MS, HANGS_AFTER_CLEAN_RUNS * answer.ms) }
     this.refused.set(key, `the unmutated file is not green: ${answer.why}`)
-    await process.stop({ order: 'close' } satisfies ChildOrder, CLOSE_MS)
+    await this.close({ process })
     return null
   }
 
@@ -141,11 +141,11 @@ export async function runMutants(tasks: readonly MutantTask[], parts: MutantRunP
   const step = (wanted: readonly number[], tests: 'screen' | 'confirm', until: number): Promise<Map<number, StepResult>> =>
     new MutantStep(wanted.map(at => ({ at, file: tasks[at]!.file, code: tasks[at]!.code, tests: tasks[at]![tests] })), until, parts).run()
 
-  const confirm = async (passed: readonly number[]): Promise<void> => {
+  const confirm = async (passed: readonly number[], screened: ReadonlyMap<number, StepResult>): Promise<void> => {
     const confirmed = await step(inConfirmOrder(tasks, passed), 'confirm', endsAt)
     for (const at of passed) {
       const { outcome, why } = confirmed.get(at) ?? { outcome: 'unchecked', why: null }
-      results.set(at, { outcome: outcome === 'untested' ? 'unchecked' : outcome, why, screened: true })
+      results.set(at, { outcome: outcome === 'untested' ? 'unchecked' : outcome, why, screened: screened.get(at)?.outcome === 'survived' })
     }
   }
 
@@ -162,9 +162,9 @@ export async function runMutants(tasks: readonly MutantTask[], parts: MutantRunP
       else if (result === undefined)
         missed.push(at)
       else
-        results.set(at, { outcome: result.outcome as MutantOutcome, why: result.why, screened: true })
+        results.set(at, { outcome: result.outcome as MutantOutcome, why: result.why, screened: result.outcome !== 'unchecked' })
     }
-    await confirm(passed)
+    await confirm(passed, screened)
     return missed
   }
 

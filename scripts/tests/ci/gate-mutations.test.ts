@@ -1,6 +1,5 @@
 import type { GateMatrix, GateMutation, MutatedChange, MutationGateParts } from '../../ci/gate-mutations.js'
 import type { MutantTask } from '../../ci/mutants/run.js'
-import type { SizedBudget } from '../../ci/select.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { isMutated, mutationGate, mutationStep, remainingSeconds, SURVIVED_HEADER, testsOfChange, UNCHECKED } from '../../ci/gate-mutations.js'
 import { MutantGenerator } from '../../ci/mutants/generate.js'
@@ -32,6 +31,7 @@ function matrixOf(...mutations: GateMutation[]): GateMatrix {
 function gateParts(rest: Partial<MutationGateParts>, ran: MutantTask[] = []): MutationGateParts {
   return {
     changed: NO_LINES,
+    touched: [FILE],
     read: () => SOURCE,
     generator,
     catalog: () => matrixOf(),
@@ -73,6 +73,14 @@ describe('the pre-push gate runs the catalog mutations on the touched files', ()
     const gate = await mutationGate(gateParts({ catalog: () => matrixOf(mutation({ find: 'gone' }), mutation({ find: 'export' }), mutation({ find: '' })) }))
 
     expect(gate).toEqual([`${UNCHECKED}: 3`, ...Array.from({ length: 3 }).fill(`${FILE}:? flag → other — the find text of the check catalog does not occur exactly once`)])
+  })
+
+  it.each(['eslint.config.mjs', '.claude/agents/brief.md', WITNESS])('a mutation of the catalog on %s, which the generator leaves alone, still runs', async (file) => {
+    const ran: MutantTask[] = []
+    const gate = await mutationGate(gateParts({ changed: new Map(), touched: [file], catalog: () => matrixOf(mutation({ file }), mutation({ file, find: 'gone' })) }, ran))
+
+    expect(ran.map(task => task.file)).toEqual([file])
+    expect(gate).toEqual([SURVIVED_HEADER, `survived: ${file}:1 flag → other (ok = flag → ok = other)`, `${UNCHECKED}: 1`, `${file}:? flag → other — the find text of the check catalog does not occur exactly once`])
   })
 
   it('an unreadable catalog or a full run leaves only the mutations of the catalog unchecked', async () => {
@@ -141,13 +149,11 @@ describe('what the gate mutates and with which tests', () => {
     expect(asked).toEqual(['ls-files --others --exclude-standard -z', `diff --no-ext-diff --no-renames -U0 base -- ${FILE}`])
   })
 
-  it('leaves the mutations what the budget of the size has after the tests, by the plan or by the clock when the tests ran faster', () => {
-    const planned = { trimmed: [], seconds: 250, limit: budgetOf('S') } satisfies SizedBudget
-
-    expect(remainingSeconds('S', planned, 90)).toBe(budgetOf('S') - 90)
-    expect(remainingSeconds('S', planned, 280)).toBe(budgetOf('S') - 250)
-    expect(remainingSeconds('M', undefined, 100)).toBe(budgetOf('M') - 100)
-    expect(remainingSeconds(undefined, undefined, 5000)).toBe(0)
+  it('leaves the mutations what the budget of the size has after the tests, by the clock and never past it', () => {
+    expect(remainingSeconds('S', 90)).toBe(budgetOf('S') - 90)
+    expect(remainingSeconds('S', 280)).toBe(budgetOf('S') - 280)
+    expect(remainingSeconds('M', 100)).toBe(budgetOf('M') - 100)
+    expect(remainingSeconds(undefined, 5000)).toBe(0)
   })
 })
 

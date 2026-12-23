@@ -41,7 +41,6 @@ async function outcomeOf({ vitest, specifications }: { vitest: Opened['vitest'],
   }
   current = next
   loaded = next === null
-  vitest.state.errorsSet.clear()
   const started = performance.now()
   const { testModules, unhandledErrors } = await vitest.runTestSpecifications(specifications, false)
   const ms = Math.round(performance.now() - started)

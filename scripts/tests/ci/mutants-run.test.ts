@@ -186,7 +186,7 @@ describe('the two steps of a run', () => {
 
     const results = await runMutants([task('dies'), task('next')], { ...ONE_LANE, start })
 
-    expect(results).toEqual([{ outcome: 'unchecked', why: 'its process ended: out of memory', screened: true }, { outcome: 'killed', why: 'a test', screened: true }])
+    expect(results).toEqual([{ outcome: 'unchecked', why: 'its process ended: out of memory', screened: false }, { outcome: 'killed', why: 'a test', screened: true }])
     expect(log).toEqual([`open ${TEST}`, 'dies', `open ${TEST}`, 'next', 'stop'])
   })
 
@@ -293,6 +293,13 @@ describe('the time of a run', () => {
     expect(within.at(-1)).toBe(100)
   })
 
+  it('closes a process that could not open its tests within what is left of the time too', async () => {
+    const { start, within } = inMemory(() => KILLED, { kind: 'ended', why: 'no vitest' })
+    await runMutants([task('one')], { ...ONE_LANE, start, seconds: 4 })
+
+    expect(within).toEqual([2000, 2000])
+  })
+
   it('a survivor of the screen with no time for its confirmation is unchecked, not survived', async () => {
     const { start, log } = inMemory(() => {
       now += SECONDS * 1000
@@ -346,6 +353,15 @@ describe('the process of the port', { timeout: LOADED_MACHINE_MS }, () => {
     expect(vi.getTimerCount()).toBe(0)
     await child.stop({}, SHORT_DEADLINE_MS)
     expect(gone(pid as number)).toBe(true)
+  })
+
+  it('a stop lets the process take its farewell before it ends the group', async () => {
+    const root = fixture()
+    const file = path.join(root, 'plain.mjs')
+    writeFileSync(file, 'import { writeFileSync } from "node:fs"\nprocess.on("message", ({ note }) => { writeFileSync("note", note); process.send({}) })\n')
+    await startMutantProcess({ file, loader: [] }, root).stop({ note: 'closed' }, LOADED_MACHINE_MS)
+
+    expect(readFileSync(path.join(root, 'note'), 'utf8')).toBe('closed')
   })
 
   it('a process past its deadline is late and killed', async () => {
@@ -436,6 +452,32 @@ describe('the runner of mutants', { timeout: LOADED_MACHINE_MS }, () => {
     expect(treeOf(root)).toEqual(before)
   })
 
+  it('a mutant runs no test after the first that fails', async () => {
+    const root = fixture()
+    const ran = path.join(root, 'ran')
+    writeFileSync(path.join(root, TEST), `import { appendFileSync } from "node:fs"\nimport { expect, it } from "vitest"\nimport { sum } from "../code/sum.js"\nit("adds", () => expect(sum(2, 3)).toBe(5))\nit("comes after", () => appendFileSync(${JSON.stringify(ran)}, String(sum(1, 1))))\n`)
+
+    const results = await runMutants([task(SOURCE.replace('a + b', 'a * b'))], { ...ONE_LANE, start: () => mutantChild(root) })
+
+    expect(results[0]).toMatchObject({ outcome: 'killed', why: 'adds' })
+    expect(readFileSync(ran, 'utf8')).toBe('2')
+  })
+
+  it('a mutant that only fails the hook of a suite is killed', async () => {
+    const root = fixture()
+    writeFileSync(path.join(root, TEST), 'import { beforeAll, describe, expect, it } from "vitest"\nimport { sum } from "../code/sum.js"\nit("reads nothing", () => expect(1).toBe(1))\ndescribe("a suite", () => {\n  beforeAll(() => {\n    if (sum(2, 3) !== 5)\n      throw new Error("no sum")\n  })\n  it("stands on its hook", () => expect(1).toBe(1))\n})\n')
+
+    expect(await runMutants([task(SOURCE.replace('a + b', 'a * b'))], { ...ONE_LANE, start: () => mutantChild(root) })).toEqual([{ outcome: 'killed', why: 'an error outside a test', screened: true }])
+  })
+
+  it('an error outside the tests of one mutant is not held against the next', async () => {
+    const root = fixture()
+
+    const results = await runMutants([task(`${SOURCE}Promise.reject(new Error("late"))\n`), task(SOURCE.replace('unread = 1', 'unread = 2'))], { ...ONE_LANE, start: () => mutantChild(root) })
+
+    expect(results.map(({ outcome }) => outcome)).toEqual(['killed', 'survived'])
+  })
+
   it('a mutant that loops forever is killed at its deadline and the next one still runs', async () => {
     const { start, started } = counted(fixture())
 
@@ -455,10 +497,10 @@ describe('the runner of mutants', { timeout: LOADED_MACHINE_MS }, () => {
 
     const [red, unloaded, leftOut, killedByTheOther] = await Promise.all([run([RED_TEST]), run([OTHER_TEST]), run([TEST], '^(?!(?:adds|starts at nothing)$)'), run([TEST], '^(?!(?:starts at nothing)$)')])
 
-    expect(red).toEqual([{ outcome: 'unchecked', why: 'the unmutated file is not green: is red', screened: true }])
-    expect(unloaded).toEqual([{ outcome: 'unchecked', why: NO_TEST_LOADS_IT, screened: true }])
-    expect(leftOut).toEqual([{ outcome: 'unchecked', why: 'the unmutated file is not green: no test runs on it', screened: true }])
-    expect(killedByTheOther).toEqual([{ outcome: 'killed', why: 'adds', screened: true }])
+    expect(red).toEqual([{ outcome: 'unchecked', why: 'the unmutated file is not green: is red', screened: false }])
+    expect(unloaded).toEqual([{ outcome: 'unchecked', why: NO_TEST_LOADS_IT, screened: false }])
+    expect(leftOut).toEqual([{ outcome: 'unchecked', why: 'the unmutated file is not green: no test runs on it', screened: false }])
+    expect(killedByTheOther).toEqual([{ outcome: 'killed', why: 'adds', screened: false }])
   })
 
   it('a gate stopped in the middle of a mutant leaves no process of it alive', async () => {

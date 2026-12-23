@@ -1,8 +1,9 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { LayerMap } from '../core/layer-map.js'
+import type { MutantProcess } from '../ports/mutant-process.js'
 import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, QualityBus } from './card-runs.js'
-import type { ChangedCode, MutatedChange, MutationsOfChange } from './gate-mutations.js'
+import type { ChangedCode, GateMatrix, MutatedChange, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
@@ -540,19 +541,29 @@ export function changedCode(files: readonly string[], base: string, read: Git, t
   return new Map(files.map(file => [file, untracked.has(file) ? everyLine(text(file)) : changedLines(read(['diff', '--no-ext-diff', '--no-renames', '-U0', base, '--', file]))]))
 }
 
-export async function processMutationGate({ changed, base, graph, witnesses, seconds }: MutatedChange, read: Git, testText: (test: string) => string, root: string, bus: BusReader): Promise<string[]> {
+export interface MutationHost {
+  read: Git
+  root: string
+  catalog: (changed: readonly string[], graph: Graph) => GateMatrix
+  start?: () => MutantProcess
+  failing?: readonly SandboxFailing[]
+}
+
+export async function processMutationGate({ changed, base, graph, witnesses, seconds }: MutatedChange, host: MutationHost): Promise<string[]> {
   const started = Date.now()
-  const text = (file: string): string => readFileSync(path.join(root, file), 'utf8')
-  const mutated = changed.filter(file => isMutated(file) && existsSync(path.join(root, file)))
+  const { read, root, catalog, start = () => mutantChild(root), failing = SANDBOX_FAILING } = host
+  const onDisk = (file: string): boolean => existsSync(path.join(root, file))
+  const text = (file: string): string => onDisk(file) ? readFileSync(path.join(root, file), 'utf8') : ''
   const generator = await MutantGenerator.load()
   return mutationGate({
-    changed: changedCode(mutated, base, read, text),
+    changed: changedCode(changed.filter(file => isMutated(file) && onDisk(file)), base, read, text),
+    touched: changed,
     read: text,
     generator,
-    catalog: () => busMatrix(changed, graph, testText, bus),
-    testsOf: testsOfChange(graph, witnesses, SANDBOX_FAILING.filter(entry => entry.test === '').map(entry => entry.file)),
+    catalog: () => catalog(changed, graph),
+    testsOf: testsOfChange(graph, witnesses, failing.filter(entry => entry.test === '').map(entry => entry.file)),
     weights: readTestWeights(root),
-    run: tasks => runMutants(tasks, { start: () => mutantChild(root), seconds: seconds - (Date.now() - started) / 1000, skipping: withoutTests(SANDBOX_FAILING) }),
+    run: tasks => runMutants(tasks, { start, seconds: seconds - (Date.now() - started) / 1000, skipping: withoutTests(failing) }),
   })
 }
 
@@ -605,7 +616,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
   const ran: GateOutcome[] = []
   const code = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
-  const seconds = remainingSeconds(card?.size, selection.skipped?.budget, ran.reduce((sum, outcome) => sum + outcome.seconds, 0))
+  const seconds = remainingSeconds(card?.size, ran.reduce((sum, outcome) => sum + outcome.seconds, 0))
   if (code === 0)
     await mutationStep({ changed: selection.changed, base: baseSha, graph, seconds }, card, parts)
   ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
@@ -653,7 +664,7 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     log: line => console.log(line),
     root: REPO_ROOT,
     bus,
-    mutations: change => processMutationGate(change, git, readTest, REPO_ROOT, bus),
+    mutations: change => processMutationGate(change, { read: git, root: REPO_ROOT, catalog: (changed, graph) => busMatrix(changed, graph, readTest, bus) }),
     tree: () => workingTreeHash(REPO_ROOT),
     recordedGreen: recordedGreenOfTree(bus),
   }
