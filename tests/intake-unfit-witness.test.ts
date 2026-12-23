@@ -11,8 +11,9 @@ import * as intake from '../scripts/intake/bus-intake.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { busOnFakeStore, intakeOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
-import { CREATED_PATHS_ARE_THE_CHANGE, runAdmit, unfitOnTheBase } from '../src/commands/intake/admit.js'
+import { CREATED_PATHS_ARE_THE_CHANGE, unfitOnTheBase } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
+import { admittedRecord } from '../src/commands/intake/index.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { busCardAdmissions, busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -70,12 +71,9 @@ function withBus<T>(w: World, run: (ports: { events: ReturnType<typeof busCardEv
   }
 }
 
-function admit(w: World, witness: Record<string, unknown>): AdmitResult {
-  const file = path.join(w.parking, '91.md')
-  writeFileSync(file, cardText(witness))
-  const result = withBus(w, ({ events, admissions }) => runAdmit({ file, dir: w.repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, decisions: heldIn(w.decisions), events, admissions, cardStates: () => new Map() }, () => NOW))
-  rmSync(file)
-  return result
+function admittedEarlier(w: World, witness: Record<string, unknown>): void {
+  const text = cardText(witness)
+  withBus(w, ({ events }) => events(admittedRecord({ id: 91, file: '91.md', line: CARD, who: 'shift', unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', NOW)))
 }
 
 function amend(w: World, flags: AmendFlags): AdmitResult {
@@ -105,59 +103,59 @@ function standingDecision(w: World, marker = WRITTEN_BY_DECISIONS_ADD): void {
 describe('intake counts replacing an unfit witness with a red-on-main one as a refinement', () => {
   it('amending an unfit witness to a red-on-main one is admitted without an owner wait', () => {
     const w = world()
-    expect(admit(w, DIRECTORY)).toMatchObject({ status: 'admitted' })
+    admittedEarlier(w, DIRECTORY)
     expect(amend(w, replacing(RED_ON_MAIN))).toMatchObject({ status: 'admitted', source: 'amend' })
     expect(ownerWaits(w)).toBe(0)
   })
 
   it('amending an unfit witness to one that is not red on main still waits for the owner', () => {
     const w = world()
-    admit(w, DIRECTORY)
+    admittedEarlier(w, DIRECTORY)
     expect(amend(w, replacing(GREEN_ON_MAIN))).toMatchObject({ status: 'ownerWait' })
   })
 
   it('a card whose witness checks a path it creates is admitted without an owner wait under a standing general decision in force', () => {
     const held = world()
-    admit(held, OVER_CREATED)
+    admittedEarlier(held, OVER_CREATED)
     expect(amend(held, replacing(RED_ON_MAIN))).toMatchObject({ status: 'ownerWait' })
     const w = world()
     standingDecision(w)
-    expect(admit(w, OVER_CREATED)).toMatchObject({ status: 'admitted' })
+    admittedEarlier(w, OVER_CREATED)
     expect(amend(w, replacing(RED_ON_MAIN))).toMatchObject({ status: 'admitted', source: 'amend' })
     expect(ownerWaits(w)).toBe(0)
   })
 
   it('a red-on-main witness added beside an unfit one does not excuse that unfit one\'s downgrade', () => {
     const w = world()
-    admit(w, DIRECTORY)
+    admittedEarlier(w, DIRECTORY)
     expect(amend(w, { ...replacing(GREEN_ON_MAIN), addWitnesses: [JSON.stringify({ ...RED_ON_MAIN, id: 'W2' })] })).toMatchObject({ status: 'ownerWait' })
   })
 
   it('under the standing decision, a red-on-main witness added beside a created-path one does not excuse its downgrade', () => {
     const w = world()
     standingDecision(w)
-    admit(w, OVER_CREATED)
+    admittedEarlier(w, OVER_CREATED)
     expect(amend(w, { ...replacing(GREEN_ON_MAIN), addWitnesses: [JSON.stringify({ ...RED_ON_MAIN, id: 'W2' })] })).toMatchObject({ status: 'ownerWait' })
   })
 
   it('a decision bound to another card is not a standing general decision', () => {
     const w = world()
     writeFileSync(w.decisions, `# Owner decisions\n\n- D-41 · 2026-11-01 — [owner] ${CREATED_PATHS_ARE_THE_CHANGE} · card #7${WRITTEN_BY_DECISIONS_ADD}\n`)
-    admit(w, OVER_CREATED)
+    admittedEarlier(w, OVER_CREATED)
     expect(amend(w, replacing(RED_ON_MAIN))).toMatchObject({ status: 'ownerWait' })
   })
 
   it('a standing general decision written into the file by hand, not through decisions:add, waives nothing', () => {
     const w = world()
     standingDecision(w, '')
-    admit(w, OVER_CREATED)
+    admittedEarlier(w, OVER_CREATED)
     expect(amend(w, replacing(RED_ON_MAIN))).toMatchObject({ status: 'ownerWait' })
   })
 
   it('under the standing decision, a witness naming a created path and a path on the base is not refined', () => {
     const w = world()
     standingDecision(w)
-    admit(w, field(`test -f ${CREATED_FILE} && test -f src/board/run.ts`, 'fail'))
+    admittedEarlier(w, field(`test -f ${CREATED_FILE} && test -f src/board/run.ts`, 'fail'))
     expect(amend(w, replacing(RED_ON_MAIN))).toMatchObject({ status: 'ownerWait' })
   })
 

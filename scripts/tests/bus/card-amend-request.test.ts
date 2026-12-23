@@ -240,6 +240,8 @@ describe('bus:request amend edits a card in the bus with no file', () => {
   it('a card with a witness list takes the same operations, by text or by W<n>', () => {
     const w = world()
     const prose = `card: #81 amend-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-81\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n- \`pnpm exec vitest run tests/a.test.ts\` exits 0; red on main\n`
+    mkdirSync(path.join(w.repo, 'tests'))
+    writeFileSync(path.join(w.repo, 'tests', 'a.test.ts'), '')
     admitted(w, 81, prose)
     const added = '`pnpm exec vitest run tests/b.test.ts` exits 0; red on main'
     expect(asked(w, { card: 81, add_witness: [added] }).type).toBe(REQUEST_DONE)
@@ -293,6 +295,7 @@ describe('bus:request amend edits a card in the bus with no file', () => {
     const w = world()
     const answered = 'unclear: scope — which of the two files holds the tail'
     const open = 'unclear: scope of the tail — who reads it'
+    admitted(w, 80)
     admitted(w, 80, body(80).replace(STALE_RISK, `${answered}\n${open}\n\n${STALE_RISK}`))
     expect(requestOf(['amend', '--card', '80', '--clear-unclear', 'scope', '--clear-unclear', 'scope of the tail'])).toEqual({ kind: 'amend', card: 80, clear_unclear: ['scope', 'scope of the tail'] })
 

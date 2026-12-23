@@ -53,7 +53,7 @@ function withBus(w: World): void {
 function draftAndTaken(w: World): string[] {
   const draft = path.join(w.root, 'draft.json')
   const card = { name: 'board-run', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['src/board/run.ts'], depends: [], task: 'Do the board-run thing.', witnesses: ['`pnpm run quality` is green'] }
-  writeFileSync(draft, JSON.stringify({ cards: [card] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }))
   const taken = path.join(w.root, 'taken.txt')
   writeFileSync(taken, '1 2 3')
   return ['--draft', draft, '--taken', taken]

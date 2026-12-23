@@ -64,6 +64,8 @@ function world(): World {
   const repo = path.join(root, 'repo')
   mkdirSync(path.join(repo, 'src', 'board'), { recursive: true })
   writeFileSync(path.join(repo, 'src', 'board', 'run.ts'), '')
+  mkdirSync(path.join(repo, 'tests'))
+  writeFileSync(path.join(repo, 'tests', 'a.test.ts'), '')
   const parking = path.join(root, 'parking')
   mkdirSync(parking, { recursive: true })
   return { parking, repo, bus: path.join(root, 'bus.db'), decisions: new InMemoryDecisions([]) }
@@ -201,10 +203,10 @@ describe('a JSON draft carries a priority', () => {
   const card = { name: 'order-card', kind: 'implement', milestone: 'runner', size: 'S', task: 'Do the thing.', touches: ['src/board/run.ts'], witnesses: [WITNESS] }
 
   it('accepts p0, p1 or p2', () => {
-    expect(parseDraft(JSON.stringify({ cards: [{ ...card, priority: 'p1' }] }))).toMatchObject({ kind: 'draft', cards: [{ priority: 'p1' }] })
+    expect(parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...card, priority: 'p1' }] }))).toMatchObject({ kind: 'draft', cards: [{ priority: 'p1' }] })
   })
 
   it('refuses any other priority', () => {
-    expect(parseDraft(JSON.stringify({ cards: [{ ...card, priority: 'urgent' }] }))).toEqual({ kind: 'refused', reasons: [`card 1: 'priority' is one of p0, p1, p2 when given`] })
+    expect(parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...card, priority: 'urgent' }] }))).toEqual({ kind: 'refused', reasons: [`card 1: 'priority' is one of p0, p1, p2 when given`] })
   })
 })

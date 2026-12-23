@@ -107,7 +107,7 @@ describe('every wait intake leaves is a wait record of the bus', () => {
     expect(lifters(b)).toEqual([[HELD_FOR_CONFIRMATION, 'window']])
 
     const draft = path.join(b.parking, '..', 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'window-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'window', touches: ['src/a.ts'], task: 'Ask the window.', witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'window-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'window', touches: ['src/a.ts'], task: 'Ask the window.', witnesses: ['`pnpm run quality` is green'] }] }))
     const drafted: CardEvent[] = []
     expect(runIntake({ draft, taken: '-', parking: b.parking, dir: b.repo, dryRun: false, autoConfirm: true, readStdin: () => '12', events: event => drafted.push(event) })).toMatchObject({ status: 'written' })
     const asked = drafted.filter(event => event.type === CARD_WAITING)

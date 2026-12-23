@@ -112,7 +112,7 @@ function intake(w: World, witness: WitnessField, creates: readonly string[] = []
   const card = { name: 'filter-selects', kind: 'implement', milestone: 'construct', size: 'S', decision: 'auto', who: 'shift', touches: [TOUCH, FILE, ...creates], creates, task: 'Make the change.', witnesses: [witness] }
   const taken = path.join(w.repo, 'taken.txt')
   writeFileSync(taken, '')
-  return runIntake({ draft: '-', taken, parking: w.parking, parkingRoot: w.parking, contourMap: path.join(w.repo, 'no-contour-map.md'), dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => JSON.stringify({ cards: [card] }), events: event => w.events.push(event) })
+  return runIntake({ draft: '-', taken, parking: w.parking, parkingRoot: w.parking, contourMap: path.join(w.repo, 'no-contour-map.md'), dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }), events: event => w.events.push(event) })
 }
 
 function admittedEvents(w: World): number {

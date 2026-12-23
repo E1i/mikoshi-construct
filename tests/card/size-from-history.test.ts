@@ -116,7 +116,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
       writeFileSync(path.join(repo, file), text)
     }
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const db = openBus(path.join(root, 'bus.db'))
     const close = (card: number, calibration: unknown): void => {
       appendEvent(db, { ts: new Date().toISOString(), type: CARD_CLOSED, actor: 'worker:close:c', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run', ...(calibration === undefined ? {} : { calibration }) }, legacy: false })
@@ -156,7 +156,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
     writeFileSync(path.join(repo, 'scripts/core/inbox.ts'), '')
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
     const history = [601, 602, 603].map(card => closed(card, 10, 90, 2))
     const intakeOf = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
     const held = intakeOf()
@@ -179,7 +179,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
       writeFileSync(path.join(repo, file), text)
     }
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
     const taken = path.join(root, 'taken.txt')
     writeFileSync(taken, '12')
     const db = openBus(path.join(root, 'bus.db'))

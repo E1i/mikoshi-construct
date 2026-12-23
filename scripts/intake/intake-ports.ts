@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { PastCard } from '../../src/card/complexity.js'
 import type { CardAdmissionsPort, CardEventPort } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { BUS_CONTRACT, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { cardIdsInEvents } from '../core/events-query.js'
@@ -19,12 +19,14 @@ export interface IntakeBusPorts extends Record<'cardStates', () => CardsOfTheBus
   decisions: BusDecisions
 }
 
+const CHOICE_WAIT_BUS: intake.ChoiceWaitBus = { slicesOf: BUS_CONTRACT.slicesOf, inTransaction: BUS_CONTRACT.inTransaction, openOwnerWait: SUPERVISOR_DB.openOwnerWait, ownerAnswerLift: SUPERVISOR_DB.ownerAnswerLift }
+
 export function busCardAdmissions(db: DatabaseSync): CardAdmissionsPort {
   return intake.busCardAdmissions(BUS_CONTRACT, db)
 }
 
 export function busCardEvents(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): CardEventPort {
-  return intake.busCardEvents(BUS_CONTRACT, db, session, release, declarationsRoot)
+  return Object.assign(intake.busCardEvents(BUS_CONTRACT, db, session, release, declarationsRoot), { ownerWait: (text: string) => intake.openChoicesWait(CHOICE_WAIT_BUS, db, text, new Date(), session) })
 }
 
 export function busCardHistory(db: DatabaseSync): PastCard[] {

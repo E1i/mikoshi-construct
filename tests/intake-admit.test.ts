@@ -427,7 +427,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     expect(admit(w, file, { confirm: token })).toMatchObject({ status: 'admitted', card: { line: STALE_WAITING_ADMITTED } })
   })
 
-  it('a depends on a card the bus does not hold is refused by name, and with no bus wired it only gets an unclear mark', () => {
+  it('a depends on a card the bus does not hold is refused by name, and with no bus wired it is held as an open choice', () => {
     const w = world()
     const file = park(w, 82, WAITING.replace('depends #80', 'depends #79'))
     const refused = admit(w, file)
@@ -435,8 +435,8 @@ describe('construct intake --admit takes a card parked before the intake door', 
     expect(printed(refused).exit).toBe(INTAKE_EXIT.refused)
     expect(admittedEvents(w)).toBe(0)
 
-    expect(admit(w, file, { cardStates: undefined })).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
-    expect(latestText(w, file)).toContain('unclear: depends')
+    expect(admit(w, file, { cardStates: undefined })).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'depends' }] }, open: [expect.stringContaining('depends — \'#79\'')] })
+    expect(admittedEvents(w)).toBe(0)
     expect(payloadsOf(w, 'card.waiting')).toEqual([])
   })
 
@@ -528,6 +528,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
 
   it('a stale --confirm admits nothing', () => {
     const w = world()
+    park(w, 90, CLEAN.replace('#80 clean-card', '#90 board-card'))
     const file = park(w, 81, STALE, 'scripts/board/run.ts')
     mergedSeventy(w)
     const held = admit(w, file, { confirm: 'not-the-token' })
@@ -635,12 +636,14 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const w = world()
     const file = park(w, 80, CLEAN, 'scripts/board/run.ts, src/nowhere.ts')
     const result = admit(w, file, { autoConfirm: true })
-    expect(result.status).toBe('admitted')
-    const text = latestText(w, file)
+    const text = result.status === 'openChoices' ? result.card.text : ''
     expect(text).toContain('touches: src/board/run.ts, src/nowhere.ts\n')
     expect(text).toContain('who: shift\n')
     expect(text).toContain('corrected: touches — scripts/board/run.ts → src/board/run.ts')
     expect(text).toContain(`unclear: touches — 'src/nowhere.ts' does not exist`)
+    expect(admittedEvents(w)).toBe(0)
+    park(w, 80, CLEAN, 'scripts/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
     expect(admittedPayloads(w)[0]).toMatchObject({ confirmation: 'auto', source: 'admit' })
   })
 
@@ -1307,15 +1310,14 @@ describe('construct intake --admit and the creates line', () => {
     mkdirSync(w.parking, { recursive: true })
     const file = path.join(w.parking, '80.md')
     writeFileSync(file, `card: ${CLEAN}\nbranch: feat/card-80\ntouches: src/board/fresh.ts\ncreates: src/board/fresh.ts (bogus)\ncontinue: stop\nwho: shift\n\nDo the thing.\n`)
-    admit(w, file)
-    expect(latestText(w, file)).toContain(`unclear: creates — creates entry 'src/board/fresh.ts (bogus)' names kind 'bogus', not one of ghosts, plain`)
+    const held = admit(w, file)
+    expect(held.status === 'openChoices' ? held.open : []).toContain(`creates — creates entry 'src/board/fresh.ts (bogus)' names kind 'bogus', not one of ghosts, plain`)
   })
 
   it('a parked card without a creates line parses as before', () => {
     const w = world()
     const file = park(w, 80, CLEAN, 'src/board/fresh.ts')
-    expect(admit(w, file).status).toBe('admitted')
-    expect(latestText(w, file)).toContain('unclear: touches')
+    expect(admit(w, file)).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'touches' }] } })
   })
 })
 
@@ -1345,17 +1347,18 @@ describe('construct intake --admit across the folders of the parking', () => {
     parkIn(w, 'later', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
     const file = parkIn(w, 'notes', 58, '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks —')
     const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere'), cardStates: undefined })
-    expect(result).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
-    expect(latestText(w, file)).toContain('unclear: depends')
+    expect(result).toMatchObject({ status: 'openChoices', card: { unclear: [{ field: 'depends' }] } })
+    expect(admittedEvents(w)).toBe(0)
   })
 
   it('a card sliced through the bus carries no lane and lays no lane directory in the parking', () => {
     const w = world()
     mkdirSync(path.join(w.repo, 'src', 'atlas'), { recursive: true })
     writeFileSync(path.join(w.repo, 'src', 'atlas', 'map.ts'), '')
+    mkdirSync(path.join(w.repo, '.changeset'))
     const card = (name: string, touches: string[]): Record<string, unknown> => ({ name, kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches, task: `Do the thing in ${name}.`, witnesses: ['`pnpm run quality` is green'] })
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [card('board-run', ['src/board/run.ts', '.changeset/**']), card('atlas-map', ['src/atlas/map.ts', '.changeset/**']), card('board-all', ['src/board/**'])] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card('board-run', ['src/board/run.ts', '.changeset/**']), card('atlas-map', ['src/atlas/map.ts', '.changeset/**']), card('board-all', ['src/board/**'])] }))
     const db = openBus(busOf(w))
     const result = (() => {
       try {

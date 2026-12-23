@@ -33,7 +33,7 @@ import { DirectoryFacts } from './facts.js'
 import { admittedNumbers, nextCardNumbers, parkedNumbers, parseTaken } from './numbers.js'
 import { isDirectory, isWithin, parkingTree } from './parking-tree.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
-import { cutSlices, sliceCards, sliceParents } from './slice.js'
+import { cutSlices, openChoicesOf, sliceCards, sliceParents } from './slice.js'
 
 export const FROM_STDIN = '-'
 
@@ -85,7 +85,7 @@ export const INTAKE_EXIT = {
   waiting: 3,
 } as const
 
-export type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void }
+export type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void, ownerWait?: (text: string) => string }
 
 export type CardStatesPort = () => CardsOfTheBus
 export type CardHistoryPort = () => readonly PastCard[]
@@ -170,6 +170,11 @@ export function openCardTextsBeside(cardId: number, cards: BusCardStates | undef
     .flatMap(([id]) => admissions(Number(id))?.text ?? [])
 }
 
+export function askOpenChoices(names: readonly string[], open: readonly string[], events: CardEventPort | undefined): string | null {
+  const listed = open.map((choice, index) => `(${index + 1}) ${choice}`).join('; ')
+  return events?.ownerWait?.(`The draft of ${names.join(', ')} is not admitted until its open choices are settled: ${listed}. Settle all of them in one answer`) ?? null
+}
+
 export function recordIntake(records: readonly CardEvent[], events: CardEventPort | undefined): void {
   if (events?.allOrNothing !== undefined) {
     events.allOrNothing(records)
@@ -229,7 +234,8 @@ type Refusal = 'admitWithDraft' | 'noDraft' | 'noTaken' | 'bothFromStdin' | 'unr
 export type IntakeResult
   = | { status: 'refused', refusal: Refusal, detail: string[] }
     | { status: 'written', parking: string, cards: SlicedCard[], autoConfirm: boolean, inBus: boolean, windowShard: string | null }
-    | { status: 'dryRun', parking: string, cards: SlicedCard[] }
+    | { status: 'dryRun', parking: string, cards: SlicedCard[], open: string[] }
+    | { status: 'openChoices', parking: string, cards: SlicedCard[], open: string[], wait: string | null }
     | { status: 'awaiting', parking: string, cards: SlicedCard[], token: string, stale: boolean }
 
 const REFUSAL_LINE: Record<Refusal, (lore: Lore, detail: string[]) => string> = {
@@ -366,7 +372,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const ended = endedCards(cards)
   const checked = checkDraft(draft.cards, numbers, {
     taken: new Set(taken.numbers),
-    parked: knownCards(parked, cards),
+    parked: knownCards([...parked, ...numbers], cards, options.admissions),
     done: ended,
     merged: ended,
     repository,
@@ -392,14 +398,17 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const repeatedAsWritten = alreadyAdmitted(cut, admittedBefore)
   if (repeatedAsWritten.length > 0)
     return refused('invalid', repeatedAsWritten)
-  if (options.dryRun)
-    return { status: 'dryRun', parking: options.parking, cards: slice.cards }
-  const token = confirmationToken(slice.cards)
-  if (!options.autoConfirm && awaitsConfirmation(slice.cards) && options.confirm !== token)
-    return { status: 'awaiting', parking: options.parking, cards: slice.cards, token, stale: options.confirm !== undefined }
   const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
+  const open = openChoicesOf(draft.choices, slice.cards.some(card => card.unclear.length > 0) ? slice.cards : parkedSlice.cards)
+  if (options.dryRun)
+    return { status: 'dryRun', parking: options.parking, cards: slice.cards, open }
+  if (open.length > 0)
+    return { status: 'openChoices', parking: options.parking, cards: slice.cards, open, wait: askOpenChoices(draft.cards.map(card => card.name), open, options.events) }
+  const token = confirmationToken(slice.cards)
+  if (!options.autoConfirm && awaitsConfirmation(slice.cards) && options.confirm !== token)
+    return { status: 'awaiting', parking: options.parking, cards: slice.cards, token, stale: options.confirm !== undefined }
   const notRedOnTheBase = baseWitnessRefusal(parkedSlice.cards, options.admissions, options.dir)
   if (notRedOnTheBase !== null)
     return refused('invalid', [notRedOnTheBase])
@@ -418,8 +427,8 @@ function unlistedMilestones(cards: readonly SlicedCard[], milestones: readonly s
   })
 }
 
-export function knownCards(parked: Iterable<number>, bus: BusCardStates | undefined): Set<number> {
-  return new Set([...parked, ...admittedNumbers(bus)])
+export function knownCards(parked: Iterable<number>, bus: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): Set<number> {
+  return new Set([...parked, ...admittedNumbers(bus), ...(admissions?.archivedCards?.() ?? [])])
 }
 
 export function absentDepends(depends: readonly number[], cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): number[] {
@@ -458,6 +467,13 @@ function parkCards(cards: readonly SlicedCard[], parking: string): SlicedCard[] 
   return [...cards]
 }
 
+export function printOpenChoices(ui: Ui, open: readonly string[], wait: string | null): number {
+  ui.flatline(ui.lore.intakeOpenChoices(open.length, wait))
+  for (const choice of open)
+    ui.line(`  - ${choice}`)
+  return INTAKE_EXIT.waiting
+}
+
 export function printIntake(ui: Ui, result: IntakeResult): number {
   if (result.status === 'refused') {
     ui.flatline(REFUSAL_LINE[result.refusal](ui.lore, result.detail))
@@ -467,6 +483,8 @@ export function printIntake(ui: Ui, result: IntakeResult): number {
     }
     return INTAKE_EXIT.refused
   }
+  if (result.status === 'openChoices')
+    return printOpenChoices(ui, result.open, result.wait)
   if (result.status === 'awaiting' && result.stale)
     ui.flatline(ui.lore.intakeConfirmStale)
   for (const card of result.cards) {
@@ -495,6 +513,8 @@ export function printIntake(ui: Ui, result: IntakeResult): number {
   }
   if (result.status === 'dryRun')
     ui.line(ui.lore.intakeDryRun(result.parking))
+  if (result.status === 'dryRun' && result.open.length > 0)
+    return printOpenChoices(ui, result.open, null)
   if (result.status === 'awaiting')
     ui.line(ui.lore.intakeAwaiting(result.parking, result.token))
   return INTAKE_EXIT[result.status]

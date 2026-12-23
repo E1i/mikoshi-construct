@@ -24,7 +24,7 @@ function draftRun(drafted: Drafted[], cards: BusCardStates | undefined, { dryRun
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: drafted.map(({ name, depends }) => ({ name, kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: [`src/${name}.ts`], creates: [`src/${name}.ts`], task: `${TASK} ${name}.`, witnesses: ['`pnpm run quality` is green'], depends })) }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: drafted.map(({ name, depends }) => ({ name, kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: [`src/${name}.ts`], creates: [`src/${name}.ts`], task: `${TASK} ${name}.`, witnesses: ['`pnpm run quality` is green'], depends })) }))
   const admitted: CardEvent[] = []
   const admissions: CardAdmissionsPort = Object.assign(() => null, { archivedCards: () => archived })
   const result = runIntake({ draft, parking, dir: root, dryRun, autoConfirm: true, readStdin: () => '1', taken: '-', events: event => admitted.push(event), admissions, ...(cards === undefined ? {} : { cardStates: () => cards }) })

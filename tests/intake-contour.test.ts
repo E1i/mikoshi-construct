@@ -33,7 +33,7 @@ function intakeOf(card: Record<string, unknown>): IntakeResult {
     writeFileSync(path.join(repo, touch), '')
   }
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'a-card', kind: 'implement', milestone: 'runner', size: 'M', decision: 'owner', who: 'shift', witnesses: ['`pnpm test` passes'], ...card }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'a-card', kind: 'implement', milestone: 'runner', size: 'M', decision: 'owner', who: 'shift', witnesses: ['`pnpm test` passes'], ...card }] }))
   return runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: true, autoConfirm: true, readStdin: () => '' })
 }
 

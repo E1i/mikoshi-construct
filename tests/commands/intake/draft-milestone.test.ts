@@ -26,7 +26,7 @@ function repositoryWith(milestones: string[] | undefined): string {
 function intake(dir: string, milestone: string, dryRun = false): ReturnType<typeof runIntake> {
   const parking = path.join(dir, 'parking')
   mkdirSync(parking, { recursive: true })
-  const draft = JSON.stringify({ cards: [{ name: 'listed-milestone', kind: 'implement', milestone, size: 'S', decision: 'auto', who: 'shift', touches: ['a.ts'], task: 'Do it.', witnesses: ['`test -f a.ts` passes'] }] })
+  const draft = JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'listed-milestone', kind: 'implement', milestone, size: 'S', decision: 'auto', who: 'shift', touches: ['a.ts'], task: 'Do it.', witnesses: ['`test -f a.ts` passes'] }] })
   return runIntake({ draft: '-', taken: path.join(dir, TAKEN), parking, parkingRoot: parking, contourMap: path.join(dir, 'no-contour-map.md'), dir, dryRun, autoConfirm: true, readStdin: () => draft })
 }
 

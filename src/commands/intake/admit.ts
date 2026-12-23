@@ -29,14 +29,14 @@ import { findsNoTest, namedAbsentOutside, namedPaths, narrowsTheFilter, sameTest
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
 import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
-import { withoutWitnessKind } from './draft.js'
+import { largeCardRefusal, withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
-import { absentDepends, admittedRecord, baseWitnessRefusal, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
+import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
 import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSettledNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
-import { CORRECTED_PREFIX } from './slice.js'
+import { CORRECTED_PREFIX, WHOLE_PREFIX } from './slice.js'
 
 export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
 
@@ -96,6 +96,7 @@ export type AdmitResult
   = | { status: 'refused', why: string }
     | { status: 'invalidTestPattern', reasons: string[] }
     | { status: 'sharedCodeMask', reasons: string[] }
+    | { status: 'openChoices', file: string, card: SlicedCard, open: string[], wait: string | null }
     | { status: 'admitted' | 'alreadyAdmitted' | 'dryRun', file: string, card: SlicedCard, autoConfirm: boolean, source: AdmitSource, inBus: boolean, event: number | null, windowShard: string | null }
     | { status: 'awaiting', file: string, card: SlicedCard, token: string, stale: boolean }
     | { status: 'waiting', file: string, card: SlicedCard, waitingOn: number[], inBus: boolean, dryRun: boolean }
@@ -237,6 +238,10 @@ function draftOf(parked: ParkedTask): DraftCard {
     runs: runsFieldOf(body),
     unclear: [],
   }
+}
+
+function noteOf(body: string, prefix: string): string[] {
+  return body.split('\n').filter(line => line.startsWith(prefix)).map(line => line.slice(prefix.length).trim())
 }
 
 function ids(references: readonly string[]): number[] {
@@ -607,6 +612,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (listed.kind === 'refused')
     return { status: 'refused', why: listed.reason }
   const draft = draftOf(parsed.parked)
+  const large = largeCardRefusal(`#${card.id}`, card.size, noteOf(draft.task, WHOLE_PREFIX)[0])
+  if (large !== null)
+    return { status: 'refused', why: large }
   const invalidPatterns = invalidTestPatterns([draft])
   if (invalidPatterns.length > 0)
     return { status: 'invalidTestPattern', reasons: invalidPatterns }
@@ -624,7 +632,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     return { status: 'refused', why: cut }
   const [found] = checkDraft([{ ...draft, touches: settled.touches }], [card.id], {
     taken: new Set(),
-    parked: knownCards(parked, cards),
+    parked: knownCards(parked, cards, options.admissions),
     done: ended,
     merged: ended,
     repository,
@@ -670,6 +678,9 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
       options.events?.(admittedRecord(admitted, recordedConfirmation(recorded, admitted, options.autoConfirm), admittedAt(recorded, now), recordedSource(recorded)))
     return inJournal('alreadyAdmitted')
   }
+  const open = recorded === null ? [...new Set([...noteOf(draft.task, UNCLEAR_PREFIX), ...checked.unclear.map(({ field, reason }) => `${field} — ${reason}`)])] : []
+  if (open.length > 0)
+    return { status: 'openChoices', file: options.file, card: admitted, open, wait: options.dryRun ? null : askOpenChoices([`#${card.id} ${card.name}`], open, options.events) }
   const reparsed = parseParkingFile(file, admitted.text)
   if (reparsed.kind === 'refused')
     return { status: 'refused', why: reparsed.reason }
@@ -731,6 +742,8 @@ export function printAdmit(ui: Ui, result: AdmitResult): number {
       ui.line(`  - ${reason}`)
     return INTAKE_EXIT.refused
   }
+  if (result.status === 'openChoices')
+    return printOpenChoices(ui, result.open, result.wait)
   const { card } = result
   if (result.status === 'waiting') {
     const depends = result.waitingOn.map(id => `#${id}`).join(', ')

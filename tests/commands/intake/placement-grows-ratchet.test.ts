@@ -84,7 +84,7 @@ describe('intake refuses a placement that grows a ratchet row and names the near
   })
 
   it('the draft imports field names the row with its counts and both files', () => {
-    const parsed = parseDraft(JSON.stringify({ cards: [{ ...draft, unclear: undefined, depends: undefined, blocks: undefined, creates: undefined, imports: [{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }] }] }))
+    const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...draft, unclear: undefined, depends: undefined, blocks: undefined, creates: undefined, imports: [{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }] }] }))
     expect(parsed.kind).toBe('draft')
     const card = parsed.kind === 'draft' ? parsed.cards[0]! : draft
     expect(card.imports).toEqual([{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }])
@@ -104,7 +104,7 @@ describe('intake refuses a placement that grows a ratchet row and names the near
 
   it('a draft whose imports entry is not { from, to } is refused', () => {
     for (const imports of [[{ from: CHECK }], [{ from: CHECK, to: NEW_RULE, why: 'x' }], 'src/a.ts']) {
-      const parsed = parseDraft(JSON.stringify({ cards: [{ ...draft, imports }] }))
+      const parsed = parseDraft(JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ ...draft, imports }] }))
       expect(parsed.kind === 'refused' ? parsed.reasons.join('\n') : '').toContain('\'imports\' must be a list of { "from"')
     }
   })

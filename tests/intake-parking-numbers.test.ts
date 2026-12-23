@@ -37,7 +37,7 @@ function park(dir: string, ...ids: number[]): string {
 function assigned(root: string, parking: string, parkingRoot: string, bus?: ReadonlyMap<string, string>): number[] {
   const draft = path.join(root, 'draft.json')
   const card = { name: 'number-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: TASK, witnesses: ['`pnpm run quality` is green'] }
-  writeFileSync(draft, JSON.stringify({ cards: [card] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }))
   const result = runIntake({ draft, parking, parkingRoot, dir: root, dryRun: true, autoConfirm: true, readStdin: () => '1', taken: '-', cardStates: bus === undefined ? undefined : () => bus })
   if (result.status !== 'dryRun')
     throw new Error(`not a dry run: ${JSON.stringify(result)}`)

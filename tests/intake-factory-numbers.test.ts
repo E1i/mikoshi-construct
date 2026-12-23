@@ -92,6 +92,8 @@ function twoFactoriesSideBySide(): Factories {
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
   writeFileSync(path.join(parking, `${A_MAX}.md`), '')
+  mkdirSync(path.join(root, 'src'))
+  writeFileSync(path.join(root, 'src/a.ts'), '')
   return { root, parking, a: factoryBus(root, 'A', A_MAX), b: factoryBus(root, 'B', B_MAX) }
 }
 
@@ -135,7 +137,7 @@ function busWithForeignRow(ids: readonly number[]): OneFactory {
 
 function admittedFrom(factory: OneFactory, taken: string): unknown {
   const draft = path.join(factory.root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [{ name: 'number-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: 'The card takes the number of its own row.', witnesses: ['`pnpm run quality` is green'] }] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'number-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: 'The card takes the number of its own row.', witnesses: ['`pnpm run quality` is green'] }] }))
   const ports = busIntakePorts(factory.db, 'test')
   return runIntake({ draft, taken: '-', readStdin: () => taken, parking: factory.parking, parkingRoot: factory.parking, dir: factory.root, dryRun: false, autoConfirm: true, events: ports.cardEvents, cardStates: ports.cardStates })
 }
@@ -221,7 +223,7 @@ describe('a card number comes from the factory it is admitted into', () => {
   it('admit into B takes the max of B plus one', () => {
     const { root, parking, a, b } = twoFactoriesSideBySide()
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'number-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: 'The card takes the number of its own factory.', witnesses: ['`pnpm run quality` is green'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'number-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: 'The card takes the number of its own factory.', witnesses: ['`pnpm run quality` is green'] }] }))
     const ports = busIntakePorts(b, 'test')
 
     const result = runIntake({ draft, taken: '-', readStdin: () => '1', parking, parkingRoot: parking, dir: root, dryRun: false, autoConfirm: true, events: ports.cardEvents, cardStates: ports.cardStates })
@@ -252,7 +254,7 @@ describe('a draft is admitted once', () => {
   const FIRST = B_NEXT
   const TASK = 'The card is admitted once.\n\nIts second paragraph belongs to the task.'
   const CARD = { name: 'once-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: ['src/a.ts'], task: TASK, witnesses: ['`pnpm run quality` is green'] }
-  const FIELD_WITNESS = { id: 'W1', run: 'pnpm run quality', test: null, head: 'pass', base: 'fail', proves: 'the card' }
+  const FIELD_WITNESS = { id: 'W1', run: 'grep -q done src/a.ts', test: null, head: 'pass', base: 'fail', proves: 'the card' }
 
   function eventCount(db: DatabaseSync): number {
     return (db.prepare('SELECT COUNT(*) AS n FROM events').get() as { n: number }).n
@@ -265,7 +267,7 @@ describe('a draft is admitted once', () => {
 
   function admitDraft({ root, parking, db }: OneFactory, cards: readonly Record<string, unknown>[], options: Partial<IntakeOptions> = {}): IntakeResult {
     const draft = path.join(root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards }))
     const ports = busIntakePorts(db, 'test')
     const result = runIntake({ draft, taken: '-', readStdin: () => '1', parking, parkingRoot: parking, dir: root, dryRun: false, autoConfirm: true, events: ports.cardEvents, cardStates: ports.cardStates, admissions: ports.cardAdmissions, ...options })
     reduce(db, 'pending', projectionsOnTheFake())

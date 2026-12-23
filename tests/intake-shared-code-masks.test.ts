@@ -54,6 +54,7 @@ function world(): World {
     mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
     writeFileSync(path.join(repo, file), '')
   }
+  mkdirSync(path.join(repo, '.changeset'))
   const contourMap = path.join(root, 'contour-map.md')
   writeFileSync(contourMap, CONTOUR_MAP)
   return { root, repo, parking: path.join(root, 'parking'), contourMap }
@@ -102,7 +103,7 @@ describe('intake refuses a ** mask over shared factory code', () => {
 
   it('a mask over a new directory named in creates is admitted', () => {
     const w = world()
-    expect(admit(w, park(w, 'scripts/ports/fresh/**', 'scripts/ports/fresh')).status).toBe('admitted')
+    expect(admit(w, park(w, 'scripts/ports/fresh/**', 'scripts/ports/fresh/**')).status).toBe('admitted')
   })
 
   it('a mask over a parent of shared code is refused as well', () => {
@@ -131,7 +132,7 @@ describe('intake refuses a ** mask over shared factory code', () => {
   it('a draft with a mask over shared code parks nothing', () => {
     const w = world()
     const draft = path.join(w.root, 'draft.json')
-    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'bus-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', touches: ['scripts/ports/**'], task: 'Do it.', witnesses: ['`true` passes'] }] }))
+    writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [{ name: 'bus-card', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', touches: ['scripts/ports/**'], task: 'Do it.', witnesses: ['`true` passes'] }] }))
     const result = runIntake({ draft, taken: '-', parking: w.parking, parkingRoot: w.parking, contourMap: w.contourMap, dir: w.repo, dryRun: false, autoConfirm: true, readStdin: () => '' })
     expect(result).toMatchObject({ status: 'refused', refusal: 'sharedCodeMask' })
     const { lines, exit } = printed(ui => printIntake(ui, result))

@@ -25,10 +25,12 @@ function parkedCardText(cards: ReadonlyMap<string, string>, fields: Record<strin
   const root = scratch()
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
+  mkdirSync(path.join(root, 'src'))
+  writeFileSync(path.join(root, 'src/a.ts'), '')
   writeFileSync(path.join(parking, '13.md'), '')
   const draft = path.join(root, 'draft.json')
   const card = { name: 'merge-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', touches: ['src/a.ts'], task: TASK, witnesses: ['`pnpm run quality` is green'], ...fields }
-  writeFileSync(draft, JSON.stringify({ cards: [card] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [card] }))
   const result: IntakeResult = runIntake({ draft, parking, dir: root, dryRun: false, autoConfirm: true, readStdin: () => '12', taken: '-', cardStates: () => cards })
   if (result.status === 'refused')
     throw new Error(`refused: ${result.refusal} ${result.detail.join('; ')}`)

@@ -121,7 +121,7 @@ function namingTheWork(card: ReturnType<typeof draftCard>) {
 
 function intake(root: string, cards: unknown[], options: Partial<IntakeOptions> = {}, sizes: Record<string, number> = {}): IntakeResult {
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards }))
   const dir = repositoryOf(root, cards)
   for (const [file, characters] of Object.entries(sizes))
     writeFileSync(path.join(dir, file), `${workSymbolOf(file)}${'x'.repeat(Math.max(0, characters - workSymbolOf(file).length))}`)

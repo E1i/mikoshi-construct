@@ -32,7 +32,7 @@ const runBusIntake = runBusIntakeOnFakeStore({
 })
 
 const CARD = '#80 touches-forms [implement/runner/S/cheap/owner] · depends — · blocks —'
-const TEXT = `card: ${CARD}\nbranch: feat/card-80\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n- \`pnpm exec vitest run tests/a.test.ts\` exits 0; red on main\n`
+const TEXT = `card: ${CARD}\nbranch: feat/card-80\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n- \`test -f src/board/run.ts\` passes\n`
 const BOTH = 'touches: src/board/run.ts, src/board/a.ts, src/board/b.ts\n'
 const roots: string[] = []
 

@@ -54,7 +54,7 @@ function repositoryOf(root: string, cards: unknown): string {
 function intake(draft: unknown, taken: string, parking: string, options: Partial<IntakeOptions> = {}, sources: Record<string, string> = {}): IntakeResult {
   const root = path.dirname(parking)
   const draftFile = path.join(root, 'draft.json')
-  writeFileSync(draftFile, typeof draft === 'string' ? draft : JSON.stringify(draft))
+  writeFileSync(draftFile, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', ...(draft as object) }))
   const repo = repositoryOf(root, typeof draft === 'object' && draft !== null && 'cards' in draft ? draft.cards : [])
   for (const [file, text] of Object.entries(sources))
     writeFileSync(path.join(repo, file), text)
@@ -327,12 +327,14 @@ describe('intake refuses what it cannot number or check', () => {
 })
 
 describe('printIntake', () => {
-  it('names each card written and its unclear count, and exits by the result', () => {
+  it('names each card and its unclear count, and exits by the result', () => {
     const lines: string[] = []
     const ui = createUi(resolveTheme({ plain: true }), line => lines.push(line))
-    const root = scratch()
-    const result = intake({ cards: [{ ...SLICED.cards[0], contour: undefined, decision: undefined }] }, '1', path.join(root, 'parking'))
-    expect(printIntake(ui, result)).toBe(INTAKE_EXIT.written)
+    const written = intake({ cards: [SLICED.cards[0]] }, '1', path.join(scratch(), 'parking'))
+    expect(printIntake(ui, written)).toBe(INTAKE_EXIT.written)
+    expect(lines.join('\n')).toContain('#2 board-parking [implement/runner/S/cheap/')
+    const undecided = intake({ cards: [{ ...SLICED.cards[0], contour: undefined, decision: undefined }] }, '1', path.join(scratch(), 'parking'), { dryRun: true })
+    expect(printIntake(ui, undecided)).toBe(INTAKE_EXIT.waiting)
     expect(lines.join('\n')).toContain('#2 board-parking [implement/runner/S/cheap/owner]')
     expect(lines.join('\n')).toContain('1 unclear field marked in the card; it stays with who: window until a person settles them.')
     expect(printIntake(createUi(resolveTheme({ plain: true }), silentWriter), { status: 'refused', refusal: 'noDraft', detail: [] })).toBe(INTAKE_EXIT.refused)

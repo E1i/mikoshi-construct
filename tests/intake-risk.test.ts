@@ -92,7 +92,7 @@ function intake(touches: readonly string[], unclear: number = 0, confirm?: strin
       writeFileSync(target, '')
   }
   const draft = path.join(root, 'draft.json')
-  writeFileSync(draft, JSON.stringify({ cards: [draftCard('risk-card', touches, unclear)] }))
+  writeFileSync(draft, JSON.stringify({ choices: [], choicesChecked: 'the drafted paths were read', cards: [draftCard('risk-card', touches, unclear)] }))
   return runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, confirm, readStdin: () => '600', events })
 }
 
