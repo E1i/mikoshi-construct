@@ -9,9 +9,10 @@ import { IN_REVIEW_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_OPENED, WITNESS_RECORDED } from '../../core/events.js'
 import { mergeCandidateRowsWithoutPass } from '../../core/queue.js'
+import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { recomputedTableWaitText } from '../../nodes/merge/merge-executor.js'
-import { candidateRules, nodeCandidates } from '../../supervisor/composition.js'
+import { candidateRules, mergeParts, nodeCandidates } from '../../supervisor/composition.js'
 import { routeOf } from '../../supervisor/route-table.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { cardBody, sha } from '../bus/github-fake.js'
@@ -62,7 +63,7 @@ function stateOf(made: MergeBench): string | null {
 }
 
 function mergedPrs(made: MergeBench): (number | undefined)[] {
-  return mergeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)
+  return mergeCandidates(mergeRepositoryOf(made.db, mergeParts()), made.clock.now().toISOString()).filter(task => task.cardId === CARD).map(task => task.pr)
 }
 
 describe('a cheap card in_review after its witness on a green head has exactly one next mover', () => {

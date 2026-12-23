@@ -1,10 +1,11 @@
 import type { BusCardVersion, BusContract } from '../../core/bus-contract.js'
 import type { CardDecisionReads } from '../../core/card-decisions.js'
 import type { CardBus } from '../../core/card-reads.js'
-import type { MergeRules } from '../../nodes/merge/merge-candidates.js'
-import type { ExecutorParts } from '../../nodes/merge/merge-executor.js'
+import type { MergeRepository, MergeRules } from '../../core/repositories/merge-repository.js'
+import type { ExecutorParts, MergeRepositories } from '../../nodes/merge/merge-executor.js'
 import type { QueueRules } from '../../supervisor/derive-queues.js'
 import type { DetectionScope } from './bus-fake.js'
+import type { FakeMergeExecutorParts } from './fake/merge.js'
 import type { Clock, FakeGitHub } from './github-fake.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,24 +13,29 @@ import { DatabaseSync } from 'node:sqlite'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardDecisionReads, reviewedUnderTheCardDecision } from '../../core/card-decisions.js'
-import { cardReadsOf } from '../../core/card-reads.js'
+import { cardHoldOn } from '../../core/card-hold.js'
+import { cardReadsOf, closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
+import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardContract } from '../../intake/card-contract.js'
 import { mergeCandidates, mergeSkips, mergeSource, raiseReadyUnmerged } from '../../nodes/merge/merge-candidates.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { inMergeScope, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { decidedOnTheCardAfter } from '../../policy/decisions/index.js'
+import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds } from '../../policy/round-limit-decision.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { fastLaneOnTheBus } from '../../window/window-prs.js'
 import { busContractOnFakeStore, cardJournalOnFakeStore, cardOpsOnFakeStore, contractOnFakeStore, decisionRequestsOnFakeStore, detectedOnFakeStore, FAKE_LATER_SHARDS, FAKE_REVIEWS_OF_A_PR, mergeExecutorBusOnFakeStore, mergeReadsOnFakeStore, queueBusOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 
-export { NO_FAST_LANE, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
+export { NO_FAST_LANE } from '../../core/repositories/merge-repository.js'
+export { READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
 export type { MergePartition, MergeRules } from '../../nodes/merge/merge-candidates.js'
 export { FAST_LANE_STATUS, MERGE_QUEUE } from '../../nodes/merge/merge-executor.js'
 export type { MergeOutcome, MergeTechnicalReason } from '../../nodes/merge/merge-executor.js'
@@ -107,37 +113,78 @@ export function cardBusOnTheFake(db: DatabaseSync): CardBus {
   }
 }
 
+function mergesOnTheFake(db: DatabaseSync, rules: MergeRules = RULES): MergeRepository {
+  return mergeRepositoryOf(db, { rules, laterShards: FAKE_LATER_SHARDS })
+}
+
 export function mergeCandidatesOf(db: DatabaseSync, ts: string, rules: MergeRules = RULES): ReturnType<typeof mergeCandidates> {
-  return mergeCandidates(db, ts, rules)
+  return mergeCandidates(mergesOnTheFake(db, rules), ts)
 }
 
 export function mergeSkipsOf(db: DatabaseSync, ts: string, rules: MergeRules = RULES): ReturnType<typeof mergeSkips> {
-  return mergeSkips(db, ts, rules)
+  return mergeSkips(mergesOnTheFake(db, rules), ts)
 }
 
-export function raiseReadyUnmergedOf(db: DatabaseSync, ts: string, port: Parameters<typeof raiseReadyUnmerged>[3], rules: MergeRules = RULES): void {
-  raiseReadyUnmerged(db, ts, rules, port)
+export function raiseReadyUnmergedOf(db: DatabaseSync, ts: string, port: Parameters<typeof raiseReadyUnmerged>[2], rules: MergeRules = RULES): void {
+  raiseReadyUnmerged(mergesOnTheFake(db, rules), ts, port)
 }
 
-export const MERGE_SOURCE = mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS })
+export const MERGE_SOURCE = mergeSource((db: DatabaseSync) => mergesOnTheFake(db))
 
 const requiredCheck = (): string => requiredCheckOf(readAttachRecord)
+
+export interface MergeExecutorParts extends FakeMergeExecutorParts, Partial<Pick<ExecutorParts, 'requiredCheck' | 'windowDecision'>> {
+  rules?: MergeRules
+}
+
+function mergeRepositoriesOnTheFake({ db, cards, run, silentMs, rules }: MergeExecutorParts): MergeRepositories {
+  const bus = BUS_CONTRACT
+  return {
+    bus,
+    merges: mergesOnTheFake(db, rules),
+    cards: {
+      contractOf: cardId => cardContract(db, { lastHeartbeat: () => null }, cardId),
+      holdOn: cardId => cardHoldOn(cards.busOf(db), cardId),
+      openQuestionsOf: cardId => bus.openDecisionWaitsOfCard(db, cardId),
+      widenedOnTheAdmission: (cardId, admission) => bus.widenedOnTheAdmission(db, cardId, admission),
+      witnessSubjectOf: cardId => witnessSubjectOf(db, bus, cardId),
+      witnessDenial: (cardId, head, base) => witnessDenial(db, bus, cardId, head, base),
+    },
+    shards: {
+      expired: (now, actor) => expiredWindowShards(db, bus, now, actor),
+      active: now => activeWindowShards(db, bus, now),
+      activeForTheRun: () => shardActive(db, bus, run),
+      unspent: (cardId, pr, decisions) => unspentShard(db, bus, cardId, pr, decisions),
+    },
+    tasks: {
+      assertHeld: lease => bus.assertHeld(db, lease),
+      complete: (ts, lease, outcome) => bus.completeTask(db, cards, ts, lease, outcome),
+      fail: (ts, lease, failure, context) => bus.failTask(db, cards, ts, lease, failure, silentMs, context),
+      release: (ts, lease, reason, context) => bus.releaseTask(db, cards, ts, lease, reason, context),
+      wait: (ts, lease, wait, context) => void bus.waitTask(db, cards, ts, lease, wait, context),
+      append: event => void bus.appendEvent(db, event),
+      openOwnerWait: (closedWaits, ts, actor, { lift, ...ask }) => {
+        const lifted = { ...ask, lift }
+        bus.openOwnerWait(db, closedWaits, ts, actor, lifted)
+      },
+    },
+    decisionsInForce: now => decisionsInForceAt(db, now),
+    closedWaits: () => closedWaitIds(db),
+    recordedPullRequest: pr => pullOf(db, pr),
+    reviewsInFlightOn: (pr, head) => bus.reviewsInFlightOn(db, pr, head),
+  }
+}
+
+export function mergeExecutorOf(parts: MergeExecutorParts): MergeExecutor {
+  const { gitHub, put, publish, clock, pushPolicy, overlaps, windowDecision } = parts
+  return new MergeExecutor({ ...mergeRepositoriesOnTheFake(parts), gitHub, put, publish, clock, pushPolicy, overlaps, windowDecision, requiredCheck: parts.requiredCheck ?? requiredCheck })
+}
 
 export const MERGE_NODE_WIRING = {
   declared: MERGE_NODE,
   scopeOf: mergeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => mergeCandidatesOf(db, ts),
-  executor: MergeExecutor,
-  bus: BUS_CONTRACT,
-  rules: RULES,
-  requiredCheck,
-  windowDecision: windowDecisionOfTheCard,
-}
-
-export type MergeExecutorParts = Omit<ExecutorParts, 'bus' | 'rules' | 'requiredCheck'> & Partial<Pick<ExecutorParts, 'rules' | 'requiredCheck'>>
-
-export function mergeExecutorOf(parts: MergeExecutorParts): MergeExecutor {
-  return new MergeExecutor({ bus: BUS_CONTRACT, rules: RULES, requiredCheck, ...parts })
+  executorOf: (parts: FakeMergeExecutorParts) => mergeExecutorOf({ windowDecision: windowDecisionOfTheCard, ...parts }),
 }
 
 export function detectMerge(bench: Pick<NodeBench, 'db' | 'gitHub' | 'clock'>, scope: DetectionScope = {}): void {

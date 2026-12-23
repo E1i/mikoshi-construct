@@ -146,6 +146,7 @@ describe('the roots bind the cards held only in events to the bus', () => {
 })
 
 const MERGE_EXECUTOR = 'scripts/nodes/merge/merge-executor.ts'
+const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
 const NO_HEARTBEAT_STUB = '{ lastHeartbeat: () => null }'
 const STUB_DECLARATION = /\bconst MERGE_READS_NO_HEARTBEAT: CardContractReads = (.*)$/gm
 const CARD_CONTRACT_CALL = /\bcardContract\(([^,]*),([^,]*),/g
@@ -172,7 +173,7 @@ function strayCardContractReferencesOf(source: string): number {
 
 describe('the merge executor reads no heartbeat', () => {
   it('the reads reader names what each cardContract call is handed', () => {
-    expect(readsPassedToCardContract(`cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\ncardContract(db, cardsOn(db), card)`)).toEqual(['MERGE_READS_NO_HEARTBEAT', 'cardsOn(db)'])
+    expect(readsPassedToCardContract(`cardContract(bus, MERGE_READS_NO_HEARTBEAT, cardId)\ncardContract(db, cardsOn(db), card)`)).toEqual(['MERGE_READS_NO_HEARTBEAT', 'cardsOn(db)'])
     expect(stubValuesOf(`const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => '1970-01-01T00:00:00Z' }\n`)).not.toEqual([NO_HEARTBEAT_STUB])
   })
 
@@ -186,7 +187,7 @@ describe('the merge executor reads no heartbeat', () => {
   })
 
   it('every card the merge executor reads carries a null heartbeat', () => {
-    const source = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
+    const source = readFileSync(path.join(ROOT, MERGE_ROOT), 'utf8')
     expect(stubValuesOf(source)).toEqual([NO_HEARTBEAT_STUB])
     const handed = readsPassedToCardContract(source)
     expect(handed.length).toBeGreaterThan(0)
@@ -194,14 +195,28 @@ describe('the merge executor reads no heartbeat', () => {
     expect(strayStubReferencesOf(source)).toBe(0)
     expect(strayCardContractReferencesOf(source)).toBe(0)
   })
+
+  it('the merge executor is handed the card contract and reaches neither cardContract nor the stub itself', () => {
+    const source = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
+    expect(referencesOutsideImports(source, CARD_CONTRACT)).toBe(0)
+    expect(referencesOutsideImports(source, NO_HEARTBEAT_READS)).toBe(0)
+  })
 })
 
 const CARD_OF_ROOT = 'private cardOf(cardId: number): CardFields | null {'
 const METHOD_END = '\n  }\n'
-const CARD_OF_STATEMENTS = ['return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)']
+const CARD_OF_STATEMENTS = ['return this.parts.cards.contractOf(cardId)']
+const CONTRACT_BINDING = /\bcontractOf: (.*)$/gm
+const BOUND_CONTRACT = 'cardId => cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId),'
 const HEARTBEAT = 'lastHeartbeat'
-const KEPT_EXECUTOR = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nexport class MergeExecutor {\n  ${CARD_OF_ROOT}\n    return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
-const HEARTBEAT_ON_EVERY_CARD = `const fields = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId); return fields && { ...fields, lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
+const KEPT_EXECUTOR = `export class MergeExecutor {\n  ${CARD_OF_ROOT}\n    return this.parts.cards.contractOf(cardId)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
+const KEPT_ROOT = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nconst cards = {\n  contractOf: ${BOUND_CONTRACT}\n}\n`
+const HEARTBEAT_ON_EVERY_CARD = `const fields = this.parts.cards.contractOf(cardId); return fields && { ...fields, lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
+const HEARTBEAT_ON_EVERY_BOUND_CARD = `cardId => ({ ...cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId)!, lastHeartbeat: '1970-01-01T00:00:00Z' as never }),`
+
+function contractBindingsOf(source: string): string[] {
+  return [...source.matchAll(CONTRACT_BINDING)].map(match => match[1]!.trim())
+}
 
 function cardOfStatementsOf(source: string): string[] | null {
   const start = source.indexOf(CARD_OF_ROOT)
@@ -221,14 +236,26 @@ describe('the merge executor hands on the card cardContract read, heartbeat unto
     expect(cardOfStatementsOf(KEPT_EXECUTOR)).toEqual(CARD_OF_STATEMENTS)
     expect(cardOfStatementsOf(withHeartbeatOnEveryCard(KEPT_EXECUTOR))).not.toEqual(CARD_OF_STATEMENTS)
     expect(cardOfStatementsOf('export class MergeExecutor {}\n')).toBeNull()
-    expect(referencesOutsideImports(KEPT_EXECUTOR, HEARTBEAT)).toBe(1)
-    expect(referencesOutsideImports(withHeartbeatOnEveryCard(KEPT_EXECUTOR), HEARTBEAT)).toBe(2)
+    expect(referencesOutsideImports(KEPT_EXECUTOR, HEARTBEAT)).toBe(0)
+    expect(referencesOutsideImports(withHeartbeatOnEveryCard(KEPT_EXECUTOR), HEARTBEAT)).toBe(1)
   })
 
-  it('cardOf returns the cardContract read as it is, and the executor names a heartbeat only in its null stub', () => {
-    const source = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
-    expect(cardOfStatementsOf(source)).toEqual(CARD_OF_STATEMENTS)
-    expect(readsPassedToCardContract(source)).toEqual([NO_HEARTBEAT_READS])
-    expect(referencesOutsideImports(source, HEARTBEAT)).toBe(1)
+  it('the binding reader sees a root that gives every card it binds a heartbeat', () => {
+    const beating = KEPT_ROOT.replace(BOUND_CONTRACT, HEARTBEAT_ON_EVERY_BOUND_CARD)
+    expect(contractBindingsOf(KEPT_ROOT)).toEqual([BOUND_CONTRACT])
+    expect(contractBindingsOf(beating)).not.toEqual([BOUND_CONTRACT])
+    expect(contractBindingsOf('export class MergeNode {}\n')).toEqual([])
+    expect(referencesOutsideImports(KEPT_ROOT, HEARTBEAT)).toBe(1)
+    expect(referencesOutsideImports(beating, HEARTBEAT)).toBe(2)
+  })
+
+  it('cardOf returns the bound cardContract read as it is, and the root names a heartbeat only in its null stub', () => {
+    const executor = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
+    const root = readFileSync(path.join(ROOT, MERGE_ROOT), 'utf8')
+    expect(cardOfStatementsOf(executor)).toEqual(CARD_OF_STATEMENTS)
+    expect(referencesOutsideImports(executor, HEARTBEAT)).toBe(0)
+    expect(contractBindingsOf(root)).toEqual([BOUND_CONTRACT])
+    expect(readsPassedToCardContract(root)).toEqual([NO_HEARTBEAT_READS])
+    expect(referencesOutsideImports(root, HEARTBEAT)).toBe(1)
   })
 })

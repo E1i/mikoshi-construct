@@ -12,12 +12,11 @@ import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { mergeSource } from '../../nodes/merge/merge-candidates.js'
 import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { busOnFakeStore, composeBusOnFakeStore, FAKE_LATER_SHARDS, registerFakeQueueFunctions, sliceParentsOnceOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions, sliceParentsOnceOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
-import { contract, decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
+import { contract, decisionsAt, MERGE_SOURCE, QUEUES, RULES } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
@@ -34,7 +33,7 @@ const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(d
 
 function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): void {
   sliceParentsOnce(db, ts)
-  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: [mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }), launchSource(LAUNCH_BUS)], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: [MERGE_SOURCE, launchSource(LAUNCH_BUS)], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
 }
 
 const TS = '2026-11-17T09:00:00.000Z'
