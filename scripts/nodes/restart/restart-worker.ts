@@ -1,6 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { BusWorkerIdentity } from '../../core/bus-contract.js'
+import type { RoleRepository } from '../../core/roles.js'
 import type { ProcessTable } from './chain-process.js'
-import type { DeadChain, RestartOutcome } from './restart-executor.js'
+import type { DeadChain, Lease, RestartOutcome, RestartParts, RestartTasks } from './restart-executor.js'
 import type { RoleReturned, RoleToOwner } from './role.js'
 import { switchedOn } from '../../supervisor/workers.js'
 
@@ -12,13 +13,23 @@ export interface RestartSelf {
   started: string
 }
 
-export interface RestartWorkerParts {
-  db: DatabaseSync
+export interface RestartWorkerTasks extends RestartTasks {
+  recordStart: (ts: string, identity: BusWorkerIdentity) => void
+  expireLeases: (ts: string) => void
+  leaseNext: (ts: string, actor: string) => Lease | null
+  isLocked: (error: unknown) => boolean
+}
+
+export interface RestartRepositories extends Pick<RestartParts, 'chains' | 'cards'> {
+  tasks: RestartWorkerTasks
+  roles: RoleRepository
+}
+
+export interface RestartWorkerParts extends RestartRepositories {
   processes: ProcessTable
   launchSwitchedOn: () => boolean
   clock: () => Date
   session: string
-  silentMs: number
   self?: RestartSelf
 }
 

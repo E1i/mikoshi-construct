@@ -5,6 +5,7 @@ import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { NodeDeclaration } from '../../core/node.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
+import type { RolePort } from '../../core/roles.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
@@ -15,8 +16,7 @@ import type { CardStarter, StartedCard } from '../../nodes/launch/launch-executo
 import type { ShiftCardStarter, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
-import type { RestartRun, RestartStep, RestartWorkerParts } from '../../nodes/restart/restart-worker.js'
-import type { RolePort } from '../../nodes/restart/role.js'
+import type { RestartRun, RestartStep } from '../../nodes/restart/restart-worker.js'
 import type { ReviewRun, WorkerParts } from '../../nodes/review/review-worker.js'
 import type { Review, ReviewedTree, TreeState, TreeTools } from '../../nodes/review/reviewer.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
@@ -52,6 +52,7 @@ import { admittedCardVersion, bodyNotFoldedYet } from '../../core/card-bodies.js
 import { CARD_DECISIONS_HEADING, reviewsTheCardDecisionReopens, withCardDecisions, withDecidedContinuations } from '../../core/card-decisions.js'
 import * as cardHold from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
+import { chainRepositoryOf } from '../../core/chain.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, GHOST_LINE, LEASES_DRAINING, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, PROCESS_JUDGED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
@@ -75,6 +76,7 @@ import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences, shadowReading } from '../../core/report.js'
+import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
@@ -110,7 +112,7 @@ import { REPOSITORY_OF_THE_CHECKOUT, statusesPath, VERSION_SMOKE_DUTY, VersionHe
 import { driftLine } from '../../nodes/merge/weights-drift.js'
 import { ANSWER_NODE, CLOSE_NODE, LAUNCH_NODE, MERGE_NODE, REVIEW_NODE } from '../../nodes/node-rows.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
-import { restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-root.js'
+import { restartRepositoriesOf, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-root.js'
 import * as roleModule from '../../nodes/restart/role.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { recordLeftovers, ReviewExecutor } from '../../nodes/review/review-executor.js'
@@ -1774,7 +1776,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
     }
   })
 
-  const FAKE_RESTART = { rejection: Rejection, contract: FAKE_CONTRACT, roles: fakeModule.roleBusOnFakeStore(Rejection, roleModule.rolesProjection(leaseModule.LEASE_MS)), role: roleModule, executor: RestartExecutor, cards: cardTransitionsOnTheFake(), pullRequests, thresholds: THRESHOLDS }
+  const FAKE_RESTART = { rejection: Rejection, contract: FAKE_CONTRACT, roles: fakeModule.roleBusOnFakeStore(Rejection, rolesProjection(leaseModule.LEASE_MS)), role: roleModule, repositories: { cardReadsOf, chainRepositoryOf, roleRepositoryOf }, executor: RestartExecutor, cards: cardTransitionsOnTheFake(), pullRequests, thresholds: THRESHOLDS }
   const NO_PROCESS = { commandLine: () => null, signalGroup: () => {} }
 
   it('the restart worker says every step in the words of the real one', () => {
@@ -1797,7 +1799,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
 
   it('the restart worker records its start once, tells a lock and runs until it is stopped, as the real one does', async () => {
     interface Stepping { step: () => RestartStep }
-    const stepped = (built: (parts: RestartWorkerParts) => Stepping): unknown => {
+    const stepped = (built: (parts: fakeModule.FakeRestartParts) => Stepping): unknown => {
       const file = path.join(scratch(), 'bus.db')
       const [db, holder] = [openComposedBus(file), openBus(file)]
       db.exec('PRAGMA busy_timeout = 0')
@@ -1812,7 +1814,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
       const broken = answerOf(() => worker.step())
       return { locked, free, starts, broken: (broken as { message: string }).message }
     }
-    const real = stepped(parts => new RestartWorker(parts))
+    const real = stepped(({ db, silentMs, ...parts }) => new RestartWorker({ ...parts, ...restartRepositoriesOf(db, silentMs) }))
     expect(stepped(parts => new fakeModule.RestartWorkerOnFakeStore(FAKE_RESTART, parts))).toEqual(real)
     expect(real).toEqual({ locked: { kind: 'locked' }, free: [{ kind: 'idle' }, { kind: 'idle' }], starts: [{ actor: 'worker:restart:s1', pid: 21, started: at(-5) }], broken: expect.stringContaining('not open') })
 

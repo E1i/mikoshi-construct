@@ -12,6 +12,7 @@
     "scripts/core/import-closure.ts",
     "scripts/core/cadence.ts",
     "scripts/core/window-live.ts",
+    "scripts/core/roles.ts",
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/intake/witness-fields-backfill-root.ts",
     "scripts/window/eddies-measure.ts",

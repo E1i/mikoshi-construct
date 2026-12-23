@@ -1,0 +1,79 @@
+import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { ChainObservation } from '../../core/chain.js'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import { chainRepositoryOf } from '../../core/chain.js'
+import { ROLE_LEASED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
+import { roleRepositoryOf, rolesProjection, windowRoleRows } from '../../core/roles.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore, LEASE_MS, roleBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
+
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const START = Date.parse('2026-12-23T10:00:00.000Z')
+const at = (ms: number): string => new Date(START + ms).toISOString()
+
+function roleEvent(ms: number, type: BusEventDraft['type'], payload: Record<string, unknown>): BusEventDraft {
+  return { ts: at(ms), type, actor: 'worker:restart:w', cardId: null, pr: null, head: null, dedupeKey: `${type}:${ms}`, payload, legacy: false }
+}
+
+const stopped = (ms: number, role: string, reason: string): BusEventDraft => roleEvent(ms, ROLE_STOPPED, { role, handoff: `/handoff/${role}.md`, status: 'CONTINUE', reason, raised: false })
+
+describe('the role repository', () => {
+  it('the role repository reads what the roles projection folded', () => {
+    const db = openBus(':memory:')
+    const roles = roleRepositoryOf(db, ROLE_BUS)
+    expect(roles.rowOf('miko')).toBeUndefined()
+
+    expect(roles.record(stopped(0, 'operator', 'spend'))).toBe(true)
+    expect(roles.record(stopped(1, 'miko', 'context'))).toBe(true)
+    expect(roles.record(stopped(1, 'miko', 'context'))).toBe(false)
+    expect(roles.rowOf('miko')).toMatchObject({ role: 'miko', handoff: '/handoff/miko.md', state: 'stopped', reason: 'context', lease_gen: 0, lease_until: null })
+    expect(roles.stoppedAtAThreshold(['context', 'spend']).map(row => row.role)).toEqual(['miko', 'operator'])
+    expect(roles.stoppedAtAThreshold(['context']).map(row => row.role)).toEqual(['miko'])
+    expect(roles.withTheOwner()).toEqual([])
+
+    roles.record(roleEvent(2, ROLE_TO_OWNER, { role: 'miko', handoff: '/handoff/miko.md', detail: 'stopped', wait: null }))
+    expect(roles.withTheOwner()).toEqual([roles.rowOf('miko')])
+    expect(roles.stoppedAtAThreshold(['context', 'spend']).map(row => row.role)).toEqual(['operator'])
+
+    roles.record(roleEvent(3, ROLE_LEASED, { role: 'operator', lease_gen: 1 }))
+    expect(roles.rowOf('operator')).toMatchObject({ state: 'leased', lease_gen: 1, lease_until: at(3 + LEASE_MS) })
+    roles.record(roleEvent(4, ROLE_RAISED, { role: 'operator', lease_gen: 1, pid: 42 }))
+    expect(windowRoleRows(db)).toEqual([{ role: 'miko', status: 'CONTINUE', state: 'owner' }, { role: 'operator', status: 'CONTINUE', state: 'raised' }])
+
+    roles.record(roleEvent(5, ROLE_RETURNED, { role: 'miko', handoff: '/handoff/miko.md', last_sign: at(5), ended: 'close' }))
+    expect(roles.withTheOwner()).toEqual([])
+    expect(roles.rowOf('miko')).toMatchObject({ state: 'stopped' })
+    expect(roles.windowReturns().map(({ ts, data }) => ({ ts, ended: data?.ended }))).toEqual([{ ts: at(5), ended: 'close' }])
+    db.close()
+  })
+
+  it('an appended event leaves the row as it was until the roles are reduced', () => {
+    const db = openBus(':memory:')
+    const roles = roleRepositoryOf(db, ROLE_BUS)
+    expect(roles.append(stopped(0, 'miko', 'context'))).toBe(true)
+    expect(roles.rowOf('miko')).toBeUndefined()
+    ROLE_BUS.reduceRoles(db)
+    expect(roles.rowOf('miko')).toMatchObject({ state: 'stopped' })
+    db.close()
+  })
+})
+
+describe('the chain repository', () => {
+  it('the chain repository names every observed directory once and in order, and reads its chain back', () => {
+    const db = openBus(':memory:')
+    const chains = chainRepositoryOf(db, { ...BUS_CONTRACT, ...ROLE_BUS })
+    const chain = (lane: string, cardId: number): ChainObservation => ({ dir: `/shift/${lane}`, parking: `/parking/${lane}`, cardId, sha: 'a'.repeat(40), pid: 42, leader: null, boundary: false, state: 'running' })
+    expect(chains.dirsOnTheBus()).toEqual([])
+    chains.observe(at(0), 'worker:chain:s', chain('lane-2', 8))
+    chains.observe(at(1), 'worker:chain:s', chain('lane-1', 7))
+    chains.observe(at(2), 'worker:chain:s', { ...chain('lane-2', 8), boundary: true })
+    expect(chains.dirsOnTheBus()).toEqual(['/shift/lane-1', '/shift/lane-2'])
+    expect(chains.ofDir('/shift/lane-2')).toMatchObject({ card_id: 8, boundary: 1 })
+    expect(chains.ofCard(7)).toMatchObject({ dir: '/shift/lane-1' })
+    expect(chains.ofDir('/shift/lane-3')).toBeUndefined()
+    db.close()
+  })
+})
