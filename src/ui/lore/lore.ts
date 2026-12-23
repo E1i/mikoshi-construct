@@ -199,7 +199,6 @@ export const LORE: Lore = {
   intakeRefusedInvalid: 'INTAKE REFUSED // the draft does not slice into valid cards; nothing parked',
   intakeWritten: (file: string, card: string) => `CARD PARKED // ${file}: ${card}`,
   intakeOpenChoices: (count: number, wait: string | null) => `NOT ADMITTED // ${count} open choice${count === 1 ? '' : 's'} to settle first. ${wait === null ? 'No owner wait opened by this run' : `The owner is asked once, in ${wait}`}; write each answer into the draft or the card and run intake again`,
-  intakeUnclear: (count: number, who: string) => `${count} UNCLEAR // marked in the card, held for who: ${who} until a person settles them`,
   intakeCorrected: (text: string) => `CORRECTED // ${text}`,
   intakeCorrections: (count: number) => `${count} CORRECTED // written in the card; parked only once a person confirms them`,
   intakeConfirmed: (count: number, autoConfirm: boolean, inBus: boolean, windowShard: string | null) => `${count} CORRECTED // ${confirmedByLine(autoConfirm, windowShard)}, recorded in the ${inBus ? 'bus' : 'journal'}`,

@@ -561,6 +561,23 @@ describe('the bus the built intake opens', () => {
     expect(admittedIn(w.bus)).toBe(1)
   })
 
+  it('a draft with an open choice opens its owner wait on the bus the command opened, once for two runs', () => {
+    const w = worktreeWorld()
+    const { cards } = JSON.parse(readFileSync(w.draft, 'utf8')) as { cards: unknown[] }
+    writeFileSync(w.draft, JSON.stringify({ choices: [{ question: 'which port', options: ['the bus', 'the window'] }], cards }))
+    for (const run of [intakeFrom(w, w.bus), intakeFrom(w, w.bus)])
+      expect(run.status, run.stderr).toBe(3)
+    const db = openBus(w.bus)
+    try {
+      const waits = db.prepare(`SELECT payload FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).all() as { payload: string }[]
+      expect(waits.map(wait => (JSON.parse(wait.payload) as { text: string }).text)).toEqual([expect.stringContaining('which port — options: the bus | the window')])
+    }
+    finally {
+      db.close()
+    }
+    expect(admittedIn(w.bus)).toBe(0)
+  })
+
   it('takes a named bus outside the construct home, the machine bus and the repository\'s own bus', () => {
     const w = repositoryWorld()
     const home = path.join(w.root, 'home')

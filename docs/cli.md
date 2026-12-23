@@ -2288,8 +2288,9 @@ for a new file under `scripts/ladder/` in place of a row in `architecture/ghosts
 of any other form is refused, and `--admit` marks it `unclear:`), `number` and `unclear` (a list of `{ "field", "reason" }`). `depends` and `blocks` name
 another card of the draft by its `name` or an existing card as `#<id>`; a card another one depends on
 gets the matching `blocks` entry. A card of size `L` also needs `whole`, the reason it cannot be cut,
-written into the card as its `whole:` line; without it the draft is refused, and so are an `--admit` and
-an `--amend` of an `L` card whose text has no `whole:` line.
+written into the card as its `whole:` line; without it the draft is refused, and so are an `--admit` of an
+`L` card whose text has no `whole:` line and an `--amend` of one that edits more than its priority. An
+amend of the priority alone changes neither size nor text and is not checked for it.
 
 **Choices are declared.** A draft carries `choices`, the list of every choice it makes, each
 `{ "question", "options", "answer", "by" }`: the question, at least two options, the answer and who gave

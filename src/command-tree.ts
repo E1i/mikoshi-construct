@@ -488,7 +488,7 @@ function intakeCommand(bus: Partial<BusPorts> | undefined) {
     args: {
       plain: commonArgs.plain,
       johnny: commonArgs.johnny,
-      draft: { type: 'string', description: 'JSON file of the sliced cards ({ "cards": [ … ] }), or - for stdin' },
+      draft: { type: 'string', description: 'JSON file of the sliced cards and the choices they rest on ({ "choices": [ … ], "choicesChecked": "…", "cards": [ … ] }), or - for stdin' },
       taken: { type: 'string', description: 'File of the pull request and issue numbers already taken, whitespace-separated, or - for stdin' },
       admit: { type: 'string', description: 'A card already parked (<parking>/<id>.md): check it by facts and record it in the bus a caller wires in; no new number' },
       amend: { type: 'string', description: 'An admitted card (#<id>) to edit in the bus by the flags below: the checks of --admit, then a card.admitted with source amend; no file' },

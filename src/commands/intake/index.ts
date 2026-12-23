@@ -527,8 +527,6 @@ export function printIntake(ui: Ui, result: IntakeResult): number {
       ui.line(ui.theme.dim(`  ${ui.lore.intakeConfirmed(card.corrections.length, result.autoConfirm, result.inBus, result.windowShard)}`))
     else if (card.corrections.length > 0)
       ui.line(ui.theme.dim(`  ${ui.lore.intakeCorrections(card.corrections.length)}`))
-    if (card.unclear.length > 0)
-      ui.line(ui.theme.dim(`  ${ui.lore.intakeUnclear(card.unclear.length, card.who)}`))
     if (result.status !== 'dryRun' && card.whole === undefined) {
       for (const line of [...card.seam, ...card.risk])
         ui.line(ui.theme.dim(`  ${line}`))
