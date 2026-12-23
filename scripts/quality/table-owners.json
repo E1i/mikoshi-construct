@@ -14,7 +14,7 @@
   "plan_items": "plan",
   "card_releases": "plan",
   "chains": "session",
-  "roles": "node-restart",
+  "roles": "session",
   "decisions": "decisions",
   "check_tests": "quality",
   "check_mutations": "quality",

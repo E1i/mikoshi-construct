@@ -203,6 +203,15 @@ describe('the launch node reads the question record (#3088)', () => {
     expect(dropped.waits).toHaveLength(1)
   })
 
+  it('two questions naming one path ask for it once', async () => {
+    const twice = (file: string): string[] => [WIDEN, CHOICE].map(text => questionBlock(text, { kind: 'outside-touches', paths: [file] }))
+    const settled = await sessionEndingOn(...twice(FREE))
+    expect(settled).toMatchObject({ continued: 1, stops: [], waits: [], widened: [[FREE]] })
+
+    const kept = await sessionEndingOn(...twice(KEPT_BY_OWNER_MERGES))
+    expect(kept).toMatchObject({ continued: 0, widened: [], stops: [{ code: OUTSIDE_TOUCHES, paths: [KEPT_BY_OWNER_MERGES], widen: [KEPT_BY_OWNER_MERGES] }] })
+  })
+
   it('a path no text reader takes for a path is widened, kept or dropped as a whole', async () => {
     const settled = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [FREE, ...NOT_WORDS_OF_A_TEXT] }))
     expect(settled).toMatchObject({ continued: 1, stops: [], waits: [], widened: [[FREE, ...NOT_WORDS_OF_A_TEXT]] })
@@ -340,6 +349,10 @@ describe('the question blocks of a report', () => {
   it('a block quoted inside another fence is not a question', () => {
     expect(read(`~~~md\n${questionBlock(CHOICE)}\n~~~\n`)).toEqual({ records: [], refused: [] })
     expect(read(`\`\`\`\`md\n${questionBlock(CHOICE)}\n\`\`\`\`\n`)).toEqual({ records: [], refused: [] })
+  })
+
+  it('a shorter fence closed inside a longer one does not end it', () => {
+    expect(read(`\`\`\`\`md\n\`\`\`json\n{}\n\`\`\`\n${questionBlock(CHOICE)}\n\`\`\`\`\n`)).toEqual({ records: [], refused: [] })
   })
 
   it('a question line beside a block is not a second question, and a refused block keeps its place in the ids', () => {

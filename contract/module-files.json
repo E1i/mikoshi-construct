@@ -1135,6 +1135,7 @@
     "scripts/tests/core/projection-stale.test.ts",
     "scripts/tests/core/question-contract.test.ts",
     "scripts/tests/core/repo-root.test.ts",
+    "scripts/tests/core/roles.test.ts",
     "scripts/tests/core/run-node-reads-events-stamp.test.ts",
     "scripts/tests/core/session-marks.test.ts",
     "scripts/tests/core/verification.test.ts",
@@ -1405,6 +1406,7 @@
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",
     "scripts/tests/nodes/question-report.ts",
+    "scripts/tests/nodes/restart-holds-no-connection.test.ts",
     "scripts/tests/nodes/review-body-note-cuts-no-tail.test.ts",
     "scripts/tests/nodes/review-ceiling-goes-to-the-window.test.ts",
     "scripts/tests/nodes/review-mutation-only-tail.test.ts",
@@ -2201,7 +2203,6 @@
     "scripts/nodes/restart/restart-executor.ts",
     "scripts/nodes/restart/restart-root.ts",
     "scripts/nodes/restart/restart-worker.ts",
-    "scripts/nodes/restart/role-readings.ts",
     "scripts/nodes/restart/role.ts"
   ],
   "node-review": [
@@ -3228,6 +3229,7 @@
     "scripts/core/import-closure.ts",
     "scripts/core/places.ts",
     "scripts/core/report.ts",
+    "scripts/core/roles.ts",
     "scripts/core/tasks.ts",
     "scripts/core/window-live.ts",
     "scripts/intake/witness-fields-backfill-root.ts",

@@ -1,7 +1,7 @@
 import type { ChainObservation } from '../../core/chain.js'
+import type { RoleStop } from '../../core/roles.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
-import type { RestartBus } from '../../nodes/restart/restart-executor.js'
-import type { RoleStop } from '../../nodes/restart/role.js'
+import type { RestartWorkerTasks } from '../../nodes/restart/restart-worker.js'
 import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,9 +9,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { observeChain } from '../../core/chain.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { chainRepositoryOf, observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { launchSwitchedOn } from '../../nodes/restart/restart-worker.js'
@@ -21,15 +23,14 @@ import { switchWorker } from '../../supervisor/workers.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
 import { requestFromWindow } from '../../window/window-requests.js'
-import { busOnFakeStore, LEASE_MS, restartBusOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, roleBusOnFakeStore, runRestartOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, LEASE_MS, restartRepositoriesOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, roleBusOnFakeStore, runRestartOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { MAIN_1, MAIN_2 } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 
 const { observeRoleStop } = role
 const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const ROLE_BUS = roleBusOnFakeStore(Rejection, role.rolesProjection(LEASE_MS))
-const RESTART_WIRING = { rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, executor: RestartExecutor, cards: cardTransitions(), pullRequests, thresholds: THRESHOLDS }
-const RESTART_BUS = restartBusOnFakeStore(RESTART_WIRING)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const RESTART_WIRING = { rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, repositories: { cardReadsOf, chainRepositoryOf, roleRepositoryOf }, executor: RestartExecutor, cards: cardTransitions(), pullRequests, thresholds: THRESHOLDS }
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const restartStepLine = restartStepLineOnFakeStore(CHECK_MS)
 
@@ -44,7 +45,7 @@ const OPERATOR_HANDOFF = '/handoff/operator.md'
 const MIKO_HANDOFF = `/handoff/${MIKO_HANDOFF_NAME}`
 const restart = (head = MAIN_2, cardId = CARD): string => taskKey({ queue: 'restart', cardId, head })
 
-function restartBench(bus: RestartBus = RESTART_BUS) {
+function restartBench(tasksOver: (tasks: RestartWorkerTasks) => RestartWorkerTasks = tasks => tasks) {
   const bench = mergeBench()
   const signalled: number[] = []
   const dead = new Set<number>()
@@ -55,7 +56,8 @@ function restartBench(bus: RestartBus = RESTART_BUS) {
     signalGroup: leader => signalled.push(leader),
   }
   const launchSwitchedOn = (): boolean => launchOn()
-  const executor = new RestartExecutor({ bus, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
+  const repositories = restartRepositoriesOnFakeStore(RESTART_WIRING, bench.db, SILENT_MS)
+  const executor = new RestartExecutor({ ...repositories, tasks: tasksOver(repositories.tasks), processes, launchSwitchedOn, clock: bench.clock.now })
   return {
     ...bench,
     signalled,
@@ -71,10 +73,10 @@ function restartBench(bus: RestartBus = RESTART_BUS) {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, RESTART_BUS)
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, { ...BUS_CONTRACT, ...ROLE_BUS })
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
-      observeRoleStop(ROLE_BUS, bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
+      observeRoleStop(roleRepositoryOf(bench.db, ROLE_BUS), bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
     },
     advanceMain: (files: string[]): void => {
       bench.gitHub.mainFiles = { [MAIN_2]: files }
@@ -160,8 +162,8 @@ describe('the restart queue', () => {
   })
 
   it('a lease lost while the chain is being stopped is fenced: nothing is signalled and the stop is never reported as failed', () => {
-    const failTask = vi.fn(RESTART_BUS.failTask)
-    const bench = restartBench({ ...RESTART_BUS, failTask })
+    const failTask = vi.fn<RestartWorkerTasks['fail']>()
+    const bench = restartBench(tasks => ({ ...tasks, fail: failTask.mockImplementation(tasks.fail) }))
     bench.observe({ leader: LEADER })
     bench.advanceMain(['scripts/ladder/ladder.ts'])
     bench.tick()

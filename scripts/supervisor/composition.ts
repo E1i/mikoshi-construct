@@ -21,7 +21,6 @@ import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
 import type { MergeBusReads, MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
-import type { RoleToOwner } from '../nodes/restart/role.js'
 import type { UpdateBus, UpdateSourceParts } from '../nodes/update/update-candidates.js'
 import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor.js'
 import type { WitnessParts, WitnessReads } from '../nodes/witness/witness-candidates.js'
@@ -80,6 +79,7 @@ import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { A_DEPENDENCY_UPDATE_DUE, A_MERGE_SENT_TO_UPDATE_ON_THE_HEAD, aMergeCandidate, answersOfAnOldCardBody, appendedAndReduced, aTaskInFlight, baseOfKey, candidateRows, cardBodyShaOf, cardBodyShaOfCard, closeCandidateRows, COMPLETED, decidedPastRoundLimit, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, holdsTheTurn, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, MERGE_REFUSED, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, onTheHead as onTheReviewedHead, openCandidates, QUESTION_OPEN, queueTask, queueTaskWithin, recordedOrder, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, taskRow, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, WITHDRAWN, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
+import { rolesProjection } from '../core/roles.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
@@ -95,7 +95,6 @@ import { launchGenerationOf, launchSource } from '../nodes/launch/launch-candida
 import { handFile, pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
 import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
-import { rolesProjection, roleToOwner } from '../nodes/restart/role.js'
 import { updateCandidates, updateSource } from '../nodes/update/update-candidates.js'
 import { witnessSource } from '../nodes/witness/witness-candidates.js'
 import { archiveSpentDecisions, BusDecisions, decidedOnTheCardAfter, decisionFolds, recordDecision as recordDecisionWith } from '../policy/decisions/index.js'
@@ -112,7 +111,6 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { requiredCheckOf } from '../ports/snapshot.js'
 import { launchDirOf } from '../ports/tree-publish.js'
 import { busWorktreeHome, cardTree, cardTreeRoots } from '../ports/worktree-home.js'
-import { THRESHOLDS } from '../window/eddies-measure.js'
 import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
 import { fastLaneOnTheBus } from '../window/window-prs.js'
@@ -526,10 +524,6 @@ export function reviewCandidatesOfTheBus(db: DatabaseSync, ts: string): QueuedTa
 
 export function closeCandidatesOfTheBus(db: DatabaseSync, ts: string): QueuedTask[] {
   return closeCandidates(db, ts, candidateRules())
-}
-
-export function roleToOwnerAtTheThresholds(db: DatabaseSync, ts: string, actor: string): RoleToOwner | null {
-  return roleToOwner(ROLE_BUS, db, ts, actor, THRESHOLDS)
 }
 
 export function mayRequeue(): MayRequeue {

@@ -1,4 +1,5 @@
-import type { Role, SilentOwnerSession } from '../../../nodes/restart/role.js'
+import type { Role } from '../../../core/roles.js'
+import type { SilentOwnerSession } from '../../../nodes/restart/role.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,11 +7,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
+import { roleRepositoryOf, rolesProjection } from '../../../core/roles.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { cardClosed, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
 import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
-import { lastWindowEnd, observeRoleStop, returnSilentRole, rolesProjection, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
+import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
@@ -73,9 +75,9 @@ describe('a silent owner session is judged from the signs past the event of the 
   it('the bus gives the stamps of the window signs past an event, and node-restart finds the session the base reading found', () => {
     const db = openBus(':memory:')
     expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(-10 * LEASE_MS), 'owner-session')).toBe(true)
-    observeRoleStop(ROLE_BUS, db, at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(ROLE_BUS, db, at(10), ACTOR, THRESHOLDS)).toMatchObject({ role: 'miko' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), ACTOR, THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', busProjections())
     const roleEvent = (db.prepare(OWNED_ROLES).get() as { event_id: number }).event_id
     expect(signStampsSince(db, roleEvent, WINDOW_SIGNS)).toEqual([])
@@ -94,7 +96,7 @@ describe('a silent owner session is judged from the signs past the event of the 
     expect(judged.filter(silentSince => atBase(db, silentSince) === null)).not.toEqual([])
 
     const silent = atBase(db, at(1001 + 1.5 * LEASE_MS))!
-    expect(returnSilentRole(ROLE_BUS, db, at(1001 + 2.5 * LEASE_MS), ACTOR)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: silent.last_sign })
+    expect(returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(1001 + 2.5 * LEASE_MS), ACTOR)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: silent.last_sign })
     db.close()
   })
 })
@@ -184,24 +186,24 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const ends = ['2026-11-20T09:00:00.000Z', '2026-11-20T11:00:00.000Z', '2026-11-20T10:00:00.000Z']
     ends.forEach((ts, at) => event(db, ROLE_RETURNED, `${ROLE_RETURNED}:${at}`, { ts, payload: { role: 'miko', ended: 'close' } }))
     event(db, ROLE_RETURNED, `${ROLE_RETURNED}:no-end`, { ts: '2026-11-20T12:00:00.000Z', payload: { role: 'miko' } })
-    expect(lastWindowEnd(ROLE_BUS, db)).toBe('2026-11-20T11:00:00.000Z')
+    expect(lastWindowEnd(roleRepositoryOf(db, ROLE_BUS))).toBe('2026-11-20T11:00:00.000Z')
     db.close()
   })
 
   it('with two owner sessions the earlier one is judged from every sign past its own event', () => {
     const db = openBus(':memory:')
     const at = (ms: number): string => new Date(Date.parse(TS) + ms).toISOString()
-    observeRoleStop(ROLE_BUS, db, at(0), 'worker:operator:1', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'context', raised: false })
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(0), 'worker:operator:1', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(ROLE_BUS, db, at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'operator' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'operator' })
     reduce(db, 'pending', busProjections())
     expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(20), 'owner-session')).toBe(true)
-    observeRoleStop(ROLE_BUS, db, at(10 * LEASE_MS), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
+    observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(10 * LEASE_MS), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
-    expect(roleToOwner(ROLE_BUS, db, at(10 * LEASE_MS + 10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
+    expect(roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10 * LEASE_MS + 10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })
     reduce(db, 'pending', busProjections())
     expect((db.prepare(OWNED_ROLES).all() as unknown[]).length).toBe(2)
-    expect(returnSilentRole(ROLE_BUS, db, at(12 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'operator', handoff: '/handoff/operator.md', lastSign: at(20) })
+    expect(returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(12 * LEASE_MS), 'worker:restart:w')).toEqual({ role: 'operator', handoff: '/handoff/operator.md', lastSign: at(20) })
     db.close()
   })
 })

@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { chainRepositoryOf } from '../../core/chain.js'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as restartExecutor from '../../nodes/restart/restart-executor.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
@@ -19,7 +22,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
 const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const ROLE_BUS = roleBusOnFakeStore(Rejection, role.rolesProjection(LEASE_MS))
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
 const { recordBeat } = sessionBusOnFakeStore(DatabaseSync, Rejection, {})
 const WINDOW_SESSION_BUS = { ...watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), inTransaction: ROLE_BUS.inTransaction, recordBeat }
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -38,7 +41,7 @@ function roleBus() {
   const root = mkdtempSync(path.join(tmpdir(), 'role-wait-'))
   const db = openBus(path.join(root, 'bus.db'))
   let now = START
-  const worker = new RestartWorkerOnFakeStore({ rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, executor: restartExecutor.RestartExecutor, cards: cardTransitionsOnTheFake(), pullRequests, thresholds: THRESHOLDS }, { silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
+  const worker = new RestartWorkerOnFakeStore({ rejection: Rejection, contract: BUS_CONTRACT, roles: ROLE_BUS, role, repositories: { cardReadsOf, chainRepositoryOf, roleRepositoryOf }, executor: restartExecutor.RestartExecutor, cards: cardTransitionsOnTheFake(), pullRequests, thresholds: THRESHOLDS }, { silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
   return {
     db,
     worker,
@@ -47,7 +50,7 @@ function roleBus() {
       now += ms
     },
     stopMiko: (): void => {
-      role.observeRoleStop(ROLE_BUS, db, new Date(now).toISOString(), 'worker:miko:7', { role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
+      role.observeRoleStop(roleRepositoryOf(db, ROLE_BUS), new Date(now).toISOString(), 'worker:miko:7', { role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
     },
     close: (): void => {
       db.close()
@@ -141,7 +144,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a stopped Operator goes to the owner with no wait, since the bus names no action for it', () => {
     const bus = roleBus()
-    role.observeRoleStop(ROLE_BUS, bus.db, bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'spend', raised: false })
+    role.observeRoleStop(roleRepositoryOf(bus.db, ROLE_BUS), bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'spend', raised: false })
 
     const step = bus.worker.step()
     expect(step).toMatchObject({ kind: 'to_owner', role: 'operator', wait: null })
@@ -155,8 +158,8 @@ describe('a role stopped at a threshold', () => {
   it('a role that stopped for a reason other than context or spend never goes to the owner', () => {
     for (const reason of ['done', 'core']) {
       const bus = roleBus()
-      role.observeRoleStop(ROLE_BUS, bus.db, bus.at(), 'worker:miko:7', { role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason, raised: false })
-      role.observeRoleStop(ROLE_BUS, bus.db, bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason, raised: false })
+      role.observeRoleStop(roleRepositoryOf(bus.db, ROLE_BUS), bus.at(), 'worker:miko:7', { role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason, raised: false })
+      role.observeRoleStop(roleRepositoryOf(bus.db, ROLE_BUS), bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason, raised: false })
 
       expect(bus.worker.step()).toEqual({ kind: 'idle' })
       expect(countOf(bus.db, [ROLE_TO_OWNER])).toBe(0)
@@ -210,7 +213,7 @@ describe('a role stopped at a threshold', () => {
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko' })
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(1_000)
-    expect(role.returnEndedRole(ROLE_BUS, bus.db, bus.at(), 'worker:miko:7', 'miko', 'close')).toMatchObject({ role: 'miko' })
+    expect(role.returnEndedRole(roleRepositoryOf(bus.db, ROLE_BUS), bus.at(), 'worker:miko:7', 'miko', 'close')).toMatchObject({ role: 'miko' })
     bus.advance(1_000)
 
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko' })
@@ -221,7 +224,7 @@ describe('a role stopped at a threshold', () => {
     const bus = roleBus()
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.stopMiko()
-    role.observeRoleStop(ROLE_BUS, bus.db, bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'spend', raised: false })
+    role.observeRoleStop(roleRepositoryOf(bus.db, ROLE_BUS), bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'spend', raised: false })
 
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'operator', wait: null })
     expect(bus.worker.step()).toEqual({ kind: 'idle' })
