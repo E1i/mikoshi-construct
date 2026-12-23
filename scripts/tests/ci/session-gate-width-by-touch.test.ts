@@ -2,7 +2,7 @@ import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
-import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, selectRun, touchesShared } from '../../ci/layers.js'
+import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, sealsIn, selectRun, touchesShared } from '../../ci/layers.js'
 import { GATE_ENV, gateSelection, gateWidthOf, NARROW_ONLY_WHY } from '../../ci/prepush.js'
 
 const LORE = 'src/ui/lore/lore.ts'
@@ -94,14 +94,15 @@ describe('the session gate width is set by what the change touches, not by the c
 
   // eslint-disable-next-line test/prefer-lowercase-title
   it('MIKOSHI_GATE selects narrow, tier or closure on each gate run', () => {
-    const own = [LORE_TEST, WITNESS].sort()
+    const seals = sealsIn(GRAPH)
+    const own = [LORE_TEST, ...seals, WITNESS].sort()
     const tier = [LORE_TEST, ...TIER, WITNESS].sort()
 
     vi.stubEnv(GATE_ENV, 'narrow')
     const narrow = gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS)
     expect(narrow.why).toBe(NARROW_ONLY_WHY)
     expect(narrow.run.tests).toEqual(own)
-    expect(gateSelection([RATCHET], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual([WITNESS])
+    expect(gateSelection([RATCHET], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual([...seals, WITNESS].sort())
 
     vi.stubEnv(GATE_ENV, 'tier')
     expect(gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual(tier)

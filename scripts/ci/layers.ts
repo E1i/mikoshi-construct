@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, NAMED_READERS, PACKAGE_MANIFEST, PACKAGE_SCRIPT_READERS, SCANNED_TREES } from '../../src/card/covering-tests.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { MODULES_KIND } from '../core/declarations.js'
-import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
+import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
@@ -344,6 +344,47 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
 
 export const REGISTRY_TIER_FOLDERS: readonly string[] = [CONTRACT_RECORD_TESTS, 'scripts/tests/contract/', 'scripts/tests/policy/', 'scripts/tests/bus/conveyor/']
 export const REGISTRY_TIER_NAMED: readonly string[] = ['tests/changesets-one-line.test.ts', 'scripts/tests/cli/board-ui-v4.test.ts', 'scripts/tests/core/dead-code-cleanup.test.ts']
+export const SEAL_TESTS: readonly string[] = [
+  'scripts/tests/contract/module-graph-boundary.test.ts',
+  'scripts/tests/contract/module-graph-inner.test.ts',
+  'scripts/tests/contract/queue-contour.test.ts',
+  'scripts/tests/contract/lease-contour.test.ts',
+  'scripts/tests/contract/reducer-contour.test.ts',
+  'scripts/tests/contract/boundary-rows-closed.test.ts',
+  'scripts/tests/contract/target-closed.test.ts',
+  'scripts/tests/ci/contour-rules-retired.test.ts',
+  'tests/contract/ratchet.test.ts',
+  'tests/contract/factory.test.ts',
+  'scripts/tests/bus/conveyor/r-paths.test.ts',
+  'scripts/tests/bus/conveyor/r0-declarations.test.ts',
+  'scripts/tests/policy/placement-growth.test.ts',
+  FACTORY_NAMED.clientSealTest,
+  'scripts/tests/core/owner-commands.test.ts',
+  'scripts/tests/contract/bus-gate.test.ts',
+  'scripts/tests/contract/bus-gate-only-falls.test.ts',
+  'scripts/tests/cli/board-ui-v4.test.ts',
+  'scripts/tests/contract/module-graph-ownership.test.ts',
+  'tests/contract/surface-scripts.test.ts',
+  'scripts/tests/contract/bus-cut/reducer-takes-projections.test.ts',
+  'scripts/tests/core/known-violations-derived.test.ts',
+  'scripts/tests/contract/bus-edges/card-partners-port-supervisor.test.ts',
+  'scripts/tests/contract/bus-edges/card-partners-port-window.test.ts',
+  'scripts/tests/contract/composition-registers-only-in-composition.test.ts',
+  'scripts/tests/contract/bus-cut/events-decided.test.ts',
+  'scripts/tests/ports/process-table-seal.test.ts',
+  'scripts/tests/ci/scanned-trees.test.ts',
+  'scripts/tests/ci/test-weights-fresh.test.ts',
+  FACTORY_NAMED.factoryPathsTest,
+]
+
+export function isSeal(test: string): boolean {
+  return SEAL_TESTS.includes(test)
+}
+
+export function sealsIn(graph: Graph): string[] {
+  return SEAL_TESTS.filter(test => graph.has(test))
+}
+
 const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
 const LAYER_MAP_MODULE = 'scripts/core/layer-map.ts'
 const SHARED_FILES: ReadonlySet<string> = new Set([...BUS_SHARED, RATCHET_FILE.path, LAYER_MAP, LAYER_MAP_MODULE])
