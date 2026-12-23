@@ -848,5 +848,10 @@
     "target": "scripts/construct/geometry-witness.mjs",
     "sha256": "f8e909532a22e8e96d0e5a0f8b50cc912d63ed588e29db90eb8ec5a47d13d298",
     "date": "2026-12-16"
+  },
+  {
+    "target": ".claude/skills/intake/SKILL.md",
+    "sha256": "718bcea1600404f07ae4c1174cb8a36b3256626855e4663e91788a3fec7bec58",
+    "date": "2026-12-23"
   }
 ]
