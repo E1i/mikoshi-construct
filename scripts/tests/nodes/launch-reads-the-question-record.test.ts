@@ -2,7 +2,7 @@ import type { Question } from '../../core/question.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -12,6 +12,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCH
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
 import { Rejection } from '../../core/stored-event.js'
+import { inRepositorySpelling } from '../../nodes/launch/asked-paths.js'
 import { BUILT_HANDOFF_HEADING } from '../../nodes/launch/continuation.js'
 import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
@@ -239,6 +240,31 @@ describe('the launch node reads the question record (#3088)', () => {
       expect(critical.waits).toHaveLength(1)
       expect(critical.waits[0]).not.toHaveProperty('decision')
     }
+  })
+
+  it('a file that is not there yet is spelled from the tree, whichever of the two is named through a link', () => {
+    const tree = realpathSync(scratch())
+    const link = path.join(scratch(), 'link')
+    symlinkSync(tree, link)
+    for (const [worktree, spelled] of [[link, tree], [tree, link]]) {
+      expect(inRepositorySpelling(worktree!, `${spelled}/.github/workflows/new.yml`)).toBe('.github/workflows/new.yml')
+      expect(inRepositorySpelling(worktree!, `${spelled}/scripts/new/`)).toBe('scripts/new/')
+    }
+  })
+
+  it('a file of the tree that is itself a link keeps its own name', () => {
+    const tree = realpathSync(scratch())
+    const link = path.join(scratch(), 'link')
+    symlinkSync(tree, link)
+    const shared = path.join(scratch(), 'shared.mjs')
+    writeFileSync(shared, 'export {}\n')
+    symlinkSync(shared, path.join(tree, R1_PATH))
+    expect(inRepositorySpelling(link, path.join(tree, R1_PATH))).toBe(R1_PATH)
+  })
+
+  it('a path outside the tree is recorded in one spelling too', async () => {
+    const elsewhere = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: ['/elsewhere/./a.ts', '/elsewhere/b/../a.ts', '../beside/./a.ts'] }))
+    expect(elsewhere).toMatchObject({ continued: 0, widened: [], stops: [{ dropped: ['/elsewhere/a.ts', '../beside/a.ts'], questions: [{ paths: ['/elsewhere/a.ts', '../beside/a.ts'] }] }] })
   })
 
   it('a directory the card asks for with a trailing slash is widened', async () => {

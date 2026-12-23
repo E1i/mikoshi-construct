@@ -9,7 +9,9 @@ function isUnder(root: string, file: string): boolean {
   return file.startsWith(`${root}${path.sep}`)
 }
 
-const onDisk = (file: string): string => existsSync(file) ? realpathSync(file) : file
+function onDisk(file: string): string {
+  return existsSync(file) ? realpathSync(file) : path.join(onDisk(path.dirname(file)), path.basename(file))
+}
 
 export function inRepositorySpelling(worktree: string, file: string): string {
   const root = path.resolve(worktree)
