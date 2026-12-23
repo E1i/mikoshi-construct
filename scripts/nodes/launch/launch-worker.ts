@@ -6,14 +6,13 @@ import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { ProcessTable } from '../restart/chain-process.js'
+import type { AskedPaths } from './asked-paths.js'
 import type { BodyAmend } from './body-amend.js'
 import type { LaunchHost } from './host-gate.js'
 import type { Contour, LatestSessionStart, WindowQuestion } from './launch-candidates.js'
 import type { CardStarter, LaunchBus, LaunchEventsQuery, LaunchOutcome, LaunchTask, Lease, QueuedLaunch, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
 import type { NextCardDecision } from './overlap.js'
-import { existsSync } from 'node:fs'
-import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { riskOf } from '../../../src/card/risk.js'
@@ -34,6 +33,7 @@ import { isAlive } from '../../quality/lock.js'
 import { lastHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { latestAdmission, readmission } from '../../supervisor/readmission.js'
 import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
+import { NOT_A_REPOSITORY_PATH, splitByRepository } from './asked-paths.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason, sessionWrittenPart } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
@@ -159,20 +159,6 @@ export function noPullRequestDetail(cardId: number, session: string, result: str
 }
 
 export const PREPUSH_TIMEOUT = 'prepush-timeout'
-export const NOT_A_REPOSITORY_PATH = 'not a repository path, dropped from the widen'
-
-export interface AskedPaths { widen: string[], dropped: string[] }
-
-export function isRepositoryPath(worktree: string, file: string): boolean {
-  const root = path.resolve(worktree)
-  const resolved = path.resolve(root, file)
-  return resolved.startsWith(`${root}${path.sep}`) && existsSync(resolved)
-}
-
-export function splitByRepository(worktree: string, asked: readonly string[]): AskedPaths {
-  return { widen: asked.filter(file => isRepositoryPath(worktree, file)), dropped: asked.filter(file => !isRepositoryPath(worktree, file)) }
-}
-
 export const AMENDED_AFTER_START = 'amended-after-start'
 export const WITHDRAWN_TO_CHEAP = 'withdrawn-to-cheap'
 

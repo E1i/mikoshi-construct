@@ -45,6 +45,7 @@ import { answerScope } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
+import { gateInShellLine, mentionsTheGate } from './gate-shell-line.js'
 import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes, twinsAdmittedBySource } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
@@ -385,53 +386,10 @@ export function secondsOf(ms: number): number {
   return Math.round(ms / MS_PER_TENTH) / 10
 }
 
-const PNPM_IN_A_TREE = /^pnpm (?:--dir \S+ )?(?:run )?/
-
-const PNPM_IN_A_TREE_ANYWHERE = /\bpnpm (?:--dir \S+ )?(?:run )?/g
 export const IN_THE_BACKGROUND = ' (run in the background)'
-
-function inAnyTree(command: string): string {
-  return command.trim().replace(PNPM_IN_A_TREE, 'pnpm ')
-}
-
-function mentionsTheGate(command: string, gate: string): boolean {
-  return command.replace(PNPM_IN_A_TREE_ANYWHERE, 'pnpm ').includes(inAnyTree(gate))
-}
 
 function runsInTheBackground(block: StreamBlock): boolean {
   return block.input?.run_in_background === true
-}
-
-const LEADING_CD = /^cd\s+\S+\s*(?:;|&&)\s*/
-const LEADING_PIPEFAIL = /^set\s+-o\s+pipefail\s*(?:;|&&)\s*/
-const FIRST_PIPE = /(?<!\|)\|(?!\|)/
-
-export interface ShellLineGate {
-  gate: string
-  piped: boolean
-  pipefail: boolean
-}
-
-function withoutLeadingSetup(command: string): { rest: string, pipefail: boolean } {
-  let rest = command.trim()
-  let pipefail = false
-  for (;;) {
-    const fail = LEADING_PIPEFAIL.exec(rest)
-    const step = LEADING_CD.exec(rest) ?? fail
-    if (step === null)
-      return { rest, pipefail }
-    pipefail ||= fail !== null
-    rest = rest.slice(step[0].length)
-  }
-}
-
-export function gateInShellLine(command: string, gate: readonly string[]): ShellLineGate | null {
-  const { rest, pipefail } = withoutLeadingSetup(command)
-  const pipe = FIRST_PIPE.exec(rest)
-  const head = (pipe === null ? rest : rest.slice(0, pipe.index)).trim()
-  const core = inAnyTree(head)
-  const found = gate.find(each => core.startsWith(inAnyTree(each)))
-  return found === undefined ? null : { gate: found, piped: pipe !== null, pipefail }
 }
 
 export class RoundTimer {
