@@ -9,6 +9,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { contourSchemaNames, readContourSchema, violations } from '../../contract/contours.js'
+import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { QUESTION_KINDS } from '../../core/question.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
@@ -27,6 +28,71 @@ const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
 const ROLE_SCHEMA = readContourSchema('role')
 const PLAIN_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 const WRITE_OF_PATH: Readonly<Record<string, RoleWrite>> = { '/answer/question.md': 'question-file', '/answer/proofs.json': 'proofs-file' }
+
+const SHIFT_FILES = [FACTORY_RUNTIME.shiftHeader, ...inTheFactory('nodes/launch/prompt.ts', 'core/handoff-fields.ts', 'core/card-decisions.ts')]
+
+const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
+  'question': 'question',
+  'answer': 'answer',
+  'ladder-verdict': 'review-verdict',
+  'ledger-row': 'ledger-row',
+  'card': null,
+  'handoff': null,
+  'report': null,
+  'brief': null,
+  'bus-verdict': null,
+  'proofs': null,
+}
+
+interface PinnedRole {
+  accepts: string[]
+  returns: string[]
+  instruction: string[]
+}
+
+const PINNED: Readonly<Record<Role, PinnedRole>> = {
+  launch: {
+    accepts: ['card', 'handoff'],
+    returns: ['report', 'handoff', 'question'],
+    instruction: [
+      ...SHIFT_FILES,
+      ...inTheFactory('nodes/launch/launch-root.ts', 'nodes/launch/launch-starter.ts', 'nodes/launch/sandbox-contract.ts', 'nodes/launch/tree-pr-process.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
+      '.claude/skills/probe/SKILL.md',
+    ],
+  },
+  answer: {
+    accepts: ['card', 'bus-verdict', 'answer', 'handoff'],
+    returns: ['question', 'proofs', 'handoff'],
+    instruction: [
+      ...inTheFactory('nodes/answer/duties/prompt.ts', 'nodes/answer/duties/source.ts', 'nodes/answer/answerer.ts', 'ports/wide-vitest-guard.ts', 'core/card-decisions.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
+      'src/commands/ci/state.ts',
+    ],
+  },
+  review: {
+    accepts: ['card'],
+    returns: ['bus-verdict'],
+    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
+  },
+  ladder: {
+    accepts: ['card', 'brief'],
+    returns: ['brief', 'report', 'ladder-verdict'],
+    instruction: [...SHIFT_FILES, ...inTheFactory('ladder/ladder.ts'), '.claude/agents/brief.md', '.claude/agents/scan.md', '.claude/agents/review.md'],
+  },
+  ghost: {
+    accepts: ['brief'],
+    returns: ['ledger-row', 'report'],
+    instruction: ['.claude/skills/implement/SKILL.md', 'scripts/construct/implement.workflow'],
+  },
+  window: {
+    accepts: ['handoff', 'report', 'question'],
+    returns: ['answer', 'card', 'handoff'],
+    instruction: ['architecture/window-core.md', ...inTheFactory('window/compact-start.ts', 'window/loop.ts')],
+  },
+}
+
+function inTheFactory(...files: string[]): string[] {
+  return files.map(file => `${FACTORY_ROOT}/${file}`)
+}
 
 function recordingClient(): { client: ClientAdapter, specs: SessionSpec[] } {
   const specs: SessionSpec[] = []
@@ -158,6 +224,25 @@ describe('the role contract', () => {
 
   it('the schema lists every question kind and no other', () => {
     expect(ROLE_SCHEMA.properties!.decides!.items!.enum).toEqual(Object.keys(QUESTION_KINDS))
+  })
+
+  it('the instruction of a role is exactly the files whose text the code gives it', () => {
+    for (const role of ROLES)
+      expect(ROLE_CONTRACTS[role].instruction, role).toEqual(PINNED[role].instruction)
+  })
+
+  it('a role accepts and returns exactly the records pinned for it', () => {
+    for (const role of ROLES) {
+      expect(ROLE_CONTRACTS[role].accepts.map(record => record.name), role).toEqual(PINNED[role].accepts)
+      expect(ROLE_CONTRACTS[role].returns.map(record => record.name), role).toEqual(PINNED[role].returns)
+    }
+  })
+
+  it('a record carries the schema pinned for its name', () => {
+    for (const role of ROLES) {
+      for (const record of [...ROLE_CONTRACTS[role].accepts, ...ROLE_CONTRACTS[role].returns])
+        expect(record.schema, `${role}: ${record.name}`).toBe(RECORD_SCHEMAS[record.name])
+    }
   })
 
   it('every file of an instruction is in the repository', () => {

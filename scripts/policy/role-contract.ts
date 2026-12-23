@@ -50,6 +50,8 @@ function factoryFile(file: string): string {
 
 const REVIEW_AGENT = '.claude/agents/review.md'
 const CARD_DECISIONS = factoryFile('core/card-decisions.ts')
+const TREE_PR = factoryFile('nodes/launch/tree-pr.ts')
+const WITNESSES = factoryFile('ports/witnesses.ts')
 const SHIFT_PROMPT = [FACTORY_RUNTIME.shiftHeader, factoryFile('nodes/launch/prompt.ts'), factoryFile('core/handoff-fields.ts'), CARD_DECISIONS]
 
 const WINDOW_DECIDES = (Object.keys(QUESTION_KINDS) as QuestionKind[]).filter(kind => QUESTION_KINDS[kind] === 'window')
@@ -62,7 +64,16 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [CARD, HANDOFF],
     returns: [REPORT, HANDOFF, QUESTION],
     decides: [],
-    instruction: [...SHIFT_PROMPT, '.claude/skills/probe/SKILL.md'],
+    instruction: [
+      ...SHIFT_PROMPT,
+      factoryFile('nodes/launch/launch-root.ts'),
+      factoryFile('nodes/launch/launch-starter.ts'),
+      factoryFile('nodes/launch/sandbox-contract.ts'),
+      factoryFile('nodes/launch/tree-pr-process.ts'),
+      TREE_PR,
+      WITNESSES,
+      '.claude/skills/probe/SKILL.md',
+    ],
   },
   answer: {
     contract: ROLE_CONTRACT,
@@ -71,7 +82,16 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [CARD, BUS_VERDICT, ANSWER, HANDOFF],
     returns: [QUESTION, PROOFS, HANDOFF],
     decides: [],
-    instruction: [factoryFile('nodes/answer/duties/prompt.ts'), factoryFile('nodes/answer/answerer.ts'), factoryFile('ports/wide-vitest-guard.ts'), CARD_DECISIONS],
+    instruction: [
+      factoryFile('nodes/answer/duties/prompt.ts'),
+      factoryFile('nodes/answer/duties/source.ts'),
+      factoryFile('nodes/answer/answerer.ts'),
+      factoryFile('ports/wide-vitest-guard.ts'),
+      CARD_DECISIONS,
+      TREE_PR,
+      WITNESSES,
+      'src/commands/ci/state.ts',
+    ],
   },
   review: {
     contract: ROLE_CONTRACT,
@@ -80,7 +100,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [CARD],
     returns: [BUS_VERDICT],
     decides: [],
-    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts')],
+    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
   },
   ladder: {
     contract: ROLE_CONTRACT,
