@@ -1,10 +1,10 @@
 import type { ClientAdapter, Invocation, Role, SessionPolicy, SessionReading, SessionSpec } from './client/contract.js'
 import type { GhAccountToken } from './gh-account.js'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, openSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_DB_VARIABLE } from '../core/bus-path.js'
-import { CARD_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
+import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
 import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
 import { accountToken, recordedAccount } from './gh-account.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
@@ -66,6 +66,35 @@ export function witnessEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.Proces
 export function withoutCard(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { [CARD_VARIABLE]: _card, [CARD_SIZE_VARIABLE]: _size, [WINDOW_VARIABLE]: _window, ...rest } = base
   return rest
+}
+
+const WINDOW_LOOP_MARKS: readonly string[] = [LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE]
+const PREFIX_JOINER = /_$/
+
+function marksTheSession(name: string): boolean {
+  return WINDOW_LOOP_MARKS.includes(name) || CLIENT_ENV_PREFIXES.some(prefix => name.startsWith(prefix.replace(PREFIX_JOINER, '')))
+}
+
+export function witnessNodeEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const unmarked = Object.entries(withoutCard(witnessEnv(base))).filter(([name]) => !marksTheSession(name))
+  return { ...Object.fromEntries(unmarked), CI: 'true' }
+}
+
+export interface BoundedRun { status: number | null, output: string, timedOut: boolean }
+
+const RUN_BUFFER = 1 << 28
+const GROUP_PIPE = 3
+const COMMAND_STDERR = 4
+const NAMES_ITS_GROUP = `exec ${COMMAND_STDERR}>&2 2>/dev/null; set -m; bash -c "$1" 2>&${COMMAND_STDERR} ${GROUP_PIPE}>&- ${COMMAND_STDERR}>&- & echo "$!" >&${GROUP_PIPE}; exec ${GROUP_PIPE}>&-; wait "$!"`
+
+export type StopGroup = (group: number, name: NodeJS.Signals) => void
+
+export function boundedShell(command: string, cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, stopGroup: StopGroup): BoundedRun {
+  const result = spawnSync('bash', ['-c', NAMES_ITS_GROUP, 'bash', command], { cwd, env, encoding: 'utf8', maxBuffer: RUN_BUFFER, timeout: Math.max(1, Math.floor(timeoutMs)), stdio: ['ignore', 'pipe', 'pipe', 'pipe'] })
+  const group = Number(result.output?.[GROUP_PIPE] ?? 0)
+  if (result.error !== undefined && group > 0)
+    stopGroup(group, 'SIGKILL')
+  return { status: result.status, output: `${result.stdout ?? ''}${result.stderr ?? ''}`, timedOut: (result.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT' }
 }
 
 const SESSION_ENV_NAMES: ReadonlySet<string> = new Set([...PREPARE_ENV_KEYS, 'USER', 'LOGNAME', 'SHELL', 'TERM', 'GH_TOKEN', 'NODE_EXTRA_CA_CERTS'])

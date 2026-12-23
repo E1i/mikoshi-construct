@@ -14,7 +14,7 @@ const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const CARD = 1967
 const TOUCHED = 'scripts/a.ts'
 const FACTORY_TWIN = GENERATED_FILES.factory.path
-const REAL_OUTSIDE = 'scripts/x.ts'
+const REAL_OUTSIDE = 'eslint.config.mjs'
 
 const benches: MergeBench[] = []
 

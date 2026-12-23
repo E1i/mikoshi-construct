@@ -93,13 +93,16 @@ const SHORT_FLAGS_WITH_INVERT = /\s-([A-UW-Z]*)v([A-Z]*)(?=\s|$)/gi
 const NO_TEST_MATCHED = /matched no test|No test files found/
 const FAILED_TESTS = /\b\d+ failed\b/
 const TESTS_LINE = /^\s*Tests\s/
+const ONLY_SKIPPED_TESTS = /^\s*Tests\s+\d+ skipped \(\d+\)\s*$/
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*m/g
 const REFUSAL_TAIL_LINES = 6
 const TAIL_JOINER = ' · '
 const VITEST = /\bvitest\b/
 const TEST_FILE = /^[\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?$/
-const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+(?:'([^']*)'|"([^"]*)"|(\S+))/
+const TEST_NAME = /\s(?:-t|--testNamePattern)[=\s]+((?:'[^']*'|"(?:[^"\\]|\\.)*"|\\.|[^\s'"\\;|&<>])+)/
+const SHELL_WORD_PIECE = /'([^']*)'|"((?:[^"\\]|\\.)*)"|\\(.)|([^'"\\]+)/g
+const ESCAPED_IN_DOUBLE_QUOTES = /\\([\\"$`])/g
 const TRAILING_SLASHES = /\/+$/
 
 interface GrepWitness { witness: Witness, probe: string }
@@ -127,6 +130,10 @@ export function grepRefusal(witness: Witness, sides: string): string {
 
 export interface TestTarget { file: string, name: string | null }
 
+function unquotedShellWord(word: string): string {
+  return word.replace(SHELL_WORD_PIECE, (_, single?: string, double?: string, escaped?: string, bare?: string) => single ?? double?.replace(ESCAPED_IN_DOUBLE_QUOTES, '$1') ?? escaped ?? bare ?? '')
+}
+
 export function testTargetOf(command: string): TestTarget | null {
   if (!VITEST.test(command))
     return null
@@ -134,7 +141,7 @@ export function testTargetOf(command: string): TestTarget | null {
   if (file === undefined)
     return null
   const named = TEST_NAME.exec(command)
-  return { file, name: named === null ? null : named[1] ?? named[2] ?? named[3] }
+  return { file, name: named === null ? null : unquotedShellWord(named[1]!) }
 }
 
 const SUITE_WORDS = new Set(['describe', 'suite'])
@@ -148,6 +155,8 @@ const IDENTIFIER_CHAR = /[\w$.]/
 const WHITESPACE = /\s/
 const INTERPOLATION = '${'
 const ESCAPED = /\\(.)/g
+const ESCAPED_METACHARACTER = /\\([.*+?^${}()|[\]\\])/g
+const REGEX_OPERATOR = /[.*+?^${}()|[\]\\]/
 
 type Frame = string | null | undefined
 
@@ -247,11 +256,16 @@ function stepAt(source: string, scan: Scan, at: number): number {
   return at + 1
 }
 
-export function declaredTestNames(source: string): string[] | null {
+function scanOf(source: string): Scan {
   const scan: Scan = { frames: [], names: [], dynamic: false }
   for (let at = 0; at < source.length;)
     at = stepAt(source, scan, at)
-  return scan.dynamic || scan.frames.length > 0 ? null : scan.names
+  return { ...scan, dynamic: scan.dynamic || scan.frames.length > 0 }
+}
+
+export function declaredTestNames(source: string): string[] | null {
+  const { dynamic, names } = scanOf(source)
+  return dynamic ? null : names
 }
 
 export interface UnselectedWitness {
@@ -295,16 +309,35 @@ function isNegated(witness: Pick<Witness, 'command'>): boolean {
   return NEGATION.test(witness.command.trim()) || unjudgedCommand(witness.command) !== witness.command
 }
 
-function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
-  if (isNegated(witness))
-    return false
-  const target = testTargetOf(witness.command)
+export type TestOnBase = 'held' | 'absent' | 'computed'
+
+function isRegexPattern(name: string): boolean {
+  return REGEX_OPERATOR.test(name.replace(ESCAPED_METACHARACTER, ''))
+}
+
+function namedTestIn(source: string, name: string): TestOnBase {
+  const title = name.replace(ESCAPED_METACHARACTER, '$1')
+  const { dynamic, names } = scanOf(source)
+  if (source.includes(name) || source.includes(title) || names.some(declared => declared.includes(title)))
+    return 'held'
+  return dynamic || isRegexPattern(name) ? 'computed' : 'absent'
+}
+
+export function testOnBase(witness: Pick<Witness, 'command'>, readBase: (file: string) => string | null): TestOnBase {
+  const target = isNegated(witness) ? null : testTargetOf(witness.command)
   if (target === null)
-    return false
-  const file = path.join(tree, target.file)
-  if (!existsSync(file))
-    return true
-  return target.name !== null && !readFileSync(file, 'utf8').includes(target.name)
+    return 'held'
+  const source = readBase(target.file)
+  if (source === null)
+    return 'absent'
+  return target.name === null ? 'held' : namedTestIn(source, target.name)
+}
+
+function absentOnBase(tree: string, witness: Pick<Witness, 'command'>): boolean {
+  return testOnBase(witness, (relative) => {
+    const file = path.join(tree, relative)
+    return existsSync(file) ? readFileSync(file, 'utf8') : null
+  }) !== 'held'
 }
 
 function addedOnHead(tree: string, base: string, head: string | null): string[] {
@@ -361,7 +394,7 @@ function baseRedRefusal(witness: Witness, result: ShellResult, base: string): st
   return null
 }
 
-function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
+export function statedBaseRefusal(witness: Witness, onBase: NonNullable<Witness['onBase']>, result: ShellResult, base: string): string | null {
   const running = result.status === 0 ? null : baseRedRefusal({ criterion: witness.criterion, command: onBase.command }, result, base)
   if (running !== null)
     return running
@@ -590,6 +623,11 @@ export function namedOutsideTheCard(tree: string, witness: Witness, scope: CardS
 
 function ranNoTests(command: string, output: string): boolean {
   return testRunnerOf(command)?.ranNoTests(output) === true
+}
+
+export function selectedNoTest(command: string, output: string): boolean {
+  const summary = output.replace(ANSI, '').split('\n').filter(line => TESTS_LINE.test(line))
+  return ranNoTests(command, output) || (summary.length > 0 && summary.every(line => ONLY_SKIPPED_TESTS.test(line)))
 }
 
 export interface BaseRun { command: string, output: string }

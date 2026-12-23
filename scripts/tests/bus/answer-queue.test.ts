@@ -385,13 +385,13 @@ describe('the answer queue', () => {
 
   it('an admission that does not add the widened paths holds the answer for the window again', async () => {
     const bench = answerBench()
-    askToWiden(bench, 913)
+    askToWiden(bench, 913, ['scripts/core/lease.ts', 'eslint.config.mjs'])
     bench.tick()
     admitCard(bench, 913, ['scripts/core/queue.ts', 'scripts/core/lease.ts'], 'eeee5555')
     bench.tick()
 
-    expect(await bench.answer(bench.leaseAnswer()!)).toMatchObject({ kind: 'stopped', reason: 'question.agent', detail: expect.stringContaining('scripts/tests/bus/lease.test.ts not in the touches or creates the card was admitted with') })
-    expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ widen: ['scripts/tests/bus/lease.test.ts'] })
+    expect(await bench.answer(bench.leaseAnswer()!)).toMatchObject({ kind: 'stopped', reason: 'question.agent', detail: expect.stringContaining('eslint.config.mjs not in the touches or creates the card was admitted with') })
+    expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ widen: ['eslint.config.mjs'] })
     expect(bench.tools.runs).toHaveLength(0)
     expect(eventsOf(bench.db, SCOPE_WIDENED)).toEqual([])
     bench.tick()

@@ -978,7 +978,7 @@ async function launchBodyFromLatestAdmission(node: LawNode): Promise<void> {
 }
 
 const STOPPED_CARD = 1791
-const STOP_READER = 'scripts/core/layer-map.ts'
+const STOP_READER = 'eslint.config.mjs'
 const STOP_QUESTION = `the touches do not cover ${STOP_READER}; widen them`
 
 function stoppedCardBody(): string {

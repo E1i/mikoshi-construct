@@ -3,7 +3,7 @@ import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../node
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -31,8 +31,6 @@ const { ownerWaits: { closeOwnerWait } } = windowRequestBusOnFakeStore(Rejection
 
 const CARD = 1791
 const TOUCHED = 'scripts/a.ts'
-const READER = 'scripts/core/layer-map.ts'
-const OUTSIDE_QUESTION = `the touches do not cover ${READER}, which reads contract/factory.json; widen them`
 const OWNERS_FILE = 'eslint.config.mjs'
 const OWNER_PATH_QUESTION = `the touches do not cover ${OWNERS_FILE}; widen them`
 const OPEN_OWNER_QUESTION = 'the allowlist decides whether the session may run the gate; which list holds?'
@@ -92,8 +90,6 @@ function launching(): Launching {
   const made = mergeBench()
   benches.push(made)
   const worktree = scratch('z8-tree-')
-  mkdirSync(path.join(worktree, path.dirname(READER)), { recursive: true })
-  writeFileSync(path.join(worktree, READER), 'export const map = {}\n')
   writeFileSync(path.join(worktree, OWNERS_FILE), 'export default []\n')
   const starter = new CountingStarter(worktree)
   const report = { text: null as string | null }
@@ -127,17 +123,22 @@ function waitReasons(run: Launching): string[] {
 }
 
 describe('z8: a session stop is recorded in the bus and decides the continuation', () => {
-  it('a session that stops on paths outside the touches spends no continuation and the card waits for intake', async () => {
-    const run = await stoppedOn(OUTSIDE_QUESTION)
+  it('a session that stops on reserved paths outside the touches spends no continuation and the card waits for intake', async () => {
+    const run = launching()
+    admit(run.made, 'admission-1', [TOUCHED])
+    await round(run.node, run.made)
+    run.report.text = `${HANDOFF}\nwindow-question: ${OWNER_PATH_QUESTION} · D-441\n`
+    run.node.stopOverdue()
+    run.made.tick()
 
     expect(run.starter.continued).toBe(0)
     expect(eventsOf(run.made.db, CARD_CONTINUED)).toEqual([])
-    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [READER], widen: [READER] })])
+    expect(eventsOf(run.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [OWNERS_FILE], widen: [OWNERS_FILE] })])
     expect(eventsOf(run.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'command', command: expect.stringContaining('pnpm intake') })])
   })
 
   it('a relaunch whose touches still miss the named paths is refused with the same reason', async () => {
-    const run = await stoppedOn(OUTSIDE_QUESTION)
+    const run = await stoppedOn(OWNER_PATH_QUESTION)
 
     await relaunched(run, 'admission-2', [TOUCHED])
 
@@ -151,15 +152,15 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     expect(waitReasons(run)).toContain(OUTSIDE_TOUCHES)
 
     run.made.clock.advance(3_600_000)
-    await relaunched(run, 'admission-3', [TOUCHED, READER])
+    await relaunched(run, 'admission-3', [TOUCHED, OWNERS_FILE])
 
     expect(run.starter.started).toBe(2)
   })
 
   it('the stop reason a session reports is in the bus event of its exit', async () => {
-    const outside = await stoppedOn(OUTSIDE_QUESTION)
+    const outside = await stoppedOn(OWNER_PATH_QUESTION)
 
-    expect(eventsOf(outside.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ blocker: OUTSIDE_QUESTION, stop_reason: 'context warn at the third step' })])
+    expect(eventsOf(outside.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ blocker: OWNER_PATH_QUESTION, stop_reason: 'context warn at the third step' })])
 
     const run = launching()
     admit(run.made, 'admission-1', [TOUCHED])
@@ -258,14 +259,14 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     let sessions = 0
     const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
       sessions += 1
-      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OUTSIDE_QUESTION }
-    }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, READER] })
+      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OWNER_PATH_QUESTION }
+    }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, OWNERS_FILE] })
 
     const outcome = await executor.answer(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)
 
     expect(sessions).toBe(1)
     expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT })
-    expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ code: OUTSIDE_TOUCHES, blocker: OUTSIDE_QUESTION, paths: expect.arrayContaining([READER]) }))
+    expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ code: OUTSIDE_TOUCHES, blocker: OWNER_PATH_QUESTION, paths: [OWNERS_FILE] }))
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 })
@@ -292,7 +293,7 @@ class SlotBench {
   }
 
   stopOutsideTouches(id: number): this {
-    appendEvent(this.db, { ts: SLOT_TS, type: CARD_STOPPED, actor: 'worker:launch:node-1', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${id}`, payload: { reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [READER], widen: [READER] }, legacy: false })
+    appendEvent(this.db, { ts: SLOT_TS, type: CARD_STOPPED, actor: 'worker:launch:node-1', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${id}`, payload: { reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [OWNERS_FILE], widen: [OWNERS_FILE] }, legacy: false })
     return this.reduced()
   }
 
@@ -321,6 +322,6 @@ describe('a card stopped on outside-touches and the launch slots', () => {
   })
 
   it('a card whose outside-touches stop is answered by widened touches is chosen again', () => {
-    expect(stoppedThenReadmitted([TOUCHED, READER]).candidates()).toEqual([STOPPED])
+    expect(stoppedThenReadmitted([TOUCHED, OWNERS_FILE]).candidates()).toEqual([STOPPED])
   })
 })
