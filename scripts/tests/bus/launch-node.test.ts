@@ -859,8 +859,8 @@ describe('the launch node', () => {
     writeFileSync(path.join(path.dirname(tree), `${path.basename(tree)}-outside.ts`), '')
     roots.push(path.join(path.dirname(tree), `${path.basename(tree)}-outside.ts`))
 
-    expect(splitByRepository(tree, ['src/b.ts', 'src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'])).toEqual({
-      widen: ['src/b.ts'],
+    expect(splitByRepository(tree, ['src/b.ts', 'src/', 'src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'])).toEqual({
+      widen: ['src/b.ts', 'src/'],
       dropped: ['src/missing.ts', '@types/express', `../${path.basename(tree)}-outside.ts`, '/', '.'],
     })
   })

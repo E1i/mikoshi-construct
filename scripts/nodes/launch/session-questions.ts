@@ -1,12 +1,11 @@
 import type { Question } from '../../core/question.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
-import { posix } from 'node:path'
 import { riskOf } from '../../../src/card/risk.js'
 import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { NOT_A_REPOSITORY_PATH } from './asked-paths.js'
+import { inRepositorySpelling, NOT_A_REPOSITORY_PATH } from './asked-paths.js'
 import { sessionWrittenPart } from './continuation.js'
 
 export interface RefusedQuestion {
@@ -23,6 +22,7 @@ export interface AskedQuestions {
 export interface AskedBy {
   card: number
   start: string
+  worktree: string
 }
 
 export interface RuledPaths {
@@ -83,21 +83,21 @@ function namesAnOwnerKind(value: unknown): boolean {
   return isObject(value) && Object.entries(QUESTION_KINDS).some(([kind, decider]) => kind === value.kind && decider === 'owner')
 }
 
-function inOneSpelling(paths: readonly string[]): string[] {
-  return [...new Set(paths.map(file => posix.normalize(file)))]
+function inOneSpelling(paths: readonly string[], worktree: string): string[] {
+  return [...new Set(paths.map(file => inRepositorySpelling(worktree, file)))]
 }
 
-function readBlock({ body, closed }: QuestionBlock, id: string, card: number): { record: Question } | { refused: RefusedQuestion } {
+function readBlock({ body, closed }: QuestionBlock, id: string, { card, worktree }: AskedBy): { record: Question } | { refused: RefusedQuestion } {
   const json = closed ? jsonOf(body) : null
   if (json === null)
     return { refused: { raw: body, reasons: [closed ? NOT_JSON : NO_CLOSING_FENCE], owners: false } }
   const parsed = parseQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
-  return 'record' in parsed ? { record: { ...parsed.record, paths: inOneSpelling(parsed.record.paths) } } : { refused: { raw: body, reasons: parsed.refused, owners: namesAnOwnerKind(json.value) } }
+  return 'record' in parsed ? { record: { ...parsed.record, paths: inOneSpelling(parsed.record.paths, worktree) } } : { refused: { raw: body, reasons: parsed.refused, owners: namesAnOwnerKind(json.value) } }
 }
 
 export function sessionQuestions(report: string | null, by: AskedBy): AskedQuestions {
   const written = sessionWrittenPart(report ?? '')
-  const read = questionBlocks(written).map((block, at) => readBlock(block, `${by.start}:${at + 1}`, by.card))
+  const read = questionBlocks(written).map((block, at) => readBlock(block, `${by.start}:${at + 1}`, by))
   if (read.length === 0)
     return { records: [], refused: [...written.matchAll(OLD_QUESTION_LINE)].map(([raw]) => ({ raw, reasons: [OLD_FORM], owners: false })) }
   return { records: read.flatMap(each => 'record' in each ? [each.record] : []), refused: read.flatMap(each => 'refused' in each ? [each.refused] : []) }

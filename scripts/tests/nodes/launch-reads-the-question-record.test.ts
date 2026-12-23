@@ -2,7 +2,7 @@ import type { Question } from '../../core/question.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -28,6 +28,7 @@ const HEADER = path.join(import.meta.dirname, '../../nodes/launch/header.md')
 
 const CARD = 3088
 const START = 'card.started:start-1'
+const TREE = '/tree'
 const FREE = 'scripts/core/layer-map.ts'
 const R1_PATH = 'eslint.config.mjs'
 const KEPT_BY_OWNER_MERGES = 'scripts/ports/isolation.ts'
@@ -61,6 +62,15 @@ function treeWithTheAskedFiles(): string {
     writeFileSync(path.join(worktree, file), 'export {}\n')
   }
   return worktree
+}
+
+const inTheTree = (tree: string, file: string): string => path.join(tree, file)
+const throughTheParent = (tree: string, file: string): string => `../${path.basename(tree)}/${file}`
+
+function throughALink(tree: string, file: string): string {
+  const link = path.join(scratch(), 'link')
+  symlinkSync(tree, link)
+  return path.join(link, file)
 }
 
 class ContinuingStarter implements CardStarter, SessionContinuer {
@@ -108,7 +118,7 @@ async function sessionEndingOn(...blocks: readonly (string | ((worktree: string)
   return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS, made.db, CARD), worktree }
 }
 
-const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { card: CARD, start: START })
+const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { card: CARD, start: START, worktree: TREE })
 const asRead = (record: Question, at: number, start = START): Question => ({ ...record, id: `${start}:${at}`, card: CARD })
 const named = (kinds: string): string[] => [...kinds.matchAll(/`([^`]+)`/g)].map(([, kind]) => kind!)
 
@@ -212,11 +222,29 @@ describe('the launch node reads the question record (#3088)', () => {
     const free = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [`./${FREE}`] }))
     expect(free).toMatchObject({ continued: 1, stops: [], widened: [[FREE]] })
 
-    for (const spelled of [(tree: string) => path.join(tree, KEPT_BY_OWNER_MERGES), (tree: string) => `../${path.basename(tree)}/${KEPT_BY_OWNER_MERGES}`]) {
-      const outOfTheTree = await sessionEndingOn(tree => questionBlock(WIDEN, { kind: 'outside-touches', paths: [spelled(tree)] }))
-      expect(outOfTheTree).toMatchObject({ continued: 0, widened: [], stops: [{ code: OPEN_QUESTION, dropped: [spelled(outOfTheTree.worktree)] }] })
-      expect(outOfTheTree.waits).toHaveLength(1)
+    for (const spelled of [inTheTree, throughTheParent]) {
+      const kept = await sessionEndingOn(tree => questionBlock(WIDEN, { kind: 'outside-touches', paths: [spelled(tree, KEPT_BY_OWNER_MERGES)] }))
+      expect(kept).toMatchObject({ continued: 0, widened: [], stops: [{ code: OUTSIDE_TOUCHES, widen: [KEPT_BY_OWNER_MERGES] }] })
     }
+    const elsewhere = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [`/elsewhere/${FREE}`] }))
+    expect(elsewhere).toMatchObject({ continued: 0, widened: [], stops: [{ code: OPEN_QUESTION, dropped: [`/elsewhere/${FREE}`] }] })
+    expect(elsewhere.waits).toHaveLength(1)
+  })
+
+  it('a path of risk R1 makes the question the owner\'s however the session spells it', async () => {
+    for (const spelled of [inTheTree, throughTheParent, throughALink]) {
+      const critical = await sessionEndingOn(tree => questionBlock(CHOICE, { paths: [spelled(tree, R1_PATH)], decision: 'D-441' }))
+      expect(critical.stops).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION, questions: [expect.objectContaining({ paths: [R1_PATH] })] })])
+      expect(critical.stops[0]).not.toHaveProperty('window')
+      expect(critical.waits).toHaveLength(1)
+      expect(critical.waits[0]).not.toHaveProperty('decision')
+    }
+  })
+
+  it('a directory the card asks for with a trailing slash is widened', async () => {
+    const directory = `${path.dirname(FREE)}/`
+    const settled = await sessionEndingOn(tree => questionBlock(WIDEN, { kind: 'outside-touches', paths: [directory, `${tree}/${directory}`] }))
+    expect(settled).toMatchObject({ continued: 1, stops: [], widened: [[directory]] })
   })
 
   it('a refused block beside a question about a kept path opens the waits of both', async () => {
@@ -269,6 +297,11 @@ describe('the question blocks of a report', () => {
     expect(read(`${open}\n{\n${close}\n`).refused).toMatchObject([{ raw: '{' }])
   })
 
+  it('a block indented under a list item is read', () => {
+    const indented = questionBlock(CHOICE).split('\n').map(line => `   ${line}`).join('\n')
+    expect(read(`- the question:\n${indented}\n- result: x\n`)).toEqual({ records: [asRead(record, 1)], refused: [] })
+  })
+
   it('a line with an info string or a fence of the other kind does not close a question block', () => {
     for (const inner of ['```json', '~~~'])
       expect(read(`\`\`\`question\n{\n${inner}\n}\n\`\`\``)).toMatchObject({ records: [], refused: [{ raw: `{\n${inner}\n}` }] })
@@ -289,7 +322,7 @@ describe('the question blocks of a report', () => {
 
   it('nothing after the heading of the handoff the bus built is read, and no report asks nothing', () => {
     expect(read(`done: x\n${BUILT_HANDOFF_HEADING}\n${questionBlock(CHOICE)}\nquestion: ${WIDEN}`)).toEqual({ records: [], refused: [] })
-    expect(sessionQuestions(null, { card: CARD, start: START })).toEqual({ records: [], refused: [] })
+    expect(sessionQuestions(null, { card: CARD, start: START, worktree: TREE })).toEqual({ records: [], refused: [] })
   })
 
   it('each old line with its continuation is one refused question', () => {

@@ -153,6 +153,21 @@ describe('an amend covering the paths of an outside-touches stop lifts the stop 
     })
   }
 
+  it.each(['Dockerfile', '.claude/a b.md'])('a stop on %s, which no text reader takes for one path, is lifted only by an amend that covers it', (asked) => {
+    const made = mergeBench()
+    benches.push(made)
+    const ts = made.clock.now().toISOString()
+    admit(made, 'admission-1', [TOUCHED])
+    appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: '/tree', branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
+    appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [asked], widen: [asked], detail: 'a question' }, legacy: false })
+    made.tick()
+    admit(made, 'admission-2', [TOUCHED, 'scripts/core/other.ts'], AMEND)
+    expect(swept(made)).toEqual([])
+
+    admit(made, 'admission-3', [TOUCHED, asked], AMEND)
+    expect(swept(made)).toEqual([expect.stringContaining(`cover ${asked}; queued: launch`)])
+  })
+
   it('a stop the amend covers on a card that is already closed queues nothing', async () => {
     const made = await stoppedByTheAnswerNode()
     made.db.prepare(`UPDATE cards SET state = 'closed' WHERE card_id = ?`).run(CARD)

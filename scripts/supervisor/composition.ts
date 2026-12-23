@@ -724,7 +724,7 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
     liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
     cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
-    pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
+    pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
     holds: cardBusOfTheBus(db),
     liveShards: () => activeWindowShards(db, RULE_READS, clock()),

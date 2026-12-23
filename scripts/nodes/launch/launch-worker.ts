@@ -349,7 +349,7 @@ export class LaunchDuty {
       return this.faultStop(this.ts(), start, `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, missing, REPORT_MISSING)
     }
     const handedOff = this.launchParts.handedOff?.(session) ?? false
-    if ((atLine || handedOff) && !asksNothing(this.askedIn(start, session)))
+    if ((atLine || handedOff) && !asksNothing(this.askedIn(start, card, session)))
       return this.stopWithoutPullRequest(start, card, session, null)
     if (atLine)
       return this.continueAtContextLine(start, card, session, handedOff)
@@ -359,7 +359,7 @@ export class LaunchDuty {
     if (card.contour === 'cheap' && this.launchParts.continuer !== undefined && handedOff)
       return this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
     const refusal = gitRefusalIn(this.reportBesideTheGateReds(session))
-    if (refusal !== null && !(!asksNothing(this.askedIn(start, session)) && this.endedOnRedsOutside(start, card, session)))
+    if (refusal !== null && !(!asksNothing(this.askedIn(start, card, session)) && this.endedOnRedsOutside(start, card, session)))
       return this.stopGitDenied(start, card, refusal)
     if (!(this.launchParts.resulted?.(card, session) ?? false))
       return this.stopDeadSession(start, card)
@@ -420,7 +420,7 @@ export class LaunchDuty {
   }
 
   private continueAfterOverspend(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
-    if (!asksNothing(this.askedIn(start, session)))
+    if (!asksNothing(this.askedIn(start, card, session)))
       return this.stopWithoutPullRequest(start, card, session, null)
     const exited = `card #${start.card_id} session ${card.session} was stopped at the Eddies spend limit with its tree saved, and the bus pushed nothing from it`
     const { continuer } = this.launchParts
@@ -431,8 +431,8 @@ export class LaunchDuty {
     return this.continueSession(start, card, continuer, exited)
   }
 
-  private askedIn(start: RunningStart, session: SessionStart): AskedQuestions {
-    return sessionQuestions(this.launchParts.reportOf?.(session) ?? null, { card: start.card_id, start: start.dedupe_key })
+  private askedIn(start: RunningStart, card: StartedCard, session: SessionStart): AskedQuestions {
+    return sessionQuestions(this.launchParts.reportOf?.(session) ?? null, { card: start.card_id, start: start.dedupe_key, worktree: card.worktree })
   }
 
   private reportedStopReason(start: RunningStart): string | null {
@@ -599,7 +599,7 @@ export class LaunchDuty {
 
   private endedOnRedsOutside(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
     const reason = this.reportedStopReason(start)
-    const { records, refused } = this.askedIn(start, session)
+    const { records, refused } = this.askedIn(start, card, session)
     const said = [...records.map(record => record.text), ...(reason === null ? [] : [reason])]
     return refused.length === 0 && this.redsAreOutside(start, session, '') && said.every(each => this.redsAreOutside(start, session, each)) && (this.launchParts.greenGate?.(card, session) ?? null) !== null
   }
@@ -610,7 +610,7 @@ export class LaunchDuty {
   }
 
   private stopWithoutPullRequest(start: RunningStart, card: StartedCard, session: SessionStart, refusal: string | null): boolean {
-    const asked = this.askedIn(start, session)
+    const asked = this.askedIn(start, card, session)
     const asks = !asksNothing(asked)
     if ((asks || refusal === null) && this.endedOnRedsOutside(start, card, session))
       return this.retryUnderLoad(start, card, session, asked.records.map(record => record.text), this.gateIn(session))

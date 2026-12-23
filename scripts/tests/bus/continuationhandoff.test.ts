@@ -251,7 +251,7 @@ describe('the handoff the bus builds', () => {
     const built = builtHandoff({ ...LEFTOVERS, report: hostile, diff: hostile, body: hostile, steps: [hostile] })
 
     expect(continuationRefusal(built)).toBeNull()
-    expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start' }))).toBe(true)
+    expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
     expect(reportClosingOf(built)).toBeNull()
   })
 

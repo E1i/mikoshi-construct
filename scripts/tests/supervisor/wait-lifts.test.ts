@@ -423,6 +423,7 @@ describe('the composition root runs the sweep', () => {
     expect(ticks).toContain('ticks.flatMap(tick => tick.step())')
     expect(source).toContain('new WaitLifts(db, clock, waitLiftParts(db, clock))')
     expect(source).toContain('liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,')
+    expect(source).toContain('pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),')
     const unlifted = source.slice(source.indexOf('export function liftOfAWaitOpenedBeforeLifts('))
     expect(unlifted).toMatch(/^.*\n {2}if \(wait\.actor === DEAD_END_ACTOR\)\n {4}return \{ on: DEAD_END_LIFTS \}\n {2}if \(isEmptyRoundWaitText\(wait\.text, wait\.card\)\)\n {4}return \{ on: EMPTY_ROUND_LIFTS \}\n {2}if \(isFaultedAnswerWaitText\(wait\.text\)\)\n {4}return faultedAnswerLift\(null\)\n {2}return null\n/)
   })
