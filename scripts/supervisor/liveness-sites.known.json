@@ -9,6 +9,7 @@
   { "file": "scripts/nodes/review/reviewer.ts", "kind": "imported-judge" },
   { "file": "scripts/nodes/review/reviewer.ts", "kind": "kill" },
   { "file": "scripts/nodes/witness/witness-executor.ts", "kind": "kill" },
+  { "file": "scripts/ports/mutant-process.ts", "kind": "kill" },
   { "file": "scripts/ports/process-table.ts", "kind": "ps" },
   { "file": "scripts/scratch/run-root.ts", "kind": "kill" },
   { "file": "scripts/scratch/run.ts", "kind": "kill" },
