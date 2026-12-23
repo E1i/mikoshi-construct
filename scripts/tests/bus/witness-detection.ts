@@ -8,6 +8,9 @@ import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
 import { witnessBusOnFakeStore, witnessExecutorBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, contract, RULES } from './merge-detection.js'
 
+export { UNFIT } from '../../nodes/witness/witness-executor.js'
+export type { TimedShellResult } from '../../nodes/witness/witness-executor.js'
+
 const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 
 export function witnessCandidatesOf(db: DatabaseSync, ts: string): ReturnType<typeof witnessCandidates> {

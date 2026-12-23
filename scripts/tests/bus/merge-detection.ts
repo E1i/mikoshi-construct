@@ -17,7 +17,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
+import { mergeCandidates, mergeSkips, mergeSource, raiseReadyUnmerged } from '../../nodes/merge/merge-candidates.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { inMergeScope, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { MERGE_NODE } from '../../nodes/node-rows.js'
@@ -28,6 +28,11 @@ import { requiredCheckOf } from '../../ports/snapshot.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { fastLaneOnTheBus } from '../../window/window-prs.js'
 import { busContractOnFakeStore, cardJournalOnFakeStore, cardOpsOnFakeStore, contractOnFakeStore, decisionRequestsOnFakeStore, detectedOnFakeStore, FAKE_LATER_SHARDS, FAKE_REVIEWS_OF_A_PR, mergeExecutorBusOnFakeStore, mergeReadsOnFakeStore, queueBusOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
+
+export { NO_FAST_LANE, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
+export type { MergePartition, MergeRules } from '../../nodes/merge/merge-candidates.js'
+export { FAST_LANE_STATUS, MERGE_QUEUE } from '../../nodes/merge/merge-executor.js'
+export type { MergeOutcome, MergeTechnicalReason } from '../../nodes/merge/merge-executor.js'
 
 const CARD_CONTRACT = path.resolve(import.meta.dirname, '../../../contract/factory/card.json')
 const UNRECORDED_CARD_VERSION = 1
@@ -104,6 +109,14 @@ export function cardBusOnTheFake(db: DatabaseSync): CardBus {
 
 export function mergeCandidatesOf(db: DatabaseSync, ts: string, rules: MergeRules = RULES): ReturnType<typeof mergeCandidates> {
   return mergeCandidates(db, ts, rules)
+}
+
+export function mergeSkipsOf(db: DatabaseSync, ts: string, rules: MergeRules = RULES): ReturnType<typeof mergeSkips> {
+  return mergeSkips(db, ts, rules)
+}
+
+export function raiseReadyUnmergedOf(db: DatabaseSync, ts: string, port: Parameters<typeof raiseReadyUnmerged>[3], rules: MergeRules = RULES): void {
+  raiseReadyUnmerged(db, ts, rules, port)
 }
 
 export const MERGE_SOURCE = mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS })

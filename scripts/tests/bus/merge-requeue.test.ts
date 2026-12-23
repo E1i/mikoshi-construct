@@ -1,5 +1,5 @@
-import type { TimedShellResult } from '../../nodes/witness/witness-executor.js'
 import type { MergeBench } from './merge-bench.js'
+import type { TimedShellResult } from './witness-detection.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,18 +13,17 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, POLICY_DENIED, P
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { anOpenPrOnTheHead, mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
-import { manualUpdateDone, recordedVerdictOn } from '../../nodes/update/update-executor.js'
-import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerCandidatesOf } from './answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, keyOf, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
 import { contract, MERGE_SOURCE } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
-import { WITNESS_NODE_WIRING, WITNESS_SOURCE, witnessCandidatesOf } from './witness-detection.js'
+import { manualUpdateDone, recordedVerdictOf } from './update-detection.js'
+import { UNFIT, WITNESS_NODE_WIRING, WITNESS_SOURCE, witnessCandidatesOf } from './witness-detection.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { lastEventId } = contract
@@ -374,7 +373,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     reviewed(db, HEAD, 'pass')
 
-    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOf(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not a newer review on another head', () => {
@@ -382,7 +381,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     reviewed(db, OLD_HEAD, 'changes')
 
-    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOf(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not an update onto the head that carried nothing', () => {
@@ -390,7 +389,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     appendEvent(db, manualUpdateDone({ ts: TS, session: 'window', cardId: CARD, pr: READS_PR, from: OLD_HEAD, to: HEAD }))
 
-    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOf(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is the verdict an update onto the head carried', () => {
@@ -398,7 +397,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     recorded(db, UPDATE_DONE, { cardId: CARD, pr: READS_PR, head: OLD_HEAD, payload: { from: OLD_HEAD, to: HEAD, carried: 'pass' } })
 
-    expect(recordedVerdictOn(BUS_CONTRACT, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOf(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 })
 

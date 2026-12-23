@@ -13,7 +13,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -23,25 +22,22 @@ import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
 import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { AMEND_KEEPS_CHANGES, earlierVerdict, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nodes/review/review-executor.js'
-import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answerCandidatesOf, answerExecutorOf } from './answer-detection.js'
-import { busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
 import { mergeCandidatesOf } from './merge-detection.js'
+import { AMEND_KEEPS_CHANGES, earlierVerdictOf, REVIEW_NODE_WIRING, REVIEW_RULES_VERSION } from './review-detection.js'
 import { witnessCandidatesOf } from './witness-detection.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
-const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
-const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
+const REVIEW = { rejection: Rejection, ...REVIEW_NODE_WIRING, cards: cardTransitionsOnTheFake() }
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
 const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -146,8 +142,8 @@ describe('the review loop', () => {
     appendEvent(db, { ts: NOW, type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: 1150, pr: 1050, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${first}:1`, payload: { head: sha('a'), verdict: 'changes', reviewer_session: 'reviewer-1', findings: [finding] }, legacy: false })
 
     const lease = leaseOf(1050, sha('a'), again)
-    expect(earlierVerdict(REVIEW_BUS, db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
-    expect(earlierVerdict(REVIEW_BUS, db, leaseOf(1050, sha('a'), first))).toBeNull()
+    expect(earlierVerdictOf(db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
+    expect(earlierVerdictOf(db, leaseOf(1050, sha('a'), first))).toBeNull()
     const prompt = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'a re-review', since: sha('a'), reviewed: sha('a'), findings: [finding] }, '/tree', '/verdict.json')
     expect(prompt).toContain('Report no new finding against the code')
     expect(prompt).toContain(`Earlier finding: ${finding}`)

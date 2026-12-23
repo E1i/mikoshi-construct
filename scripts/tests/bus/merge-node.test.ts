@@ -1,12 +1,11 @@
 import type { CheckTest } from '../../cli/check-catalog.js'
-import type { MergePartition, MergeRules } from '../../nodes/merge/merge-candidates.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
 import type { DetectionMode, DetectionScope } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import type { MergeExecutorParts } from './merge-detection.js'
+import type { MergeExecutorParts, MergePartition, MergeRules } from './merge-detection.js'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -20,8 +19,6 @@ import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { mergeSkips, NO_FAST_LANE, raiseReadyUnmerged, READY_UNMERGED_AFTER_MS } from '../../nodes/merge/merge-candidates.js'
-import { FAST_LANE_STATUS, MERGE_QUEUE } from '../../nodes/merge/merge-executor.js'
 import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
@@ -33,7 +30,7 @@ import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
 import { busOnFakeStore, keyOf, MergeNodeOnFakeStore, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
-import { detectMerge, MERGE_NODE_WIRING, mergeCandidatesOf, mergeExecutorOf, RULES } from './merge-detection.js'
+import { detectMerge, FAST_LANE_STATUS, MERGE_NODE_WIRING, MERGE_QUEUE, mergeCandidatesOf, mergeExecutorOf, mergeSkipsOf, NO_FAST_LANE, raiseReadyUnmergedOf, READY_UNMERGED_AFTER_MS, RULES } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_NODE_WIRING } from './update-detection.js'
 
@@ -838,7 +835,7 @@ describe('a ready pull request names why it is not merged', () => {
   }
 
   function skipsOf(made: MergeBench, rules: MergeRules = RULES): MergePartition {
-    return mergeSkips(made.db, made.clock.now().toISOString(), rules)
+    return mergeSkipsOf(made.db, made.clock.now().toISOString(), rules)
   }
 
   function reasonsOf(partition: MergePartition): Record<number, string> {
@@ -847,7 +844,7 @@ describe('a ready pull request names why it is not merged', () => {
 
   function alarmsRaised(made: MergeBench, rules: MergeRules = RULES): { alarms: Record<string, unknown>[], logged: string[] } {
     const logged: string[] = []
-    raiseReadyUnmerged(made.db, made.clock.now().toISOString(), rules, { actor: 'worker:merge:node-1', append: event => appendEvent(made.db, event as Parameters<typeof appendEvent>[1]), log: line => logged.push(line) })
+    raiseReadyUnmergedOf(made.db, made.clock.now().toISOString(), { actor: 'worker:merge:node-1', append: event => appendEvent(made.db, event as Parameters<typeof appendEvent>[1]), log: line => logged.push(line) }, rules)
     const alarms = made.db.prepare('SELECT card_id, pr, head, dedupe_key, payload FROM events WHERE type = ? ORDER BY id').all(BOARD_ALARM).map(row => ({ ...row, payload: JSON.parse(String(row.payload)) as unknown }))
     return { alarms, logged }
   }

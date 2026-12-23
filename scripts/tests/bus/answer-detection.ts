@@ -10,6 +10,8 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerPartsOnFakeStore } from './bus-fake.js'
 import { cardBusOnTheFake, RULES } from './merge-detection.js'
 
+export type { HoldingCardTransitions } from '../../nodes/answer/answer-executor.js'
+
 export function answerPartsOf(rules: AnswerParts['rules'] = RULES): AnswerParts {
   return answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 }
