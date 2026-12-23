@@ -11,7 +11,6 @@ import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { UPDATE_NODE } from '../../nodes/node-rows.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -19,9 +18,9 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { MAIN_2, MAIN_3, sha } from './github-fake.js'
-import { benchOrderTick, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { benchOrderTick, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
-import { UPDATE as UPDATE_READS } from './update-detection.js'
+import { updateCandidatesOf, updateRepositoriesOnTheFake } from './update-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
@@ -29,15 +28,14 @@ const MODE_READ = 'the mode of the launch was read'
 
 const benches: MergeBench[] = []
 const NO_PREFLIGHT = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const UPDATE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: UPDATE_NODE,
   scopeOf: updateScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE),
+  candidates: updateCandidatesOf,
   executor: UpdateExecutor,
-  source: UPDATE,
+  repositoriesOf: updateRepositoriesOnTheFake,
   verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
   lineOf: updateStepLine,
 }

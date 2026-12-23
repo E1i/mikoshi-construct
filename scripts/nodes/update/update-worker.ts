@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
+import type { QueuedUpdate } from '../../core/repositories/update-repository.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeMain } from '../../ports/main-merge.js'
-import type { QueuedUpdate } from './update-candidates.js'
 import type { DerivedHolds, ThresholdSet, UpdateOutcome } from './update-executor.js'
 import { CARD_ADMITTED, PR_GROUPS, PR_OBSERVED, REDUCED } from '../../core/events.js'
 
@@ -20,8 +19,8 @@ export interface UpdateScope {
   cardId?: number
 }
 
-export interface UpdateNodeParts {
-  db: DatabaseSync
+export interface UpdateNodeParts<Connection> {
+  db: Connection
   gitHub: GitHub
   put: GitHubPut
   publish: StatusPublisher

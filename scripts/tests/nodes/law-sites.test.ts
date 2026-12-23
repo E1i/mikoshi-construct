@@ -22,7 +22,6 @@ import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LIVENESS_FROM_TWO_SIGNALS, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
@@ -34,7 +33,7 @@ import { printBoardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, prHistoryOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { UPDATE } from '../bus/update-detection.js'
+import { updateCandidatesOf } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -147,7 +146,7 @@ function abandonedReadAsRerun(): void {
     gitHub.open({ number: 1493, head: abandonedHead, required: 'failure', failed: [] })
     gitHub.open({ number: 1494, head: sha('b'), required: 'failure', failed: [] })
     tick()
-    const rerunDueOn = (pr: number, head: string): boolean => updateCandidates(db, clock.now().toISOString(), UPDATE).some(task => task.pr === pr && task.head === head && task.action === CI_RERUN_ACTION)
+    const rerunDueOn = (pr: number, head: string): boolean => updateCandidatesOf(db, clock.now().toISOString()).some(task => task.pr === pr && task.head === head && task.action === CI_RERUN_ACTION)
     if (!rerunDueOn(1493, abandonedHead))
       throw new Error('netwatch read a required red only from abandoned jobs as a defect, not a rerun due')
     if (rerunDueOn(1494, sha('b')))

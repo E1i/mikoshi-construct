@@ -86,8 +86,9 @@ its number, `D-<N>`, into `decision`.
   `none` or a file path; no more than one `## STOP` heading; 6000 bytes at most for the whole file. When the pre-push run was green on the tree as you
   leave it, the bus pushes that tree and opens the pull request without running the gate again; otherwise it pushes nothing and
   continues the card in a fresh session from that handoff, whatever the card's `continue` field says. A report without a
-  valid handoff does not stop the card: the bus builds a minimal handoff from the tree diff, the card body and your last
-  steps, which knows less than you do, so write yours. Past the restart limit the card stops, with no push either way.
+  valid handoff does not stop the card: the bus keeps the text you wrote, cuts its end only past the
+  limit, and fills the fields you left out or wrote wrong; your last steps, the tree diff and the card body take the bytes
+  that remain. What it fills in knows less than you do, so write yours. Past the restart limit the card stops, with no push either way.
 - On the spend warn (the Eddies warn on the session's spend): finish the step you are in, write the handoff
   and the report, exit; the bus then commits, pushes and opens the pull request from the tree before it
   records the stop.

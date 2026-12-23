@@ -194,7 +194,7 @@ function depthLines(lease: Lease, plan: ReviewPlan): string[] {
 
 const SURVIVING_MUTATIONS_LINE = 'survivingMutations is optional: list only the findings that are a surviving mutation with no behaviour defect. A finding outside it counts as a defect.'
 
-export const ESCAPED_MUTATIONS_LINE = 'Before the push the card session ran the catalog\'s mutations on the files it changed, and a survivor there failed its gate: report a surviving mutation only when it escaped that run, because the catalog holds no mutation for that code or the session gate left it unchecked over its budget; do not re-run or re-report a catalog mutation the session already killed.'
+export const ESCAPED_MUTATIONS_LINE = 'Before the push the card session ran the mutations its gate generated on the lines it changed. A survivor there never holds the push; the body of the pull request lists the survived: lines of that gate. Repeat each of those lines word for word in findings and in survivingMutations: they go to the tail card and are no reason for changes. Report another surviving mutation only when it escaped that run, because the gate has no operator for it or printed it under mutations unchecked; do not re-run or re-report a mutation the session already killed.'
 
 export const PR_BODY_NOTES_LINE = 'prBodyNotes is optional: list only the findings about the body of the pull request itself, such as a missing measurement or count line, repeated exactly. When every finding is in survivingMutations or prBodyNotes, the bus records the verdict as pass and files them all as one tail card at p1; a behaviour defect keeps changes and files nothing.'
 
