@@ -8,5 +8,23 @@
     "scripts/cli/import-root.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/intake/bus-intake.ts",
+    "scripts/intake/intake-ports.ts",
+    "src/commands/intake/admit.ts",
+    "src/commands/intake/amend.ts",
+    "src/commands/intake/bash-syntax.ts",
+    "src/commands/intake/check.ts",
+    "src/commands/intake/confirm.ts",
+    "src/commands/intake/draft.ts",
+    "src/commands/intake/export.ts",
+    "src/commands/intake/facts.ts",
+    "src/commands/intake/index.ts",
+    "src/commands/intake/move.ts",
+    "src/commands/intake/numbers.ts",
+    "src/commands/intake/parking-tree.ts",
+    "src/commands/intake/shared-code-masks.ts",
+    "src/commands/intake/slice.ts"
+  ]
 }

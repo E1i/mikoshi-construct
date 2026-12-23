@@ -9,7 +9,7 @@ import { declarationFileOf, readDeclarations } from '../../core/declarations.js'
 import { FACTORY_ROOT, FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { commandLine, GENERATED_FILES } from '../../core/generated-files.js'
 import { CONCEPTS } from './concepts.js'
-import { MODULE_OWNS } from './module-owns.js'
+import { MODULE_CONTRACTS, MODULE_OWNS } from './module-owns.js'
 
 export const MODULE_STATUSES = ['decided', 'undecided', 'tool'] as const
 
@@ -55,61 +55,11 @@ const within = (folder: string, ...names: string[]): string[] => names.map(name 
 const core = (...names: string[]): string[] => within(factory('core'), ...names)
 const supervisor = (...names: string[]): string[] => within(factory('supervisor'), ...names.map(name => `${name}.ts`))
 
-const BUS_CONTRACT = [
-  ...core('db.ts', 'sqlite.ts', 'queue.ts', 'dependency-wait.ts', 'lease.ts', 'node.ts', 'stored.ts', 'bus-readings.ts', 'bus-version.ts', 'reducer.ts', 'every.ts', 'watermark.ts', 'events-query.ts', 'tasks-query.ts', 'entry.ts', 'observations.ts', 'task-must-wait.ts', 'bus-adapter.ts', 'identifiers.ts', 'legacy-history.ts', 'bus-history.ts', 'archive.ts', 'bus-read/index.ts'),
-  factory('ports/worktree-home.ts'),
-]
-
-const SESSION_CONTRACT = [
-  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts', 'window-live.ts', 'roles.ts'),
-  factory('intake/witness-fields-backfill.ts'),
-  ...within(factory('window'), 'eddies-measure.ts', 'handoff-check.ts'),
-  factory('nodes/launch/continuation.ts'),
-  factory('nodes/restart/chain-process.ts'),
-  factory('ports/result.ts'),
-  factory('cli/slot.ts'),
-  'src/commands/liveness.ts',
-  ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'readmission', 'scheduler', 'stamp', 'workers'),
-  ...supervisor('run-process', 'review-bg-process', 'supervisor-process', 'start-process', 'launchd/install-process'),
-  ...supervisor('bus-heal', 'bus-snapshot', 'dead-ends', 'derive-queues', 'executor-lease', 'gate-run-spool', 'generation-handover', 'liveness-judge', 'package-generation', 'process-groups', 'recorded-worker', 'reducer-loop', 'release-waits', 'session-view', 'shard-term', 'signal-sent', 'stalled-sessions', 'wait-lifts', 'worker-keeper'),
-]
-
 const INTAKE_COMMAND = 'src/commands/intake'
-const CI_COMMAND = 'src/commands/ci'
 
 const INTAKE_PORTS = factory('intake/intake-ports.ts')
 
-const INTAKE_CONTRACT = [
-  factory('intake/bus-intake.ts'),
-  INTAKE_PORTS,
-  ...within(INTAKE_COMMAND, 'admit.ts', 'amend.ts', 'bash-syntax.ts', 'check.ts', 'confirm.ts', 'draft.ts', 'export.ts', 'facts.ts', 'index.ts', 'move.ts', 'numbers.ts', 'parking-tree.ts', 'shared-code-masks.ts', 'slice.ts'),
-]
-
-const QUALITY_CI = tree('ci')
-const QUALITY_FOLDER = tree('quality')
-
-const QUALITY_CONTRACT = [
-  ...(MODULE_OWNS.quality ?? []).filter(glob => glob !== QUALITY_CI && glob !== QUALITY_FOLDER),
-  ...within(factory('quality'), 'lock.ts', 'pid-alive.ts', 'real-time-waits-excepted.json', 'table-owners.json', 'witness-records.ts'),
-  ...within(factory('ci'), 'browser-tests-ran.mjs', 'card-automaton.ts', 'card-runs.ts', 'classify.ts', 'fast-path.ts', 'file-weights-reporter.ts', 'gate-mutations.ts', 'gate-runs.ts', 'layers.ts', 'no-match-reporter.ts', 'prepush.ts', 'sandbox-failing.jsonl', 'sandbox-failing.ts', 'sandbox-liveness.ts', 'sandbox-refusals.ts', 'sandbox-trace-child.mjs', 'sandbox-trace.config.ts', 'sandbox-trace.ts', 'select.ts', 'shard.ts', 'test-command.ts', 'test-weights.json', 'test-weights.ts', 'tree-scanners.ts', 'verdict.ts', 'vitest-report.ts', 'weights-law.ts'),
-]
-
 const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'gh-account.ts', 'disk.ts', 'prompt-store.ts', 'client/contract.ts', 'client/role-policy.ts', 'client/codex/adapter.ts', 'host-fault.ts', 'host-thermal.ts', 'host/macos-thermal.ts')
-
-const PORTS_CONTRACT = [
-  ...PORTS_ADAPTERS,
-  factory('contract/contours.ts'),
-  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'machine-limit-file.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
-  ...core('bus-contract.ts', 'process-listing.ts'),
-  factory('ci/required.ts'),
-  'src/client-record.ts',
-  `${CI_COMMAND}/state.ts`,
-  `${INTAKE_COMMAND}/command-word.ts`,
-]
-
-const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'card-measure.ts', 'exit.ts', 'handoff-write.ts', 'loop.ts', 'owner-command.ts', 'requests/limit.ts', 'role-bus.ts', 'role-end.ts', 'tab.ts', 'takeover-push-release.ts', 'turn-watch.ts', 'watch-holds.ts', 'watch-owner-answer.ts', 'watch-refusal.ts', 'watch-store.ts', 'watch.ts', 'window-agents.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts', 'window.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
-
-const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.ts', 'signal.ts', 'theme.ts')
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
@@ -124,9 +74,15 @@ export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-
 export const OWNS_ARE_THE_CONTRACT = 'owns'
 
 export interface DrawnModule {
-  contract: readonly string[] | typeof OWNS_ARE_THE_CONTRACT
   may_use: readonly string[]
   status: ModuleStatus
+}
+
+export type ModuleRecord = Readonly<Record<string, readonly string[]>>
+
+export interface ModuleRecords {
+  owns: ModuleRecord
+  contracts: ModuleRecord
 }
 
 interface Layer {
@@ -152,49 +108,41 @@ function belowInTheLayers(id: string): string[] {
   return [...LAYERS.slice(0, at).flatMap(layer => layer.modules), ...(ordered ? modules.slice(0, modules.indexOf(id)) : [])]
 }
 
-function node(name: string, ...alsoContract: string[]): DrawnModule {
-  return { contract: [factory(`nodes/${name}/${name}-worker.ts`), ...alsoContract], may_use: belowInTheLayers(`node-${name}`), status: 'decided' }
-}
-
 function decided(id: string): DrawnModule {
-  return { contract: OWNS_ARE_THE_CONTRACT, may_use: belowInTheLayers(id), status: 'decided' }
+  return { may_use: belowInTheLayers(id), status: 'decided' }
 }
 
-function decidedWith(id: string, contract: readonly string[]): DrawnModule {
-  return { contract, may_use: belowInTheLayers(id), status: 'decided' }
-}
-
-const TOOL: DrawnModule = { contract: [], may_use: [], status: 'tool' }
+const TOOL: DrawnModule = { may_use: [], status: 'tool' }
 
 export function isTool(spec: ModuleSpec | undefined): boolean {
   return spec?.status === 'tool'
 }
 
 export const DRAWN: Readonly<Record<string, DrawnModule>> = {
-  'bus': decidedWith('bus', BUS_CONTRACT),
-  'session': decidedWith('session', SESSION_CONTRACT),
+  'bus': decided('bus'),
+  'session': decided('session'),
   'card': decided('card'),
   'plan': decided('plan'),
   'pr': decided('pr'),
   'command-registry': decided('command-registry'),
-  'node-answer': node('answer', factory('ports/card-tree.ts'), ...within(factory('nodes/answer'), 'answer-executor.ts', 'answer-candidates.ts', 'answered-stop-route.ts', 'duties/source.ts')),
-  'node-close': node('close', ...within(factory('nodes/close'), 'task-close.ts', 'task-merged.ts')),
-  'node-launch': node('launch', ...within(factory('nodes/launch'), 'lane-assign.ts', 'launch-candidates.ts', 'launch-starter.ts')),
-  'node-merge': node('merge', ...within(factory('nodes/merge'), 'merge-candidates.ts', 'weights-drift.ts')),
-  'node-restart': node('restart', ...within(factory('nodes/restart'), 'role.ts')),
-  'node-review': node('review', factory('nodes/review/review-executor.ts')),
-  'node-update': node('update', ...within(factory('nodes/update'), 'update-executor.ts', 'update-candidates.ts')),
-  'node-witness': node('witness', factory('nodes/witness/witness-candidates.ts')),
+  'node-answer': decided('node-answer'),
+  'node-close': decided('node-close'),
+  'node-launch': decided('node-launch'),
+  'node-merge': decided('node-merge'),
+  'node-restart': decided('node-restart'),
+  'node-review': decided('node-review'),
+  'node-update': decided('node-update'),
+  'node-witness': decided('node-witness'),
   'events': decided('events'),
   'layout': decided('layout'),
   'decisions': decided('decisions'),
   'rules': decided('rules'),
-  'quality': decidedWith('quality', QUALITY_CONTRACT),
-  'intake': decidedWith('intake', INTAKE_CONTRACT),
+  'quality': decided('quality'),
+  'intake': decided('intake'),
   'cost': decided('cost'),
   'ladder': decided('ladder'),
-  'ports': decidedWith('ports', PORTS_CONTRACT),
-  'window': decidedWith('window', WINDOW_CONTRACT),
+  'ports': decided('ports'),
+  'window': decided('window'),
   'board': decided('board'),
   'release': decided('release'),
   'contract-generator': TOOL,
@@ -202,13 +150,16 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'cli': decided('cli'),
   'model': decided('model'),
   'atlas': decided('atlas'),
-  'ui': decidedWith('ui', UI_CONTRACT),
+  'ui': decided('ui'),
 }
 
-export function drawnWithOwns(owns: Readonly<Record<string, readonly string[]>>, drawn: Readonly<Record<string, DrawnModule>> = DRAWN): Record<string, ModuleSpec> {
-  return Object.fromEntries(Object.entries(drawn).map(([id, { contract, may_use, status }]) => {
+const NO_CONTRACT: readonly string[] = []
+
+export function drawnWithOwns({ owns, contracts }: ModuleRecords, drawn: Readonly<Record<string, DrawnModule>> = DRAWN): Record<string, ModuleSpec> {
+  return Object.fromEntries(Object.entries(drawn).map(([id, { may_use, status }]) => {
     const held = owns[id] ?? []
-    return [id, { owns: held, contract: contract === OWNS_ARE_THE_CONTRACT ? held : contract, may_use, status }]
+    const contract = status === TOOL.status ? NO_CONTRACT : contracts[id] ?? held
+    return [id, { owns: held, contract, may_use, status }]
   }))
 }
 
@@ -226,7 +177,7 @@ export function matchesGlob(glob: string, file: string): boolean {
 
 export function heldBy(globs: readonly string[], file: string): boolean {
   const carved = globs.filter(glob => glob.startsWith(CARVED_OUT)).map(glob => glob.slice(CARVED_OUT.length))
-  return !carved.includes(file) && globs.some(glob => !glob.startsWith(CARVED_OUT) && matchesGlob(glob, file))
+  return !carved.some(glob => matchesGlob(glob, file)) && globs.some(glob => !glob.startsWith(CARVED_OUT) && matchesGlob(glob, file))
 }
 
 function namedFiles(modules: Readonly<Record<string, ModuleSpec>>): Map<string, string> {
@@ -274,17 +225,20 @@ function heldByAnExclusion(glob: string): boolean {
 
 export interface DerivedOwns {
   owns: Record<string, string[]>
+  contracts: Record<string, string[]>
   problems: string[]
 }
 
 export function moduleOwnsOf(declarations: readonly ModuleDeclaration[]): DerivedOwns {
   const owns: Record<string, string[]> = {}
+  const contracts: Record<string, string[]> = {}
   const problems: string[] = []
   for (const declared of [...declarations].sort((left, right) => left.module.localeCompare(right.module))) {
     const at = declarationFileOf(declared.module)
+    const contract = declared.contract ?? []
     for (const entry of declared.exclude.filter(inSourceTree))
       problems.push(`${at}: exclude entry "${entry}" lies in a source tree, and the module graph carves out only files another module names`)
-    for (const entry of [...declared.paths, ...declared.shared].filter(inSourceTree).filter(entry => entry.includes(DECLARED_PATTERN)))
+    for (const entry of [...[...declared.paths, ...declared.shared].filter(inSourceTree), ...contract].filter(entry => entry.includes(DECLARED_PATTERN)))
       problems.push(`${at}: "${entry}" is a pattern, and the module graph holds only files and whole folders`)
     const held = [...declared.paths, ...declared.shared]
       .filter(entry => inSourceTree(entry) && !entry.includes(DECLARED_PATTERN) && !COMPOSITION_ROOTS.includes(entry))
@@ -292,19 +246,22 @@ export function moduleOwnsOf(declarations: readonly ModuleDeclaration[]): Derive
       .filter(glob => !heldByAnExclusion(glob))
     if (held.length > 0)
       owns[declared.module] = held
+    if (declared.contract !== undefined)
+      contracts[declared.module] = contract.filter(entry => !entry.includes(DECLARED_PATTERN)).map(graphGlobOf)
   }
-  return { owns, problems }
+  return { owns, contracts, problems }
 }
 
 const GRAPH_SOURCE = 'the hand-drawn part of the module graph'
 
-export function moduleOwnershipProblems(generated: Readonly<Record<string, readonly string[]>>, declarations: readonly ModuleDeclaration[], drawn: Readonly<Record<string, DrawnModule>> = DRAWN): string[] {
-  const { owns, problems } = moduleOwnsOf(declarations)
+function staleRecords(differs: (id: string) => string, derived: ModuleRecord, generated: ModuleRecord): string[] {
   const rebuild = commandLine(GENERATED_FILES.moduleOwns.rebuild)
-  const ids = [...new Set([...Object.keys(owns), ...Object.keys(generated)])].sort()
-  const stale = ids
-    .filter(id => JSON.stringify(owns[id] ?? []) !== JSON.stringify(generated[id] ?? []))
-    .map(id => `${GENERATED_FILES.moduleOwns.path}: the owns of ${id} differ from ${declarationFileOf(id)}; run ${rebuild}`)
+  return [...new Set([...Object.keys(derived), ...Object.keys(generated)])].sort().filter(id => JSON.stringify(derived[id] ?? []) !== JSON.stringify(generated[id] ?? [])).map(id => `${GENERATED_FILES.moduleOwns.path}: ${differs(id)} from ${declarationFileOf(id)}; run ${rebuild}`)
+}
+
+export function moduleOwnershipProblems(generated: ModuleRecords, declarations: readonly ModuleDeclaration[], drawn: Readonly<Record<string, DrawnModule>> = DRAWN): string[] {
+  const { owns, contracts, problems } = moduleOwnsOf(declarations)
+  const stale = [...staleRecords(id => `the owns of ${id} differ`, owns, generated.owns), ...staleRecords(id => `the contract of ${id} differs`, contracts, generated.contracts)]
   const undrawn = Object.keys(owns).filter(id => !(id in drawn)).map(id => `${declarationFileOf(id)} gives ${id} source files, and ${GRAPH_SOURCE} draws no ${id}`)
   const undeclared = Object.keys(drawn).filter(id => !(id in owns)).map(id => `${GRAPH_SOURCE} draws ${id}, and no declaration gives it a source file`)
   return [...problems, ...stale, ...undrawn, ...undeclared]
@@ -312,15 +269,17 @@ export function moduleOwnershipProblems(generated: Readonly<Record<string, reado
 
 const QUOTE = '\''
 
-export function renderModuleOwns(owns: Readonly<Record<string, readonly string[]>>): string {
+function renderRecord(name: string, record: ModuleRecord): string {
   const quoted = (text: string): string => `${QUOTE}${text}${QUOTE}`
   const underFactory = `${FACTORY_ROOT}/`
   const entry = (glob: string): string => glob.startsWith(underFactory) ? `\`\${FACTORY_ROOT}/${glob.slice(underFactory.length)}\`` : quoted(glob)
-  const rows = Object.keys(owns).sort().map(id => [`  ${quoted(id)}: [`, ...owns[id]!.map(glob => `    ${entry(glob)},`), '  ],'].join('\n'))
-  return `import { FACTORY_ROOT } from '../../core/factory-paths.js'\n\nexport const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {\n${rows.join('\n')}\n}\n`
+  const rows = Object.keys(record).sort().map(id => [`  ${quoted(id)}: [`, ...record[id]!.map(glob => `    ${entry(glob)},`), '  ],\n'].join('\n'))
+  return `export const ${name}: Readonly<Record<string, readonly string[]>> = {\n${rows.join('')}}\n`
 }
 
-export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWithOwns(MODULE_OWNS))
+export function renderModuleOwns({ owns, contracts }: ModuleRecords): string {
+  return `import { FACTORY_ROOT } from '../../core/factory-paths.js'\n\n${renderRecord('MODULE_OWNS', owns)}\n${renderRecord('MODULE_CONTRACTS', contracts)}`
+}
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 const BACKFILL_ROOT = factory('intake/witness-fields-backfill-root.ts')
@@ -330,17 +289,31 @@ const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 
+export const THE_REST = 'rest'
+
 export interface DrawnPart {
   id: string
-  owns: readonly string[]
+  owns: readonly string[] | typeof THE_REST
   contract: readonly string[] | typeof OWNS_ARE_THE_CONTRACT
 }
 
-export function partsOf(drawn: Readonly<Record<string, readonly DrawnPart[]>>): ModuleParts {
-  return Object.fromEntries(Object.entries(drawn).map(([id, parts]) => [id, parts.map(({ id: part, owns, contract }) => ({ id: part, owns, contract: contract === OWNS_ARE_THE_CONTRACT ? owns : contract }))]))
+const carving = (...files: string[]): string[] => files.map(file => `${CARVED_OUT}${file}`)
+
+function restOf(held: readonly string[], named: readonly string[]): string[] {
+  const kept = held.filter(glob => !named.includes(glob))
+  const inside = named.filter(glob => !glob.startsWith(CARVED_OUT) && !kept.includes(`${CARVED_OUT}${glob}`) && kept.some(folder => isFolderGlob(folder) && insideFolder(folder, glob)))
+  return [...kept, ...carving(...inside)]
 }
 
-const carving = (...files: string[]): string[] => files.map(file => `${CARVED_OUT}${file}`)
+export function partsOver(modules: Readonly<Record<string, ModuleSpec>>, drawn: Readonly<Record<string, readonly DrawnPart[]>>): ModuleParts {
+  return Object.fromEntries(Object.entries(drawn).map(([id, parts]) => {
+    const named = parts.flatMap(({ owns }) => owns === THE_REST ? [] : owns)
+    return [id, parts.map(({ id: part, owns, contract }) => {
+      const held = owns === THE_REST ? restOf(modules[id]?.owns ?? [], named) : owns
+      return { id: part, owns: held, contract: contract === OWNS_ARE_THE_CONTRACT ? held : contract }
+    })]
+  }))
+}
 
 const LADDER_FOLDER = factory('ladder')
 const LADDER_RECORDS = within(LADDER_FOLDER, 'role-sample.ts', 'expect-sample.ts', 'expect.ts', 'watch-ledger.ts', 'ledger.ts', 'sketch.ts')
@@ -368,14 +341,14 @@ const BOARD_GOAL = 'src/commands/board/goal.ts'
 
 const WINDOW_PARTS: readonly DrawnPart[] = [
   { id: 'goal', owns: [BOARD_GOAL], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'window', owns: [tree('window'), tree('conveyor'), factory('cli/measures-root.ts'), factory('supervisor/window-subagent-tick.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'window', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const HANDOFF_CHECK = factory('window/handoff-check.ts')
 const CONTINUATION = factory('nodes/launch/continuation.ts')
 
 const SESSION_PARTS: readonly DrawnPart[] = [
-  { id: 'session', owns: [...SESSION_CONTRACT.filter(file => file !== HANDOFF_CHECK && file !== CONTINUATION), BACKFILL_ROOT, tree('supervisor')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'session', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'handoff-check', owns: [HANDOFF_CHECK], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'continuation', owns: [CONTINUATION], contract: OWNS_ARE_THE_CONTRACT },
 ]
@@ -408,19 +381,19 @@ function productBelowScripts(folder: string): readonly DrawnPart[] {
 }
 
 const LAYOUT_PARTS: readonly DrawnPart[] = [
-  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'generated-update.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'paths', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const EVENTS_PARTS: readonly DrawnPart[] = [
   { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'catalog', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'entry-line', owns: core('entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'node-rows', owns: [factory('nodes/node-rows.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [
-  { id: 'consumer', owns: core('consumer-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'consumer', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'owner', owns: core('owner-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
@@ -432,9 +405,9 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 }
 
 const DECISIONS_PARTS: readonly DrawnPart[] = [
-  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'channel', owns: [tree('owner'), ...carving(...within(factory('owner'), 'inbox.ts', 'inbox-root.ts', 'answer-process.ts'))], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'inbox', owns: [...core('inbox.ts'), ...within(factory('owner'), 'inbox.ts', 'inbox-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), factory('cli/decisions-root.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'decisions', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'answer', owns: [factory('owner/answer-process.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
@@ -446,13 +419,13 @@ const RELEASE_PARTS: readonly DrawnPart[] = [
 
 const UI_PARTS: readonly DrawnPart[] = [
   { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'words', owns: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/expect.ts', 'lore/index.ts', 'lore/lore.ts', 'lore/plain.ts', 'lore/shared.ts', 'lore/types.ts'), contract: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/index.ts') },
+  { id: 'words', owns: THE_REST, contract: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/index.ts') },
   { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const COST_PARTS: readonly DrawnPart[] = [
   { id: 'readings', owns: within('src/commands/cost', 'daemon.ts', 'runtime.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'command', owns: within('src/commands/cost', 'report.ts', 'index.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'command', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
@@ -470,7 +443,7 @@ const BOARD_PARTS: readonly DrawnPart[] = [
 
 const PLAN_PARTS: readonly DrawnPart[] = [
   { id: 'order', owns: [tree('core/order')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'plan', owns: [...within(factory('window'), 'plan-export.ts', 'plan-folds.ts'), factory('core/plan-readings.ts'), factory('cli/card-chain.ts'), 'src/card/slice-depends.ts'], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'plan', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
@@ -481,16 +454,16 @@ const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 const RULES_PARTS: readonly DrawnPart[] = [
   { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'shards', owns: [...within(factory('policy'), 'shard.ts', 'shards.ts'), factory('cli/shard-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts', 'question.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'policy', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const PORTS_PARTS: readonly DrawnPart[] = [
   { id: 'adapters', owns: PORTS_ADAPTERS, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'ports', owns: [...(MODULE_OWNS.ports ?? []), ...carving(...PORTS_ADAPTERS)], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'ports', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const PR_PARTS: readonly DrawnPart[] = [
-  { id: 'readings', owns: [...core('merge-event.ts', 'pr-folds.ts', 'pr-readings.ts', 'pr-live-verdict.ts', 'cards-nobody-holds.ts', 'pr-status.ts', 'withdrawn-status.ts'), factory('nodes/answer/answer-source.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'readings', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
@@ -498,7 +471,7 @@ const QUALITY_PRODUCT = [...within('src/commands/mutate', 'apply.ts', 'journal.t
 
 const QUALITY_PARTS: readonly DrawnPart[] = [
   { id: 'product', owns: QUALITY_PRODUCT, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'checks', owns: (MODULE_OWNS.quality ?? []).filter(glob => !QUALITY_PRODUCT.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'checks', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const INTAKE_PARTS: readonly DrawnPart[] = [
@@ -518,7 +491,7 @@ const CLI_SHARED = ['src/failure.ts', 'src/known-flags.ts', 'src/ui/prompts.ts']
 
 const CLI_PARTS: readonly DrawnPart[] = [
   { id: 'shared', owns: CLI_SHARED, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'commands', owns: (MODULE_OWNS.cli ?? []).filter(glob => !CLI_SHARED.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const CARD_SCOPE = within(factory('policy'), 'touch-scope.ts', 'derived-files.ts', 'placement-growth.ts')
@@ -527,22 +500,20 @@ const CARD_GRAMMAR = within('src/card', 'grammar.ts', 'parking.ts', 'task-file.t
 const CARD_PARTS: readonly DrawnPart[] = [
   { id: 'scope', owns: CARD_SCOPE, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'grammar', owns: CARD_GRAMMAR, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'records', owns: (MODULE_OWNS.card ?? []).filter(glob => !CARD_SCOPE.includes(glob) && !CARD_GRAMMAR.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'records', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const BUS_PRIMITIVES = core('sqlite.ts', 'bus-version.ts', 'tasks-query.ts', 'task-must-wait.ts', 'executor-holds.ts', 'identifiers.ts', 'stored.ts', 'projection-types.ts', 'entry.ts')
 
 const BUS_PARTS: readonly DrawnPart[] = [
   { id: 'primitives', owns: BUS_PRIMITIVES, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
-
-const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'debt-counters.ts', 'declared.ts', 'factory-bump.ts', 'factory-laws.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
 
 const CONTRACT_GENERATOR_PARTS: readonly DrawnPart[] = [
   { id: 'factory', owns: [tree('contract/factory'), factory('contract/factory.ts'), factory('nodes/laws.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'module-graph', owns: [tree('contract/module-graph')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'commands', owns: CONTRACT_COMMANDS, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
@@ -566,9 +537,16 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...NODE_MODULES_PARTS,
 }
 
-export const MODULE_PARTS: ModuleParts = partsOf(DRAWN_PARTS)
+export function moduleGraphOf(records: ModuleRecords): ModuleGraphSpec & { parts: ModuleParts } {
+  const modules = carvedOut(drawnWithOwns(records))
+  return { modules, composition_roots: COMPOSITION_ROOTS, composition_imports: COMPOSITION_IMPORTS, exclusions: EXCLUSIONS, parts: partsOver(modules, DRAWN_PARTS) }
+}
 
-export const MODULE_GRAPH: ModuleGraphSpec = { modules: MODULES, composition_roots: COMPOSITION_ROOTS, composition_imports: COMPOSITION_IMPORTS, exclusions: EXCLUSIONS, parts: MODULE_PARTS }
+export const MODULE_GRAPH = moduleGraphOf({ owns: MODULE_OWNS, contracts: MODULE_CONTRACTS })
+
+export const MODULES: Readonly<Record<string, ModuleSpec>> = MODULE_GRAPH.modules
+
+export const MODULE_PARTS: ModuleParts = MODULE_GRAPH.parts
 
 export interface FactoryModule extends ModuleSpec {
   concepts: string[]
@@ -608,10 +586,10 @@ const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..', '..')
 
 export function writeModuleOwns(root: string = REPO_ROOT): string[] {
   const declarations = readDeclarations(root)
-  const { owns, problems } = moduleOwnsOf(declarations.modules)
+  const { owns, contracts, problems } = moduleOwnsOf(declarations.modules)
   const found = [...declarations.problems, ...problems]
   if (found.length === 0)
-    writeFileSync(path.join(root, GENERATED_FILES.moduleOwns.path), renderModuleOwns(owns))
+    writeFileSync(path.join(root, GENERATED_FILES.moduleOwns.path), renderModuleOwns({ owns, contracts }))
   return found
 }
 

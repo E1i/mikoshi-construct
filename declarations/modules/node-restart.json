@@ -5,5 +5,9 @@
     "scripts/nodes/restart/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/restart/restart-worker.ts",
+    "scripts/nodes/restart/role.ts"
+  ]
 }

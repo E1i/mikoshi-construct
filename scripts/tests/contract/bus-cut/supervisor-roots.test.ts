@@ -6,6 +6,9 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 
 const MODULES_FILE = 'scripts/contract/factory/modules.ts'
 const SUPERVISOR_FILE = 'scripts/supervisor/supervisor.ts'
+const SESSION_DECLARATION = 'declarations/modules/session.json'
+const SUPERVISOR_FOLDER = 'scripts/supervisor/'
+const TS = '.ts'
 
 const SUPERVISOR_ROOTS = ['supervisor/run.ts', 'supervisor/review-bg.ts', 'supervisor/supervisor.ts', 'supervisor/reducer-thread.ts', 'supervisor/launchd/install.ts'] as const
 
@@ -24,9 +27,9 @@ function statementOf(text: string, opening: RegExp): string {
   return firstLine.trimEnd().endsWith(']') ? firstLine : rest.slice(0, rest.indexOf('\n]'))
 }
 
-function supervisorHelperNames(statement: string): string[] {
-  const call = /\.\.\.supervisor\(([^)]*)\)/.exec(statement)
-  return call === null ? [] : [...call[1]!.matchAll(/'([^']+)'/g)].map(match => match[1]!)
+function supervisorHelperNames(declaration: string): string[] {
+  const { contract } = JSON.parse(declaration) as { contract?: string[] }
+  return (contract ?? []).filter(file => file.startsWith(SUPERVISOR_FOLDER)).map(file => file.slice(SUPERVISOR_FOLDER.length, -TS.length))
 }
 
 function declares(text: string, name: string): boolean {
@@ -46,9 +49,8 @@ describe('the supervisor processes are composition roots and supervisor.ts decla
   })
 
   it('the session contract no longer lists supervisor among its supervisor helpers', () => {
-    const contract = statementOf(modules, /const SESSION_CONTRACT\b/)
-    const helpers = supervisorHelperNames(contract)
-    expect(helpers, 'SESSION_CONTRACT lists supervisor helpers').not.toEqual([])
+    const helpers = supervisorHelperNames(textOf(SESSION_DECLARATION))
+    expect(helpers, 'the contract of the session declaration lists supervisor helpers').not.toEqual([])
     expect(helpers).not.toContain('supervisor')
   })
 
