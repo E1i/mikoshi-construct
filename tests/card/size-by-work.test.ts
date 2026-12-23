@@ -2,10 +2,9 @@ import type { SliceSources } from '../../src/card/grammar.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CHARACTERS_PER_TOKEN, EDDIES_FILE, LARGE_FILE_CHARACTERS, LARGE_FILE_LINES, MIGRATION_FILES, namedSymbols, NEIGHBOUR_LINES, REGISTRY_ENTRY_CHARACTERS, volumeLines, volumeSignal, workReadings } from '../../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, LARGE_FILE_CHARACTERS, LARGE_FILE_LINES, MIGRATION_FILES, namedSymbols, NEIGHBOUR_LINES, REGISTRY_ENTRY_CHARACTERS, volumeLines, volumeSignal, workReadings } from '../../src/card/complexity.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
-const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
 const PACKAGE = readFileSync(path.join(REPOSITORY, 'package.json'), 'utf8')
 const FILLER_LINE = 'export const filler = computeSomethingUnrelated(input, other, third)'
 const LARGE_FILE_LINE_COUNT = 1200
@@ -20,7 +19,7 @@ function largeFile(symbol: string | null, at = LARGE_FILE_LINE_COUNT / 2): strin
 
 function sourcesOf(files: Record<string, string>, under: Record<string, string[]> = {}): SliceSources {
   return {
-    read: relative => relative === EDDIES_FILE ? EDDIES : files[relative] ?? null,
+    read: relative => files[relative] ?? null,
     filesUnder: relative => under[relative] ?? [],
   }
 }
