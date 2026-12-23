@@ -19,6 +19,7 @@ import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { questionBlock } from '../nodes/question-report.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox } from './merge-bench.js'
 
@@ -100,7 +101,7 @@ describe('scope questions settle on the bus', () => {
     const made = bench()
     admitWith(made, 1501, ['src/a.ts'], 'body-1')
     made.tick()
-    const report = '#1501 card-1501\nresult: stopped before PR\nquestion: the test needs scripts/tests/lint/policy.test.ts, outside the touches\n'
+    const report = `#1501 card-1501\nresult: stopped before PR\n${questionBlock('may the test be edited?', { kind: 'outside-touches', paths: ['scripts/tests/lint/policy.test.ts'] })}\n`
     const tree = treeHolding('scripts/tests/lint/policy.test.ts')
     const node = new LaunchNodeOnFakeStore(LAUNCH_WIRING, { silentMs: SILENT_MS, db: made.db, starter: { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: tree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, reportOf: () => report, disk: roomy, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()

@@ -248,7 +248,7 @@ export interface CardBusOps {
   generationOfKey: (key: string, task: CardBusTaskIdentity) => string | undefined
   mergedCards: () => readonly number[]
   prOf: (pr: number) => CardBusPr | null
-  pathsOutsideTheBody: (cardId: number, text: string) => string[]
+  pathsOutsideTheBody: (cardId: number, named: string | readonly string[]) => string[]
   waitClosedBefore: (id: string, eventId: number) => boolean
   decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
   blocksOfCardLine: (line: string) => unknown[] | null

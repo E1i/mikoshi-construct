@@ -130,6 +130,12 @@ describe('pathsNamedOutside', () => {
     expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/']), STOP)).toEqual([])
   })
 
+  it('a list of paths is compared path by path, and an empty one names nothing', () => {
+    const listed = ['Dockerfile', '', 'docs/a b.md', 'scripts/a.ts', 'scripts/policy/decisions/']
+    expect(pathsNamedOutside(parkedWith(['scripts/a.ts', 'scripts/policy/decisions/read.ts']), listed)).toEqual(['Dockerfile', 'docs/a b.md'])
+    expect(pathsNamedOutside(parkedWith(['Dockerfile', 'docs/a b.md']), ['Dockerfile', '', 'docs/a b.md'])).toEqual([])
+  })
+
   it('a file path in a stop still needs its exact touch', () => {
     const text = 'outside touches: scripts/policy/decisions/read.ts'
     expect(pathsNamedOutside(parkedWith(['scripts/policy/decisions/write.ts']), text)).toEqual(['scripts/policy/decisions/read.ts'])

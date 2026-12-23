@@ -44,8 +44,9 @@ describe('renderPrompt', () => {
     expect(promptOf('probe', 'Read .claude/skills/probe/SKILL.md first.\n\nLook at the target.')).not.toContain(PROBE_LINE)
   })
 
-  it('tells the session to put a question for the owner on a question: line of the report, which the runner reads', () => {
-    expect(promptOf('implement', 'Do it.')).toContain('`question: <what the owner decides>`')
+  it('tells the session to put a question into the report as a question record, which the launch node reads', () => {
+    expect(promptOf('implement', 'Do it.')).toContain('```question\n{\n  "contract": 1,')
+    expect(promptOf('implement', 'Do it.')).not.toContain('question: <')
   })
 
   it('tells a session in this repository to run the pre-push tests, typecheck and lint its construct.json declares, not pnpm run quality', () => {
