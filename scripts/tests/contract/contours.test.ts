@@ -5,8 +5,8 @@ import { contourSchemaNames, readContourSchema, schemaId, violations } from '../
 const DIALECT = 'https://json-schema.org/draft/2020-12/schema'
 
 describe('the contour schemas', () => {
-  it('lists the two schemas, each with the dialect, a versioned $id ending in its name and a description', () => {
-    expect(contourSchemaNames()).toEqual(['ledger-row', 'review-verdict'])
+  it('lists the four schemas, each with the dialect, a versioned $id ending in its name and a description', () => {
+    expect(contourSchemaNames()).toEqual(['answer', 'ledger-row', 'question', 'review-verdict'])
     for (const name of contourSchemaNames()) {
       const schema = readContourSchema(name) as ContourSchema & { $schema: string, description: string }
       expect(schema.$schema).toBe(DIALECT)
@@ -33,6 +33,16 @@ describe('violations', () => {
     const schema: ContourSchema = { type: 'object', required: ['a', 'b'], properties: { b: { type: 'array', items: { type: 'object', required: ['c'] } } } }
     expect(violations({ b: [{}] }, schema)).toEqual(['a: missing', 'b[0].c: missing'])
     expect(violations({ a: 1, b: [{ c: 1 }] }, schema)).toEqual([])
+  })
+
+  it('checks additionalProperties and minItems', () => {
+    const closed: ContourSchema = { type: 'object', additionalProperties: false, properties: { a: { type: 'array', minItems: 2 } } }
+    expect(violations({ a: [1, 2] }, closed)).toEqual([])
+    expect(violations({ a: [1], toString: 1 }, closed)).toEqual(['a: fewer than 2 items', 'toString: unknown key'])
+    expect(violations({ a: 1 }, { additionalProperties: false })).toEqual(['a: unknown key'])
+    expect(violations({ a: 1 }, { properties: {} })).toEqual([])
+    expect(violations({ a: 1 }, { additionalProperties: true })).toEqual([])
+    expect(violations('a', { minItems: 2 })).toEqual([])
   })
 
   it('checks enum, const, pattern and minLength', () => {

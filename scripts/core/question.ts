@@ -1,0 +1,153 @@
+export const QUESTION_KINDS = {
+  'version-pr': 'owner',
+  'npm-stage': 'owner',
+  'security-invariants': 'owner',
+  'ratchet-growth': 'owner',
+  'claude-config': 'owner',
+  'owner-merges': 'owner',
+  'workflows': 'owner',
+  'dropped-witness': 'owner',
+  'witness-moved': 'window',
+  'outside-touches': 'window',
+  'agent-question': 'window',
+  'card-recut': 'owner',
+  'owner-kept-decision': 'owner',
+  'owner-path': 'owner',
+} as const satisfies Readonly<Record<string, 'owner' | 'window'>>
+
+const QUESTION_CONTRACT = 1
+const ANSWER_CONTRACT = 1
+const MIN_OPTIONS = 2
+
+export type QuestionKind = keyof typeof QUESTION_KINDS
+export type QuestionDecider = typeof QUESTION_KINDS[QuestionKind]
+
+export interface QuestionOption {
+  label: string
+  effect: string
+}
+
+export interface Question {
+  contract: typeof QUESTION_CONTRACT
+  id: string
+  kind: QuestionKind
+  card: number | null
+  text: string
+  paths: string[]
+  options: QuestionOption[]
+  recommended: number
+  why: string
+}
+
+export interface Answer {
+  contract: typeof ANSWER_CONTRACT
+  question: string
+  option: number
+  by: QuestionDecider
+  comment: string | null
+}
+
+export interface Refused {
+  refused: string[]
+}
+
+export type Parsed<T> = { record: T } | Refused
+export type Chosen = { option: QuestionOption } | Refused
+
+type Check = (value: unknown, at: string) => string[]
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function refusedUnless(holds: (value: unknown) => boolean, expected: string): Check {
+  return (value, at) => holds(value) ? [] : [`${at}: expected ${expected}`]
+}
+
+function fieldsOf(fields: Readonly<Record<string, Check>>): Check {
+  return (value, at) => {
+    if (!isRecord(value))
+      return [`${at}: expected an object`]
+    const faults = Object.entries(fields).flatMap(([key, check]) =>
+      Object.hasOwn(value, key) ? check(value[key], `${at}.${key}`) : [`${at}.${key}: missing`])
+    const unknown = Object.keys(value).filter(key => !Object.hasOwn(fields, key)).map(key => `${at}.${key}: unknown key`)
+    return [...faults, ...unknown]
+  }
+}
+
+function listOf(entry: Check): Check {
+  return (value, at) => Array.isArray(value)
+    ? value.flatMap((item, index) => entry(item, `${at}[${index}]`))
+    : [`${at}: expected a list`]
+}
+
+function orNull(check: Check): Check {
+  return (value, at) => value === null ? [] : check(value, at)
+}
+
+function versionIs(version: number): Check {
+  return refusedUnless(value => value === version, `contract version ${version}`)
+}
+
+const isText = refusedUnless(value => typeof value === 'string', 'text')
+const isFilledText = refusedUnless(value => typeof value === 'string' && value !== '', 'text that is not empty')
+const isWholeNumber = refusedUnless(Number.isInteger, 'a whole number')
+const isDecider = refusedUnless(value => value === 'owner' || value === 'window', 'owner or window')
+const isKind = refusedUnless(
+  value => typeof value === 'string' && Object.hasOwn(QUESTION_KINDS, value),
+  `a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`,
+)
+const areOptions = listOf(fieldsOf({ label: isFilledText, effect: isFilledText }))
+
+function enoughOptions(value: unknown, at: string): string[] {
+  return Array.isArray(value) && value.length < MIN_OPTIONS ? [`${at}: fewer than ${MIN_OPTIONS} options`] : []
+}
+
+const questionFaults = fieldsOf({
+  contract: versionIs(QUESTION_CONTRACT),
+  id: isFilledText,
+  kind: isKind,
+  card: orNull(isWholeNumber),
+  text: isFilledText,
+  paths: listOf(isFilledText),
+  options: (value, at) => [...areOptions(value, at), ...enoughOptions(value, at)],
+  recommended: isWholeNumber,
+  why: isFilledText,
+})
+
+const answerFaults = fieldsOf({
+  contract: versionIs(ANSWER_CONTRACT),
+  question: isFilledText,
+  option: isWholeNumber,
+  by: isDecider,
+  comment: orNull(isText),
+})
+
+function noSuchOption(at: string, option: number, count: number): string[] {
+  return option >= 1 && option <= count ? [] : [`${at}: ${option} is not one of the ${count} options`]
+}
+
+function recommendationFaults(value: unknown): string[] {
+  if (!isRecord(value) || !Array.isArray(value.options) || !Number.isInteger(value.recommended))
+    return []
+  return noSuchOption('question.recommended', Number(value.recommended), value.options.length)
+}
+
+export function parseQuestion(value: unknown): Parsed<Question> {
+  const refused = [...questionFaults(value, 'question'), ...recommendationFaults(value)]
+  return refused.length > 0 ? { refused } : { record: value as Question }
+}
+
+export function parseAnswer(value: unknown): Parsed<Answer> {
+  const refused = answerFaults(value, 'answer')
+  return refused.length > 0 ? { refused } : { record: value as Answer }
+}
+
+export function chosenOption(question: Question, answer: Answer): Chosen {
+  const refused = [
+    ...(answer.question === question.id ? [] : [`answer.question: ${answer.question} is not the question ${question.id}`]),
+    ...noSuchOption('answer.option', answer.option, question.options.length),
+    ...(answer.by === 'window' && QUESTION_KINDS[question.kind] === 'owner' ? [`answer.by: the owner decides ${question.kind}, not the window`] : []),
+  ]
+  return refused.length > 0 ? { refused } : { option: question.options[answer.option - 1] }
+}

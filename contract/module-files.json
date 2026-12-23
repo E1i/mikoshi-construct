@@ -401,7 +401,9 @@
   ],
   "cost": [
     "contract/accepted.json",
+    "contract/contours/answer.schema.json",
     "contract/contours/ledger-row.schema.json",
+    "contract/contours/question.schema.json",
     "contract/contours/review-verdict.schema.json",
     "contract/factory-permissions.json",
     "contract/ratchet.json",
@@ -1128,6 +1130,7 @@
     "scripts/tests/core/pr-order.test.ts",
     "scripts/tests/core/pr-status-withdrawn-task.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
+    "scripts/tests/core/question-contract.test.ts",
     "scripts/tests/core/repo-root.test.ts",
     "scripts/tests/core/run-node-reads-events-stamp.test.ts",
     "scripts/tests/core/session-marks.test.ts",
@@ -3191,6 +3194,7 @@
   "rules": [
     "scripts/cli/shard-root.ts",
     "scripts/core/push-policy.ts",
+    "scripts/core/question.ts",
     "scripts/morse/cli.ts",
     "scripts/policy/morse/journal.ts",
     "scripts/policy/morse/predict.ts",

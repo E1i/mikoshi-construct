@@ -13,6 +13,7 @@
     "scripts/policy/widening.ts",
     "scripts/morse/",
     "scripts/core/push-policy.ts",
+    "scripts/core/question.ts",
     "scripts/cli/shard-root.ts"
   ],
   "exclude": [],

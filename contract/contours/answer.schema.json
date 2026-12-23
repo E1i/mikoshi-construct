@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mikoshi-construct/contours/answer/1",
+  "title": "Answer",
+  "description": "The answer to one question, read by parseAnswer of scripts/core/question.ts. question is the id of the question and option the number of the chosen option, counted from 1. chosenOption checks both against the question and refuses the window on a kind the owner decides, because a schema of one record cannot state it. comment is for a reader and decides nothing.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "question", "option", "by", "comment"],
+  "properties": {
+    "contract": { "const": 1 },
+    "question": { "type": "string", "minLength": 1 },
+    "option": { "type": "integer" },
+    "by": { "enum": ["owner", "window"] },
+    "comment": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+  }
+}
