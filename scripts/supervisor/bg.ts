@@ -12,6 +12,7 @@ import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
+import { killedAgainLine, repairedStep } from '../ports/tree-publish.js'
 import { pidAlive } from '../quality/pid-alive.js'
 import { AGENT_ENV_FLAG, agentEnvStamp, STAMP_ENV } from './stamp.js'
 
@@ -287,8 +288,8 @@ export const BUILD_SCRIPT = 'build'
 export const BUILD_TIMEOUT_MS = 5 * 60_000
 
 export const pnpmBuild: BuildRun = (root) => {
-  const run = spawnSync('pnpm', ['--silent', BUILD_SCRIPT], { cwd: root, encoding: 'utf8', timeout: BUILD_TIMEOUT_MS })
-  return { ok: run.status === 0, output: `${run.stdout ?? ''}${run.stderr ?? ''}${run.error?.message ?? ''}` }
+  const { end: run, killedAgain } = repairedStep(`pnpm ${BUILD_SCRIPT}`, root, () => spawnSync('pnpm', ['--silent', BUILD_SCRIPT], { cwd: root, encoding: 'utf8', timeout: BUILD_TIMEOUT_MS }))
+  return { ok: run.status === 0, output: `${run.stdout ?? ''}${run.stderr ?? ''}${run.error?.message ?? ''}${killedAgainLine(killedAgain)}` }
 }
 
 export function checkoutBuildOf(checkout: string = process.cwd(), installed: string | null = installedPackage(), run: BuildRun = pnpmBuild): CheckoutBuild | null {
