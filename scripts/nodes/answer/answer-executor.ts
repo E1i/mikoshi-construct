@@ -408,7 +408,7 @@ export class AnswerExecutor {
 
   private sessionStop(lease: Lease, card: CardSession, answered: Answered): ReturnType<typeof sessionStopOf> {
     const outside = this.outsideTouchesOf(lease)
-    if (answered.owner === null || this.bus.timeoutUnderLoadOutside(answered.owner, outside))
+    if (answered.owner === null)
       return null
     return sessionStopOf([answered.owner], text => changedInTheTreeOf(outside(pathsIn(text)), this.changedIn(card)))
   }
@@ -437,7 +437,7 @@ export class AnswerExecutor {
     const [asked, outside, changed] = [answered.owner, this.outsideTouchesOf(lease), this.changedIn(card)]
     const ruled = this.ruled(admittedScopeOf(this.bus, this.parts.db, lease.cardId), outside(pathsIn(asked)))
     const free = ruled.widened.filter(file => changed.has(file) || inHead(card.worktree, file) || isNewFile(card.worktree, file))
-    return ruled.outside.length > 0 || !asksOnlyAbout([asked], free) || this.bus.timeoutUnderLoadOutside(asked, outside) ? [] : free
+    return ruled.outside.length > 0 || !asksOnlyAbout([asked], free) ? [] : free
   }
 
   private widenedByTheQuestion(lease: Lease, before: Widened | null, paths: string[], round: number): Widened {
@@ -688,7 +688,7 @@ export class AnswerExecutor {
     if (answered.after === null || answered.after === answered.before) {
       if (answered.owner !== null && answered.noViolationFreePath === true)
         return this.outcomes.ownersStop(lease, answered.owner, scope)
-      if (answered.owner !== null && !this.bus.timeoutUnderLoadOutside(answered.owner, this.outsideTouchesOf(lease)))
+      if (answered.owner !== null)
         return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, source, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
       if (this.dirty(card))
         return this.publishing.leftDirty(lease, card, answered.session)

@@ -30,10 +30,12 @@ description: >-
   (`publishAtEddiesWarn`) or left a commit (`publishACommit`) gets its pull request from its own tree through
   `scripts/nodes/launch/tree-pr.ts`. A missing report, a git refusal or a session with no result stops the
   card in `card.stopped`. A session that ended with no pull request, or with a stop at the context line or
-  a handoff, goes through `stopWithoutPullRequest`, which stops only some of them: questions that are all
-  timeouts under load go to `retryUnderLoad`, which holds the card in `card.waiting` as machine overloaded,
-  gives a cheap card its pull request through `tree-pr`, and otherwise continues it through `continueSession`;
-  a prepush that timed out over green witnesses goes to `relaunchOnItsTree`, which readmits the launch task
+  a handoff, goes through `stopWithoutPullRequest`, which stops only some of them: when the gate
+  named every red as outside the change, a sandbox refusal or a timeout under load, a green gate is recorded
+  on the tree as the session left it (`greenGateOfCard`), and neither a question nor the `stop reason:` of the
+  session is about anything else, `retryUnderLoad` holds the card in `card.waiting` as machine overloaded, gives a cheap
+  card its pull request through `tree-pr`, and otherwise continues it through `continueSession`; with no pull
+  request opened and no continuer wired the card goes to `relaunchOnItsTree`, which readmits the launch task
   on the tree the card holds, up to `SESSION_DEATH_CAP` times; a question asked from a tree whose lockfile
   names packages the tree lacks is continued through `continueSession` while `MAX_RESTARTS` is not used up.
   Any other question stops the card in `card.stopped` with an owner wait (`stopOnQuestions`), and a session
@@ -123,10 +125,10 @@ edges:
   - {from: node, to: waiting, kind: route, label: waitForApproval · a ladder step with a result}
   - {from: node, to: verified, kind: route, label: closeProbeByReport · a probe with its report}
   - {from: node, to: treepr, kind: route, label: publishAtEddiesWarn or publishACommit · cheap}
-  - {from: node, to: waiting, kind: route, label: retryUnderLoad · every question a timeout under load · machine overloaded}
+  - {from: node, to: waiting, kind: route, label: retryUnderLoad · the gate named every red as outside the change · machine overloaded}
   - {from: node, to: treepr, kind: route, label: retryUnderLoad · cheap · tree-pr from its own tree}
   - {from: node, to: starter, kind: route, label: 'retryUnderLoad · no pull request opened → continueSession → continueFrom, same card, same tree'}
-  - {from: node, to: starter, kind: route, label: 'relaunchOnItsTree · prepush timed out over green witnesses · readmitted on its tree, up to SESSION_DEATH_CAP'}
+  - {from: node, to: starter, kind: route, label: 'relaunchOnItsTree · every red outside the change, no continuer wired · readmitted on its tree, up to SESSION_DEATH_CAP'}
   - {from: node, to: starter, kind: route, label: 'a question from a tree that lacks its packages · MAX_RESTARTS left → continueSession → continueFrom, same card, same tree'}
   - {from: node, to: stopped, kind: route, label: 'stopOnQuestions · any other question, with an owner wait'}
   - {from: node, to: stopped, kind: route, label: 'missing report, git denied, no result, no pull request, MAX_RESTARTS used, continuation refused'}

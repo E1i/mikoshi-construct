@@ -1390,6 +1390,7 @@
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
     "scripts/tests/nodes/node-laws.test.ts",
+    "scripts/tests/nodes/nodes-push-on-a-red-that-is-not-the-cards.test.ts",
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",
     "scripts/tests/nodes/review-body-note-cuts-no-tail.test.ts",
@@ -2131,6 +2132,7 @@
     "scripts/nodes/answer/duties/source.ts",
     "scripts/nodes/answer/duties/stale-question.ts",
     "scripts/nodes/answer/duties/tree.ts",
+    "scripts/nodes/answer/gate-shell-line.ts",
     "scripts/nodes/answer/question-candidates.ts",
     "scripts/nodes/answer/stream-edits.ts",
     "scripts/nodes/answer/twin-widen.ts",
@@ -2149,6 +2151,7 @@
   ],
   "node-launch": [
     "scripts/ladder/ladder-starter.ts",
+    "scripts/nodes/launch/asked-paths.ts",
     "scripts/nodes/launch/body-amend.ts",
     "scripts/nodes/launch/dependency-alarms.ts",
     "scripts/nodes/launch/fenced-session.ts",

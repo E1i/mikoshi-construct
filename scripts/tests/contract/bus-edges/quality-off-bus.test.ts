@@ -26,6 +26,9 @@ const BINDINGS: Readonly<Record<string, readonly RegExp[]>> = {
     /greenGateOfCard\(card\.worktree, cardId, ANSWER_BUS, busPath\)/,
     /busCheckCatalog\(ANSWER_BUS, busPath\)/,
   ],
+  'scripts/nodes/launch/launch-root.ts': [
+    /greenGate: \(card, start\) => greenGateOfCard\(card\.worktree, start\.cardId, LAUNCH_BUS, run\.busPath\)/,
+  ],
   'scripts/nodes/launch/tree-pr-cli.ts': [
     /greenGateOfCard\(worktree, cardId, QUALITY_BUS, REAL_BUS\.busPath\)/,
     /busCheckCatalog\(QUALITY_BUS, REAL_BUS\.busPath\)/,

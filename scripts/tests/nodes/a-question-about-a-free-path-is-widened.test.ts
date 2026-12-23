@@ -551,11 +551,11 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([])
   })
 
-  it('an answer question about a timeout under load outside the touches is a retry, not a widen', async () => {
+  it('an answer question that says a timeout under load with no verdict of the gate is widened as any other on a free path', async () => {
     expect(asksForThePath(TIMED_OUT_QUESTION)).toBe(true)
-    const answered = await answerEndingOn([TOUCHED, FREE], [asks(TIMED_OUT_QUESTION)])
-    expect(answered.sessions).toHaveLength(1)
-    expect(eventsOf(answered.made.db, SCOPE_WIDENED)).toEqual([])
+    const answered = await answerEndingOn([TOUCHED, FREE], [asks(TIMED_OUT_QUESTION), asks(null, sha('b'))])
+    expect(answered.sessions).toHaveLength(2)
+    expect(eventsOf(answered.made.db, SCOPE_WIDENED).map(event => event.paths)).toEqual([[FREE]])
   })
 
   it('the answer session is told who widened the paths of a widen stop: the bus or the amend', async () => {

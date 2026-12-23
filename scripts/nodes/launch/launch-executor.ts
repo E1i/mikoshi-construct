@@ -157,8 +157,8 @@ export interface LaunchBus extends LaunchReads {
   recordChildStarted: (db: DatabaseSync, ts: string, actor: string, child: HandedInstance & ProcessIdentity & { mode: 'child', kind: string, taskKey: string, tree: string | null }) => boolean
   recordChildEnded: (db: DatabaseSync, ts: string, actor: string, ended: { instance: string, pid: number, taskKey: string, exit: number | null, signal: string | null }) => boolean
   ownerWait: (db: DatabaseSync, ts: string, actor: string, ask: LaunchWaitAsk) => string
-  machineOverloadedLine: (cardId: number, question: string) => string
-  timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[]) => boolean
+  machineOverloadedLine: (cardId: number, question: string, gate: string) => string
+  timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string) => boolean
 }
 
 export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | LaunchBus['STALE_ADMISSION'] | typeof DISK_LOW | typeof NO_ISOLATION | typeof SANDBOX_UNMET
