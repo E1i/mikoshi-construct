@@ -11,7 +11,7 @@ import { repeatedAfterAKill, shellWord } from './bin-launcher.js'
 import { processGit } from './git.js'
 
 export type { KilledLauncher, LauncherAsk, LauncherWaits } from './bin-launcher.js'
-export { killedLauncherPath, launcherWait, openNotedLauncherWait, repairedLauncher, shellRepeatedAfterAKill, shellWord } from './bin-launcher.js'
+export { killedAgainLine, killedLauncherPath, launcherWait, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedStep, shellRepeatedAfterAKill, shellWord } from './bin-launcher.js'
 
 export const TECHNOLOGY_WORDS = ['https', 'shell'] as const
 
