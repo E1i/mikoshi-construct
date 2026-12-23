@@ -1,11 +1,12 @@
+import type { ShiftTask } from '../../../src/card/task-file.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseTaskFile } from '../../../src/card/task-file.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { PREPUSH_COMMAND } from '../../ci/prepush.js'
-import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { EDIT_MAP_FORM, editMapSection, HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { continuationBody, renderPrompt } from '../../nodes/launch/prompt.js'
 import { SESSION_BASH_CAP } from '../../ports/shift-settings.js'
 import { MAX_TEST_DIRECTORIES, WIDE_VITEST_RULE } from '../../ports/wide-vitest-guard.js'
 
@@ -15,12 +16,16 @@ const UNDECLARED_GATE = { prepush: ['pnpm run quality'], handoffWrite: null, cod
 const PLACES = { worktree: '/tmp/tree', report: '/tmp/report.md', gate: OWN_GATE }
 const PROBE_LINE = 'Прочитай .claude/skills/probe/SKILL.md целиком и работай по нему'
 
-function promptOf(kind: 'implement' | 'probe', body: string, places = PLACES): string {
+function taskOf(kind: 'implement' | 'probe', body: string): ShiftTask {
   const card = `#9 task-9 [${kind}/runner/S/cheap/${kind === 'probe' ? 'none' : 'auto'}] · depends — · blocks —`
   const parsed = parseTaskFile('01.md', `card: ${card}\nbranch: b\ntouches: a\n\n${body}\n`)
   if (parsed.kind === 'refused')
     throw new Error(parsed.reason)
-  return renderPrompt(HEADER, parsed.task, places)
+  return parsed.task
+}
+
+function promptOf(kind: 'implement' | 'probe', body: string, places = PLACES): string {
+  return renderPrompt(HEADER, taskOf(kind, body), places)
 }
 
 function countOf(text: string, line: string): number {
@@ -92,5 +97,29 @@ describe('renderPrompt', () => {
     const prompt = promptOf('implement', 'Do it.')
     expect(prompt).toContain(WIDE_VITEST_RULE)
     expect(prompt).toContain(`more than ${MAX_TEST_DIRECTORIES} test directories`)
+  })
+
+  it('the launch header sends the session to the code it changes first and to the tests after it', () => {
+    const prompt = promptOf('implement', 'Do it.').replaceAll(/\s+/g, ' ')
+    expect(prompt).toContain('Open first the code the nearest step changes, and edit it; open the tests of the card when that code is written.')
+    expect(prompt).not.toContain('Open the paths this task declares first')
+    expect(prompt).toContain('Do no survey of the repository.')
+    expect(prompt).toContain('Never read a generated file')
+    expect(prompt).toContain('In a large file, read the symbols and sections the task names')
+  })
+
+  it('the launch header describes the edit map in the form the check reads, with an example the check accepts', () => {
+    const lines = promptOf('implement', 'Do it.').split('\n')
+    expect(lines.join('\n')).toContain(`\`${EDIT_MAP_FORM}\``)
+    const example = lines.slice(lines.indexOf('  ```') + 1).map(line => line.slice(2))
+    const section = editMapSection(example)
+    expect(section).toMatchObject({ from: 0, to: 3, valid: true })
+    expect(example.slice(1, 3).map(line => line.split(' · ').at(-1))).toEqual(['done', 'todo'])
+  })
+
+  it('a continued session is told to open only the places the edit map names', () => {
+    const body = continuationBody(taskOf('implement', 'Do it.'), PLACES)
+    expect(body).toContain('under `## edit map`, open only the places the map names, do not read again whole a file the map covers, and mark each place `done` in the map as you go')
+    expect(body).toContain('Where it holds none, open first the code the nearest step changes, and edit it; open the tests of the card when that code is written.')
   })
 })

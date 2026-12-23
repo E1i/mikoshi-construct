@@ -81,11 +81,15 @@ const REPORTS = {
   reportPath,
   treeFile: (file: string) => existsSync(file) ? { content: readFileSync(file, 'utf8'), mtimeMs: statSync(file).mtimeMs } : null,
 }
+const TREE_READS = {
+  commitsAhead: (worktree: string, base: string) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]),
+  changedPaths: gitChangedPaths,
+}
 const reportSince = reportSinceOnFakeStore(REPORTS)
 const { eddiesWarned, handoffWrittenSince, hasCommitsAhead, reportResultLine, reportWrittenSince } = sessionResultsOnFake({
   ...REPORTS,
   refusal: continuationRefusal,
-  commitsAhead: (worktree, base) => processGit.read(worktree, ['rev-list', '--count', `${base}..HEAD`]),
+  ...TREE_READS,
   eddiesJournalPath,
   evidence: eddiesEvidence,
 })
@@ -115,7 +119,7 @@ const handoffBuilder = handoffBuilderOnFakeStore({
   ...REPORTS,
   built: builtHandoff,
   write: writtenWithItsDirectory,
-  changedPaths: gitChangedPaths,
+  ...TREE_READS,
   diff: (worktree, base) => processGit.read(worktree, ['diff', base]),
   lastSteps: (worktree, session) => clientLastSteps(process.env, worktree, session),
 })
@@ -1029,7 +1033,7 @@ describe('the launch node', () => {
     made.tick()
     const starter = new ContinuingStarter()
     const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: start => start.cardId === cardId, disk: roomy, isolation: sandboxed })
+    const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: (_card, start) => start.cardId === cardId, disk: roomy, isolation: sandboxed })
     return { node, starter }
   }
 
@@ -1788,7 +1792,8 @@ describe('what a launched session left behind', () => {
   it('a shift report written since the start that carries every handoff field is a handoff, a plain or older one is not', () => {
     const launchDir = scratch()
     const start = { cardId: 1123, ts: '2026-10-19T12:00:00.000Z' }
-    const handedOff = handoffWrittenSince(launchDir)
+    const card: StartedCard = { session: 's-1123', worktree: path.join(launchDir, 'no-tree'), branch: 'feat/a-card', base: 'b'.repeat(40), pid: 1, pgid: 1, contour: 'cheap' }
+    const handedOff = (since: typeof start): boolean => handoffWrittenSince(launchDir)(card, since)
     expect(handedOff(start)).toBe(false)
 
     const report = path.join(launchDir, 'report-1123.md')

@@ -213,10 +213,9 @@ describe('the heartbeat of a card session', () => {
 })
 
 describe('the launch header', () => {
-  it('the launch header sends the session to the touches and forbids a survey', () => {
+  it('the launch header keeps the session to the touches and forbids a survey', () => {
     const header = readFileSync(path.join(import.meta.dirname, '..', '..', 'nodes', 'launch', 'header.md'), 'utf8')
-    expect(header).toMatch(/Open the paths this task declares first/)
-    expect(header).toMatch(/read only those, the tests importing them and the files\s+the task names/)
+    expect(header).toMatch(/Read only the paths this task declares, the tests importing them and the files the task names/)
     expect(header).toMatch(/Do no survey of the repository/)
   })
 })

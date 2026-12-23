@@ -2,8 +2,9 @@ import type { ContinueMode } from '../../../src/card/task-file.js'
 import type { ExitReason } from '../../core/places.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
+import { EDIT_MAP_FIELD, EDIT_MAP_HEADING, editMapSection } from '../../core/handoff-fields.js'
 import { eddiesJournalPath } from '../../core/places.js'
-import { HANDOFF_LIMIT, handoffBytes, IN_FLIGHT_LABEL, labelsOf, missingFields, PREFIX, PREV_LABEL, reportRefusals } from '../../window/handoff-check.js'
+import { HANDOFF_LIMIT, handoffBytes, IN_FLIGHT_LABEL, labelsOf, missingFields, PREFIX, PREV_LABEL, refusal, reportRefusals } from '../../window/handoff-check.js'
 
 export { CONTINUE_PROMPT } from '../../core/handoff-fields.js'
 
@@ -43,8 +44,19 @@ export function continues(mode: ContinueMode, reason: ExitReason, restarts: numb
   return mode === 'auto' && CONTINUED_REASONS.has(reason) && restarts < MAX_RESTARTS && continuationRefusal(handoff) === null
 }
 
-export function continuationRefusal(handoff: string): string | null {
-  const refusals = reportRefusals(handoff)
+export const NO_EDIT_MAP = 'the session recorded no edit map the check accepts; open first the code the next step changes'
+
+function holdsEditMap(text: string): boolean {
+  return editMapSection(text.split('\n'))?.valid ?? false
+}
+
+function editMapAnswered(handoff: string): boolean {
+  const own = sessionWrittenPart(handoff)
+  return holdsEditMap(own) || handoff.slice(own.length).includes(`\n${EDIT_MAP_HEADING}\n${NO_EDIT_MAP}\n`)
+}
+
+export function continuationRefusal(handoff: string, owesEditMap = false): string | null {
+  const refusals = [...reportRefusals(handoff), ...(owesEditMap && !editMapAnswered(handoff) ? refusal([EDIT_MAP_FIELD]) : [])]
   return refusals.length === 0 ? null : `${HANDOFF_INVALID}: ${refusals.join('; ')}`
 }
 
@@ -122,6 +134,7 @@ export interface SessionLeftovers {
   diff: string
   body: string | null
   steps: readonly string[] | null
+  owesEditMap: boolean
 }
 
 interface SessionText {
@@ -206,10 +219,40 @@ function sessionTextOf(report: string | null): SessionText {
     : { text: lines.slice(0, -1).join('\n'), bytes: Number(cutBefore[1]), cutNote: cutBefore[0].slice(QUOTE.length) }
 }
 
+function cutAtAWord(text: string, limit: number): string {
+  if (Buffer.byteLength(text) <= limit)
+    return text
+  return firstBytes(text, limit).replace(PARTIAL_LAST_WORD, '').trimEnd()
+}
+
+function placesWithin(map: readonly string[], limit: number): string {
+  const fitting = map.filter((_, at) => Buffer.byteLength(map.slice(0, at + 1).join('\n')) <= limit)
+  return holdsEditMap(fitting.join('\n')) ? fitting.join('\n') : ''
+}
+
+function cutBesideTheEditMap(text: string, limit: number): string {
+  const plain = cutAtAWord(text, limit)
+  const lines = text.split('\n')
+  const section = editMapSection(lines)
+  if (section === null || !section.valid)
+    return plain
+  const written = lines.slice(section.from, section.to)
+  const whole = written.join('\n')
+  if (plain.includes(whole))
+    return plain
+  const rest = [...lines.slice(0, section.from), ...lines.slice(section.to)].join('\n')
+  const besideTheRest = limit - Math.min(Buffer.byteLength(`${rest}\n`), Math.floor(limit / 2))
+  const map = Buffer.byteLength(whole) <= limit ? whole : placesWithin(written, besideTheRest)
+  if (map === '')
+    return plain
+  const cut = cutAtAWord(rest, Math.max(0, limit - Buffer.byteLength(`\n${map}`)))
+  return cut === '' ? map : `${cut}\n${map}`
+}
+
 function cutTo(own: SessionText, limit: number): SessionText {
   if (Buffer.byteLength(own.text) <= limit)
     return own
-  const text = firstBytes(own.text, limit).replace(PARTIAL_LAST_WORD, '').trimEnd()
+  const text = cutBesideTheEditMap(own.text, limit)
   return { ...own, text, cutNote: `... the end of the session's text is cut: kept ${Buffer.byteLength(text)} of ${own.bytes} bytes` }
 }
 
@@ -246,6 +289,7 @@ function headOf(left: SessionLeftovers, own: SessionText): string {
     BUILT_HANDOFF_HEADING,
     ...(kept === '' ? ['the session left no report'] : []),
     ...missingFields(kept).map(field => filledField(left, field.label, kept, own.cutNote !== null)),
+    ...(left.owesEditMap && !holdsEditMap(kept) ? [EDIT_MAP_HEADING, NO_EDIT_MAP] : []),
     '',
   ].join('\n')
 }
