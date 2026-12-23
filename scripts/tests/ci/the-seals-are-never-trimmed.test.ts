@@ -72,7 +72,7 @@ describe('the seals are never trimmed', () => {
   })
 
   it('every listed seal exists and none is on the sandbox list or the slow list', () => {
-    expect(SEAL_TESTS).toHaveLength(15)
+    expect(SEAL_TESTS).toHaveLength(30)
     expect(new Set(SEAL_TESTS).size).toBe(SEAL_TESTS.length)
     expect(SEAL_TESTS.filter(test => !existsSync(path.join(ROOT, test)))).toEqual([])
     const sandboxed = new Set(SANDBOX_FAILING.map(entry => entry.file))
