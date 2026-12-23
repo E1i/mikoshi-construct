@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mikoshi-construct/contours/question/1",
+  "title": "Question",
+  "description": "One question that waits for a decision, read by parseQuestion of scripts/core/question.ts. The kind says who decides it, and QUESTION_KINDS there holds the decider. An option is numbered from 1 by its position, and recommended is such a number; that it names one of the options is checked by the parser, because a schema cannot state it. why is one sentence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contract", "id", "kind", "card", "text", "paths", "options", "recommended", "why"],
+  "properties": {
+    "contract": { "const": 1 },
+    "id": { "type": "string", "minLength": 1 },
+    "kind": {
+      "enum": [
+        "version-pr",
+        "npm-stage",
+        "security-invariants",
+        "ratchet-growth",
+        "claude-config",
+        "owner-merges",
+        "workflows",
+        "dropped-witness",
+        "witness-moved",
+        "outside-touches",
+        "agent-question",
+        "card-recut",
+        "owner-kept-decision",
+        "owner-path"
+      ]
+    },
+    "card": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+    "text": { "type": "string", "minLength": 1 },
+    "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "effect"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "effect": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "recommended": { "type": "integer" },
+    "why": { "type": "string", "minLength": 1 }
+  }
+}
