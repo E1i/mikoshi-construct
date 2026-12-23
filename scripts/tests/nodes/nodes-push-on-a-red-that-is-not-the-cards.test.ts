@@ -22,6 +22,7 @@ import { gateLines } from '../bus/gate-stream.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+import { questionBlock } from './question-report.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
@@ -123,7 +124,7 @@ async function launchEndingOn({ gate, question, stopReason, greenTree = GREEN_TR
     if (!refusedCommit)
       record(made, PR_OPENED, { pr: PR }, PR)
   }
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${stopReason === undefined ? '' : `stop reason: ${stopReason}\n`}${question === '' ? '' : `question: ${question}\n`}`, committed: () => refusedCommit, publish, greenGate: () => greenTree, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => `#${CARD} a-card\nresult: stopped on a red\n${gate}\n${stopReason === undefined ? '' : `stop reason: ${stopReason}\n`}${question === '' ? '' : `${questionBlock(question)}\n`}`, committed: () => refusedCommit, publish, greenGate: () => greenTree, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()

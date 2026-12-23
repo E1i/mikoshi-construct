@@ -184,7 +184,7 @@ export interface FakeWaitLiftProduct {
   holdsOf: (db: DatabaseSync) => WaitLiftParts['holds']
   mergedCards: (db: DatabaseSync) => readonly number[]
   decisionsAt: (db: DatabaseSync, at: Date) => readonly BoundDecision[]
-  pathsOutsideTheBody: (db: DatabaseSync, card: number, text: string) => string[]
+  pathsOutsideTheBody: (db: DatabaseSync, card: number, named: string | readonly string[]) => string[]
   launchGenerationOf: (db: DatabaseSync, card: number) => string | null
   liftOfAnUnliftedWait?: WaitLiftParts['liftOfAnUnliftedWait']
 }
@@ -227,7 +227,7 @@ export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: Database
     unmergedDependencies: card => tasks.unmergedDependenciesOf(product.mergedCards(db), card),
     liftOfAnUnliftedWait: product.liftOfAnUnliftedWait ?? (() => null),
     cardMerged: card => product.mergedCards(db).includes(card) || store.events({ types: [MERGE_DONE], card }).length > 0,
-    pathsOutsideTheTouches: (card, paths) => product.pathsOutsideTheBody(db, card, paths.join('\n')),
+    pathsOutsideTheTouches: (card, paths) => product.pathsOutsideTheBody(db, card, paths),
     taskAfterALiftedStop,
     holds: product.holdsOf(db),
   }

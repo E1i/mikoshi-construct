@@ -132,10 +132,10 @@ function directoryHeldByTouches(named: string, reach: readonly string[]): boolea
   return named.endsWith(DIRECTORY_SUFFIX) && reach.some(entry => entry.startsWith(named) && entry.length > named.length)
 }
 
-export function pathsNamedOutside(parked: ParkedTask, text: string): string[] {
+export function pathsNamedOutside(parked: ParkedTask, named: string | readonly string[]): string[] {
   const reach = [...parked.task.touches, ...createdPaths(parked.creates)]
-  return pathsOutside(parked.task.touches, parked.creates, pathsIn(text))
-    .filter(named => named !== GENERATED_FILES.factory.path && !directoryHeldByTouches(named, reach))
+  return pathsOutside(parked.task.touches, parked.creates, typeof named === 'string' ? pathsIn(named) : named.filter(file => file !== ''))
+    .filter(file => file !== GENERATED_FILES.factory.path && !directoryHeldByTouches(file, reach))
 }
 
 const DECISIONS_OF_KIND: Record<Kind, readonly Decision[]> = { implement: ['owner', 'auto'], probe: ['none'] }

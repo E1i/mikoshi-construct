@@ -14,10 +14,11 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates, reportedWindowQuestions, startHold } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, launchCandidates, startHold } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { questionBlock } from '../nodes/question-report.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
@@ -188,7 +189,7 @@ describe('a pull request closed unmerged no longer narrows its card to that diff
 
 describe('a question the window settles under a decision in force', () => {
   it('a question the window settles opens as a window wait', async () => {
-    const made = await stoppedWith(`window-question: ${WINDOW_QUESTION} · ${DECISION}`)
+    const made = await stoppedWith(questionBlock(WINDOW_QUESTION, { decision: DECISION }))
 
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION, window: [{ question: WINDOW_QUESTION, decision: DECISION }] })])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision', decision: DECISION })])
@@ -196,13 +197,8 @@ describe('a question the window settles under a decision in force', () => {
     expect(waitsLines({ waits: cardBusOnTheFake(made.db).openOwnerWaits() } as Parameters<typeof waitsLines>[0], PLAIN_LORE)).toEqual([expect.stringMatching(/^waits for the window · 1 · /)])
   })
 
-  it('a window-question line whose decision tail carries more than the decision id is not a window question', () => {
-    expect(reportedWindowQuestions(`window-question: ${WINDOW_QUESTION} · ${DECISION}`)).toEqual([{ question: WINDOW_QUESTION, decision: DECISION }])
-    expect(reportedWindowQuestions(`window-question: ${WINDOW_QUESTION} · ${DECISION} and more`)).toEqual([])
-  })
-
-  it('a plain question line still opens a wait for the owner', async () => {
-    const made = await stoppedWith(`question: ${OWNER_QUESTION}`)
+  it('a question of an owner kind opens a wait for the owner, whatever decision it names', async () => {
+    const made = await stoppedWith(questionBlock(OWNER_QUESTION, { kind: 'owner-kept-decision', decision: DECISION }))
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision' })])
     expect(cardBusOnTheFake(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'owner', decision: null })])

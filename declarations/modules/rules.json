@@ -5,6 +5,7 @@
     "scripts/policy/policy.ts",
     "scripts/policy/morse/",
     "scripts/policy/repeat-finding.ts",
+    "scripts/policy/role-contract.ts",
     "scripts/policy/round-limit-decision.ts",
     "scripts/policy/shard.ts",
     "scripts/policy/shards.ts",

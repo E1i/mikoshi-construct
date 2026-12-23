@@ -250,10 +250,10 @@ export function admittedCardVersion(bus: BusContract, db: DatabaseSync, cardId: 
   return bus.cardVersion.of(admission?.payload ?? null)
 }
 
-export function pathsOutsideTheBody(db: DatabaseSync, cardId: number, text: string): string[] {
+export function pathsOutsideTheBody(db: DatabaseSync, cardId: number, named: string | readonly string[]): string[] {
   const body = cardBodyText(db, cardId)
   const parsed = body === null ? null : parseParkingFile(`${cardId}.md`, body)
-  return parsed?.kind === 'parked' ? pathsNamedOutside(parsed.parked, text) : []
+  return parsed?.kind === 'parked' ? pathsNamedOutside(parsed.parked, named) : []
 }
 
 export function cardOfBranch(db: DatabaseSync, branch: unknown): number | null {

@@ -132,6 +132,7 @@ export interface LaunchWaitAsk {
   command?: string
   card?: number
   decision?: string
+  question?: object
 }
 
 export interface LaunchBus extends LaunchReads {
