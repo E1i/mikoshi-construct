@@ -101,12 +101,18 @@ interface Ended {
   worktree: string
 }
 
-async function sessionEndingOn(...blocks: readonly (string | ((worktree: string) => string))[]): Promise<Ended> {
+type ReportBlock = string | ((worktree: string) => string)
+
+async function sessionEndingOn(...blocks: readonly ReportBlock[]): Promise<Ended> {
+  return sessionOfACardTouching(['scripts/a.ts'], ...blocks)
+}
+
+async function sessionOfACardTouching(touches: readonly string[], ...blocks: readonly ReportBlock[]): Promise<Ended> {
   const made = mergeBench()
   benches.push(made)
   const worktree = treeWithTheAskedFiles()
   const starter = new ContinuingStarter(worktree)
-  const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
+  const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
   made.tick()
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => `${HANDOFF}\n${blocks.map(block => typeof block === 'string' ? block : block(worktree)).join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
@@ -249,6 +255,12 @@ describe('the launch node reads the question record (#3088)', () => {
       expect(critical.waits).toHaveLength(1)
       expect(critical.waits[0]).not.toHaveProperty('decision')
     }
+  })
+
+  it('a question naming a path of risk R1 the card already holds stays the owner\'s and widens nothing', async () => {
+    const held = await sessionOfACardTouching(['scripts/a.ts', R1_PATH], questionBlock(WIDEN, { kind: 'outside-touches', paths: [FREE, R1_PATH] }))
+    expect(held).toMatchObject({ continued: 0, widened: [], stops: [{ reason: QUESTION_OWNER }] })
+    expect(held.waits).toHaveLength(1)
   })
 
   it('a file that is not there yet is spelled from the tree, whichever of the two is named through a link', () => {
