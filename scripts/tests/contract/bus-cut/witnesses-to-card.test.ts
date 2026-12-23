@@ -13,7 +13,7 @@ const READERS_OF_THE_WITNESSES = [
   'scripts/intake/witness-fields-backfill.ts',
   POLICY,
   'scripts/policy/round-limit-decision.ts',
-  'scripts/supervisor/composition.ts',
+  'scripts/supervisor/composition-witness.ts',
 ]
 const VIOLATING_IMPORTS_AT_MOST = 1079
 
