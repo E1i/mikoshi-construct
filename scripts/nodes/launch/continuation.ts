@@ -9,7 +9,6 @@ export { CONTINUE_PROMPT } from '../../core/handoff-fields.js'
 
 export const MAX_RESTARTS = 3
 export const HANDOFF_INVALID = 'handoff-invalid'
-export const QUESTION_LINE = /^question:/m
 export const BOUNDARY_LINE = /^boundary:\s*\S/m
 
 export interface SessionEvidence {
@@ -96,12 +95,7 @@ export function stoppedOnSpend(worktree: string, session: string): boolean {
   return existsSync(journal) && entriesOf(readFileSync(journal, 'utf8')).some(entry => entry.session_id === session && entry.event === 'budget-stop' && entry.level === SPEND_LEVEL)
 }
 
-const QUESTION_WITH_ITS_LINES = /^question:[ \t]*(\S.*(?:\n(?!(?:window-)?question:)[ \t]*\S.*)*)/gm
 const STOP_REASON_TEXT = /^stop reason:[ \t]*(\S.*)$/m
-
-export function reportedQuestions(report: string | null): string[] {
-  return report === null ? [] : [...sessionWrittenPart(report).matchAll(QUESTION_WITH_ITS_LINES)].map(found => found[1].split('\n').map(line => line.trim()).join('\n'))
-}
 
 export function reportedStopReason(report: string | null): string | null {
   return report === null ? null : STOP_REASON_TEXT.exec(sessionWrittenPart(report))?.[1].trim() ?? null

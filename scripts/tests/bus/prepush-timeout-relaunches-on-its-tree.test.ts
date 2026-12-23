@@ -12,6 +12,7 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty, PREPUSH_TIMEOUT, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { questionBlock } from '../nodes/question-report.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
@@ -134,7 +135,7 @@ describe('a session that ends with every red outside the change, at a node with 
   })
 
   it('a question that is not about the reds still stops on the question', async () => {
-    const { made, node } = await sessionThatEnded(GREEN_TIMEOUT, `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\nquestion: does the owner want the flag renamed?\n`)
+    const { made, node } = await sessionThatEnded(GREEN_TIMEOUT, `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\n${questionBlock('does the owner want the flag renamed?')}\n`)
     expect(node.stopOverdue()).toEqual([CARD])
     made.tick()
     expect(readmissions(made)).toEqual([])

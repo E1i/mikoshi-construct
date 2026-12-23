@@ -15,10 +15,11 @@ import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events.j
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, MAX_RESTARTS, QUESTION_LINE, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
+import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, MAX_RESTARTS, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
 import { gitChangedPaths, pathTokens } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { transcriptFile } from '../../nodes/launch/session-journal.js'
+import { asksNothing, sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { reportClosingOf } from '../../nodes/launch/tree-pr.js'
 import { clientLastSteps } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -250,7 +251,7 @@ describe('the handoff the bus builds', () => {
     const built = builtHandoff({ ...LEFTOVERS, report: hostile, diff: hostile, body: hostile, steps: [hostile] })
 
     expect(continuationRefusal(built)).toBeNull()
-    expect(QUESTION_LINE.test(built)).toBe(false)
+    expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start' }))).toBe(true)
     expect(reportClosingOf(built)).toBeNull()
   })
 

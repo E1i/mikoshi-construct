@@ -83,6 +83,7 @@ import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
+import { questionBlock } from './question-report.js'
 
 const { appendEvent, completeTask, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, recordWorkerStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { Node } = LAUNCH_BUS
@@ -1019,7 +1020,7 @@ async function launchStopSpendsNoContinuation(node: LawNode): Promise<void> {
     const started: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
     const launchDir = scratchDir('z8-launch-dir-')
     const handoff = ['current card: #1791', 'queue: #1791', 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the touches miss a reader', 'continue when: now'].join('\n')
-    writeFileSync(path.join(launchDir, `report-${STOPPED_CARD}.md`), `${handoff}\nquestion: ${STOP_QUESTION}\n`)
+    writeFileSync(path.join(launchDir, `report-${STOPPED_CARD}.md`), `${handoff}\n${questionBlock(STOP_QUESTION, { kind: 'outside-touches', paths: [STOP_READER] })}\n`)
     const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: started, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z8-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
     await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
@@ -1166,7 +1167,7 @@ async function launchQueuedByTheDecision(): Promise<void> {
     }, stop: () => {} }
     const launchDir = scratchDir('z9-launch-dir-')
     const handoff = [`current card: #${DECIDED_CARD}`, `queue: #${DECIDED_CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the owner decides the back-off', 'continue when: decided'].join('\n')
-    writeFileSync(path.join(launchDir, `report-${DECIDED_CARD}.md`), `${handoff}\nquestion: ${DECIDED_QUESTION}\n`)
+    writeFileSync(path.join(launchDir, `report-${DECIDED_CARD}.md`), `${handoff}\n${questionBlock(DECIDED_QUESTION)}\n`)
     const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: first, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z9-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const round = async (): Promise<number> => {
       const controller = new AbortController()

@@ -62,6 +62,7 @@ import { heartbeatEnv, measureCardSession, recordHeartbeatOn } from '../../super
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
 import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
@@ -706,28 +707,31 @@ describe('the launch node', () => {
     return { made, node }
   }
 
-  it('a session that ends with question lines in its shift report opens an owner wait per question', async () => {
-    const report = '#1225 a-card\nresult: stopped before PR\nno PR\nquestion: may the card widen its touches to src/card?\nquestion:   which lane takes the follow-up?\n'
+  it('a session that ends with question records in its shift report opens an owner wait per question', async () => {
+    const asked = [questionRecord('may the card widen its touches to src/card?'), questionRecord('which lane takes the follow-up?')]
+    const report = `#1225 a-card\nresult: stopped before PR\nno PR\n${asked.map(record => blockOf(JSON.stringify(record))).join('\n')}\n`
     const { made, node } = await endedWithReport(1225, report)
+    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225 }))
 
     expect(node.stopOverdue()).toEqual([1225])
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toHaveLength(1)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([
-      { id: 'Q1', need: 'decision', text: 'card #1225 session s-1225 asks: may the card widen its touches to src/card?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] } },
-      { id: 'Q2', need: 'decision', text: 'card #1225 session s-1225 asks: which lane takes the follow-up?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] } },
+      { id: 'Q1', need: 'decision', text: 'card #1225 session s-1225 asks: may the card widen its touches to src/card?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] }, question: first },
+      { id: 'Q2', need: 'decision', text: 'card #1225 session s-1225 asks: which lane takes the follow-up?', command: cardDecisionCommand(1225), card: 1225, lift: { on: ['decision', 'amend'] }, question: second },
     ])
     made.tick()
     expect(made.db.prepare(`SELECT count(*) AS n FROM ${OWNER_WAITS} WHERE card_id = 1225 AND state = '${OPEN_WAIT}'`).get()).toEqual({ n: 2 })
   })
 
-  it('a question followed by its options opens one wait that carries them', async () => {
-    const report = '#1226 a-card\nresult: stopped before PR\nno PR\nquestion: decide one of these three:\n(a) widen the touches\n(b) split the card\n(c) drop the card\n\nverification: code-reading\n'
+  it('a question with its options opens one wait that carries them', async () => {
+    const options = ['widen the touches', 'split the card', 'drop the card'].map(label => ({ label, effect: 'the card goes on' }))
+    const report = `#1226 a-card\nresult: stopped before PR\nno PR\n${questionBlock('which of these three?', { options })}\n\nverification: code-reading\n`
     const { made, node } = await endedWithReport(1226, report)
 
     expect(node.stopOverdue()).toEqual([1226])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([
-      { id: 'Q1', need: 'decision', text: 'card #1226 session s-1226 asks: decide one of these three:\n(a) widen the touches\n(b) split the card\n(c) drop the card', command: cardDecisionCommand(1226), card: 1226, lift: { on: ['decision', 'amend'] } },
+      { id: 'Q1', need: 'decision', text: 'card #1226 session s-1226 asks: which of these three?', command: cardDecisionCommand(1226), card: 1226, lift: { on: ['decision', 'amend'] }, question: expect.objectContaining({ options }) as unknown },
     ])
   })
 
@@ -747,7 +751,7 @@ describe('the launch node', () => {
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}-${touches.length}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
   }
 
-  async function stoppedOnAQuestion(cardId: number, question: string, files: readonly string[], creates: readonly string[] = []): Promise<{ made: MergeBench, node: ProbedLaunchNode, starter: TreeStarter }> {
+  async function stoppedOnAQuestion(cardId: number, question: string, paths: string[], files: readonly string[], creates: readonly string[] = []): Promise<{ made: MergeBench, node: ProbedLaunchNode, starter: TreeStarter }> {
     const made = bench()
     const tree = mkdtempSync(path.join(tmpdir(), 'launch-question-'))
     roots.push(tree)
@@ -758,7 +762,7 @@ describe('the launch node', () => {
     admitTouching(made, cardId, ['src/a.ts'], creates)
     made.tick()
     const starter = new TreeStarter(tree)
-    const report = `#${cardId} card-${cardId}\nresult: stopped before PR\nno PR\nquestion: ${question}\n`
+    const report = `#${cardId} card-${cardId}\nresult: stopped before PR\nno PR\n${questionBlock(question, paths.length === 0 ? {} : { kind: 'outside-touches', paths })}\n`
     const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => report, disk: roomy, isolation: sandboxed })
     await once(node)
@@ -790,9 +794,9 @@ describe('the launch node', () => {
   }
 
   it('a question.agent no-PR stop whose widen holds only non-paths names them dropped and starts again once the owner closes its question, with no window', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1484, 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', [])
+    const { made, node, starter } = await stoppedOnAQuestion(1484, 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', ['@types/express', 'registry.npmjs.org', '/', '/health'], [])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', paths: [], detail: expect.stringContaining('not a repository path, dropped from the widen: @types/express, registry.npmjs.org, /, /health') as unknown, widen: [], dropped: ['@types/express', 'registry.npmjs.org', '/', '/health'] }])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'the server needs @types/express from registry.npmjs.org, served at / and answering /health', paths: [], detail: expect.stringContaining('not a repository path, dropped from the widen: @types/express, registry.npmjs.org, /, /health') as unknown, widen: [], dropped: ['@types/express', 'registry.npmjs.org', '/', '/health'], questions: [expect.objectContaining({ kind: 'outside-touches' }) as unknown] }])
     const waits = eventsOf(made.db, OWNER_WAIT_OPENED) as { id: string, need: string }[]
     expect(waits.map(wait => wait.need)).toEqual(['decision'])
     expect(answerTasksOf(made, 1484)).toBe(0)
@@ -810,9 +814,9 @@ describe('the launch node', () => {
   })
 
   it('a launch stop with a question naming no path is question.agent and closing the question admits the card again', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1534, 'which port does the service answer on?', [])
+    const { made, node, starter } = await stoppedOnAQuestion(1534, 'which port does the service answer on?', [], [])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'which port does the service answer on?', paths: [], detail: expect.stringContaining('asks: which port does the service answer on?') as unknown, widen: [] }])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([{ reason: 'question.agent', code: 'open-question', blocker: 'which port does the service answer on?', paths: [], detail: expect.stringContaining('asks: which port does the service answer on?') as unknown, widen: [], questions: [expect.objectContaining({ kind: 'agent-question' }) as unknown] }])
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
     const waits = eventsOf(made.db, OWNER_WAIT_OPENED) as { id: string }[]
     expect(waits).toHaveLength(1)
@@ -829,9 +833,9 @@ describe('the launch node', () => {
   })
 
   it('a question.agent no-PR stop whose widen names a real path outside touches stays stopped until an amend, and the amend starts it again', async () => {
-    const { made, node, starter } = await stoppedOnAQuestion(1485, 'the fix needs src/b.ts and @types/express, outside the touches', ['src/b.ts'])
+    const { made, node, starter } = await stoppedOnAQuestion(1485, 'the fix needs src/b.ts, outside the touches', ['src/b.ts'], ['src/b.ts'])
 
-    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: ['src/b.ts'], dropped: ['@types/express'] })])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: ['src/b.ts'] })])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'command', card: 1485, text: expect.stringContaining('card #1485 asks to widen its touches') as unknown })])
     await once(node)
     made.tick()
@@ -862,12 +866,12 @@ describe('the launch node', () => {
   })
 
   it('a question.agent no-PR stop naming a path the card creates keeps it out of the widen and out of the dropped list', async () => {
-    const { made } = await stoppedOnAQuestion(1486, 'the fix writes src/new.ts and needs @types/express', [], ['src/new.ts'])
+    const { made } = await stoppedOnAQuestion(1486, 'the fix writes src/new.ts and needs @types/express', ['src/new.ts', '@types/express'], [], ['src/new.ts'])
 
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent', widen: [], dropped: ['@types/express'] })])
   })
 
-  it('a session that ends with no question line is a fault and opens no owner wait', async () => {
+  it('a session that ends with no question is a fault and opens no owner wait', async () => {
     const { made, node } = await endedWithReport(1226, '#1226 a-card\nresult: stopped before PR\nno PR\nverification: run\n')
 
     expect(node.stopOverdue()).toEqual([1226])
@@ -1213,7 +1217,7 @@ describe('the launch node', () => {
     admit(made, cardId, 'lane-a')
     made.tick()
     const starter = new TreeContinuingStarter(tree)
-    const report = `#${cardId} a-card\nresult: stopped before PR\nno PR\nquestion: the sandbox cannot reinstall node_modules; may the owner restore it?\n`
+    const report = `#${cardId} a-card\nresult: stopped before PR\nno PR\n${questionBlock('the sandbox cannot reinstall node_modules; may the owner restore it?')}\n`
     const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => false, atContextLine: () => true, reportOf: start => start.cardId === cardId ? report : null, disk: roomy, isolation: sandboxed })
     await once(node)

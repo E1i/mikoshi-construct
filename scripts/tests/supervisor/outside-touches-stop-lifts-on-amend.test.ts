@@ -22,6 +22,7 @@ import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { questionBlock } from '../nodes/question-report.js'
 
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const LAUNCH_WIRING = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
@@ -93,7 +94,7 @@ async function stoppedByTheLaunchNode(): Promise<MergeBench> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
-  report.text = `${HANDOFF}\nwindow-question: ${OUTSIDE_QUESTION} · D-441\n`
+  report.text = `${HANDOFF}\n${questionBlock(OUTSIDE_QUESTION, { kind: 'outside-touches', paths: [READER], decision: 'D-441' })}\n`
   node.stopOverdue()
   made.tick()
   return made
