@@ -45,6 +45,8 @@ export const ROUND_FLAG = '--round'
 export const LINT_COMMAND = pnpmCommand('lint')
 const ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js')
 const LINT_FOUND_PROBLEMS = 1
+export const CONTRACT_BUMP_ARGS: readonly string[] = ['--silent', 'contract:bump', '--recorded-base']
+const CONTRACT_BUMP_UNCHECKED = 3
 
 export type Verdict
   = | { kind: 'green', ran: number }
@@ -406,6 +408,23 @@ function eslint(files: readonly string[]): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [ESLINT_BIN, '--no-warn-ignored', ...files], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 }
 
+export function contractBumpGate(run: SpawnSyncReturns<string>): Gate {
+  if (run.error !== undefined)
+    return brokenGate(`contract:bump did not start: ${run.error.message}`)
+  if (run.status === null)
+    return brokenGate(`contract:bump was killed by ${run.signal}`)
+  const said = [run.stdout, run.stderr].map(text => text.trim()).filter(text => text !== '').join('\n')
+  if (run.status === 0)
+    return { lines: ['contract:bump green'], code: 0 }
+  if (run.status === CONTRACT_BUMP_UNCHECKED)
+    return { lines: [`contract:bump unchecked: ${said}, CI judges`], code: 0 }
+  return { lines: ['prepush: red — contract:bump is red; the push does not happen; fix it in this session and run the gate again:', said], code: 1 }
+}
+
+function contractBump(): SpawnSyncReturns<string> {
+  return spawnSync('pnpm', [...CONTRACT_BUMP_ARGS], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+}
+
 function sandboxLiveness(): Stale[] | null {
   const traced = runTraced(listedFiles(SANDBOX_FAILING))
   return traced === null ? null : staleInSandbox(SANDBOX_FAILING, traced.outcomes, traced.traced)
@@ -498,6 +517,7 @@ export interface PrepushParts {
   testText: (test: string) => string
   exists: (file: string) => boolean
   lint: (files: readonly string[]) => SpawnSyncReturns<string>
+  contractBump?: () => SpawnSyncReturns<string>
   suite: Omit<Suite, 'log' | 'record'>
   log: (line: string) => void
   root: string
@@ -566,6 +586,12 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     parts.log(recordedGreenLine(tree))
     return 0
   }
+  if (parts.contractBump !== undefined) {
+    const bumped = contractBumpGate(parts.contractBump())
+    parts.log(bumped.lines.join('\n'))
+    if (bumped.code !== 0)
+      return bumped.code
+  }
   const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
   const ran: GateOutcome[] = []
   const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
@@ -610,6 +636,7 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     testText: readTest,
     exists: existsSync,
     lint: eslint,
+    contractBump,
     suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue, overloaded: machineOverloaded },
     log: line => console.log(line),
     root: REPO_ROOT,

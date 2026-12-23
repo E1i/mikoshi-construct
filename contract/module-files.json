@@ -849,6 +849,7 @@
     "scripts/tests/ci/session-gate-width-by-touch.test.ts",
     "scripts/tests/ci/shard.test.ts",
     "scripts/tests/ci/test-weights-fresh.test.ts",
+    "scripts/tests/ci/the-contract-bump-runs-before-the-push.test.ts",
     "scripts/tests/ci/the-gate-names-sandbox-and-load-reds.test.ts",
     "scripts/tests/ci/the-seals-are-never-trimmed.test.ts",
     "scripts/tests/ci/weights-drift-step.test.ts",
