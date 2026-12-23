@@ -438,7 +438,9 @@
     }
   },
   "contours": {
+    "answer": "mikoshi-construct/contours/answer/1",
     "ledger-row": "mikoshi-construct/contours/ledger-row/1.2",
+    "question": "mikoshi-construct/contours/question/1",
     "review-verdict": "mikoshi-construct/contours/review-verdict/2"
   },
   "exits": {

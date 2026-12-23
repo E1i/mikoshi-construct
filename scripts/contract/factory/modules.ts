@@ -481,7 +481,7 @@ const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 const RULES_PARTS: readonly DrawnPart[] = [
   { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'shards', owns: [...within(factory('policy'), 'shard.ts', 'shards.ts'), factory('cli/shard-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts', 'question.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const PORTS_PARTS: readonly DrawnPart[] = [

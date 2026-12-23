@@ -14,7 +14,9 @@ export interface ContourSchema {
   type?: string
   required?: string[]
   properties?: Record<string, ContourSchema>
+  additionalProperties?: boolean
   items?: ContourSchema
+  minItems?: number
   enum?: unknown[]
   const?: unknown
   pattern?: string
@@ -98,7 +100,13 @@ export function violations(value: unknown, schema: ContourSchema, at = '', root:
       if (key in value)
         faults.push(...violations(value[key], property, child(at, key), root))
     }
+    if (schema.additionalProperties === false) {
+      const known = schema.properties ?? {}
+      faults.push(...Object.keys(value).filter(key => !Object.hasOwn(known, key)).map(key => `${child(at, key)}: unknown key`))
+    }
   }
+  if (Array.isArray(value) && schema.minItems !== undefined && value.length < schema.minItems)
+    faults.push(`${label}: fewer than ${schema.minItems} items`)
   if (Array.isArray(value) && schema.items !== undefined) {
     const items = schema.items
     value.forEach((entry, index) => faults.push(...violations(entry, items, child(at, index), root)))
