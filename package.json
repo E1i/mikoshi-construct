@@ -2,7 +2,7 @@
   "name": "mikoshi-construct",
   "type": "module",
   "version": "0.51.0",
-  "packageManager": "pnpm@12.4.2",
+  "packageManager": "pnpm@12.10.1",
   "description": "Bootstrap for AI-native software projects. Start with a proven engineering workflow instead of an empty repository.",
   "author": "Eli Tabrisov",
   "license": "MIT",

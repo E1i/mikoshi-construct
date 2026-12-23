@@ -274,7 +274,9 @@ export const REVIEW_PROVIDERS: ReviewProvider[] = ['claude', 'none']
 
 export const DEFAULT_REVIEW_MODEL = 'claude-sonnet-5'
 
-export const MIKOSHI_PNPM = '12.4.2'
+export const MIKOSHI_PNPM = '12.10.1'
+
+const FIRST_PATCHED_PNPM = '12.10.0'
 
 const RELEASE_PARTS = [0, 1, 2]
 
@@ -290,7 +292,7 @@ function isBelow(version: string, floor: string): boolean {
 }
 
 export function pinnedPnpm(onThePath: string | null): string {
-  return onThePath == null || isBelow(onThePath, MIKOSHI_PNPM) ? MIKOSHI_PNPM : onThePath
+  return onThePath == null || isBelow(onThePath, FIRST_PATCHED_PNPM) ? MIKOSHI_PNPM : onThePath
 }
 
 export function reviewGroups(provider: ReviewProvider): string[] {
