@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { constants } from 'node:os'
 import process from 'node:process'
 import { cardIdOf } from '../ports/identifier-shapes.js'
-import { killedAgainLine, launchLine, repairedRun, startedEnd } from '../ports/tree-publish.js'
+import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
 
 export const CARD_FLAG = '--card'
@@ -46,7 +46,7 @@ export async function spawnInherited(command: string[]): Promise<number> {
       console.error(`${PREFIX}${file} did not start: ${error.message}`)
       resolve({ status: 1, signal: null })
     })
-    child.on('close', (status, signal) => resolve(startedEnd(command, { status, signal })))
+    child.on('close', (status, signal) => resolve({ status, signal }))
   }))
   if (killedAgain !== null)
     console.error(`${PREFIX}${killedAgainLine(killedAgain).trim()}`)

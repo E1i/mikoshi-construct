@@ -12,7 +12,7 @@ import { OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runPnpmCommand } from '../../ladder/install.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
-import { killedAgainLine, killedLauncherPath, launcherOf, launcherWait, launchLine, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedRun, repairedStep, repeatedAfterAKill, startedEnd } from '../../ports/bin-launcher.js'
+import { killedAgainLine, killedLauncherPath, launcherOf, launcherWait, launchLine, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedRun, repairedStep, repeatedAfterAKill } from '../../ports/bin-launcher.js'
 import { treePrPublisher } from '../../ports/tree-publish.js'
 import { HELD_VARIABLE, LOCK_DIR_VARIABLE } from '../../quality/lock.js'
 import { BusFakeStore, openBusWaitOnFakeStore } from '../bus/bus-fake.js'
@@ -134,14 +134,14 @@ describe('a launcher the host kills', () => {
     expect(opened()).toEqual([])
   })
 
-  it('a step ended by a signal is repeated and its launcher is not recreated', () => {
+  it('a step ended by SIGKILL with no status is repeated once, its launcher is recreated, and a second kill opens the wait', () => {
     const made = checkout(RUNS_EVERY_TIME)
+    const { waits, opened } = waitsOnTheFake()
     const step = vi.fn(() => ({ status: null, signal: 'SIGKILL' }))
-    repeatedAfterAKill(made.command, made.tree, CARD, step, () => {
-      throw new Error('no wait')
-    })
+    expect(repeatedAfterAKill(made.command, made.tree, CARD, step, waits)).toEqual({ status: 137, signal: null })
     expect(step).toHaveBeenCalledTimes(2)
-    expect(statSync(made.launcher).ino).toBe(made.inode)
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+    expect(opened()).toEqual([expect.objectContaining({ need: 'command', card: CARD, text: expect.stringContaining(`the host killed the launcher ${made.launcher} (exit 137)`) })])
   })
 
   it('a launcher that cannot be recreated is reported as such and leaves no other file', () => {
@@ -233,10 +233,21 @@ describe('the line a started program is repaired by', () => {
     expect(launcherOf(line, made.tree)?.file).toBe(made.launcher)
   })
 
-  it('a program started without pnpm and ended by SIGKILL ended with 137; a killed pnpm and another signal stay what they are', () => {
-    expect(startedEnd([TOOL], { status: null, signal: 'SIGKILL' })).toEqual({ status: 137, signal: null })
-    expect(startedEnd(['pnpm', TOOL], { status: null, signal: 'SIGKILL' })).toEqual({ status: null, signal: 'SIGKILL' })
-    expect(startedEnd([TOOL], { status: null, signal: 'SIGTERM' })).toEqual({ status: null, signal: 'SIGTERM' })
+  it('a step ended by SIGKILL with no status, as a killed pnpm ends on Linux, recreates its launcher and ends with 137', async () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const ends: StepEnd[] = [{ status: null, signal: 'SIGKILL' }, { status: 0, signal: null }]
+    expect(repairedStep(made.command, made.tree, () => ends.shift()!)).toEqual({ end: { status: 0, signal: null }, killedAgain: null })
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+
+    const lost = checkout(RUNS_EVERY_TIME)
+    const again = await repairedRun(lost.command, lost.tree, async () => ({ status: null, signal: 'SIGKILL' }))
+    expect(again.end).toEqual({ status: 137, signal: null })
+    expect(again.killedAgain?.launcher.file).toBe(lost.launcher)
+
+    const stopped = checkout(RUNS_EVERY_TIME)
+    let starts = 0
+    expect(repairedStep(stopped.command, stopped.tree, () => ({ status: null, signal: 'SIGTERM', starts: ++starts }))).toEqual({ end: { status: null, signal: 'SIGTERM', starts: 1 }, killedAgain: null })
+    expect(statSync(stopped.launcher).ino).toBe(stopped.inode)
   })
 })
 

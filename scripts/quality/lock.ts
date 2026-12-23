@@ -10,7 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
-import { killedAgainLine, launchLine, repairedRun, startedEnd } from '../ports/tree-publish.js'
+import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { pidAlive } from './pid-alive.js'
 
 export const LOCK_DIR_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_DIR'
@@ -339,7 +339,7 @@ async function runCommand(argv: string[]): Promise<number> {
       process.stderr.write(`${PREFIX}${error.message}\n`)
       resolve({ status: 1, signal: null })
     })
-    child.on('exit', (status, signal) => resolve(startedEnd(argv, { status, signal })))
+    child.on('exit', (status, signal) => resolve({ status, signal }))
   }))
   if (killedAgain !== null)
     process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)

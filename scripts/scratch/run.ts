@@ -5,7 +5,7 @@ import os from 'node:os'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { killedAgainLine, launchLine, repairedRun, startedEnd } from '../ports/tree-publish.js'
+import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { inheritedRunRoot, RunRoot } from './run-root.js'
 
 const PREFIX = '[run-root] '
@@ -66,7 +66,7 @@ async function runCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<numbe
       process.stderr.write(`${PREFIX}${error.message}\n`)
       resolve({ status: 1, signal: null })
     })
-    child.on('exit', (status, signal) => resolve(startedEnd(argv, { status, signal })))
+    child.on('exit', (status, signal) => resolve({ status, signal }))
   }), () => stopped)
   if (killedAgain !== null)
     process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)
