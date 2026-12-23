@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusCandidateRules, BusContract } from '../../../core/bus-contract.js'
-import type { UpdateBusReads } from '../../../nodes/update/update-candidates.js'
-import type { UpdateExecutor, UpdateParts as UpdateExecutorParts } from '../../../nodes/update/update-executor.js'
+import type { BusCandidateRules, BusCardTransitions, BusContract } from '../../../core/bus-contract.js'
+import type { UpdateBusReads } from '../../../core/repositories/update-repository.js'
+import type { UpdateExecutor, UpdateRepositories } from '../../../nodes/update/update-executor.js'
 import type { UpdateNodeParts, updateStepLine } from '../../../nodes/update/update-worker.js'
 import type { Lease } from './names.js'
 import type { FakeLiveVerdict, FakeNodeWiring } from './node-base.js'
@@ -48,7 +48,7 @@ export function updateBusOnFakeStore(rejection: RejectionClass, contract: BusCon
 
 export interface FakeUpdateWiring extends FakeNodeWiring {
   executor: typeof UpdateExecutor
-  source: UpdateExecutorParts['source']
+  repositoriesOf: (db: DatabaseSync, cards: BusCardTransitions, silentMs: number) => UpdateRepositories
   verdict: FakeLiveVerdict
   lineOf: typeof updateStepLine
 }
@@ -56,11 +56,11 @@ export interface FakeUpdateWiring extends FakeNodeWiring {
 export class UpdateNodeOnFakeStore extends QueueNodeOnFakeStore {
   private readonly executor: UpdateExecutor
 
-  constructor(private readonly wiring: FakeUpdateWiring, parts: UpdateNodeParts) {
+  constructor(private readonly wiring: FakeUpdateWiring, parts: UpdateNodeParts<DatabaseSync>) {
     super('update', wiring, parts)
-    const { executor: Executor, source, supply: { cards } } = wiring
+    const { executor: Executor, repositoriesOf, supply: { cards } } = wiring
     const { db, gitHub, put, publish, clock, settle, silentMs, pushPolicy, mergeMain, post, thresholds, derived } = parts
-    this.executor = new Executor({ source, cards, db, gitHub, put, publish, clock, settle, silentMs, pushPolicy, mergeMain, post, thresholds, derived })
+    this.executor = new Executor({ ...repositoriesOf(db, cards, silentMs), gitHub, put, publish, clock, settle, pushPolicy, mergeMain, post, thresholds, derived })
   }
 
   protected override before(): void {

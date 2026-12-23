@@ -142,7 +142,7 @@ export const GENERATED_FILES: NamedRows = namedRows(ROWS)
 
 export const RATCHET_FILE = {
   path: 'contract/ratchet.json',
-  rebuild: ['exec', 'tsx', 'scripts/contract/ratchet.ts'],
+  rebuild: ['exec', 'node', '--import', 'tsx', 'scripts/contract/ratchet.ts'],
   module: 'factory-contract',
   measure: true,
 } as const
