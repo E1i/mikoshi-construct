@@ -1,7 +1,11 @@
-import type { BusLease } from '../../core/bus-contract.js'
+import type { BusCardTransitions, BusLease } from '../../core/bus-contract.js'
+import type { HoldReads } from '../../core/card-hold.js'
+import type { MergeRepository } from '../../core/repositories/merge-repository.js'
+import type { CardContractReads } from '../../intake/card-contract.js'
 import type { GitHub } from '../../ports/github.js'
 import type { QueuedMerge } from './merge-candidates.js'
-import type { CatalogRebuild, MergeNodeParts, MergeRun, MergeScope, MergeStep } from './merge-worker.js'
+import type { MergeRepositories } from './merge-executor.js'
+import type { CatalogRebuild, MergeBusConnection, MergeNodeParts, MergeRun, MergeScope, MergeStep } from './merge-worker.js'
 import type { DriftWatch } from './weights-drift.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -9,15 +13,22 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
+import { cardHoldOn } from '../../core/card-hold.js'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM } from '../../core/events.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
+import { ofPr } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
+import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
-import { busContract, candidateRules, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { busContract, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, mergeParts, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { MERGE_NODE } from '../node-rows.js'
 import { mergeCandidates, raiseReadyUnmerged } from './merge-candidates.js'
@@ -30,7 +41,54 @@ const { Node, runNode, appendEvent, defaultBusPath } = MERGE_BUS
 
 export { MERGE_NODE }
 
+const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }
+
+export interface MergeBinding {
+  cards: BusCardTransitions & { busOf: (db: MergeBusConnection) => HoldReads }
+  run: string | null
+  silentMs: number
+}
+
+export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silentMs }: MergeBinding): MergeRepositories {
+  const bus = busContract()
+  return {
+    bus,
+    merges: mergeRepositoryOf(db, mergeParts()),
+    cards: {
+      contractOf: cardId => cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId),
+      holdOn: cardId => cardHoldOn(cards.busOf(db), cardId),
+      openQuestionsOf: cardId => bus.openDecisionWaitsOfCard(db, cardId),
+      widenedOnTheAdmission: (cardId, admission) => bus.widenedOnTheAdmission(db, cardId, admission),
+      witnessSubjectOf: cardId => witnessSubjectOf(db, bus, cardId),
+      witnessDenial: (cardId, head, base) => witnessDenial(db, bus, cardId, head, base),
+    },
+    shards: {
+      expired: (now, actor) => expiredWindowShards(db, bus, now, actor),
+      active: now => activeWindowShards(db, bus, now),
+      activeForTheRun: () => shardActive(db, bus, run),
+      unspent: (cardId, pr, decisions) => unspentShard(db, bus, cardId, pr, decisions),
+    },
+    tasks: {
+      assertHeld: lease => bus.assertHeld(db, lease),
+      complete: (ts, lease, outcome) => bus.completeTask(db, cards, ts, lease, outcome),
+      fail: (ts, lease, failure, context) => bus.failTask(db, cards, ts, lease, failure, silentMs, context),
+      release: (ts, lease, reason, context) => bus.releaseTask(db, cards, ts, lease, reason, context),
+      wait: (ts, lease, wait, context) => void bus.waitTask(db, cards, ts, lease, wait, context),
+      append: event => void bus.appendEvent(db, event),
+      openOwnerWait: (closedWaits, ts, actor, { lift, ...ask }) => {
+        const lifted = { ...ask, lift }
+        bus.openOwnerWait(db, closedWaits, ts, actor, lifted)
+      },
+    },
+    decisionsInForce: now => decisionsInForceAt(db, now),
+    closedWaits: () => closedWaitIds(db),
+    recordedPullRequest: pr => ofPr(db, pr),
+    reviewsInFlightOn: (pr, head) => bus.reviewsInFlightOn(db, pr, head),
+  }
+}
+
 export class MergeNode extends Node<MergeStep> {
+  private readonly merges: MergeRepository
   private readonly executor: MergeExecutor
   private readonly gitHub: GitHub
   private readonly rebuildCatalog: CatalogRebuild | undefined
@@ -43,7 +101,9 @@ export class MergeNode extends Node<MergeStep> {
     this.rebuildCatalog = parts.rebuildCatalog
     this.weights = parts.weights
     this.versionHeads = parts.versionSmoke === undefined ? undefined : new VersionHeadWatch(parts.versionSmoke, parts.gitHub, () => parts.clock().getTime())
-    this.executor = new MergeExecutor({ bus: busContract(), db: parts.db, cards: { ...this.suppliedCards, busOf: cardBusOfTheBus }, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, run: parts.run, silentMs: parts.silentMs, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), rules: candidateRules(), requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
+    const repositories = mergeRepositoriesOf(parts.db, { cards: { ...this.suppliedCards, busOf: cardBusOfTheBus }, run: parts.run, silentMs: parts.silentMs })
+    this.merges = repositories.merges
+    this.executor = new MergeExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
     this.declare(MERGE_NODE, mergeScopeOf)
   }
 
@@ -56,14 +116,13 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected candidates(scope: MergeScope = {}): QueuedMerge[] {
-    return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => inMergeScope(task, scope))
+    return mergeCandidates(this.merges, this.ts()).filter(task => inMergeScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): QueuedMerge[] {
     this.smokeVersionHeads(ts)
-    const rules = candidateRules()
-    raiseReadyUnmerged(this.db, ts, rules, { actor: this.actor, append: event => appendEvent(this.db, event as Parameters<typeof appendEvent>[1]), log: line => this.log(line) })
-    return mergeCandidates(this.db, ts, rules)
+    raiseReadyUnmerged(this.merges, ts, { actor: this.actor, append: event => appendEvent(this.db, event as Parameters<typeof appendEvent>[1]), log: line => this.log(line) })
+    return mergeCandidates(this.merges, ts)
   }
 
   private smokeVersionHeads(ts: string): void {
