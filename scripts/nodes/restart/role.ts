@@ -107,7 +107,7 @@ export function roleToOwner(roles: RoleRepository, ts: string, actor: string, th
       return null
     const start = ROLE_STARTS[row.role]
     const detail = ownerDetail(row, start)
-    const wait = start === null ? null : roles.openOwnerWait(ts, actor, { need: 'command', text: detail, command: start })
+    const wait = start === null ? null : roles.openOwnerAnswerWait(ts, actor, { need: 'command', text: detail, command: start })
     roles.record({ ts, type: ROLE_TO_OWNER, actor, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_TO_OWNER}:${row.role}:${row.event_id}`, payload: { role: row.role, handoff: row.handoff, detail, wait } satisfies EventPayload<typeof ROLE_TO_OWNER>, legacy: false })
     return { role: row.role, handoff: row.handoff, detail, wait }
   })

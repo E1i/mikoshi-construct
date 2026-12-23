@@ -77,7 +77,7 @@ export interface RoleRepository {
   windowSignsAfter: (eventId: number) => SignStamp[]
   windowBeatsAfter: (eventId: number) => SignStamp[]
   windowLive: (nowMs: number, windowEnded: string | null) => boolean
-  openOwnerWait: (ts: string, actor: string, ask: BusOwnerAsk) => string
+  openOwnerAnswerWait: (ts: string, actor: string, ask: BusOwnerAsk) => string
 }
 
 const EITHER_JOURNAL: EitherJournal = 'either'
@@ -256,6 +256,6 @@ export function roleRepositoryOf(db: DatabaseSync, bus: RolePort): RoleRepositor
     windowSignsAfter: eventId => stampsAfter(eventId, WINDOW_SIGNS),
     windowBeatsAfter: eventId => stampsAfter(eventId, WINDOW_BEATS),
     windowLive: (nowMs, windowEnded) => windowLive(db, nowMs, windowEnded, bus),
-    openOwnerWait: (ts, actor, ask) => bus.openOwnerWait(db, closedWaitIds(db), ts, actor, { ...ask, lift: bus.ownerAnswerLift }),
+    openOwnerAnswerWait: (ts, actor, ask) => bus.openOwnerWait(db, closedWaitIds(db), ts, actor, { ...ask, lift: bus.ownerAnswerLift }),
   }
 }
