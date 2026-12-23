@@ -5,28 +5,23 @@ import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
-import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { actionOfKey, answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { actionOfKey, busOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
-import { detectUpdate, UPDATE } from './update-detection.js'
+import { mergeCandidatesOf } from './merge-detection.js'
+import { detectUpdate, updateCandidatesOf } from './update-detection.js'
 
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, leaseNext, queueTaskWithin, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection)
@@ -63,9 +58,9 @@ function aDependentPrOnAnOpenDependency(pull: Partial<FakePull>): MergeBench {
 }
 
 const OF_THE_BUS = {
-  answer: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
-  merge: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
-  update: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE),
+  answer: (db: DatabaseSync, ts: string) => answerCandidatesOf(db, ts),
+  merge: (db: DatabaseSync, ts: string) => mergeCandidatesOf(db, ts),
+  update: (db: DatabaseSync, ts: string) => updateCandidatesOf(db, ts),
 }
 
 function tasksOfTheDependent(bench: MergeBench, candidates: (db: DatabaseSync, ts: string) => QueuedTask[]): { pr: number | null | undefined, head: string | undefined }[] {
@@ -122,7 +117,7 @@ function ranToTheEnd(made: MergeBench, task: QueuedTask): string {
 }
 
 function answersOf(made: MergeBench): QueuedTask[] {
-  return answerCandidates(made.db, ts(made), ANSWER).filter(task => task.pr === VERDICT_PR)
+  return answerCandidatesOf(made.db, ts(made)).filter(task => task.pr === VERDICT_PR)
 }
 
 function keysOf(made: MergeBench): string[] {

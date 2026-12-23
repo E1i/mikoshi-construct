@@ -4,28 +4,26 @@ import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { automatonFindings, conditionKey, selectingNodes } from '../../ci/card-automaton.js'
 import * as cards from '../../core/card-automaton.js'
-import { reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
+import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerSource } from '../../nodes/answer/answer-candidates.js'
-import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
-import { updateCandidates, updateSource } from '../../nodes/update/update-candidates.js'
-import { witnessSource } from '../../nodes/witness/witness-candidates.js'
 import { withDecisionsHeldAt } from '../../policy/shards.js'
-import { causeGoneSource, closeCandidates, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
+import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
-import { answerPartsOnFakeStore, busOnFakeStore, CARD_AUTOMATON_ON_FAKE, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, namedQueueSourcesOnFake, nodeCandidatesOnFakeStore, windowRequestBusOnFakeStore, witnessBusOnFakeStore } from '../bus/bus-fake.js'
+import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
+import { busOnFakeStore, CARD_AUTOMATON_ON_FAKE, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, namedQueueSourcesOnFake, nodeCandidatesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { closeCandidatesOf } from '../bus/close-detection.js'
 import { cardBody } from '../bus/github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
-import { contract, decisionReadsOnTheCard, decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
-import { UPDATE } from '../bus/update-detection.js'
+import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench, taskRowOnTheFake } from '../bus/merge-bench.js'
+import { decisionReadsOnTheCard, decisionsAt, MERGE_SOURCE, mergeCandidatesOf, QUEUES, RULES } from '../bus/merge-detection.js'
+import { reviewCandidatesOf } from '../bus/review-detection.js'
+import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
+import { WITNESS_SOURCE } from '../bus/witness-detection.js'
 
 const { all: pullRequests } = prs
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -34,22 +32,22 @@ const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(Datab
 const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const NAMED_QUEUE_SOURCES = namedQueueSourcesOnFake({
   noCardTree: noCardTreeSource(QUEUES, prs),
-  witness: witnessSource({ bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }),
-  merge: mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }),
+  witness: WITNESS_SOURCE,
+  merge: MERGE_SOURCE,
   downgradeParked: downgradeParkedSource(QUEUES, prs),
-  dueAgain: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidates(db, ts, RULES), ...updateCandidates(db, ts, UPDATE)]),
-  update: updateSource(UPDATE),
-  causeGone: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidates(db, ts, RULES), QUEUES.keyOf, key => UPDATE.bus.taskRow(db, key))),
+  dueAgain: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]),
+  update: UPDATE_SOURCE,
+  causeGone: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))),
   stopNoLongerHolds: stopNoLongerHoldsSource(QUEUES, prs, stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`, cardBusOnTheFake),
   settle: settleSource(QUEUES, prs, cardBusOnTheFake),
   restart: restartSource(prs, RULES),
-  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard: prs.ofCard, windowWho: WINDOW_WHO })),
-  launch: launchSource(LAUNCH_BUS),
+  answer: ANSWER_QUEUE_SOURCE,
+  launch: LAUNCH_SOURCE,
 })
 const nodeCandidates = nodeCandidatesOnFakeStore(Rejection, {
-  review: (db, ts) => reviewCandidates(db, ts, RULES),
-  merge: (db, ts) => mergeCandidates(db, ts, RULES),
-  close: (db, ts) => closeCandidates(db, ts, RULES),
+  review: (db, ts) => reviewCandidatesOf(db, ts),
+  merge: (db, ts) => mergeCandidatesOf(db, ts),
+  close: (db, ts) => closeCandidatesOf(db, ts),
   unendedStarts: db => unendedStarts(LEASE_HOLDER_READS, db),
 })
 
@@ -131,7 +129,7 @@ function opened(bench: MergeBench, pull: Parameters<MergeBench['gitHub']['open']
 
 function verdict(bench: MergeBench, said: 'pass' | 'changes'): void {
   const ts = bench.clock.now().toISOString()
-  for (const task of reviewCandidates(bench.db, ts, RULES).filter(task => task.cardId === CARD))
+  for (const task of reviewCandidatesOf(bench.db, ts).filter(task => task.cardId === CARD))
     queueTask(bench.db, ts, task)
   const actor = 'worker:review:fixture'
   const lease = leaseNext(bench.db, pullRequests(bench.db), ts, 'review', actor)!

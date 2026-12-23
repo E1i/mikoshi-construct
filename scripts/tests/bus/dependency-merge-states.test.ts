@@ -3,34 +3,28 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
-import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, FAILURES_TO_STOP, FakeArchiveStore, mergeReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, STOPPED, taskKey } from './bus-fake.js'
+import { answerCandidatesOf, answerPartsOf } from './answer-detection.js'
+import { busOnFakeStore, deadEndEventsOnFakeStore, FAILURES_TO_STOP, FakeArchiveStore, mergeReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, STOPPED, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, taskState } from './merge-bench.js'
-import { journalOf, RULES } from './merge-detection.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { journalOf, mergeCandidatesOf, RULES } from './merge-detection.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
 const archivedInState = ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)
 const mergedOrArchived = (db: DatabaseSync): number[] => [...mergedCards(db), ...archivedInState(db, 'merged')]
 const ARCHIVING_RULES = { ...RULES, mergedCards: mergedOrArchived }
 const MERGE_RULES = { ...ARCHIVING_RULES, bus: mergeReadsOnFakeStore(Rejection, journalOf, ARCHIVING_RULES) }
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: ARCHIVING_RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const ANSWER = answerPartsOf(ARCHIVING_RULES)
 const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards: mergedOrArchived, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
 
@@ -94,15 +88,15 @@ function closeTheDependency(bench: MergeBench, merged: boolean): void {
 }
 
 function updatesOfThePr(bench: MergeBench): (string | undefined)[] {
-  return updateCandidates(bench.db, now(bench), UPDATE).filter(task => task.pr === PR).map(task => task.head)
+  return updateCandidatesOf(bench.db, now(bench)).filter(task => task.pr === PR).map(task => task.head)
 }
 
 function answersOfTheCard(bench: MergeBench): (string | undefined)[] {
-  return answerCandidates(bench.db, now(bench), ANSWER).filter(task => task.cardId === CARD).map(task => task.head)
+  return answerCandidatesOf(bench.db, now(bench), ANSWER).filter(task => task.cardId === CARD).map(task => task.head)
 }
 
-function updateExecutor(bench: MergeBench): UpdateExecutor {
-  return new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+function updateExecutor(bench: MergeBench): ReturnType<typeof updateExecutorOf> {
+  return updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
 }
 
 function updateKey(head: string): string {
@@ -123,7 +117,7 @@ function failedUntil(bench: MergeBench, head: string, state: typeof WITHDRAWN | 
   expect(taskState(bench.db, updateKey(head))).toMatchObject({ state })
 }
 
-function outcomeOf(result: ReturnType<UpdateExecutor['update']>): string {
+function outcomeOf(result: ReturnType<ReturnType<typeof updateExecutorOf>['update']>): string {
   return result.kind === 'denied' ? `denied ${(result as { denial: { reason: string } }).denial.reason}` : result.kind
 }
 
@@ -168,7 +162,7 @@ describe('the merged cards the composition passes', () => {
 
     expect(mergedCards(bench.db)).toEqual([])
     expect(answersOfTheCard(bench)).toEqual([])
-    expect(answerCandidates(bench.db, now(bench), mergedByTheComposition).filter(task => task.cardId === CARD).map(task => task.head)).toEqual([OLD_HEAD])
+    expect(answerCandidatesOf(bench.db, now(bench), mergedByTheComposition).filter(task => task.cardId === CARD).map(task => task.head)).toEqual([OLD_HEAD])
     expect(unmergedDependenciesOf(bench.db, [DEPENDENCY], CARD)).toEqual([])
     expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
   })
@@ -188,7 +182,7 @@ function closedBeforeTheHead(merged: boolean, card = DEPENDENCY): MergeBench {
 function answersWithNoMergedCardsRead(bench: MergeBench): (string | undefined)[] {
   const parts = ANSWER
   const noMergedCards = { ...parts, rules: { ...parts.rules, mergedCards: () => [] } }
-  return answerCandidates(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
+  return answerCandidatesOf(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
 }
 
 describe('a dependency merged by pr.closed alone', () => {
@@ -286,7 +280,7 @@ function droppedOut(bench: MergeBench): void {
 }
 
 function mergesOfTheDependent(bench: MergeBench): (number | null | undefined)[] {
-  return mergeCandidates(bench.db, now(bench), MERGE_RULES).map(task => task.pr)
+  return mergeCandidatesOf(bench.db, now(bench), MERGE_RULES).map(task => task.pr)
 }
 
 describe('a dependency that ended without a merge', () => {
@@ -442,7 +436,7 @@ function dependentOnAnArchivedAndALiveMerge(): MergeBench {
 }
 
 function mergeCandidatesOfTheArchivedDependent(bench: MergeBench): number[] {
-  return mergeCandidates(bench.db, now(bench), { ...MERGE_RULES, fastLane: () => true }).map(task => Number(task.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
+  return mergeCandidatesOf(bench.db, now(bench), { ...MERGE_RULES, fastLane: () => true }).map(task => Number(task.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
 }
 
 describe('a dependency whose merge the archive moved out', () => {
@@ -468,7 +462,7 @@ describe('a dependency whose merge the archive moved out', () => {
 
   it('a PR asked for changes whose dependency merge was archived is an answer candidate', () => {
     const bench = dependentAskedForChangesOnAMergedDependency()
-    const answersOfTheArchivedDependent = (): (string | undefined)[] => answerCandidates(bench.db, now(bench), ANSWER).filter(task => task.cardId === ARCHIVED_DEPENDENT).map(task => task.head)
+    const answersOfTheArchivedDependent = (): (string | undefined)[] => answerCandidatesOf(bench.db, now(bench), ANSWER).filter(task => task.cardId === ARCHIVED_DEPENDENT).map(task => task.head)
     expect(answersOfTheArchivedDependent()).toEqual([OLD_HEAD])
 
     expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
