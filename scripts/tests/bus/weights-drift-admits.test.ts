@@ -9,7 +9,6 @@ import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
 import { MAX_DRIFTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
 import { driftOfRun } from '../../ci/weights-law.js'
@@ -21,21 +20,15 @@ import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from '../../intake/intake.js'
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { driftLine, RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
-import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
-import { requiredCheckOf } from '../../ports/snapshot.js'
 import { launchDirOf } from '../../ports/tree-publish.js'
-import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, intakeOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const { bus: INTAKE_BUS, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -44,16 +37,9 @@ const MERGE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
-  declared: MERGE_NODE,
-  scopeOf: mergeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
-  executor: MergeExecutor,
-  bus: BUS_CONTRACT,
+  ...MERGE_NODE_WIRING,
   cards: cardTransitionsOnTheFake(),
-  rules: RULES,
   overlaps: benchOverlaps,
-  requiredCheck: () => requiredCheckOf(readAttachRecord),
-  windowDecision: windowDecisionOfTheCard,
   driftLine,
 }
 

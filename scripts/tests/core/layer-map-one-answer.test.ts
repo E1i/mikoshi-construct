@@ -10,7 +10,6 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
-import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { cardRunsOf } from '../../ci/card-runs.js'
 import { selectRun } from '../../ci/layers.js'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
@@ -20,34 +19,22 @@ import { DOCS_LAYER, isCheckPipeline, isTestInfrastructure, layersInOf } from '.
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { CATALOG_REBUILD_FAILED, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
-import { MERGE_NODE } from '../../nodes/node-rows.js'
+import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
 import { Meter } from '../../ports/meter.js'
-import { requiredCheckOf } from '../../ports/snapshot.js'
-import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, MAIN_2, sha } from '../bus/github-fake.js'
-import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
-import { RULES } from '../bus/merge-detection.js'
+import { benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { MERGE_NODE_WIRING } from '../bus/merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const CARDS = cardTransitionsOnTheFake()
 const MERGE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
-  declared: MERGE_NODE,
-  scopeOf: mergeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
-  executor: MergeExecutor,
-  bus: BUS_CONTRACT,
+  ...MERGE_NODE_WIRING,
   cards: CARDS,
-  rules: RULES,
   overlaps: benchOverlaps,
-  requiredCheck: () => requiredCheckOf(readAttachRecord),
-  windowDecision: windowDecisionOfTheCard,
   verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
   catalog: { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: catalogIsEmpty, changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) },
 }

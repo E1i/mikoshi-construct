@@ -1,7 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CatalogRebuilt } from '../../cli/check-catalog.js'
-import type { BusStoredEvent } from '../../core/bus-contract.js'
+import type { BusContract, BusStoredEvent } from '../../core/bus-contract.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MainOverlap, MergeOutcome } from './merge-executor.js'
@@ -22,8 +21,10 @@ export interface MergeScope {
 
 export type CatalogRebuild = (ref: string) => CatalogRebuilt | void
 
+export type MergeBusConnection = Parameters<BusContract['appendEvent']>[0]
+
 export interface MergeWorkerParts {
-  db: DatabaseSync
+  db: MergeBusConnection
   gitHub: GitHub
   put: GitHubPut
   publish: StatusPublisher
@@ -62,7 +63,7 @@ export interface MergeRun {
   pushPolicy?: () => PushPolicy
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
-  weights?: (db: DatabaseSync) => DriftWatch
+  weights?: (db: MergeBusConnection) => DriftWatch
   versionSmoke?: VersionSmoke
   pause: (ms: number) => Promise<unknown>
 }

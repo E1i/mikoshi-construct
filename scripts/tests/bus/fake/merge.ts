@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../../../core/bus-contract.js'
+import type { BusCardTransitions, BusContract } from '../../../core/bus-contract.js'
+import type { HoldReads } from '../../../core/card-hold.js'
 import type { EventType } from '../../../core/events.js'
-import type { MergeBusReads, MergeRules } from '../../../nodes/merge/merge-candidates.js'
+import type { MergeBusReads, MergeRules } from '../../../core/repositories/merge-repository.js'
 import type { MergeExecutor, ExecutorParts as MergeExecutorParts } from '../../../nodes/merge/merge-executor.js'
 import type { MergeNodeParts } from '../../../nodes/merge/merge-worker.js'
 import type { VersionHeadWatch } from '../../../nodes/merge/version-smoke.js'
@@ -31,7 +32,6 @@ export function mergeReadsOnFakeStore(rejection: RejectionClass, cardReads: Merg
   const decisionOn = (db: DatabaseSync, ts: string, cardId: number): number | undefined =>
     rules.decisionsAt(db, ts).filter(decision => decision.cards.includes(cardId)).map(decision => decision.decisionId).sort((a, b) => a - b).at(-1)
   return {
-    eitherJournal: EITHER_JOURNAL,
     withdrawn: WITHDRAWN,
     questionOpen: QUESTION_OPEN,
     cardReads,
@@ -79,9 +79,17 @@ export interface FakeCatalogWatch {
   changedBy: (gitHub: MergeNodeParts['gitHub'], now: () => number, pr: number) => boolean
 }
 
-export interface FakeMergeWiring extends FakeNodeWiring, Pick<MergeExecutorParts, 'bus' | 'rules' | 'overlaps' | 'requiredCheck' | 'windowDecision'> {
-  executor: typeof MergeExecutor
-  cards: MergeExecutorParts['cards']
+export interface FakeMergeCards extends BusCardTransitions {
+  busOf: (db: DatabaseSync) => HoldReads
+}
+
+export interface FakeMergeExecutorParts extends Pick<MergeExecutorParts, 'gitHub' | 'put' | 'publish' | 'clock' | 'pushPolicy' | 'overlaps'>, Pick<MergeNodeParts, 'db' | 'run' | 'silentMs'> {
+  cards: FakeMergeCards
+}
+
+export interface FakeMergeWiring extends FakeNodeWiring, Pick<MergeExecutorParts, 'overlaps'> {
+  executorOf: (parts: FakeMergeExecutorParts) => MergeExecutor
+  cards: FakeMergeCards
   verdict: FakeLiveVerdict
   catalog?: FakeCatalogWatch
   versionHeads?: { watch: typeof VersionHeadWatch, duty: string }
@@ -97,9 +105,8 @@ export class MergeNodeOnFakeStore extends QueueNodeOnFakeStore {
     this.heads = this.versionHeadWatch()
     if (run_.weights !== undefined && wiring.driftLine === undefined)
       throw new Error('a merge node handed the weights watch needs the drift line in its wiring')
-    const { bus, cards, rules, requiredCheck, windowDecision, executor: Executor } = wiring
     const { db, gitHub, put, publish, clock, run, silentMs, pushPolicy, overlaps = wiring.overlaps } = run_
-    this.executor = new Executor({ bus, cards, rules, requiredCheck, windowDecision, db, gitHub, put, publish, clock, run, silentMs, pushPolicy, overlaps })
+    this.executor = wiring.executorOf({ cards: wiring.cards, db, gitHub, put, publish, clock, run, silentMs, pushPolicy, overlaps })
   }
 
   protected override before(): void {
