@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
-import type { chainRepositoryOf } from '../../../core/chain.js'
+import type { chainRepositoryOf } from '../../../core/repositories/chain-repository.js'
 import type { RolePort, roleRepositoryOf } from '../../../core/roles.js'
 import type { RestartExecutor } from '../../../nodes/restart/restart-executor.js'
 import type { RestartRepositories, RestartRun, RestartStep, RestartWorkerParts } from '../../../nodes/restart/restart-worker.js'
