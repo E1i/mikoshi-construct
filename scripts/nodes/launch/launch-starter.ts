@@ -69,6 +69,7 @@ export const CARD_PERMISSION_MODE = 'dontAsk'
 
 const CARD_MCP_FLAGS = ['--strict-mcp-config'] as const
 
+export { pathsClosedToSessions } from './sandbox-contract.js'
 export { shellWord }
 
 export function cardCommand(claude: string): string {

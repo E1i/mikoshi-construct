@@ -96,6 +96,11 @@ export function sessionSandbox(cardId: number, contract: CardContract): SandboxV
   return { kind: 'met', sandbox: { ownerPatch, commands: writes.some(needsInstall) ? [INSTALL_COMMAND] : [] } }
 }
 
+export function pathsClosedToSessions(cardId: number, contract: Pick<CardContract, 'touches' | 'creates'>): readonly string[] {
+  const verdict = sessionSandbox(cardId, { ...contract, closure: null })
+  return verdict.kind === 'refused' ? verdict.paths : []
+}
+
 export function ownerPatchLine(paths: readonly string[]): string | null {
   if (paths.length === 0)
     return null
