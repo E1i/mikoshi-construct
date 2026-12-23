@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
+import { killedAgainLine, launchLine, repairedStep } from '../ports/tree-publish.js'
 
 export interface PnpmResult {
   code: number
@@ -10,8 +11,9 @@ export interface PnpmResult {
 const PNPM_OUTPUT_LIMIT = 64 * 1024 * 1024
 
 export function runPnpmCommand(cwd: string, args: string[], input?: string): PnpmResult {
-  const result = spawnSync('pnpm', args, { cwd, input, encoding: 'utf8', maxBuffer: PNPM_OUTPUT_LIMIT })
-  return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: result.error === undefined ? result.stderr ?? '' : result.error.message }
+  const { end: result, killedAgain } = repairedStep(launchLine(['pnpm', ...args]), cwd, () => spawnSync('pnpm', args, { cwd, input, encoding: 'utf8', maxBuffer: PNPM_OUTPUT_LIMIT }))
+  const said = result.error === undefined ? result.stderr ?? '' : result.error.message
+  return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: `${said}${killedAgainLine(killedAgain)}` }
 }
 
 export function runInstall(cwd: string, logPath: string): Promise<number> {

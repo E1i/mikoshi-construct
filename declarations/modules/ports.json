@@ -42,6 +42,7 @@
     "scripts/ports/machine-limit-file.ts",
     "scripts/ports/main-merge.ts",
     "scripts/ports/meter.ts",
+    "scripts/ports/mutant-process.ts",
     "scripts/ports/process-table.ts",
     "scripts/ports/review-planner.ts",
     "scripts/ports/session-liveness.ts",

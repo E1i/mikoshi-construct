@@ -340,7 +340,7 @@ if [ "$#" -eq 2 ] && [ "$1" = install ] && [ "$2" = --frozen-lockfile ]; then
   touch "$PWD/.ghost-installed"
   exit 0
 fi
-if [ "$*" = 'exec tsx scripts/attach/earlier-carriers.ts --check' ]; then
+if [ "$*" = 'exec node --import tsx scripts/attach/earlier-carriers.ts --check' ]; then
   ghost=$(basename "$PWD")
   dir="$W/stub/$ghost"
   mkdir -p "$dir"
@@ -820,7 +820,7 @@ regenerated_check_fails_for() {
 }
 
 regenerated_check_outcome() {
-  echo "regenerated check failed, no session: $GENERATED_PATH: pnpm exec tsx scripts/attach/earlier-carriers.ts --check exited 1: $REGENERATED_CHECK_ERROR; regenerate on the sketch or re-approve the brief"
+  echo "regenerated check failed, no session: $GENERATED_PATH: pnpm exec node --import tsx scripts/attach/earlier-carriers.ts --check exited 1: $REGENERATED_CHECK_ERROR; regenerate on the sketch or re-approve the brief"
 }
 
 expected_outcome() {
@@ -903,7 +903,7 @@ check_install() {
       [ ! -e "$dir/argv" ] || fail "$id: a session started although the regenerated check failed"
       [ ! -e "$W/handoff/ghost-$id.jsonl" ] || fail "$id: a report exists although no session started"
       read_argv "$dir/check-argv"
-      [ "${ARGV[*]}" = 'exec tsx scripts/attach/earlier-carriers.ts --check' ] || fail "$id: the check argv is '${ARGV[*]}'"
+      [ "${ARGV[*]}" = 'exec node --import tsx scripts/attach/earlier-carriers.ts --check' ] || fail "$id: the check argv is '${ARGV[*]}'"
       [ "$(cat "$dir/check-cwd")" = "$wt" ] || fail "$id: the check ran in $(cat "$dir/check-cwd"), not $wt"
       [ "$(cat "$dir/check-head")" = "$(cat "$W/.world/sketch-tip")" ] || fail "$id: the check ran with HEAD $(cat "$dir/check-head"), not the sketch $(cat "$W/.world/sketch-tip")"
       [ "$(cat "$dir/installed-at-check")" = yes ] || fail "$id: the check ran before the install"

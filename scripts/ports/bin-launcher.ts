@@ -12,6 +12,7 @@ export const TECHNOLOGY_WORDS = ['exec', 'pnpm', 'shell'] as const
 const PREFIX = '[bin-launcher] '
 const LAUNCHER_DIR = path.join('node_modules', '.bin')
 const KILLED = 137
+const KILL_SIGNAL = 'SIGKILL'
 const RECREATE = [
   `const { chmodSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } = require('node:fs')`,
   `const file = process.argv[1]`,
@@ -37,6 +38,12 @@ export type LauncherWaits = (ask: LauncherAsk) => void
 
 export function shellWord(text: string): string {
   return `'${text.replaceAll('\'', `'\\''`)}'`
+}
+
+export function launchLine(argv: readonly string[]): string {
+  const [program = '', ...args] = argv
+  const inTheTree = program === 'pnpm' || program.includes('/') ? [program] : ['pnpm', 'exec', program]
+  return [...inTheTree, ...args].map(shellWord).join(' ')
 }
 
 const SHELL_WORD = /(?:\\.|'[^']*'|"[^"]*"|[^\s'"\\])+/g
@@ -155,13 +162,31 @@ export function lifecycleEnd<T extends StepEnd & { stdout: string | null, stderr
   return killed ? { ...end, status: KILLED } : end
 }
 
+function hostKilledEnd<T extends StepEnd>(end: T): T {
+  return end.status === null && end.signal === KILL_SIGNAL ? { ...end, status: KILLED, signal: null } : end
+}
+
+function repeatedStep<T extends StepEnd>(launcher: KilledLauncher | null, end: T): RepairedStep<T> {
+  return { end, killedAgain: launcher === null ? null : killedAgainOf(launcher, end.status, 'lasting') }
+}
+
 export function repairedStep<T extends StepEnd>(command: string, cwd: string, step: () => T): RepairedStep<T> {
-  const first = step()
+  const first = hostKilledEnd(step())
   if (!killedByTheHost(first.status, first.signal))
     return { end: first, killedAgain: null }
   const launcher = repairedLauncher(command, cwd, first.status)
-  const end = step()
-  return { end, killedAgain: launcher === null ? null : killedAgainOf(launcher, end.status, 'lasting') }
+  return repeatedStep(launcher, hostKilledEnd(step()))
+}
+
+export async function repairedRun<T extends StepEnd>(command: string, cwd: string, step: () => Promise<T>, aborted: () => boolean = () => false): Promise<RepairedStep<T>> {
+  const ended = await step()
+  if (aborted())
+    return { end: ended, killedAgain: null }
+  const first = hostKilledEnd(ended)
+  if (!killedByTheHost(first.status, first.signal))
+    return { end: first, killedAgain: null }
+  const launcher = repairedLauncher(command, cwd, first.status)
+  return launcher === null ? { end: first, killedAgain: null } : repeatedStep(launcher, hostKilledEnd(await step()))
 }
 
 export function repeatedAfterAKill<T extends StepEnd>(command: string, cwd: string, card: number, step: () => T, waits: LauncherWaits): T {

@@ -1,9 +1,11 @@
+import type { StepEnd } from '../ports/tree-publish.js'
 import { spawn } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { inheritedRunRoot, RunRoot } from './run-root.js'
 
 const PREFIX = '[run-root] '
@@ -50,17 +52,25 @@ export async function inOwnOrInheritedRoot(argv: string[], run: Exit, say: (line
   return inRunRoot(argv, run, say)
 }
 
-function runCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  return new Promise((resolve) => {
+async function runCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  let stopped = false
+  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), () => new Promise<StepEnd>((resolve) => {
     const child = spawn(argv[0]!, argv.slice(1), { stdio: 'inherit', env })
-    for (const signal of FORWARDED)
-      process.on(signal, () => child.kill(signal))
+    for (const signal of FORWARDED) {
+      process.on(signal, () => {
+        stopped = true
+        child.kill(signal)
+      })
+    }
     child.on('error', (error) => {
       process.stderr.write(`${PREFIX}${error.message}\n`)
-      resolve(1)
+      resolve({ status: 1, signal: null })
     })
-    child.on('exit', (code, signal) => resolve(code ?? (signal === null ? 1 : 128 + os.constants.signals[signal])))
-  })
+    child.on('exit', (status, signal) => resolve({ status, signal }))
+  }), () => stopped)
+  if (killedAgain !== null)
+    process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)
+  return end.status ?? (end.signal === null ? 1 : 128 + os.constants.signals[end.signal as NodeJS.Signals])
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

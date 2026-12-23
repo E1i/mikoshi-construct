@@ -12,7 +12,6 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
-import { recordedVerdictOn, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
@@ -20,11 +19,10 @@ import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { busOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { detectUpdate, recordedVerdictOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 
 const NEW_HEAD = sha('d')
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -39,7 +37,7 @@ function carriedVerdict(bench: MergeBench, pr: number, from: string, to: string,
 }
 
 function updated(bench: MergeBench): Record<string, unknown>[] {
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
   mainMovesPastEveryPr(bench)
   detectUpdate(bench)
   executor.update(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!)
@@ -67,7 +65,7 @@ describe('the version of the review rules on a verdict', () => {
 
     expect(await executor.review(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:worker-1')!)).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toMatchObject([{ verdict: 'pass', rules_version: REVIEW_RULES_VERSION }])
-    expect(recordedVerdictOn(UPDATE.bus, bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
+    expect(recordedVerdictOf(bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
     bench.close()
   })
 
@@ -83,7 +81,7 @@ describe('the version of the review rules on a verdict', () => {
     recordedVerdict(versioned, 1702, sha('a'), { verdict: 'pass', rules_version: REVIEW_RULES_VERSION - 1 })
 
     expect(updated(versioned)).toMatchObject([{ from: sha('a'), to: NEW_HEAD, carried: 'pass', rules_version: REVIEW_RULES_VERSION - 1 }])
-    expect(recordedVerdictOn(UPDATE.bus, versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
+    expect(recordedVerdictOf(versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
     versioned.close()
 
     const unversioned = liveBench()

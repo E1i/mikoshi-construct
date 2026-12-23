@@ -71,6 +71,7 @@ export const FACTORY_LAWS: FactoryLaws = {
       held(2907, 'scripts/tests/scratch/session-env-cleared.test.ts', 'the shared test setup clears every variable that names the launching session'),
       held(3027, 'scripts/tests/nodes/witness/killed-check-is-not-red.test.ts', 'a witness the host kills once is run again and takes the second verdict'),
       held(3027, 'scripts/tests/ports/bin-launcher.test.ts', 'a launcher killed with 137 is recreated with the same content and the step is repeated once'),
+      held(3098, 'scripts/tests/ports/every-bin-launch-is-repaired.test.ts', 'every start of a launcher goes through the repair or carries its reason'),
       held(3028, 'scripts/tests/ports/tree-with-foreign-modules.test.ts', 'a tree whose package links into a neighbour tree is not whole and is installed again'),
     ],
   },

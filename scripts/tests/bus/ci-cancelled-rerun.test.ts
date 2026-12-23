@@ -1,3 +1,4 @@
+import type { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import type { GitHub } from '../../ports/github.js'
 import type { GitHub as ReachGitHub } from '../../window/requests/reach.js'
 import type { RequestTools } from '../../window/requests/request.js'
@@ -22,8 +23,6 @@ import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -34,11 +33,10 @@ import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
-import { UPDATE as UPDATE_READS } from './update-detection.js'
+import { updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const composeBus = composeBusOnFakeStore({
@@ -92,7 +90,7 @@ function cancelBench(): CancelBench {
     }) } }
   }
   const netWatch = benchNetWatch(db, client, clock.now)
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
   const ts = (): string => clock.now().toISOString()
   const tick = (): void => {
     netWatch.poll()
@@ -107,10 +105,10 @@ function cancelBench(): CancelBench {
     abandoned,
     tick,
     answers: pr => answerCandidates(db, ts(), ANSWER).filter(task => task.pr === pr),
-    updates: pr => updateCandidates(db, ts(), UPDATE).filter(task => task.pr === pr),
+    updates: pr => updateCandidatesOf(db, ts()).filter(task => task.pr === pr),
     rerunEvents: pr => (db.prepare(`SELECT head, payload FROM events WHERE type = ? AND pr = ? ORDER BY id`).all(CI_RERUN_REQUESTED, pr) as { head: string, payload: string }[]).map(row => ({ head: row.head, payload: JSON.parse(row.payload) as Record<string, unknown> })),
     updateOnce: (pr) => {
-      for (const task of updateCandidates(db, ts(), UPDATE).filter(each => each.pr === pr))
+      for (const task of updateCandidatesOf(db, ts()).filter(each => each.pr === pr))
         queueTaskWithin(db, ts(), task)
       const lease = leaseNext(db, pullRequests(db), ts(), 'update', 'worker:update:worker-1')
       return lease === null ? null : executor.update(lease)
@@ -284,7 +282,7 @@ function ranToTheEnd(made: MergeBench, task: QueuedTask): string {
 }
 
 function updatesOf(made: MergeBench): QueuedTask[] {
-  return updateCandidates(made.db, ts(made), UPDATE).filter(task => task.pr === PR)
+  return updateCandidatesOf(made.db, ts(made)).filter(task => task.pr === PR)
 }
 
 function twoPullsOfOneGroupOnHead(made: MergeBench): void {

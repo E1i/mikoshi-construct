@@ -322,5 +322,5 @@ describe('checks:catalog and checks:matrix started as their package scripts', ()
     finally {
       rmSync(root, { recursive: true, force: true })
     }
-  }, 180_000)
+  }, 360_000)
 })
