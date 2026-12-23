@@ -9,20 +9,17 @@ import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { UPDATE_NODE } from '../../nodes/node-rows.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { cleanUpdate, HEAD_READS, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, eventsStampOnFakeStore, FakeNodeRefused, LEASE_MS, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf, updateRepositoriesOnTheFake } from './update-detection.js'
 
 const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
-const updateParts = (): typeof UPDATE => UPDATE
-const UPDATE_WIRING = { rejection: Rejection, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine }, declared: UPDATE_NODE, scopeOf: updateScopeOf, candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE), executor: UpdateExecutor, source: UPDATE, lineOf: updateStepLine }
+const UPDATE_WIRING = { rejection: Rejection, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine }, declared: UPDATE_NODE, scopeOf: updateScopeOf, candidates: updateCandidatesOf, executor: UpdateExecutor, repositoriesOf: updateRepositoriesOnTheFake, lineOf: updateStepLine }
 const STAMP = eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })
 
 async function runUpdateWorker(argv: string[], run: UpdateRun): Promise<number> {
@@ -43,7 +40,7 @@ function updateBench() {
   const settle = (): void => {
     settled += 1
   }
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle })
+  const executor = updateExecutorOf({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle })
   return {
     ...bench,
     settled: () => settled,
@@ -112,7 +109,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts())).toEqual([expect.objectContaining({ queue: 'update', cardId: 1062, pr: 962, head: sha('f') })])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString())).toEqual([expect.objectContaining({ queue: 'update', cardId: 1062, pr: 962, head: sha('f') })])
     bench.close()
   })
 
@@ -123,7 +120,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([963, 964])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([963, 964])
     bench.close()
   })
 
@@ -135,7 +132,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([966, 965])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([966, 965])
     bench.close()
   })
 
@@ -146,7 +143,7 @@ describe('the update queue', () => {
     bench.gitHub.open({ number: 969, head: sha('f'), review: 'success', mergeable_state: 'behind', required: 'pending' })
     bench.tick()
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts())).toEqual([])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString())).toEqual([])
     bench.close()
   })
 
@@ -159,7 +156,7 @@ describe('the update queue', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
 
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.pr)).toEqual([958])
+    expect(updateCandidatesOf(bench.db, bench.clock.now().toISOString()).map(task => task.pr)).toEqual([958])
     bench.close()
   })
 

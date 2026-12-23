@@ -1,3 +1,4 @@
+import type { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import type { Lease } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
@@ -12,21 +13,18 @@ import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { answerPartsOnFakeStore, busOnFakeStore, taskKey, waitLiftPartsOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 
 function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
   return new WaitLifts(db, clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
@@ -97,7 +95,7 @@ function heldByAnOpenDependency(): DependentCard {
 }
 
 function updatesOfThePr(bench: MergeBench): (string | undefined)[] {
-  return updateCandidates(bench.db, bench.clock.now().toISOString(), UPDATE).filter(task => task.pr === PR).map(task => task.head)
+  return updateCandidatesOf(bench.db, bench.clock.now().toISOString()).filter(task => task.pr === PR).map(task => task.head)
 }
 
 function openDependent(depends: number[], pull: Partial<FakePull> = {}): DependentCard {
@@ -120,7 +118,7 @@ function mergeTheDependency(bench: MergeBench): void {
 }
 
 function updateExecutor(bench: MergeBench): UpdateExecutor {
-  return new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  return updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
 }
 
 describe('a dependency merge returns the dependent card (owner s631)', () => {

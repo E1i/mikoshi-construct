@@ -18,7 +18,6 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
 import { cardAllowancesIn, derivedHoldOf } from '../../policy/touch-scope.js'
@@ -26,9 +25,8 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, treePrBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
-import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
+import { detectUpdate, updateExecutorOf } from './update-detection.js'
 
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -135,7 +133,7 @@ function update(from: number, to: number, decide: (made: MergeBench) => void = (
   detectUpdate(made)
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'update', cardId: CARD, pr: PR, head: sha('c') })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
-  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (cardId, scope, files) => derivedHoldOf(scope, files, () => readingOf(from, to), () => cardAllowances(made.db)(cardId)) })
+  const executor = updateExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (cardId, scope, files) => derivedHoldOf(scope, files, () => readingOf(from, to), () => cardAllowances(made.db)(cardId)) })
   return { made, outcome: executor.update(lease) }
 }
 
