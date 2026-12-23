@@ -70,7 +70,7 @@ function ownerAnsweredSince(bus: HoldReads, cardId: number, stop: number): boole
 }
 
 export function pathsStillOutsideOn(bus: HoldReads, cardId: number, stop: number, paths: readonly string[]): string[] {
-  const uncovered = bus.pathsOutsideTheBody(cardId, paths.join('\n'))
+  const uncovered = bus.pathsOutsideTheBody(cardId, paths)
   return uncovered.length === 0 || ownerAnsweredSince(bus, cardId, stop) ? [] : uncovered
 }
 

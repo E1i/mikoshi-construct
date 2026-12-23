@@ -13,6 +13,7 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
 import { Rejection } from '../../core/stored-event.js'
 import { BUILT_HANDOFF_HEADING } from '../../nodes/launch/continuation.js'
+import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -30,6 +31,8 @@ const START = 'card.started:start-1'
 const FREE = 'scripts/core/layer-map.ts'
 const R1_PATH = 'eslint.config.mjs'
 const KEPT_BY_OWNER_MERGES = 'scripts/ports/isolation.ts'
+const KEPT_WITH_A_SPACE = '.claude/a b.md'
+const NOT_WORDS_OF_A_TEXT = ['Dockerfile', 'docs/a b.md', 'app/[id]/page.ts']
 const NOT_A_PATH = 'answer-executor.ts'
 const CHOICE = 'which of the two readers holds the admission?'
 const WIDEN = 'may the card edit one more file?'
@@ -53,7 +56,7 @@ function scratch(): string {
 
 function treeWithTheAskedFiles(): string {
   const worktree = scratch()
-  for (const file of [FREE, R1_PATH, KEPT_BY_OWNER_MERGES]) {
+  for (const file of [FREE, R1_PATH, KEPT_BY_OWNER_MERGES, KEPT_WITH_A_SPACE, ...NOT_WORDS_OF_A_TEXT]) {
     mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
     writeFileSync(path.join(worktree, file), 'export {}\n')
   }
@@ -83,23 +86,26 @@ interface Ended {
   widened: unknown[]
   continued: number
   start: string
+  held: ReturnType<typeof heldSessionStop>
+  worktree: string
 }
 
-async function sessionEndingOn(...blocks: readonly string[]): Promise<Ended> {
+async function sessionEndingOn(...blocks: readonly (string | ((worktree: string) => string))[]): Promise<Ended> {
   const made = mergeBench()
   benches.push(made)
-  const starter = new ContinuingStarter(treeWithTheAskedFiles())
+  const worktree = treeWithTheAskedFiles()
+  const starter = new ContinuingStarter(worktree)
   const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
   made.tick()
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => `${HANDOFF}\n${blocks.join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => `${HANDOFF}\n${blocks.map(block => typeof block === 'string' ? block : block(worktree)).join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   const { dedupe_key: start } = made.db.prepare('SELECT dedupe_key FROM events WHERE type = ?').get(CARD_STARTED) as { dedupe_key: string }
   node.stopOverdue()
   made.tick()
-  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start }
+  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS, made.db, CARD), worktree }
 }
 
 const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { card: CARD, start: START })
@@ -186,6 +192,39 @@ describe('the launch node reads the question record (#3088)', () => {
     expect(dropped.waits).toHaveLength(1)
   })
 
+  it('a path no text reader takes for a path is widened, kept or dropped as a whole', async () => {
+    const settled = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [FREE, ...NOT_WORDS_OF_A_TEXT] }))
+    expect(settled).toMatchObject({ continued: 1, stops: [], waits: [], widened: [[FREE, ...NOT_WORDS_OF_A_TEXT]] })
+
+    const missing = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [FREE, 'Makefile', 'no such/a b.md'] }))
+    expect(missing).toMatchObject({ continued: 0, widened: [], stops: [{ code: OPEN_QUESTION, dropped: ['Makefile', 'no such/a b.md'] }] })
+    expect(missing.waits).toHaveLength(1)
+
+    const kept = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [KEPT_WITH_A_SPACE] }))
+    expect(kept).toMatchObject({ continued: 0, widened: [], stops: [{ code: OUTSIDE_TOUCHES, widen: [KEPT_WITH_A_SPACE] }], held: { code: OUTSIDE_TOUCHES, paths: [KEPT_WITH_A_SPACE] } })
+  })
+
+  it('every spelling of a kept path stops the card, and the bus records one spelling', async () => {
+    for (const file of [`./${KEPT_BY_OWNER_MERGES}`, 'scripts/core/../ports/isolation.ts']) {
+      const kept = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [file, KEPT_BY_OWNER_MERGES] }))
+      expect(kept).toMatchObject({ continued: 0, widened: [], stops: [{ code: OUTSIDE_TOUCHES, widen: [KEPT_BY_OWNER_MERGES], questions: [{ paths: [KEPT_BY_OWNER_MERGES] }] }] })
+    }
+    const free = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [`./${FREE}`] }))
+    expect(free).toMatchObject({ continued: 1, stops: [], widened: [[FREE]] })
+
+    for (const spelled of [(tree: string) => path.join(tree, KEPT_BY_OWNER_MERGES), (tree: string) => `../${path.basename(tree)}/${KEPT_BY_OWNER_MERGES}`]) {
+      const outOfTheTree = await sessionEndingOn(tree => questionBlock(WIDEN, { kind: 'outside-touches', paths: [spelled(tree)] }))
+      expect(outOfTheTree).toMatchObject({ continued: 0, widened: [], stops: [{ code: OPEN_QUESTION, dropped: [spelled(outOfTheTree.worktree)] }] })
+      expect(outOfTheTree.waits).toHaveLength(1)
+    }
+  })
+
+  it('a refused block beside a question about a kept path opens the waits of both', async () => {
+    const both = await sessionEndingOn(questionBlock(WIDEN, { kind: 'outside-touches', paths: [KEPT_BY_OWNER_MERGES] }), blockOf('{'))
+    expect(both).toMatchObject({ continued: 0, widened: [], stops: [{ code: OPEN_QUESTION, widen: [KEPT_BY_OWNER_MERGES] }] })
+    expect(both.waits.map(wait => wait.text)).toEqual([expect.stringContaining(WIDEN), expect.stringContaining('{; the question record is refused: the question block is not JSON')])
+  })
+
   it('the example in the launch header is a record the contract accepts', () => {
     const header = readFileSync(HEADER, 'utf8')
     const [example, ...others] = [...header.matchAll(/^```question\n([\s\S]*?)\n```$/gm)].map(([, body]) => body!)
@@ -219,7 +258,28 @@ describe('the question blocks of a report', () => {
     expect(read(`\`\`\`\`question\n${JSON.stringify(record)}\n\`\`\`\``)).toEqual({ records: [asRead(record, 1)], refused: [] })
   })
 
+  it.each([
+    ['tildes', '~~~question', '~~~'],
+    ['longer tildes', '~~~~ question', '~~~~~'],
+    ['a longer info string', '```question json', '```'],
+    ['an info string with attributes', '```question{json}', '```'],
+    ['a capital letter', '```Question', '```'],
+  ])('a block fenced with %s is read, or refused when it is broken', (_which, open, close) => {
+    expect(read(`${open}\n${JSON.stringify(record)}\n${close}\n`)).toEqual({ records: [asRead(record, 1)], refused: [] })
+    expect(read(`${open}\n{\n${close}\n`).refused).toMatchObject([{ raw: '{' }])
+  })
+
+  it('a line with an info string or a fence of the other kind does not close a question block', () => {
+    for (const inner of ['```json', '~~~'])
+      expect(read(`\`\`\`question\n{\n${inner}\n}\n\`\`\``)).toMatchObject({ records: [], refused: [{ raw: `{\n${inner}\n}` }] })
+  })
+
+  it('a fence of another name that starts with the word is not a question', () => {
+    expect(read(`\`\`\`question-notes\n${JSON.stringify(record)}\n\`\`\``)).toEqual({ records: [], refused: [] })
+  })
+
   it('a block quoted inside another fence is not a question', () => {
+    expect(read(`~~~md\n${questionBlock(CHOICE)}\n~~~\n`)).toEqual({ records: [], refused: [] })
     expect(read(`\`\`\`\`md\n${questionBlock(CHOICE)}\n\`\`\`\`\n`)).toEqual({ records: [], refused: [] })
   })
 

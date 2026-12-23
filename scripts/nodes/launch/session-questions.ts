@@ -37,8 +37,8 @@ interface QuestionBlock {
 }
 
 const WIDENED_KIND = 'outside-touches'
-const QUESTION_INFO = 'question'
-const FENCE = /^\s*(`{3,})([^`]*)$/
+const QUESTION_INFO = /^\s*question(?![\w-])/i
+const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})((?:[^~].*)?)$/
 const OLD_QUESTION_LINE = /^(?:window-)?question:[ \t]*\S.*(?:\n(?!(?:window-)?question:)[ \t]*\S.*)*/gm
 const NO_CLOSING_FENCE = 'the question block has no closing fence'
 const NOT_JSON = 'the question block is not JSON'
@@ -47,7 +47,7 @@ const OLD_FORM = 'the question is a line of text, not a question block'
 function closingFence(lines: readonly string[], from: number, ticks: string): number {
   return lines.findIndex((line, at) => {
     const fence = at > from ? FENCE.exec(line) : null
-    return fence !== null && fence[1].length >= ticks.length && fence[2].trim() === ''
+    return fence !== null && fence[1].startsWith(ticks) && fence[2].trim() === ''
   })
 }
 
@@ -59,7 +59,7 @@ function questionBlocks(report: string): QuestionBlock[] {
     const fence = FENCE.exec(lines[at])
     const close = fence === null ? -1 : closingFence(lines, at, fence[1])
     const closed = close >= 0
-    if (fence?.[2].trim() === QUESTION_INFO)
+    if (fence !== null && QUESTION_INFO.test(fence[2]))
       blocks.push({ body: lines.slice(at + 1, closed ? close : lines.length).join('\n').trim(), closed })
     at = (closed ? close : at) + 1
   }
@@ -83,12 +83,16 @@ function namesAnOwnerKind(value: unknown): boolean {
   return isObject(value) && Object.entries(QUESTION_KINDS).some(([kind, decider]) => kind === value.kind && decider === 'owner')
 }
 
+function inOneSpelling(paths: readonly string[]): string[] {
+  return [...new Set(paths.map(file => posix.normalize(file)))]
+}
+
 function readBlock({ body, closed }: QuestionBlock, id: string, card: number): { record: Question } | { refused: RefusedQuestion } {
   const json = closed ? jsonOf(body) : null
   if (json === null)
     return { refused: { raw: body, reasons: [closed ? NOT_JSON : NO_CLOSING_FENCE], owners: false } }
   const parsed = parseQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
-  return 'record' in parsed ? parsed : { refused: { raw: body, reasons: parsed.refused, owners: namesAnOwnerKind(json.value) } }
+  return 'record' in parsed ? { record: { ...parsed.record, paths: inOneSpelling(parsed.record.paths) } } : { refused: { raw: body, reasons: parsed.refused, owners: namesAnOwnerKind(json.value) } }
 }
 
 export function sessionQuestions(report: string | null, by: AskedBy): AskedQuestions {
@@ -104,7 +108,7 @@ export function asksNothing({ records, refused }: AskedQuestions): boolean {
 }
 
 export function isTheOwners(question: Question): boolean {
-  return QUESTION_KINDS[question.kind] === 'owner' || question.paths.some(file => riskOf(posix.normalize(file)).level === 'R1')
+  return QUESTION_KINDS[question.kind] === 'owner' || question.paths.some(file => riskOf(file).level === 'R1')
 }
 
 export function askedPathsOf({ records }: AskedQuestions): string[] {

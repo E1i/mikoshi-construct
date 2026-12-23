@@ -622,7 +622,7 @@ export class LaunchDuty {
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, session: SessionStart, asked: AskedQuestions, refusal: string | null): boolean {
-    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => ruledOnTheAsked(this.bus, this.db, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, paths.join('\n'))))
+    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => ruledOnTheAsked(this.bus, this.db, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, paths)))
     const { widened, outside, dropped, admission } = ruled(askedPathsOf(asked))
     const { continuer } = this.launchParts
     const left = leftAfterTheWidening(asked, ruled)

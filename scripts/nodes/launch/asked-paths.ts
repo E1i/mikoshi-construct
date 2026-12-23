@@ -8,7 +8,7 @@ export interface AskedPaths { widen: string[], dropped: string[] }
 function isRepositoryPath(worktree: string, file: string): boolean {
   const root = path.resolve(worktree)
   const resolved = path.resolve(root, file)
-  return resolved.startsWith(`${root}${path.sep}`) && existsSync(resolved)
+  return resolved.startsWith(`${root}${path.sep}`) && path.relative(root, resolved) === file.replace(/\/$/, '') && existsSync(resolved)
 }
 
 export function splitByRepository(worktree: string, asked: readonly string[]): AskedPaths {

@@ -12,7 +12,7 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty, PREPUSH_TIMEOUT, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { questionBlock } from '../nodes/question-report.js'
+import { blockOf, questionBlock } from '../nodes/question-report.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
@@ -140,5 +140,14 @@ describe('a session that ends with every red outside the change, at a node with 
     made.tick()
     expect(readmissions(made)).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent' })])
+  })
+
+  it('a refused question beside reds outside the change stops the card and opens its wait', async () => {
+    const { made, node } = await sessionThatEnded(GREEN_TIMEOUT, `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\n${blockOf('{')}\n`)
+    expect(node.stopOverdue()).toEqual([CARD])
+    made.tick()
+    expect(readmissions(made)).toEqual([])
+    expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent' })])
+    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ text: expect.stringContaining('the question block is not JSON') })])
   })
 })

@@ -2186,6 +2186,11 @@ describe('the node, review, answerer and report parts of the fake answer as the 
   const FOREIGN_VERSION = 999
   const DECLARED: NodeDeclaration = { kind: 'review', on: ['test.delivered'], understands: UNDERSTOOD_NOW }
 
+  it('the bus and the node rows list the same understood versions, the one before this build among them', () => {
+    expect(UNDERSTOOD_NOW).toEqual(REVIEW_NODE.understands)
+    expect(UNDERSTOOD_NOW.bus.slice(-2)).toEqual([versionModule.BUS_VERSION_BEFORE_QUESTION_RECORD, versionModule.BUS_VERSION])
+  })
+
   const TURNS: Readonly<Record<string, { run: (turning: Turning, db: DatabaseSync, clock: Clock) => Promise<unknown>, answers: unknown }>> = {
     'a drain of its own node holds the pass until the restart or the close, a drain of another node does not': {
       answers: [0, 1, 1, 1, 2],
