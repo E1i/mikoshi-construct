@@ -377,7 +377,7 @@ describe('the merge node watches the weights after main advances (D-600)', () =>
 
   it('the live merge worker is wired with the weights watch', () => {
     const { bench } = fixture({ runs: [], measured: {} })
-    const composed = functionOf('scripts/supervisor/composition.ts', 'weightsDriftWatch')
+    const composed = functionOf('scripts/supervisor/composition-merge.ts', 'weightsDriftWatch')
     for (const part of WATCH_OF_THE_COMPOSITION)
       expect(composed).toContain(part)
     expect(weightsDriftWatch(gitHubAt(TABLE), bench.busPath)(bench.db)).toBeInstanceOf(WeightsDriftWatch)
