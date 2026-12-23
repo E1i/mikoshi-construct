@@ -2841,6 +2841,7 @@
     "tests/init-convergence.test.ts",
     "tests/init-foreign-stack.test.ts",
     "tests/init-harness.test.ts",
+    "tests/init-pins-a-patched-pnpm.test.ts",
     "tests/init-record.test.ts",
     "tests/init-refuses-attached.test.ts",
     "tests/init.test.ts",

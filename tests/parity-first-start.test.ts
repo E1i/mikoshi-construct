@@ -108,7 +108,7 @@ describe('a fresh init leaves a main the factory starts from', () => {
     expect(pinned).toBe(`pnpm@${mikoshiPnpm()}`)
   })
 
-  it('the pnpm floor is the packageManager mikoshi itself pins', () => {
+  it('the pnpm init falls back to is the packageManager mikoshi itself pins', () => {
     expect(MIKOSHI_PNPM).toBe(mikoshiPnpm())
   })
 
