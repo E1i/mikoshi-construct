@@ -105,13 +105,15 @@ export const FACTORY_LAWS: FactoryLaws = {
     ],
   },
   C16: {
-    law: 'A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge; a card no session could write is refused at admission, not at launch.',
+    law: 'A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge; a card no session could write is refused at admission, not at launch; a technical refusal that does not lift itself raises an alarm at once and wakes the window.',
     laws: [
       held(3033, 'scripts/tests/bus/merge-node.test.ts', 'a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped'),
       held(3033, 'scripts/tests/bus/merge-node.test.ts', 'every open pull request with a pass on its head is a merge candidate or a skip with a reason'),
       held(2444, 'scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts', 'accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged'),
       held(3080, 'scripts/tests/intake/closed-path-is-refused-at-admission.test.ts', 'a shift card whose touches reach a path closed to card sessions is refused at admission and admits nothing'),
       held(3080, 'scripts/tests/intake/closed-path-is-refused-at-admission.test.ts', 'a window card with the same path and a shift card with an owner patched hook are admitted'),
+      held(3079, 'scripts/tests/bus/merge-refusal-wakes-the-window.test.ts', 'a merge refused with outside_touches raises one alarm at once that names the paths, while its task waits in the queue'),
+      held(3079, 'scripts/tests/bus/merge-refusal-wakes-the-window.test.ts', 'a launch refused with sandbox_unmet stops the card and raises one alarm that names the paths'),
     ],
   },
   C20: {

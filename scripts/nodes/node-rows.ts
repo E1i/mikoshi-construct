@@ -16,7 +16,7 @@ export interface UnderstoodVersions {
   card: readonly number[]
 }
 
-const UNDERSTOOD_VERSIONS: UnderstoodVersions = { bus: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], card: [1, 2, 3, 4, 5] }
+const UNDERSTOOD_VERSIONS: UnderstoodVersions = { bus: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], card: [1, 2, 3, 4, 5] }
 
 export const ANSWER_NODE = { kind: 'answer', on: ANSWER_ON, understands: UNDERSTOOD_VERSIONS } as const
 export const CLOSE_NODE = { kind: 'close', on: CLOSE_ON, understands: UNDERSTOOD_VERSIONS } as const

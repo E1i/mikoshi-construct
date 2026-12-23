@@ -13,6 +13,9 @@ export interface AlarmClearBus {
 export const ALARMS_CLEARED_BY_THEIR_WRITER: readonly string[] = ['foreign-divergence']
 export const IDLE_SLOT_ALARM = 'idle_slot'
 export const DEPENDENCY_DROPPED_ALARM = 'dependency_dropped'
+export const READY_UNMERGED_ALARM = 'ready_unmerged'
+export const OUTSIDE_TOUCHES_CAUSE = 'outside_touches'
+export const LAUNCH_REFUSAL_ALARMS: readonly string[] = ['held_tree_changed', 'sandbox_unmet']
 
 const ENDED_STATES: readonly string[] = ['merged', 'closed', 'dropped']
 const CARD_ENDINGS: readonly string[] = [MERGE_DONE, PR_CLOSED, CARD_CLOSED, CARD_DROPPED]
@@ -21,6 +24,14 @@ type StateOfCard = (card: number) => string | undefined
 
 function endsItsCard(event: EventRow): boolean {
   return CARD_ENDINGS.includes(event.type) && (event.type !== PR_CLOSED || event.data?.merged === true)
+}
+
+function raisedOnALaunchRefusal(alarm: EventRow): boolean {
+  return LAUNCH_REFUSAL_ALARMS.includes(String(alarm.data?.reason))
+}
+
+function liftedByAnAmend(alarm: EventRow): boolean {
+  return raisedOnALaunchRefusal(alarm) || (alarm.data?.reason === READY_UNMERGED_ALARM && alarm.data.cause === OUTSIDE_TOUCHES_CAUSE)
 }
 
 function cardNumberOf(value: unknown): number {
@@ -55,7 +66,7 @@ export class AlarmClears {
     const onThePullRequest = pr === null ? null : this.pullRequestClosed(alarm, pr) ?? this.headMoved(alarm, pr)
     if (onThePullRequest !== null || card === null)
       return onThePullRequest
-    return this.cardEnded(alarm, card, stateOf) ?? this.started(alarm, card) ?? this.dependencyLeft(alarm, card)
+    return this.cardEnded(alarm, card, stateOf) ?? this.admittedAgain(alarm, card) ?? this.started(alarm, card) ?? this.dependencyLeft(alarm, card)
   }
 
   private pullRequestClosed(alarm: EventRow, pr: number): string | null {
@@ -90,8 +101,14 @@ export class AlarmClears {
     return last !== undefined && last.type !== CARD_ADMITTED
   }
 
+  private admittedAgain(alarm: EventRow, card: number): string | null {
+    if (!liftedByAnAmend(alarm))
+      return null
+    return this.bus.events(this.db, { types: [CARD_ADMITTED], card, since: alarm.id, limit: 1 }).length > 0 ? `card #${card} was admitted again` : null
+  }
+
   private started(alarm: EventRow, card: number): string | null {
-    if (alarm.data?.reason !== IDLE_SLOT_ALARM)
+    if (alarm.data?.reason !== IDLE_SLOT_ALARM && !raisedOnALaunchRefusal(alarm))
       return null
     return this.bus.events(this.db, { types: [CARD_STARTED], card, since: alarm.id, limit: 1 }).length > 0 ? `card #${card} started` : null
   }

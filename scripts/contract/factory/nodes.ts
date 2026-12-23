@@ -17,7 +17,7 @@ export interface NodesSection {
   declared: Record<string, NodeRow>
 }
 
-export const NODES_VERSION = 9
+export const NODES_VERSION = 10
 
 export const NODE_DECLARATIONS: readonly DeclaredNode[] = DECLARED
 

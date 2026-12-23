@@ -9,6 +9,7 @@
     "lease",
     "lease_gen",
     "path",
+    "paths",
     "reason",
     "ref",
     "task_key",

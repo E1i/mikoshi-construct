@@ -65,7 +65,7 @@ export type MergeBus = BusContract & BusTaskContract<Queue, ReturnType<typeof me
 export type ParkedUntil = 'new_head' | 'wait_closed'
 
 export type MergeDenial
-  = | { kind: 'technical', reason: MergeTechnicalReason, detail: string, base?: string, parkedUntil?: ParkedUntil, refusal?: typeof REFUSED_NOT_UP_TO_DATE }
+  = | { kind: 'technical', reason: MergeTechnicalReason, detail: string, paths?: string[], base?: string, parkedUntil?: ParkedUntil, refusal?: typeof REFUSED_NOT_UP_TO_DATE }
     | { kind: 'authority', rule: AuthorityRule, detail: string }
 
 export type MergeCommand = 'merge' | 'publish'
@@ -315,7 +315,7 @@ export class MergeExecutor {
     const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach) && !admittedBySource(file, touches, regeneratedOnMain))
     if (outside.length === 0)
       return null
-    return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them` }
+    return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them`, paths: outside }
   }
 
   private noLongerACandidate(lease: Lease): MergeDenial | null {

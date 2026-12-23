@@ -1,9 +1,10 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { BusEventDraft } from '../../core/bus-contract.js'
 import type { CardEventReads, EitherJournal } from '../../core/card-reads.js'
+import type { MergeTechnicalReason } from './merge-executor.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
-import { BOARD_ALARM, MERGE_DONE, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
 import { anOpenPrOnTheHead } from '../../core/pr-readings.js'
 
 export const MERGE_KIND = 'merge'
@@ -78,12 +79,16 @@ export type MergeRowsOf = (db: DatabaseSync, prs: readonly MergePr[], mergedCard
 export interface MergeEventsQuery {
   types: readonly string[]
   task?: string
+  card?: number
   pr?: number
   head?: string
+  newestFirst?: boolean
+  limit?: number
   legacy?: EitherJournal
 }
 
 export interface MergeEvent {
+  id: number
   ts: string | null
   data: Record<string, unknown> | null
 }
@@ -216,12 +221,42 @@ export function mergeCandidates(db: DatabaseSync, ts: string, rules: MergeRules)
   return rules.bus.openMerges(db, ts, mergeRows(db, ts, rules, rules.fastLane ?? NO_FAST_LANE)).map(task => ({ ...task, queue: MERGE_KIND }))
 }
 
+export type RefusalLift = 'itself' | 'amend' | 'base'
+
+export const MERGE_REFUSAL_LIFTS: Readonly<Record<MergeTechnicalReason, RefusalLift>> = {
+  outside_touches: 'amend',
+  wrong_base: 'base',
+  version_pr_open: 'itself',
+  not_mergeable: 'itself',
+  not_a_candidate: 'itself',
+  held_for_owner: 'itself',
+  owner_question_open: 'itself',
+  no_pass_on_head: 'itself',
+  needs_update: 'itself',
+  stale_head: 'itself',
+  github_error: 'itself',
+  ci_not_ready: 'itself',
+  ci_red: 'itself',
+  review_failed: 'itself',
+  no_isolation: 'itself',
+  not_mine: 'itself',
+  witness: 'itself',
+  kept_by_push_policy: 'itself',
+}
+
+export interface StandingRefusal {
+  lift: Exclude<RefusalLift, 'itself'>
+  paths: readonly string[]
+  admission: number | null
+}
+
 export interface MergeSkip {
   pr: number
   cardId: number | null
   head: string | null
   reason: string
   detail: string
+  refusal?: StandingRefusal
 }
 
 export interface MergePartition {
@@ -242,6 +277,30 @@ function sentToUpdateOnTheHead(bus: MergeBusReads, db: DatabaseSync, pr: MergePr
   return bus.events(db, { types: [POLICY_DENIED], pr: pr.pr, head: pr.head ?? undefined }).some(({ data }) => data?.command === MERGE_KIND && data.reason === NEEDS_UPDATE)
 }
 
+function liftOf(reason: string): RefusalLift {
+  return Object.hasOwn(MERGE_REFUSAL_LIFTS, reason) ? MERGE_REFUSAL_LIFTS[reason as MergeTechnicalReason] : 'itself'
+}
+
+function sortedPaths(paths: unknown): string[] {
+  return Array.isArray(paths) ? paths.map(String).sort() : []
+}
+
+function latestAdmissionOf(bus: MergeBusReads, db: DatabaseSync, card: number | null): number | null {
+  return card === null ? null : bus.events(db, { types: [CARD_ADMITTED], card, newestFirst: true, limit: 1 })[0]?.id ?? null
+}
+
+function skipOnAStandingRefusal(bus: MergeBusReads, db: DatabaseSync, pr: MergePr): MergeSkip | null {
+  const refused = bus.events(db, { types: [POLICY_DENIED], pr: pr.pr, head: pr.head ?? undefined }).filter(({ data }) => data?.command === MERGE_KIND).at(-1)
+  const reason = String(refused?.data?.reason)
+  const lift = liftOf(reason)
+  if (refused === undefined || lift === 'itself')
+    return null
+  const admission = latestAdmissionOf(bus, db, pr.card_id)
+  if (admission !== null && admission > refused.id)
+    return null
+  return { pr: pr.pr, cardId: pr.card_id, head: pr.head, reason, detail: String(refused.data?.detail), refusal: { lift, paths: sortedPaths(refused.data?.paths), admission } }
+}
+
 function reasonBeforeTheGates(db: DatabaseSync, bus: MergeBusReads, pr: MergePr, merged: readonly number[]): string {
   const rowsWhen = (mergeable: string | null): number => bus.rowsWithAPass(db, [{ ...pr, ci: 'green', draft: 0, mergeable }], merged).length
   if (rowsWhen(pr.mergeable) === 0 && rowsWhen('clean') > 0)
@@ -256,12 +315,14 @@ function skipDetail(pr: MergePr, reason: string): string {
 export function mergeSkips(db: DatabaseSync, ts: string, rules: MergeRules): MergePartition {
   const { bus } = rules
   const merged = rules.mergedCards(db)
-  const ready = rules.prs(db).filter(pr => pr.state === 'open' && pr.verdict_on_head === PASS && !mergedOnTheHead(bus, db, pr))
+  const unmerged = rules.prs(db).filter(pr => pr.state === 'open' && !mergedOnTheHead(bus, db, pr))
+  const refused = unmerged.flatMap(pr => skipOnAStandingRefusal(bus, db, pr) ?? [])
+  const ready = unmerged.filter(pr => pr.verdict_on_head === PASS && !refused.some(skip => skip.pr === pr.pr))
   const { passed } = mergeGates(db, ts, rules, bus.recordedOrder(db))
   const rows = new Map(bus.rowsWithAPass(db, ready, merged).map(row => [row.pr, row]))
   const found = new Map(mergeCandidates(db, ts, rules).map(merge => [merge.pr, merge]))
   const tasks = bus.tasksOfQueue(db, MERGE_KIND)
-  const partition: MergePartition = { candidates: [], skips: [] }
+  const partition: MergePartition = { candidates: [], skips: refused }
   for (const pr of ready) {
     const merge = found.get(pr.pr)
     const task = merge === undefined ? undefined : endedOrLeasedTaskOf(tasks, merge)
@@ -291,6 +352,16 @@ function passedLongAgo(at: string | null, ts: string): boolean {
   return at === null || Date.parse(ts) - Date.parse(at) > READY_UNMERGED_AFTER_MS
 }
 
+function alarmOf(skip: MergeSkip): Pick<BusEventDraft, 'dedupeKey' | 'payload'> {
+  const dedupeKey = `${BOARD_ALARM}:${READY_UNMERGED}:${skip.pr}:${skip.head}:${skip.reason}`
+  const payload = { reason: READY_UNMERGED, detail: skip.detail }
+  if (skip.refusal === undefined)
+    return { dedupeKey, payload }
+  const { lift, paths, admission } = skip.refusal
+  const judgedUnder = lift === 'amend' ? [`admission-${admission}`] : []
+  return { dedupeKey: [dedupeKey, ...judgedUnder, ...paths].join(':'), payload: { ...payload, cause: skip.reason, paths } }
+}
+
 export interface AlarmPort {
   actor: string
   append: (event: BusEventDraft) => unknown
@@ -300,8 +371,8 @@ export interface AlarmPort {
 export function raiseReadyUnmerged(db: DatabaseSync, ts: string, rules: MergeRules, port: AlarmPort): void {
   try {
     for (const skip of mergeSkips(db, ts, rules).skips) {
-      if (passedLongAgo(passedAt(rules.bus, db, skip), ts))
-        port.append({ ts, type: BOARD_ALARM, actor: port.actor, cardId: skip.cardId, pr: skip.pr, head: skip.head, dedupeKey: `${BOARD_ALARM}:${READY_UNMERGED}:${skip.pr}:${skip.head}:${skip.reason}`, payload: { reason: READY_UNMERGED, detail: skip.detail }, legacy: false })
+      if (skip.refusal !== undefined || passedLongAgo(passedAt(rules.bus, db, skip), ts))
+        port.append({ ts, type: BOARD_ALARM, actor: port.actor, cardId: skip.cardId, pr: skip.pr, head: skip.head, ...alarmOf(skip), legacy: false })
     }
   }
   catch (error) {

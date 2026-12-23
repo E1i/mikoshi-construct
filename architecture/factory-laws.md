@@ -112,17 +112,20 @@ Alarms and waits stayed on the board after the problem was gone, so the board no
 
 ## C16 — a ready card reaches the merge
 
-**Law.** A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge; a card no session could write is refused at admission, not at launch.
+**Law.** A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge; a card no session could write is refused at admission, not at launch; a technical refusal that does not lift itself raises an alarm at once and wakes the window.
 
 Pull requests with a pass and green checks stood for hours with no record of the reason. The first card makes every
 skip name its reason. The second one takes an answer that accepts the work as is to the merge. The third one refuses
-a shift card with a path closed to card sessions while it is being admitted, where it used to stop at its launch.
+a shift card with a path closed to card sessions while it is being admitted, where it used to stop at its launch. The
+fourth one raises one alarm at the first merge or launch refusal that only an amend, a new head or a person can lift.
 
 - Card #3033: `a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped`, in `scripts/tests/bus/merge-node.test.ts`.
 - Card #3033: `every open pull request with a pass on its head is a merge candidate or a skip with a reason`, in `scripts/tests/bus/merge-node.test.ts`.
 - Card #2444: `accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged`, in `scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts`.
 - Card #3080: `a shift card whose touches reach a path closed to card sessions is refused at admission and admits nothing`, in `scripts/tests/intake/closed-path-is-refused-at-admission.test.ts`.
 - Card #3080: `a window card with the same path and a shift card with an owner patched hook are admitted`, in `scripts/tests/intake/closed-path-is-refused-at-admission.test.ts`.
+- Card #3079: `a merge refused with outside_touches raises one alarm at once that names the paths, while its task waits in the queue`, in `scripts/tests/bus/merge-refusal-wakes-the-window.test.ts`.
+- Card #3079: `a launch refused with sandbox_unmet stops the card and raises one alarm that names the paths`, in `scripts/tests/bus/merge-refusal-wakes-the-window.test.ts`.
 
 ## C20 — a waiting card blocks nobody
 
