@@ -6,14 +6,13 @@ import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { ProcessTable } from '../restart/chain-process.js'
+import type { AskedPaths } from './asked-paths.js'
 import type { BodyAmend } from './body-amend.js'
 import type { LaunchHost } from './host-gate.js'
 import type { Contour, LatestSessionStart, WindowQuestion } from './launch-candidates.js'
 import type { CardStarter, LaunchBus, LaunchEventsQuery, LaunchOutcome, LaunchTask, Lease, QueuedLaunch, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
 import type { NextCardDecision } from './overlap.js'
-import { existsSync } from 'node:fs'
-import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { riskOf } from '../../../src/card/risk.js'
@@ -34,8 +33,9 @@ import { isAlive } from '../../quality/lock.js'
 import { lastHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { latestAdmission, readmission } from '../../supervisor/readmission.js'
 import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
+import { NOT_A_REPOSITORY_PATH, splitByRepository } from './asked-paths.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
-import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
+import { MAX_RESTARTS, reportedQuestions, reportedStopReason, sessionWrittenPart } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
 import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, ruledOnTheAsked, startableCards, startHold, stillAsks, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
@@ -94,6 +94,7 @@ export interface LaunchNodeParts {
   spendStopped?: (card: StartedCard) => boolean
   buildHandoff?: (card: StartedCard, start: SessionStart, body: string | null) => void
   publish?: (card: StartedCard, start: SessionStart) => void
+  greenGate?: (card: StartedCard, start: SessionStart) => string | null
   committed?: (card: StartedCard) => boolean
   continuer?: SessionContinuer
   isolation: IsolationReader
@@ -159,29 +160,6 @@ export function noPullRequestDetail(cardId: number, session: string, result: str
 }
 
 export const PREPUSH_TIMEOUT = 'prepush-timeout'
-const PREPUSH = /\bpre-?push\b/i
-const TIMED_OUT = /\btim(?:ed|es)?[ -]?out\b|таймаут/i
-const WITNESSES_ARE = String.raw`\b(?:witness(?:es)?|W\d+(?:(?:\s*,\s*|\s+and\s+)W\d+)*)\s+(?:(?:are|is|all)\s+)?`
-const aboutThePrepushTimeout = (text: string): boolean => PREPUSH.test(text) && TIMED_OUT.test(text)
-
-export function prepushTimedOutOverGreenWitnesses(result: string): boolean {
-  return aboutThePrepushTimeout(result) && new RegExp(String.raw`${WITNESSES_ARE}(?:pass(?:es|ed)?|green)\b|свидетели\s+зел[её]н`, 'i').test(result) && !new RegExp(String.raw`${WITNESSES_ARE}(?:fail(?:s|ed)?|red)\b|свидетели\s+красн`, 'i').test(result)
-}
-
-export const NOT_A_REPOSITORY_PATH = 'not a repository path, dropped from the widen'
-
-export interface AskedPaths { widen: string[], dropped: string[] }
-
-export function isRepositoryPath(worktree: string, file: string): boolean {
-  const root = path.resolve(worktree)
-  const resolved = path.resolve(root, file)
-  return resolved.startsWith(`${root}${path.sep}`) && existsSync(resolved)
-}
-
-export function splitByRepository(worktree: string, asked: readonly string[]): AskedPaths {
-  return { widen: asked.filter(file => isRepositoryPath(worktree, file)), dropped: asked.filter(file => !isRepositoryPath(worktree, file)) }
-}
-
 export const AMENDED_AFTER_START = 'amended-after-start'
 export const WITHDRAWN_TO_CHEAP = 'withdrawn-to-cheap'
 
@@ -377,8 +355,8 @@ export class LaunchDuty {
       return this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} ended on body ${shortSha(amend.started)}, amended since to ${shortSha(amend.amended)}`)
     if (card.contour === 'cheap' && this.launchParts.continuer !== undefined && handedOff)
       return this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
-    const refusal = gitRefusalIn(this.launchParts.reportOf?.(session) ?? null)
-    if (refusal !== null)
+    const refusal = gitRefusalIn(this.reportBesideTheGateReds(session))
+    if (refusal !== null && !(this.askedIn(session).questions.length > 0 && this.endedOnRedsOutside(start, card, session)))
       return this.stopGitDenied(start, card, refusal)
     if (!(this.launchParts.resulted?.(card, session) ?? false))
       return this.stopDeadSession(start, card)
@@ -614,13 +592,29 @@ export class LaunchDuty {
     this.bus.appendTask(this.db, event)
   }
 
+  private gateIn(session: SessionStart): string {
+    return sessionWrittenPart(this.launchParts.reportOf?.(session) ?? '')
+  }
+
+  private redsAreOutside(start: RunningStart, session: SessionStart, question: string): boolean {
+    return this.bus.timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')), this.gateIn(session))
+  }
+
+  private endedOnRedsOutside(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
+    const reason = this.reportedStopReason(start)
+    const said = [...this.askedIn(session).questions, ...(reason === null ? [] : [reason])]
+    return this.redsAreOutside(start, session, '') && said.every(each => this.redsAreOutside(start, session, each)) && (this.launchParts.greenGate?.(card, session) ?? null) !== null
+  }
+
+  private reportBesideTheGateReds(session: SessionStart): string | null {
+    const isAGateRed = (line: string): boolean => this.bus.timeoutUnderLoadOutside('', paths => paths, line)
+    return this.launchParts.reportOf?.(session)?.split('\n').filter(line => !isAGateRed(line)).join('\n') ?? null
+  }
+
   private stopWithoutPullRequest(start: RunningStart, card: StartedCard, session: SessionStart, refusal: string | null): boolean {
     const { questions, windowQuestions } = this.askedIn(session)
-    if (questions.length > 0 && questions.every(question => this.bus.timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')))))
-      return this.retryUnderLoad(start, card, session, questions)
-    const result = this.launchParts.endedWith?.(session) ?? /^result:(.*)$/m.exec(this.launchParts.reportOf?.(session) ?? '')?.[1]?.trim() ?? null
-    if (result !== null && prepushTimedOutOverGreenWitnesses(result) && questions.every(aboutThePrepushTimeout) && stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) < SESSION_DEATH_CAP)
-      return this.relaunchOnItsTree(start, card, result)
+    if ((questions.length > 0 || refusal === null) && this.endedOnRedsOutside(start, card, session))
+      return this.retryUnderLoad(start, card, session, questions, this.gateIn(session))
     if (questions.length > 0)
       return this.launchParts.continuer !== undefined && this.continuationsUsed(start) < MAX_RESTARTS && lacksItsPackages(card.worktree) ? this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.widenOrStop(start, card, session, { questions, windowQuestions }, refusal)
     const ended = noPullRequestDetail(start.card_id, card.session, this.launchParts.endedWith?.(session) ?? null)
@@ -641,8 +635,8 @@ export class LaunchDuty {
     return this.continueSession(start, card, continuer, `card #${start.card_id} session ${card.session} asked only about ${widened.join(', ')}, ${CONCEPT_WIDENING_REASON}`)
   }
 
-  private retryUnderLoad(start: RunningStart, card: StartedCard, session: SessionStart, questions: readonly string[]): boolean {
-    const detail = this.bus.machineOverloadedLine(start.card_id, questions.join('; '))
+  private retryUnderLoad(start: RunningStart, card: StartedCard, session: SessionStart, questions: readonly string[], gate: string): boolean {
+    const detail = this.bus.machineOverloadedLine(start.card_id, questions.join('; '), gate)
     this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${this.bus.MACHINE_OVERLOADED}:${start.dedupe_key}`, payload: { reason: this.bus.MACHINE_OVERLOADED, code: this.bus.MACHINE_OVERLOADED, session: card.session, detail }, legacy: false })
     if (card.contour === 'cheap' && this.launchParts.publish !== undefined) {
       this.launchParts.publish(card, session)
@@ -655,12 +649,12 @@ export class LaunchDuty {
     }
     const { continuer } = this.launchParts
     if (continuer === undefined)
-      return this.stopContinuation(start, 'continuation-refused', `${detail}; no continuer is wired, so the session is not retried`)
+      return stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) < SESSION_DEATH_CAP ? this.relaunchOnItsTree(start, card, detail) : this.stopContinuation(start, 'continuation-refused', `${detail}; no continuer is wired, so the session is not retried`)
     return this.continueSession(start, card, continuer, detail)
   }
 
-  private relaunchOnItsTree(start: RunningStart, card: StartedCard, result: string): boolean {
-    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with no pull request, its witnesses green and its prepush timed out (D-441(2)); its launch task is queued again on ${card.worktree} as it stands, relaunch ${stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) + 1} of ${SESSION_DEATH_CAP}: ${result}`
+  private relaunchOnItsTree(start: RunningStart, card: StartedCard, why: string): boolean {
+    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with every red outside the change (D-441(2)), and the bus opened no pull request from its tree; its launch task is queued again on ${card.worktree} as it stands, relaunch ${stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) + 1} of ${SESSION_DEATH_CAP}: ${why}`
     const admission = `${PREPUSH_TIMEOUT}:${start.dedupe_key}`
     return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()

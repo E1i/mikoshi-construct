@@ -10,7 +10,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchDuty, PREPUSH_TIMEOUT, prepushTimedOutOverGreenWitnesses, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
+import { LaunchDuty, PREPUSH_TIMEOUT, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
@@ -23,6 +23,8 @@ const CARD = 1749
 const GREEN_TIMEOUT = 'W1 and W2 pass, typecheck and lint green; prepush timed out at 600 s under load, so nothing was pushed'
 const RED_WITNESS = 'W1 fails on its assertion; prepush timed out at 600 s under load'
 const NO_TIMEOUT = 'W1 and W2 pass; prepush red on scripts/tests/bus/launch-node.test.ts'
+const OUTSIDE_RED = 'outside the change: scripts/tests/ci/select.test.ts > holds — Test timed out in 5000ms.; CI judges'
+const RED_OF_THE_CARD = 'failed: scripts/tests/bus/launch-node.test.ts > starts — AssertionError'
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -60,7 +62,7 @@ interface Ended {
   run: () => Promise<void>
 }
 
-async function sessionThatEnded(result: string, report = `#${CARD} a-card\nresult: ${result}\n`): Promise<Ended> {
+async function sessionThatEnded(result: string, report = `#${CARD} a-card\nresult: ${result}\n${OUTSIDE_RED}\n`): Promise<Ended> {
   const made = mergeBench()
   benches.push(made)
   const machineDir = mkdtempSync(path.join(tmpdir(), 'prepush-timeout-'))
@@ -71,7 +73,7 @@ async function sessionThatEnded(result: string, report = `#${CARD} a-card\nresul
   const worktree = mkdtempSync(path.join(tmpdir(), 'prepush-tree-'))
   roots.push(worktree)
   const starter = new TreeStarter(worktree)
-  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => report, committed: () => false, machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, resulted: () => true, handedOff: () => false, reportOf: () => report, committed: () => false, greenGate: () => 'a-green-tree', machine: new MachineSessions(machineDir, () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const run = async (): Promise<void> => {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
@@ -85,7 +87,7 @@ function readmissions(made: MergeBench): Record<string, unknown>[] {
   return eventsOf(made.db, CARD_ADMITTED).filter(admitted => String(admitted.admission).startsWith(`${PREPUSH_TIMEOUT}:`))
 }
 
-describe('a session that ends with no pull request on a prepush timeout over green witnesses', () => {
+describe('a session that ends with every red outside the change, at a node with no publisher and no continuer', () => {
   it('queues its launch task again on the tree as it stands, with no board alarm and no window request', async () => {
     const { made, worktree, node, starter, run } = await sessionThatEnded(GREEN_TIMEOUT)
     expect(starter.starts).toHaveLength(1)
@@ -117,12 +119,13 @@ describe('a session that ends with no pull request on a prepush timeout over gre
     made.tick()
 
     expect(eventsOf(made.db, CARD_STOPPED).filter(stop => stop.code === PREPUSH_TIMEOUT)).toHaveLength(SESSION_DEATH_CAP)
+    expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', detail: expect.stringContaining('continuation-refused') })
     expect(eventsOf(made.db, BOARD_ALARM)).toHaveLength(1)
   })
 
-  it('a red witness or no timeout stays a stop with a board alarm', async () => {
-    for (const result of [RED_WITNESS, NO_TIMEOUT]) {
-      const { made, node } = await sessionThatEnded(result)
+  it('a timeout only the result line names, or a red of the card beside one outside the change, stays a stop with a board alarm', async () => {
+    for (const [result, gate] of [[GREEN_TIMEOUT, ''], [NO_TIMEOUT, RED_OF_THE_CARD], [RED_WITNESS, `${OUTSIDE_RED}\n${RED_OF_THE_CARD}`]]) {
+      const { made, node } = await sessionThatEnded(result!, `#${CARD} a-card\nresult: ${result}\n${gate}\n`)
       expect(node.stopOverdue()).toEqual([CARD])
       made.tick()
       expect(readmissions(made)).toEqual([])
@@ -130,20 +133,11 @@ describe('a session that ends with no pull request on a prepush timeout over gre
     }
   })
 
-  it('a question that is not about the timeout still stops on the question', async () => {
-    const { made, node } = await sessionThatEnded(GREEN_TIMEOUT, `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\nquestion: does the owner want the flag renamed?\n`)
+  it('a question that is not about the reds still stops on the question', async () => {
+    const { made, node } = await sessionThatEnded(GREEN_TIMEOUT, `#${CARD} a-card\nresult: ${GREEN_TIMEOUT}\n${OUTSIDE_RED}\nquestion: does the owner want the flag renamed?\n`)
     expect(node.stopOverdue()).toEqual([CARD])
     made.tick()
     expect(readmissions(made)).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'question.agent' })])
-  })
-
-  it('reads green witnesses and a prepush timeout from the result line', () => {
-    expect(prepushTimedOutOverGreenWitnesses(GREEN_TIMEOUT)).toBe(true)
-    expect(prepushTimedOutOverGreenWitnesses('the witnesses are green; pre-push timed out under load')).toBe(true)
-    expect(prepushTimedOutOverGreenWitnesses('свидетели зелёные, prepush: таймаут под нагрузкой')).toBe(true)
-    expect(prepushTimedOutOverGreenWitnesses(RED_WITNESS)).toBe(false)
-    expect(prepushTimedOutOverGreenWitnesses(NO_TIMEOUT)).toBe(false)
-    expect(prepushTimedOutOverGreenWitnesses('W1 passes; vitest timed out')).toBe(false)
   })
 })

@@ -21,7 +21,7 @@ import { WIDE_VITEST_HOOKS, WIDE_VITEST_RULE } from '../../ports/wide-vitest-gua
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answererBusOnFakeStore, busOnFakeStore } from './bus-fake.js'
-import { ranTheGreenGate } from './gate-stream.js'
+import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
 
@@ -37,6 +37,7 @@ const CARD_BODY = '#1207 answer-starts-fresh [implement/netwatch/S/cheap/owner]\
 const DIFF = 'diff --git a/scripts/bus/answerer.ts b/scripts/bus/answerer.ts\n+the change so far'
 const FINDING = 'the retry is missing'
 const TREE_GATE = 'pnpm run gate-of-the-tree'
+const OUTSIDE_RED = 'outside the change: scripts/tests/ci/select.test.ts > holds — Test timed out in 5000ms.; CI judges'
 
 const roots: string[] = []
 
@@ -73,7 +74,7 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean, question?: string, outsideTouches?: AnswerRequest['outsideTouches'], underLoad?: AnswererTools['underLoad'] }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean, gateSays?: string, gateRed?: boolean, question?: string, outsideTouches?: AnswerRequest['outsideTouches'], underLoad?: AnswererTools['underLoad'] }
 
 async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
@@ -95,7 +96,9 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
     remoteHead: () => heads.shift() ?? null,
     spawn: async (run) => {
       runs.push(run)
-      if (spend.gated !== false)
+      if (spend.gateSays !== undefined)
+        gateLines([TREE_GATE], spend.gateRed === true, spend.gateSays).forEach(line => run.onLine?.(line))
+      else if (spend.gated !== false)
         ranTheGreenGate(run)
       if (spend.question !== undefined)
         writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), spend.question)
@@ -192,20 +195,28 @@ describe('the answerer', () => {
     expect(published).toEqual([])
   })
 
-  it('a timeout under machine load outside the touches is pushed and not asked, and the same question inside the touches or with no reader of the load is asked', async () => {
+  it('a red the gate named as outside the change is pushed and not asked, and the same question inside the touches, with no such line of the gate or with no reader of it is asked', async () => {
     const said = vi.spyOn(console, 'log').mockImplementation(() => {})
     const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
     const outside = (paths: readonly string[]): string[] => [...paths]
-    const retried = await answerAt(201_662, undefined, { question, outsideTouches: outside, underLoad: ANSWER_BUS })
+    const retried = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, outsideTouches: outside, underLoad: ANSWER_BUS })
     const lines = said.mock.calls.flat()
-    const inside = await answerAt(201_662, undefined, { question, outsideTouches: () => [], underLoad: ANSWER_BUS })
-    const unread = await answerAt(201_662, undefined, { question, outsideTouches: outside })
+    const inside = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, outsideTouches: () => [], underLoad: ANSWER_BUS })
+    const unnamed = await answerAt(201_662, undefined, { question, outsideTouches: outside, underLoad: ANSWER_BUS })
+    const unread = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, outsideTouches: outside })
     said.mockRestore()
 
     expect(retried.answered.owner).toBeNull()
     expect(retried.published).toEqual(['feat/card-1207'])
-    expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question)))
-    expect([inside, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual([{ owner: question, published: [] }, { owner: question, published: [] }])
+    expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question, OUTSIDE_RED)))
+    expect([inside, unnamed, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
+  })
+
+  it('a gate that ended red is asked about even when its output names a red as outside the change', async () => {
+    const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
+    const { answered, published } = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, gateRed: true, outsideTouches: paths => [...paths], underLoad: ANSWER_BUS })
+
+    expect({ owner: answered.owner, published }).toEqual({ owner: question, published: [] })
   })
 
   it('the real tools read the machine load through the bus they are given', () => {
