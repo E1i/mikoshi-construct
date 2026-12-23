@@ -44,6 +44,11 @@ description: >-
   This is the flow as the code runs it: a continued session reopens the same card in the same tree, and no
   continuation moves a session to another card. The picker and LaunchNode decision of #2645 and the resume
   into the next tree of #2526 change this model together with their code.
+  A continuation claims its session slot of the machine through `scripts/core/machine-sessions.ts`, the one
+  home of the order: a freed slot goes first to a waiting continuation, then to an answer or a review, then to
+  a new launch, on every bus of the machine. A continuation refused a slot waits in `card.waiting` with the
+  reason `session-slot`, one event per ended session, and keeps its place until it is continued or its card
+  no longer wants it; `launchTasks` queues no launch for a slot kept for a waiter.
 doc: architecture/composition/launch.md
 boundaries:
   - id: entry
@@ -70,7 +75,7 @@ nodes:
     path: scripts/nodes/launch/launch-worker.ts
     boundary: decide
   - id: waiting
-    label: card.waiting · usage limit until its reset · a ladder step waits for its brief approval · machine overloaded
+    label: card.waiting · usage limit until its reset · a ladder step waits for its brief approval · machine overloaded · a continuation waits for a session slot
     boundary: decide
   - id: verified
     label: card.verified · a probe closes on its report, no pull request
@@ -123,6 +128,7 @@ edges:
   - {from: node, to: starter, kind: route, label: 'relaunchAfterTheReset · usage limit reset → continueSession → continueFrom, same card, same tree'}
   - {from: node, to: waiting, kind: route, label: waitForTheReset · usage limit not reset}
   - {from: node, to: waiting, kind: route, label: waitForApproval · a ladder step with a result}
+  - {from: node, to: waiting, kind: route, label: 'continueSession · no session slot free · first in the order, before an answer, a review and a new launch'}
   - {from: node, to: verified, kind: route, label: closeProbeByReport · a probe with its report}
   - {from: node, to: treepr, kind: route, label: publishAtEddiesWarn or publishACommit · cheap}
   - {from: node, to: waiting, kind: route, label: retryUnderLoad · the gate named every red as outside the change · machine overloaded}

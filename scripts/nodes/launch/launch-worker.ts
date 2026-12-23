@@ -167,9 +167,7 @@ function startedCardOf(payload: string): StartedCard | null {
   try {
     const parsed = JSON.parse(payload) as Record<string, unknown>
     const { session, worktree, branch, base, pid, pgid, contour, step } = parsed
-    if (typeof session !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string' || typeof base !== 'string' || typeof pid !== 'number' || typeof pgid !== 'number')
-      return null
-    if (contour !== 'cheap' && contour !== 'ladder')
+    if (typeof session !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string' || typeof base !== 'string' || typeof pid !== 'number' || typeof pgid !== 'number' || (contour !== 'cheap' && contour !== 'ladder'))
       return null
     return { session, worktree, branch, base, pid, pgid, contour, ...(typeof step === 'string' ? { step } : {}) }
   }
@@ -221,6 +219,7 @@ export class LaunchDuty {
     const stopped: number[] = []
     if (this.launchParts.mode !== 'live')
       return stopped
+    this.host.releaseContinuations(busNameOfDb(this.db), cardId => this.continuationWanted(cardId))
     if (this.host.held() !== null)
       return stopped
     this.expireUnstartedLeases()
@@ -260,6 +259,11 @@ export class LaunchDuty {
         stopped.push(start.card_id)
     }
     return stopped
+  }
+
+  private continuationWanted(cardId: number): boolean {
+    const mayStart = this.usageLimitResetPending() === null && cardHoldOn(holdsOfTheLaunch(this.bus, this.db), cardId) === null
+    return mayStart && runningStarts(this.bus, this.db).some(start => start.card_id === cardId && !ownerMovedSince(this.bus, this.db, cardId, 'stop', start.id) && [startedCardOf(start.payload)].some(card => card !== null && this.endedWithoutPullRequest(start, card)))
   }
 
   expireUnstartedLeases(): string[] {
@@ -371,10 +375,7 @@ export class LaunchDuty {
   }
 
   private usageLimitWaitOf(start: RunningStart): string | null {
-    const row = this.bus.events(this.db, { card: start.card_id, types: [CARD_WAITING], keys: [`${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`], legacy: this.bus.EITHER_JOURNAL })[0]
-    if (row === undefined)
-      return null
-    const detail = row.data?.detail
+    const detail = this.bus.events(this.db, { card: start.card_id, types: [CARD_WAITING], keys: [`${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`], legacy: this.bus.EITHER_JOURNAL })[0]?.data?.detail
     return typeof detail === 'string' ? usageLimitResetIn(detail) : null
   }
 
@@ -538,13 +539,16 @@ export class LaunchDuty {
   private continueSession(start: RunningStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start)): boolean {
     if (waitHeldAtTheExit(this.bus, this.db, this.ts(), this.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || bodyNotFoldedYet(this.bus, this.db, start.card_id) || this.usageLimitResetPending() !== null)
       return false
+    if (ownerMovedSince(this.bus, this.db, start.card_id, 'stop', start.id))
+      return this.stopContinuation(start, OWNER_STOP_CAUSE, `${exited}; the owner stopped the card, so no session continues from it`)
     const used = this.continuationsUsed(start)
     if (used >= MAX_RESTARTS)
       return this.stopContinuation(start, 'continuation-limit', `${exited}; ${used} of ${MAX_RESTARTS} continuations used (D-104), the card is not continued again`)
     const lane = this.admittedLane(start.card_id) ?? this.bus.currentLane(this.db, start.card_id)
-    const claimant = this.machineClaimant(start.card_id)
-    if (this.machine.claim(claimant).kind === 'refused')
-      return false
+    const claimant: MachineClaimant = { ...this.machineClaimant(start.card_id), continues: true }
+    const claim = this.machine.claim(claimant)
+    if (claim.kind === 'refused')
+      return this.host.waitForASlot(claimant, claim.hold, { startKey: start.dedupe_key, session: card.session, exited })
     const begun = continuedAndRecorded(this.bus, this.db, this.actor, start.dedupe_key, continuer, { cardId: start.card_id, lane }, card)
     if (begun.kind === 'refused') {
       this.machine.release(claimant)
@@ -756,6 +760,8 @@ export class LaunchDuty {
     const hostWait = this.host.waitLine()
     if (hostWait !== null)
       return this.self.waitOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+    if (!ownerSaid)
+      this.stopOverdue()
     const hold = ownerSaid ? null : startHold(this.bus, this.db, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
     if (hold !== null)
       return this.self.waitOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())

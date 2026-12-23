@@ -4,6 +4,8 @@ export const LIMIT_WRITER_COMMAND = 'construct-intake limit'
 
 export const MACHINE_LIMIT_FLAGS = { sessions: 'sessions', workers: 'workers', loadPerCore: 'load-per-core', reviewModel: 'review-model' } as const
 
+export const SLOT_WAIT = 'session-slot'
+
 export type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS
 
 export interface ConfigTreeWords {

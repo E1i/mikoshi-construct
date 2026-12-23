@@ -32,6 +32,7 @@ export interface MachineClaimant {
   bus: string
   role: MachineRole
   cardId: number
+  continues?: true
 }
 
 export interface MachineProcess {
@@ -65,6 +66,7 @@ export interface MachineHold {
   live: number
   limit: number
   load?: LoadReading
+  ahead?: readonly MachineClaimant[]
 }
 
 export interface MachineVitals {
@@ -73,6 +75,14 @@ export interface MachineVitals {
 }
 
 export type MachineClaim = { kind: 'claimed' } | { kind: 'refused', hold: MachineHold }
+
+const NEW_LAUNCH_RANK = 0
+const CONTINUATION_RANK = 2
+const RANK_OF_ROLE: Readonly<Record<MachineRole, number>> = { launch: NEW_LAUNCH_RANK, answer: 1, review: 1 }
+
+function rankOf(claimant: MachineClaimant): number {
+  return claimant.continues === true ? CONTINUATION_RANK : RANK_OF_ROLE[claimant.role]
+}
 
 export type SessionLive = (record: MachineRecord) => boolean
 
@@ -196,17 +206,17 @@ export class MachineSessions {
     return this.liveClaims().length
   }
 
-  held(): MachineHold | null {
+  held(claimant: MachineClaimant | null = null): MachineHold | null {
     const limit = this.limit()
     const live = this.live()
     const load = this.overload()
     if (load !== null)
       return { live, limit, load }
-    return live >= limit ? { live, limit } : null
+    return this.holdAt(live, limit, this.ahead(claimant))
   }
 
   free(): number {
-    return this.overload() === null ? Math.max(0, this.limit() - this.live()) : 0
+    return this.overload() === null ? Math.max(0, this.limit() - this.live() - this.ahead(null).length) : 0
   }
 
   vitals(): MachineVitals | null {
@@ -229,6 +239,7 @@ export class MachineSessions {
   started(claimant: MachineClaimant, session: MachineProcess): void {
     try {
       writeAtomically(this.fileOf(CLAIM_PREFIX, claimant), { ...claimant, pid: session.pid, pgid: session.pgid, session: session.session } satisfies MachineRecord)
+      removeQuietly(this.fileOf(WAIT_PREFIX, claimant))
     }
     catch {}
   }
@@ -249,7 +260,24 @@ export class MachineSessions {
   }
 
   waiting(bus: string): MachineWaiter[] {
-    return this.records<MachineWaiter>(WAIT_PREFIX).filter(waiter => waiter.bus === bus && this.isLive({ bus: waiter.bus, role: waiter.role, cardId: waiter.cardId, pid: waiter.pid }))
+    return this.liveWaiters().filter(waiter => waiter.bus === bus)
+  }
+
+  private liveWaiters(): MachineWaiter[] {
+    return this.records<MachineWaiter>(WAIT_PREFIX).filter(waiter => this.isLive({ bus: waiter.bus, role: waiter.role, cardId: waiter.cardId, pid: waiter.pid }))
+  }
+
+  private ahead(claimant: MachineClaimant | null): MachineClaimant[] {
+    const [rank, own] = claimant === null ? [NEW_LAUNCH_RANK, null] : [rankOf(claimant), this.fileOf(WAIT_PREFIX, claimant)]
+    return this.liveWaiters()
+      .filter(waiter => rankOf(waiter) > rank && this.fileOf(WAIT_PREFIX, waiter) !== own)
+      .map(({ bus, role, cardId, continues }) => ({ bus, role, cardId, ...(continues === true ? { continues } : {}) }))
+  }
+
+  private holdAt(live: number, limit: number, ahead: readonly MachineClaimant[]): MachineHold | null {
+    if (live >= limit)
+      return { live, limit }
+    return live + ahead.length >= limit ? { live, limit, ahead } : null
   }
 
   private claimRecorded(claimant: MachineClaimant, pid: number): MachineClaim {
@@ -265,13 +293,14 @@ export class MachineSessions {
     const load = this.overload()
     if (load !== null)
       return { kind: 'refused', hold: { live: before, limit, load } }
-    if (before >= limit)
-      return { kind: 'refused', hold: { live: before, limit } }
+    const hold = this.holdAt(before, limit, this.ahead(claimant))
+    if (hold !== null)
+      return { kind: 'refused', hold }
     writeAtomically(file, { ...claimant, pid } satisfies MachineRecord)
-    const after = this.live()
-    if (after > limit) {
+    const raced = this.holdAt(this.live() - 1, limit, this.ahead(claimant))
+    if (raced !== null) {
       removeQuietly(file)
-      return { kind: 'refused', hold: { live: after - 1, limit } }
+      return { kind: 'refused', hold: raced }
     }
     removeQuietly(this.fileOf(WAIT_PREFIX, claimant))
     return { kind: 'claimed' }
@@ -368,9 +397,15 @@ export function busNameOfDb(db: DatabaseSync): string {
   return location === null ? '' : busNameOf(location)
 }
 
+function waiterName(waiter: MachineClaimant): string {
+  return `the ${waiter.continues === true ? 'continuation' : waiter.role} of #${waiter.cardId}`
+}
+
 export function machineHoldLine(hold: MachineHold): string {
   if (hold.load !== undefined)
     return `machine overloaded: load ${hold.load.busy.toFixed(1)} on ${hold.load.cores} cores across every process on this machine; the start waits in the queue until the load falls`
+  if (hold.ahead !== undefined)
+    return `machine session order: ${hold.live} of ${hold.limit} live sessions across every bus on this machine, and the free places go first to ${hold.ahead.map(waiterName).join(', ')}; the start waits until a place is left`
   return `machine session limit: ${hold.live} of ${hold.limit} live sessions across every bus on this machine; the start waits until one ends`
 }
 
