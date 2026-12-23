@@ -2964,16 +2964,48 @@ export function launchReadsOnFakeStore(rejection: RejectionClass, contract: BusC
 
 const CARD_RELEASED: EventType = 'card.released'
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/
-const TIMED_OUT = /\btim(?:ed|es)?[ -]?out\b|таймаут/i
-const UNDER_LOAD = /\b(?:over)?load(?:ed)?\b|нагрузк|перегруж/i
-const NAMED_PATH = /[\w@.-]+(?:\/[\w@*.-]+)+/g
-const TRAILING_DOTS = /\.+$/
+const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
+const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
+const BESIDE_THE_QUESTION = /^[\s>*`-]*(?:no PR|PR #\d+|verification: (?:measurement|code-reading|run|review|mutation|browser|human-gate))[\s.*`]*$/
+const MESSAGE_OF_A_RED = / — (?:Error: )?(.+); CI judges$/
+const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
+const SAID_AS_A_RED = /^\s*(?::|,|(?:and|is|are|was|were|timed)\b)/
+const GATE_PHRASES = [
+  /\b(?:may|can|could|should) the bus push(?: it| the tree)?(?: anyway)?\b/gi,
+  /\boutside the (?:touches|change)(?: of (?:the|this) card)?\b/gi,
+  /\b(?:all )?(?:the )?witness(?:es)? (?:is|are|stay|stayed) green\b/gi,
+  /\bCI judges\b/gi,
+  /\b\d+ ?m?s\b/gi,
+  /свидетели зел[её]ные/gi,
+]
+const GATE_WORDS = new Set('a an the is are was were and both in on at of by with under test tests file files red reds time timed out timeout timeouts time-out time-outs sandbox machine load loaded overload overloaded refusal refusals gate prepush pre-push в на и из-за под тест тесты гейт красный красная красные песочница песочнице песочницы таймаут таймауты нагрузка нагрузки нагрузкой'.split(' '))
 const TREE_CARRIER_QUEUE: Queue = 'answer'
 const MACHINE_OVERLOADED = 'machine-overloaded'
 
-function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[]): boolean {
-  const named = [...new Set((question.match(NAMED_PATH) ?? []).map(found => found.replace(TRAILING_DOTS, '')))]
-  return TIMED_OUT.test(question) && UNDER_LOAD.test(question) && named.length > 0 && outsideTouches(named).length === named.length
+const isGateWord = (word: string): boolean => GATE_WORDS.has(word.toLowerCase())
+const stemOfFile = (file: string): string => file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
+const redsOutsideTheChange = (gate: string): { line: string, file: string }[] => [...gate.matchAll(RED_OUTSIDE_THE_CHANGE)].map(([, line, file]) => ({ line, file }))
+
+function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string): boolean {
+  const reds = redsOutsideTheChange(gate)
+  const files = [...new Set(reds.map(red => red.file))]
+  if (files.length === 0 || RED_OF_THE_CARD.test(gate) || outsideTouches(files).length !== files.length)
+    return false
+  const [first = '', ...rest] = question.trim().split('\n')
+  let asked = [first, ...rest.filter(line => !BESIDE_THE_QUESTION.test(line))].join('\n')
+  if (asked === '')
+    return true
+  for (const { file, line } of reds)
+    asked = asked.split(line).join(file).split(MESSAGE_OF_A_RED.exec(line)?.[1] ?? line).join(' ')
+  let named = false
+  let left = asked.replace(/[\w@./-]*\w/g, (word, at: number) => {
+    const isARed = files.some(file => file === word || file.endsWith(`/${word}`) || (stemOfFile(file) === word && !isGateWord(word) && (word.includes('-') || SAID_AS_A_RED.test(asked.slice(at + word.length)))))
+    named ||= isARed
+    return isARed ? ' ' : word
+  })
+  for (const phrase of GATE_PHRASES)
+    left = left.replace(phrase, ' ')
+  return named && (left.match(/[\p{L}\p{N}_@#./-]*[\p{L}\p{N}_]/gu) ?? []).every(isGateWord)
 }
 
 export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): AnswerBus & StalledBus {
@@ -3088,8 +3120,9 @@ function childLogOn(tasks: TaskBusOnFakeStore): new (write: FakeBusWrite, identi
   }
 }
 
-function machineOverloadedLine(cardId: number, question: string): string {
-  return `машина перегружена: card #${cardId} timed out under machine load on a path outside its touches; that is a retry, not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${question}`
+function machineOverloadedLine(cardId: number, question: string, gate: string): string {
+  const said = [question, ...redsOutsideTheChange(gate).map(red => red.line)].filter(part => part !== '')
+  return `машина перегружена: the gate of card #${cardId} named every red as outside the change, a sandbox refusal or a timeout under load; that is not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${said.join('; ')}`
 }
 
 export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchReads, openExisting: LaunchBus['openExisting']): Omit<LaunchBus, 'ChildLog'> & { ChildLog: ReturnType<typeof childLogOn> } {
@@ -3882,9 +3915,10 @@ export interface FakeWindowRequestParts<Contract extends BusContract> {
   launch: WindowRequestBus['launch']
   archivedCardOf?: WindowRequestBus['archivedCardOf']
   baseWitnesses?: WindowRequestBus['baseWitnesses']
+  closedPaths?: WindowRequestBus['closedPaths']
 }
 
-export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch, archivedCardOf = () => null, baseWitnesses = () => null }: FakeWindowRequestParts<Contract>): WindowRequestBus {
+export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch, archivedCardOf = () => null, baseWitnesses = () => null, closedPaths = () => [] }: FakeWindowRequestParts<Contract>): WindowRequestBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
   const { storedByKey, unanswered, inTransaction } = decisionRequestsOnFakeStore(rejection)
@@ -3904,6 +3938,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
     cardIdsInEvents: db => cardIdsIn(storeOf(db)),
     archivedCardOf,
     baseWitnesses,
+    closedPaths,
     tasksOfCard: (db, card) => tasksOf(storeOf(db), { card }) as (StoredCardTask & NonNullable<ReturnType<WindowRequestBus['taskOf']>>)[],
     taskOf: (db, key) => (tasksOf(storeOf(db), {}).find(task => task.task_key === key) ?? null) as ReturnType<WindowRequestBus['taskOf']>,
     cardBodyShaOfCard: (db, cardId) => cardBodyIn(storeOf(db), cardId),

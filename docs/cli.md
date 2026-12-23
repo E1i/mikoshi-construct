@@ -2362,6 +2362,13 @@ run; in a test file that computes titles, such as one with `it.each`, a name not
 base holds, or a run past 20 minutes is no verdict: the refusal says so. Every refusal admits nothing. `--dry-run`, a card
 held for confirmation, and a text `Witnesses:` list run nothing.
 
+**A path closed to sessions is refused.** At the same place a bus-wired run refuses a card with
+`who: shift` whose `touches` or `creates` reach a path the client lets no card session write, such as
+`.claude/skills/**` or `node_modules/**`; a glob that covers such a path reaches it too. A draft, `--admit`, `--amend` and
+the window's `bus:request amend` go the same way, and nothing is admitted. The refusal names the paths and
+the fix: take them out, or give the card to the window with `who: window`. A card with `who: window` is not
+refused, and neither is a path under `.claude/hooks`, which the owner patch flow carries.
+
 **Numbers.** Card numbers are shared with pull requests and issues, so the cards take the next numbers
 after every number taken in the parking directory and in `--taken`. Without `--taken` the command
 refuses: a card that reuses a pull request's number is worse than no card.

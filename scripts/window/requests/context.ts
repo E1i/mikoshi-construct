@@ -117,6 +117,7 @@ export interface RequestBusWrites {
   ownerWaits: RequestOwnerWaits
   closedPrEvent: (db: DatabaseSync, ts: string, closed: ClosedPr) => BusEventDraft
   baseWitnesses: NonNullable<CardAdmissionsPort['baseWitnesses']>
+  closedPaths: NonNullable<CardAdmissionsPort['closedPaths']>
 }
 
 export type WindowRequestBus = RequestBusReads & RequestBusWrites & CardBodiesBus

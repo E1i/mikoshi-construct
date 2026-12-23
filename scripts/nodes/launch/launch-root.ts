@@ -21,6 +21,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../../src/card/parking.js'
+import { greenGateOfCard } from '../../ci/prepush.js'
 import { busPathOf, defaultBusPath, machineBusPath } from '../../core/bus-path.js'
 import { cardSessionsIn } from '../../core/card-bodies.js'
 import { busCardDecisions, withCardDecisions } from '../../core/card-decisions.js'
@@ -280,7 +281,7 @@ export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeP
   const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
   const build = (db: DatabaseSync, mode: DetectionMode): LaunchNode => {
     const waits = launcherWaitsOn(db, `worker:launch:${run.session}`)
-    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over })
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, LAUNCH_BUS, run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over })
     return node
   }
   return { build, built: () => node }

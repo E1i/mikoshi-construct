@@ -112,14 +112,17 @@ Alarms and waits stayed on the board after the problem was gone, so the board no
 
 ## C16 — a ready card reaches the merge
 
-**Law.** A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge.
+**Law.** A card with a review pass on its head and green required checks reaches the merge without a human or names why it does not, and an owner who accepts it as is sends it to the merge; a card no session could write is refused at admission, not at launch.
 
 Pull requests with a pass and green checks stood for hours with no record of the reason. The first card makes every
-skip name its reason. The second one takes an answer that accepts the work as is to the merge.
+skip name its reason. The second one takes an answer that accepts the work as is to the merge. The third one refuses
+a shift card with a path closed to card sessions while it is being admitted, where it used to stop at its launch.
 
 - Card #3033: `a ready pull request unmerged past the limit raises one ready_unmerged alarm that names why it was skipped`, in `scripts/tests/bus/merge-node.test.ts`.
 - Card #3033: `every open pull request with a pass on its head is a merge candidate or a skip with a reason`, in `scripts/tests/bus/merge-node.test.ts`.
 - Card #2444: `accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged`, in `scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts`.
+- Card #3080: `a shift card whose touches reach a path closed to card sessions is refused at admission and admits nothing`, in `scripts/tests/intake/closed-path-is-refused-at-admission.test.ts`.
+- Card #3080: `a window card with the same path and a shift card with an owner patched hook are admitted`, in `scripts/tests/intake/closed-path-is-refused-at-admission.test.ts`.
 
 ## C20 — a waiting card blocks nobody
 

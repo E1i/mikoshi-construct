@@ -45,6 +45,7 @@ import { answerScope } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
+import { gateInShellLine, mentionsTheGate } from './gate-shell-line.js'
 import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes, twinsAdmittedBySource } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
@@ -385,53 +386,10 @@ export function secondsOf(ms: number): number {
   return Math.round(ms / MS_PER_TENTH) / 10
 }
 
-const PNPM_IN_A_TREE = /^pnpm (?:--dir \S+ )?(?:run )?/
-
-const PNPM_IN_A_TREE_ANYWHERE = /\bpnpm (?:--dir \S+ )?(?:run )?/g
 export const IN_THE_BACKGROUND = ' (run in the background)'
-
-function inAnyTree(command: string): string {
-  return command.trim().replace(PNPM_IN_A_TREE, 'pnpm ')
-}
-
-function mentionsTheGate(command: string, gate: string): boolean {
-  return command.replace(PNPM_IN_A_TREE_ANYWHERE, 'pnpm ').includes(inAnyTree(gate))
-}
 
 function runsInTheBackground(block: StreamBlock): boolean {
   return block.input?.run_in_background === true
-}
-
-const LEADING_CD = /^cd\s+\S+\s*(?:;|&&)\s*/
-const LEADING_PIPEFAIL = /^set\s+-o\s+pipefail\s*(?:;|&&)\s*/
-const FIRST_PIPE = /(?<!\|)\|(?!\|)/
-
-export interface ShellLineGate {
-  gate: string
-  piped: boolean
-  pipefail: boolean
-}
-
-function withoutLeadingSetup(command: string): { rest: string, pipefail: boolean } {
-  let rest = command.trim()
-  let pipefail = false
-  for (;;) {
-    const fail = LEADING_PIPEFAIL.exec(rest)
-    const step = LEADING_CD.exec(rest) ?? fail
-    if (step === null)
-      return { rest, pipefail }
-    pipefail ||= fail !== null
-    rest = rest.slice(step[0].length)
-  }
-}
-
-export function gateInShellLine(command: string, gate: readonly string[]): ShellLineGate | null {
-  const { rest, pipefail } = withoutLeadingSetup(command)
-  const pipe = FIRST_PIPE.exec(rest)
-  const head = (pipe === null ? rest : rest.slice(0, pipe.index)).trim()
-  const core = inAnyTree(head)
-  const found = gate.find(each => core.startsWith(inAnyTree(each)))
-  return found === undefined ? null : { gate: found, piped: pipe !== null, pipefail }
 }
 
 export class RoundTimer {
@@ -442,6 +400,7 @@ export class RoundTimer {
   private pushMs: number | null = null
   private readonly running = new Map<string, { at: number, command: string, outcomeHidden: boolean }>()
   private readonly outcomes = new Map<string, GateRunOutcome>()
+  private readonly said = new Map<string, string>()
   private readonly offForm = new Set<string>()
 
   constructor(private readonly now: () => number, private readonly gate: readonly string[]) {}
@@ -466,6 +425,7 @@ export class RoundTimer {
       if (started !== undefined) {
         this.running.delete(block.tool_use_id as string)
         this.gateMs = (this.gateMs ?? 0) + at - started.at
+        this.said.set(started.command, textOf(block.content))
         this.outcomes.set(started.command, started.outcomeHidden ? pipedGateRunOutcome(block.content) : gateRunOutcome(block.is_error, block.content))
       }
     }
@@ -493,6 +453,10 @@ export class RoundTimer {
 
   decision(): GateDecision | null {
     return gateDecisionOf(this.gate.length, [...this.outcomes.values()])
+  }
+
+  greenGateOutput(): string {
+    return this.decision() === 'green' ? [...this.said.values()].join('\n') : ''
   }
 
   offFormGateCommands(): string[] {
@@ -586,10 +550,10 @@ export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
   }
 }
 
-function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null): string | null {
-  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches) !== true)
+function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null, gate: string): string | null {
+  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches, gate) !== true)
     return asked
-  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked)}`)
+  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked, gate)}`)
   return null
 }
 
@@ -693,7 +657,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       return code
     }
     const steps = ['']
-    const ownerAfter = (step: string): string | null => ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
+    const ownerAfter = (step: string): string | null => askedUnlessRetried(tools, request, ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion), timer.greenGateOutput())
     const widenedInConcept = new Set<string>()
     const removedProbes = new Set<string>()
     let noViolationFreePath = false
@@ -776,7 +740,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const green = atLine ? tools.greenGate?.(card, request.lease.cardId) ?? null : null
       const leftAtLine = leftAtContextLine(atLine, green !== null)
       const unprovedNow = (): string[] => unprovedFindings(prove, proofsIn(proofs, prove))
-      const asked = askedUnlessRetried(tools, request, ownerAfter(''))
+      const asked = ownerAfter('')
       const reasked = asked !== null || kept || atLine || unprovedNow().length === 0
         ? asked
         : await (async () => {

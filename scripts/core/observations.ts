@@ -10,22 +10,54 @@ export const NETWATCH = 'netwatch'
 export const MACHINE_OVERLOADED = 'machine-overloaded'
 export const MACHINE_OVERLOADED_MARK = 'машина перегружена'
 
-const TIMED_OUT = /\btim(?:ed|es)?[ -]?out\b|таймаут/i
-const UNDER_LOAD = /\b(?:over)?load(?:ed)?\b|нагрузк|перегруж/i
-const NAMED_PATH = /[\w@.-]+(?:\/[\w@*.-]+)+/g
-const TRAILING_DOTS = /\.+$/
+const RED_OUTSIDE_THE_CHANGE = /^[\s>*`-]*(outside the change: (\S+) > .+ — .+; CI judges)/gm
+const RED_OF_THE_CARD = /^[\s>*`-]*failed: /m
+const LINE_BESIDE_THE_QUESTION = /^[\s>*`-]*(?:no PR|PR #\d+|verification: (?:measurement|code-reading|run|review|mutation|browser|human-gate))[\s.*`]*$/
+const QUOTED_MESSAGE = / — (?:Error: )?(.+); CI judges$/
+const TEST_SUFFIX = /(?:\.(?:test|spec))?\.\w+$/
+const PATH_OR_WORD = /[\w@./-]*\w/g
+const ANY_WORD = /[\p{L}\p{N}_@#./-]*[\p{L}\p{N}_]/gu
+const SUBJECT_OF_A_RED = /^\s*(?::|,|(?:and|is|are|was|were|timed)\b)/
+const SAID_OF_THE_GATE = /\b(?:may|can|could|should) the bus push(?: it| the tree)?(?: anyway)?\b|\boutside the (?:touches|change)(?: of (?:the|this) card)?\b|\b(?:all )?(?:the )?witness(?:es)? (?:is|are|stay|stayed) green\b|\bCI judges\b|\b\d+ ?m?s\b|свидетели зел[её]ные/gi
+const WORD_OF_THE_GATE = /^(?:an?|the|is|are|was|were|and|both|in|on|at|of|by|with|under|tests?|files?|reds?|time|timed|out|time-?outs?|sandbox|machine|(?:over)?load(?:ed)?|refusals?|gate|pre-?push|в|на|и|из-за|под|тесты?|гейт|красн(?:ый|ая|ые)|песочниц[аеы]|таймауты?|нагрузк(?:а|и|ой))$/i
 
-function pathsNamedIn(question: string): string[] {
-  return [...new Set((question.match(NAMED_PATH) ?? []).map(found => found.replace(TRAILING_DOTS, '')))]
+interface RedOutside { file: string, line: string }
+
+function redsOutsideTheChange(gate: string): RedOutside[] {
+  return [...gate.matchAll(RED_OUTSIDE_THE_CHANGE)].map(([, line, file]) => ({ file, line }))
 }
 
-export function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[]): boolean {
-  const named = pathsNamedIn(question)
-  return TIMED_OUT.test(question) && UNDER_LOAD.test(question) && named.length > 0 && outsideTouches(named).length === named.length
+function namesTheTest(word: string, after: string, file: string): boolean {
+  if (file === word || file.endsWith(`/${word}`))
+    return true
+  const stem = file.slice(file.lastIndexOf('/') + 1).replace(TEST_SUFFIX, '')
+  return word === stem && !WORD_OF_THE_GATE.test(word) && (word.includes('-') || SUBJECT_OF_A_RED.test(after))
 }
 
-export function machineOverloadedLine(cardId: number, question: string): string {
-  return `${MACHINE_OVERLOADED_MARK}: card #${cardId} timed out under machine load on a path outside its touches; that is a retry, not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${question}`
+function withoutItsReportLines(question: string): string {
+  return question.trim().split('\n').filter((line, at) => at === 0 || !LINE_BESIDE_THE_QUESTION.test(line)).join('\n')
+}
+
+function withoutQuotesOf(reds: readonly RedOutside[], question: string): string {
+  return reds.reduce((text, { file, line }) => text.replaceAll(line, file).replaceAll(QUOTED_MESSAGE.exec(line)?.[1] ?? line, ' '), question)
+}
+
+function asksOnlyAboutTheReds(question: string, reds: readonly RedOutside[]): boolean {
+  const asked = withoutQuotesOf(reds, withoutItsReportLines(question))
+  const beside = asked.replace(PATH_OR_WORD, (word, at: number) => reds.some(({ file }) => namesTheTest(word, asked.slice(at + word.length), file)) ? ' ' : word)
+  const words = beside.replace(SAID_OF_THE_GATE, ' ').match(ANY_WORD) ?? []
+  return asked === '' || (beside !== asked && words.every(word => WORD_OF_THE_GATE.test(word)))
+}
+
+export function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string): boolean {
+  const reds = redsOutsideTheChange(gate)
+  const files = [...new Set(reds.map(red => red.file))]
+  return files.length > 0 && !RED_OF_THE_CARD.test(gate) && outsideTouches(files).length === files.length && asksOnlyAboutTheReds(question, reds)
+}
+
+export function machineOverloadedLine(cardId: number, question: string, gate: string): string {
+  const said = [question, ...redsOutsideTheChange(gate).map(red => red.line)].filter(part => part !== '')
+  return `${MACHINE_OVERLOADED_MARK}: the gate of card #${cardId} named every red as outside the change, a sandbox refusal or a timeout under load; that is not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${said.join('; ')}`
 }
 
 const OBSERVATION_AFTER_THE_LATEST_CLOSE = `

@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { MachineSessions } from '../../core/machine-sessions.js'
+import type { MachineClaimant, MachineHold, MachineSessions } from '../../core/machine-sessions.js'
 import type { HostThermal } from '../../ports/host-thermal.js'
 import type { MachineReader } from './launch-candidates.js'
 import type { CardStarter, LaunchReads } from './launch-executor.js'
-import { BOARD_ALARM } from '../../core/events.js'
+import { SLOT_WAIT } from '../../../src/ui/limit-lore.js'
+import { BOARD_ALARM, CARD_WAITING } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineHoldLine } from '../../core/machine-sessions.js'
 import { HOST_DEGRADED, HOST_FAILURES, hostAlarmKey, hostDegradedLine, hostFaultInText, HostFaultPersists } from '../../ports/host-fault.js'
 import { HOST_HOT, hostHotLine, sampledThermal, thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
@@ -30,6 +31,12 @@ export function hostFaultAware(starter: CardStarter): CardStarter {
     },
     stop: card => starter.stop(card),
   }
+}
+
+export interface EndedSession {
+  startKey: string
+  session: string
+  exited: string
 }
 
 export class HostGate {
@@ -60,8 +67,25 @@ export class HostGate {
     if (held !== null)
       return held
     const level = this.thermal.level()
-    const free = this.machine.free()
+    const free = Math.max(0, this.machine.limit() - this.machine.live())
     return thermalFree(free, level) > 0 || level !== 'moderate' ? null : `thermal pressure ${level} halves the ${free} free session slots of the machine to none; the start waits until a slot frees or the level falls back`
+  }
+
+  waitForASlot(claimant: MachineClaimant, hold: MachineHold, ended: EndedSession): false {
+    this.machine.waits(claimant)
+    const detail = `waits for a session slot: ${machineHoldLine(hold)}; ${ended.exited}`
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: claimant.cardId, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${SLOT_WAIT}:${ended.startKey}`, payload: { reason: SLOT_WAIT, session: ended.session, detail }, legacy: false })
+    return false
+  }
+
+  releaseContinuations(bus: string, wanted: (cardId: number) => boolean): void {
+    if (this.machine.overload() !== null)
+      return
+    const tooHotToStart = this.thermal.level() === 'heavy'
+    for (const waiter of this.machine.waiting(bus)) {
+      if (waiter.continues === true && (tooHotToStart || !wanted(waiter.cardId)))
+        this.machine.release(waiter)
+    }
   }
 
   degraded(cardId: number, error: unknown): typeof HOST_DEGRADED | null {

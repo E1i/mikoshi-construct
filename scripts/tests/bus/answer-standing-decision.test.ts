@@ -1,5 +1,4 @@
 import type { Needs, RunJob } from '../../ci/required.js'
-import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Lease } from './bus-fake.js'
@@ -22,15 +21,15 @@ import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../c
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions } from './bus-fake.js'
-import { ranTheGreenGate } from './gate-stream.js'
+import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { UPDATE as UPDATE_READS } from './update-detection.js'
@@ -48,7 +47,9 @@ const composeBus = composeBusOnFakeStore({
 
 const CARD = 1775
 const SESSION = 'answer-session-1'
-const OUTSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/tests/supervisor/stalled-sessions.test.ts, outside the touches; the witnesses are green'
+const GATE = 'pnpm run gate'
+const OUTSIDE_FILE = 'scripts/tests/supervisor/stalled-sessions.test.ts'
+const OUTSIDE_TIMEOUT = `prepush timed out under machine load in ${OUTSIDE_FILE}, outside the touches; the witnesses are green`
 const INSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/a.ts; the witnesses are green'
 
 const benches: MergeBench[] = []
@@ -72,7 +73,7 @@ function tempDir(prefix: string): string {
   return root
 }
 
-async function answerAsking(question: string): Promise<{ made: MergeBench, outcome: Awaited<ReturnType<AnswerExecutor['answer']>>, published: number }> {
+async function answerAsking(question: string, red: string): Promise<{ made: MergeBench, outcome: Awaited<ReturnType<AnswerExecutor['answer']>>, published: number }> {
   const made = mergeBench()
   benches.push(made)
   const trees = tempDir('bus-standing-')
@@ -86,13 +87,30 @@ async function answerAsking(question: string): Promise<{ made: MergeBench, outco
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const answerer: Answerer = async () => ({ session: SESSION, resumed: true, before: sha('a'), after: sha('a'), owner: question })
+  writeFileSync(path.join(trees, `mc-${CARD}`, 'construct.json'), JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [GATE] } }))
+  const answers = path.join(trees, 'answers')
+  const answerer = claudeAnswerer(answers, {
+    client: claudeClient,
+    cardText: () => text,
+    available: () => true,
+    remoteHead: () => sha('a'),
+    spawn: async (run) => {
+      gateLines([GATE], false, `outside the change: ${red} > holds — Test timed out in 5000ms.; CI judges`).forEach(line => run.onLine?.(line))
+      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), question)
+      writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
+      return 0
+    },
+    newSession: () => SESSION,
+    publish: () => {},
+    pending: () => [],
+    underLoad: LAUNCH_BUS,
+  })
   let published = 0
   const publish = (): void => {
     published += 1
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId: CARD, pr: 9775, head: null, dedupeKey: `${PR_OPENED}:${CARD}:9775`, payload: { pr: 9775 }, legacy: false })
   }
-  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, publishing: { committed: () => true, publish } })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, publishing: { committed: () => true, publish } })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease
   return { made, outcome: await executor.answer(lease), published }
 }
@@ -167,7 +185,7 @@ describe('a direct importer of a touched file in an answer round (D-441 (1), Z3)
 
 describe('a timeout under load in an answer round (D-441 (2))', () => {
   it('a timeout under load outside the touches with green witnesses is retried, not stopped', async () => {
-    const { made, outcome, published } = await answerAsking(OUTSIDE_TIMEOUT)
+    const { made, outcome, published } = await answerAsking(OUTSIDE_TIMEOUT, OUTSIDE_FILE)
 
     expect(outcome).toMatchObject({ kind: 'published', pr: 9775 })
     expect(published).toBe(1)
@@ -176,7 +194,7 @@ describe('a timeout under load in an answer round (D-441 (2))', () => {
   })
 
   it('a timeout under load inside the touches is still asked, and nothing is pushed', async () => {
-    const { outcome, published } = await answerAsking(INSIDE_TIMEOUT)
+    const { outcome, published } = await answerAsking(INSIDE_TIMEOUT, 'scripts/a.ts')
 
     expect(outcome.kind).not.toBe('published')
     expect(published).toBe(0)
