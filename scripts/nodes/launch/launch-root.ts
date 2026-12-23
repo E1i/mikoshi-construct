@@ -30,7 +30,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
-import { eddiesJournalPath, reportPath } from '../../core/places.js'
+import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
@@ -181,10 +181,21 @@ export function sessionLeftAResult(launchDir: string): (card: StartedCard, start
   return (card, start) => reportWrittenSince(launchDir, start) || hasCommitsAhead(card)
 }
 
-export function handoffWrittenSince(launchDir: string): (start: SessionStart) => boolean {
-  return (start) => {
+const CHANGESET_DIR = '.changeset/'
+
+export function owesEditMap(card: StartedCard): boolean {
+  try {
+    return !hasCommitsAhead(card) && gitChangedPaths(card.worktree).every(changed => changed === treeReportPath('') || changed.startsWith(CHANGESET_DIR))
+  }
+  catch {
+    return false
+  }
+}
+
+export function handoffWrittenSince(launchDir: string): (card: StartedCard, start: SessionStart) => boolean {
+  return (card, start) => {
     const report = path.join(launchDir, `report-${start.cardId}.md`)
-    return existsSync(report) && statSync(report).mtimeMs >= Date.parse(start.ts) && continuationRefusal(readFileSync(report, 'utf8')) === null
+    return existsSync(report) && statSync(report).mtimeMs >= Date.parse(start.ts) && continuationRefusal(readFileSync(report, 'utf8'), owesEditMap(card)) === null
   }
 }
 
@@ -206,7 +217,7 @@ export function handoffBuilder(launchDir: string): (card: StartedCard, start: Se
     const saved = reportPath(launchDir, String(start.cardId))
     const report = existsSync(saved) ? readFileSync(saved, 'utf8') : null
     mkdirSync(path.dirname(saved), { recursive: true })
-    writeFileSync(saved, builtHandoff({ cardId: start.cardId, session: card.session, report, diff: treeDiffOf(card), body, steps: clientLastSteps(process.env, card.worktree, card.session) }))
+    writeFileSync(saved, builtHandoff({ cardId: start.cardId, session: card.session, report, diff: treeDiffOf(card), body, steps: clientLastSteps(process.env, card.worktree, card.session), owesEditMap: owesEditMap(card) }))
   }
 }
 

@@ -84,7 +84,7 @@ export interface LaunchNodeParts {
   pidAlive?: PidAlive
   resulted?: (card: StartedCard, start: SessionStart) => boolean
   endedWith?: (start: SessionStart) => string | null
-  handedOff?: (start: SessionStart) => boolean
+  handedOff?: (card: StartedCard, start: SessionStart) => boolean
   reportOf?: (start: SessionStart) => string | null
   collected?: (card: StartedCard, start: SessionStart) => string | null
   usageLimitedUntil?: (card: StartedCard) => string | null
@@ -348,7 +348,7 @@ export class LaunchDuty {
         return this.waitForTheReset(start, card, reset)
       return this.faultStop(this.ts(), start, `${CARD_STOPPED}:${REPORT_MISSING}:${start.dedupe_key}`, missing, REPORT_MISSING)
     }
-    const handedOff = this.launchParts.handedOff?.(session) ?? false
+    const handedOff = this.launchParts.handedOff?.(card, session) ?? false
     if ((atLine || handedOff) && !asksNothing(this.askedIn(start, card, session)))
       return this.stopWithoutPullRequest(start, card, session, null)
     if (atLine)
@@ -396,7 +396,7 @@ export class LaunchDuty {
   }
 
   private handoffBuilt(start: RunningStart, card: StartedCard, session: SessionStart): void {
-    if (!(this.launchParts.handedOff?.(session) ?? false))
+    if (!(this.launchParts.handedOff?.(card, session) ?? false))
       this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
   }
 
