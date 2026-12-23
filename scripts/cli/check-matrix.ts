@@ -104,7 +104,10 @@ export async function vitestRun(root: string, test: string, signal: AbortSignal)
   const args = ['--dir', root, 'exec', 'vitest', 'run', test]
   const { end, killedAgain } = await repairedRun(launchLine(['pnpm', ...args]), root, () => new Promise<VitestEnd>((resolve) => {
     const child = spawn('pnpm', args, { stdio: 'ignore', signal })
-    child.once('error', () => resolve({ status: null, signal: null, started: false }))
+    child.once('error', () => {
+      if (child.pid === undefined)
+        resolve({ status: null, signal: null, started: false })
+    })
     child.once('close', (status, killedBy) => resolve({ status, signal: killedBy, started: true }))
   }), () => signal.aborted)
   if (signal.aborted || end.signal !== null)

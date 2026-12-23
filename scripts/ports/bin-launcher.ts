@@ -186,7 +186,7 @@ export async function repairedRun<T extends StepEnd>(command: string, cwd: strin
   if (!killedByTheHost(first.status, first.signal))
     return { end: first, killedAgain: null }
   const launcher = repairedLauncher(command, cwd, first.status)
-  return repeatedStep(launcher, hostKilledEnd(await step()))
+  return launcher === null ? { end: first, killedAgain: null } : repeatedStep(launcher, hostKilledEnd(await step()))
 }
 
 export function repeatedAfterAKill<T extends StepEnd>(command: string, cwd: string, card: number, step: () => T, waits: LauncherWaits): T {

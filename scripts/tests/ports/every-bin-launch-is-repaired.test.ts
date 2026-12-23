@@ -12,6 +12,7 @@ import { launcherOf, launchLine } from '../../ports/bin-launcher.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const LAUNCHERS = path.join('node_modules', '.bin')
+const LAUNCHER_NAMES: readonly string[] = readdirSync(path.join(REPO_ROOT, LAUNCHERS))
 const CODE_FILE = /\.[cm]?[jt]s$/
 const PROCESS_MODULES: readonly string[] = ['node:child_process', 'child_process']
 const STARTERS: readonly string[] = ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync']
@@ -139,7 +140,8 @@ function mayBeALauncher(program: ts.Expression | undefined, constants: ReadonlyM
   const written = program.getText()
   if (text === undefined)
     return written === 'process.execPath' ? null : written
-  return text.split(' ')[0] === 'pnpm' || text.includes(`${LAUNCHERS}/`) ? text : null
+  const [name = ''] = text.split(' ')
+  return name === 'pnpm' || LAUNCHER_NAMES.includes(name) || text.includes(`${LAUNCHERS}/`) ? text : null
 }
 
 function nameOfFunction(node: ts.Node): string | null {
@@ -208,7 +210,7 @@ function treeWithEveryLauncher(): string {
   roots.push(tree)
   mkdirSync(path.join(tree, LAUNCHERS), { recursive: true })
   copyFileSync(path.join(REPO_ROOT, 'package.json'), path.join(tree, 'package.json'))
-  for (const name of readdirSync(path.join(REPO_ROOT, LAUNCHERS)))
+  for (const name of LAUNCHER_NAMES)
     writeFileSync(path.join(tree, LAUNCHERS, name), '')
   return tree
 }
@@ -267,6 +269,9 @@ describe('the reader of the starts', () => {
     [`function f() { run('pnpm', ['x']) }`, 'f', 'pnpm'],
     [`const f = (argv) => spawn(argv[0], argv.slice(1))`, 'f', 'argv[0]'],
     [`const TOOL = 'node_modules/.bin/tool'\nconst parts = { f: () => run(TOOL) }`, 'f', 'node_modules/.bin/tool'],
+    [`function f() { spawn('eslint', ['.']) }`, 'f', 'eslint'],
+    [`const f = () => run('tsx', ['a.ts'])`, 'f', 'tsx'],
+    [`run('vitest run a.test.ts', { shell: true })`, MODULE_BODY, 'vitest run a.test.ts'],
     [`class A { f() { return new Promise(() => spawn('pnpm')) } }`, 'f', 'pnpm'],
     [`start(spawn)`, MODULE_BODY, HANDED_ON],
     [`const later = promisify(run)\nlater(program)`, MODULE_BODY, 'program'],

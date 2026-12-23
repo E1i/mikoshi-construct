@@ -1,5 +1,5 @@
 import type { LauncherAsk, StepEnd } from '../../ports/bin-launcher.js'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -25,6 +25,7 @@ const dbs: DatabaseSync[] = []
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   for (const db of dbs.splice(0))
     db.close()
   for (const root of roots.splice(0))
@@ -210,6 +211,13 @@ describe('a step that does not block, repaired the same way', () => {
     expect(killedAgain?.launcher.file).toBe(made.launcher)
   })
 
+  it('a killed step that starts through no launcher is not repeated, so a wrapper leaves the repeat to the one inside it', async () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const step = vi.fn(async () => KILLED)
+    expect(await repairedRun('node wrapper.js', made.tree, step)).toEqual({ end: KILLED, killedAgain: null })
+    expect(step).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     { why: 'an aborted run', end: KILLED, aborted: true },
     { why: 'a run that failed by itself', end: { status: 1, signal: null }, aborted: false },
@@ -255,24 +263,63 @@ describe('the starts that go through the repair', () => {
   const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
   const TSX_LOADER = import.meta.resolve('tsx')
 
-  function wrapped(script: string, made: Checkout): { status: number | null, stderr: string } {
-    const root = path.dirname(made.tree)
-    const { [HELD_VARIABLE]: _held, ...env } = process.env
-    return spawnSync(process.execPath, ['--import', TSX_LOADER, path.join(REPO_ROOT, script), TOOL], { cwd: made.tree, encoding: 'utf8', env: { ...env, [LOCK_DIR_VARIABLE]: path.join(root, 'lock'), PATH: `${path.dirname(made.launcher)}${path.delimiter}${process.env.PATH}` } })
+  const LOCK = 'scripts/quality/lock.ts'
+  const RUN = 'scripts/scratch/run.ts'
+
+  function wrapperArgs(scripts: readonly string[]): string[] {
+    return [...scripts.flatMap((script, at) => [...(at === 0 ? [] : [process.execPath]), '--import', TSX_LOADER, path.join(REPO_ROOT, script)]), TOOL]
   }
 
-  it.each(['scripts/quality/lock.ts', 'scripts/scratch/run.ts'])('%s recreates the killed launcher it starts by its bare name', (script) => {
+  function wrapperEnv(made: Checkout): NodeJS.ProcessEnv {
+    const { [HELD_VARIABLE]: _held, ...env } = process.env
+    return { ...env, [LOCK_DIR_VARIABLE]: path.join(path.dirname(made.tree), 'lock'), PATH: `${path.dirname(made.launcher)}${path.delimiter}${process.env.PATH}` }
+  }
+
+  function wrapped(made: Checkout, ...scripts: string[]): { status: number | null, stderr: string } {
+    return spawnSync(process.execPath, wrapperArgs(scripts), { cwd: made.tree, encoding: 'utf8', env: wrapperEnv(made) })
+  }
+
+  function endsWith137WhenStopped(file: string, made: Checkout): void {
+    const runs = path.join(path.dirname(made.tree), 'runs')
+    writeFileSync(file, `#!/bin/sh\ntrap 'exit 137' TERM\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -lt 2 ] || exit 0\nwhile :; do sleep 0.05; done\n`, { mode: 0o755 })
+  }
+
+  async function started(made: Checkout): Promise<void> {
+    await vi.waitFor(() => expect(made.runs()).toBe(1), { timeout: 20_000, interval: 20 })
+  }
+
+  it.each([LOCK, RUN])('%s recreates the killed launcher it starts by its bare name', (script) => {
     const made = checkout(1)
-    const { status, stderr } = wrapped(script, made)
+    const { status, stderr } = wrapped(made, script)
     expect(status, stderr).toBe(0)
     expect(made.runs()).toBe(2)
     expect(statSync(made.launcher).ino).not.toBe(made.inode)
 
     const lost = checkout(100)
-    const again = wrapped(script, lost)
+    const again = wrapped(lost, script)
     expect(again.status).toBe(137)
     expect(again.stderr).toContain(`the host killed the launcher ${lost.launcher}`)
     expect(lost.runs()).toBe(2)
+  })
+
+  it('wrappers around wrappers repeat a launcher that is always killed once and say so once', () => {
+    const lost = checkout(100)
+    const { status, stderr } = wrapped(lost, LOCK, RUN)
+    expect(status, stderr).toBe(137)
+    expect(lost.runs()).toBe(2)
+    expect(stderr.split('ended with 137 again')).toHaveLength(2)
+  })
+
+  it('a run stopped by a forwarded signal is not started again, even when it ends with 137', async () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    endsWith137WhenStopped(made.launcher, made)
+    const wrapper = spawn(process.execPath, wrapperArgs([RUN]), { cwd: made.tree, env: wrapperEnv(made), stdio: 'ignore' })
+    const ended = new Promise<number | null>(resolve => wrapper.once('close', resolve))
+    await started(made)
+    wrapper.kill('SIGTERM')
+    expect(await ended).toBe(137)
+    expect(made.runs()).toBe(1)
+    expect(statSync(made.launcher).ino).toBe(made.inode)
   })
 
   it('the slot recreates the killed launcher of the command it is given', async () => {
@@ -318,6 +365,28 @@ describe('the starts that go through the repair', () => {
     expect(await vitestRun(made.tree, 'a.test.ts', AbortSignal.abort())).toBe('interrupted')
     expect(made.runs()).toBeLessThan(2)
     expect(statSync(made.launcher).ino).toBe(made.inode)
+  })
+
+  it('a mutation test aborted after its start is interrupted and not repeated, even when it ends with 137', async () => {
+    const made = checkout(RUNS_EVERY_TIME, 'vitest')
+    const programs = path.join(path.dirname(made.tree), 'programs')
+    mkdirSync(programs)
+    endsWith137WhenStopped(path.join(programs, 'pnpm'), made)
+    vi.stubEnv('PATH', `${programs}${path.delimiter}${process.env.PATH}`)
+    const abort = new AbortController()
+    const run = vitestRun(made.tree, 'a.test.ts', abort.signal)
+    await started(made)
+    abort.abort()
+    expect(await run).toBe('interrupted')
+    expect(made.runs()).toBe(1)
+    expect(statSync(made.launcher).ino).toBe(made.inode)
+  })
+
+  it('a mutation test that never started is an error and no kill', async () => {
+    const made = checkout(RUNS_EVERY_TIME, 'vitest')
+    vi.stubEnv('PATH', path.join(made.tree, 'no-programs'))
+    expect(await vitestRun(made.tree, 'a.test.ts', new AbortController().signal)).toBe('error')
+    expect(made.runs()).toBe(0)
   })
 })
 
