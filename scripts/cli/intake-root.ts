@@ -26,6 +26,7 @@ import * as ports from '../intake/intake-ports.js'
 import { busCardAdmissions } from '../intake/intake-ports.js'
 import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
+import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { cardHeadOf } from '../ports/witnesses.js'
@@ -58,7 +59,7 @@ export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/inta
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
   const intakePorts = ports.busIntakePorts(db, session, release, declarationsRoot)
   const baseWitnesses = ports.baseWitnessesOn({ stopGroup: signal, log: line => process.stderr.write(`${line}\n`) })
-  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: ports.pathsClosedToSessions }), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
+  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
