@@ -1,7 +1,7 @@
 import type { ModuleGraphSpec, ModulePart } from '../factory/modules.js'
 import { readdirSync } from 'node:fs'
 import path from 'node:path'
-import { CARVED_OUT, heldBy, isTool, matchesGlob, SOURCE_TREES } from '../factory/modules.js'
+import { CARVED_OUT, heldBy, isFolderGlob, isTool, matchesGlob, SOURCE_TREES } from '../factory/modules.js'
 
 const COMPOSITION_ROOT = 'composition root'
 
@@ -89,7 +89,7 @@ function placementFaults(module: string, parts: readonly ModulePart[], held: rea
 function partGlobFaults(module: string, parts: readonly ModulePart[], held: readonly string[]): OwnershipFault[] {
   return parts.flatMap(({ id, owns, contract }) => [
     ...owns.filter(glob => !glob.startsWith(CARVED_OUT) && !held.some(file => matchesGlob(glob, file))).map((glob): OwnershipFault => ({ kind: 'part-glob-matches-nothing', module, part: id, glob })),
-    ...contract.filter(glob => !glob.startsWith(CARVED_OUT) && !held.some(file => matchesGlob(glob, file) && heldBy(owns, file))).map((glob): OwnershipFault => ({ kind: 'part-contract-outside-owns', module, part: id, glob })),
+    ...contract.filter(glob => !glob.startsWith(CARVED_OUT) && !(isFolderGlob(glob) && owns.includes(glob)) && !held.some(file => matchesGlob(glob, file) && heldBy(owns, file))).map((glob): OwnershipFault => ({ kind: 'part-contract-outside-owns', module, part: id, glob })),
   ])
 }
 

@@ -163,7 +163,7 @@ export function drawnWithOwns({ owns, contracts }: ModuleRecords, drawn: Readonl
   }))
 }
 
-function isFolderGlob(glob: string): boolean {
+export function isFolderGlob(glob: string): boolean {
   return glob.endsWith(ANY_DEPTH)
 }
 
@@ -405,7 +405,7 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 }
 
 const DECISIONS_PARTS: readonly DrawnPart[] = [
-  { id: 'channel', owns: [tree('owner'), ...carving(...within(factory('owner'), 'inbox.ts', 'inbox-root.ts', 'answer-process.ts'))], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'inbox', owns: [...core('inbox.ts'), ...within(factory('owner'), 'inbox.ts', 'inbox-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'decisions', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'answer', owns: [factory('owner/answer-process.ts')], contract: OWNS_ARE_THE_CONTRACT },

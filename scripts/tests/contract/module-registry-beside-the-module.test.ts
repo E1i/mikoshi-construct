@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { heldBy, moduleGraphOf, moduleOwnsOf } from '../../contract/factory/modules.js'
 import { partIndex } from '../../contract/module-graph/boundary.js'
-import { ownerOf } from '../../contract/module-graph/ownership.js'
+import { faultLine, ownerOf, ownershipFaults } from '../../contract/module-graph/ownership.js'
 import { readDeclarations } from '../../core/declarations.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -68,6 +68,45 @@ describe('the contract and the parts of a module are held beside the module, in 
     expect(heldBy(rest, 'scripts/contract/update.ts')).toBe(true)
     expect(parts.find(({ id }) => id === 'commands')!.owns).toContain('!scripts/contract/factory/**')
     expect(parts.filter(({ owns }) => heldBy(owns, 'scripts/contract/factory/walk.ts')).map(({ id }) => id)).toEqual(['factory'])
+  })
+
+  it('a new file in the owner folder falls in the rest part decisions, and channel keeps its list', () => {
+    const file = 'scripts/owner/added-beside-the-decisions.ts'
+    const graph = moduleGraphOf(moduleOwnsOf(declaredWith('decisions', file)))
+    const parts = graph.parts.decisions!
+
+    expect(existsSync(path.join(REPO_ROOT, file))).toBe(false)
+    expect(parts.filter(({ owns }) => heldBy(owns, file)).map(({ id }) => id)).toEqual(['decisions'])
+    expect(parts.find(({ id }) => id === 'channel')!.owns).toEqual(['scripts/owner/channel.ts', 'scripts/owner/say.ts', 'scripts/owner/shell-bus.ts'])
+    expect(parts.filter(({ owns }) => heldBy(owns, 'scripts/owner/answer.ts'))).toEqual([])
+  })
+
+  it('a folder a part owns is inside the part even when every file in it lies in another part', () => {
+    const files = ['scripts/alpha/one.ts', 'scripts/alpha/two.ts']
+    const owns = ['scripts/alpha/**']
+    const spec = {
+      modules: { alpha: { owns, contract: owns, may_use: [], status: 'decided' as const } },
+      composition_roots: [],
+      composition_imports: {},
+      exclusions: { tests: [], fixtures: [], templates: [], generated: [], tooling: [] },
+      parts: {
+        alpha: [
+          { id: 'one', owns: ['scripts/alpha/one.ts'], contract: ['scripts/alpha/one.ts'] },
+          { id: 'rest', owns: ['scripts/alpha/**', '!scripts/alpha/one.ts', '!scripts/alpha/two.ts'], contract: ['scripts/alpha/**', 'scripts/alpha/elsewhere/**'] },
+          { id: 'two', owns: ['scripts/alpha/two.ts'], contract: ['scripts/alpha/two.ts'] },
+        ],
+      },
+    }
+
+    expect(ownershipFaults(spec, files).map(faultLine)).toEqual(['alpha: the contract scripts/alpha/elsewhere/** of part rest is not inside the part'])
+  })
+
+  it('a declared empty contract is an empty contract, not the owns', () => {
+    const ui = DECLARED.find(({ module }) => module === 'ui')!
+    const derived = moduleOwnsOf([...DECLARED.filter(({ module }) => module !== 'ui'), { ...ui, contract: [] }])
+
+    expect(derived.contracts.ui).toEqual([])
+    expect(moduleGraphOf(derived).modules.ui!.contract).toEqual([])
   })
 
   it('a contract that is not a list of non-empty strings is a problem of the declaration, and a declaration without one is valid', () => {
