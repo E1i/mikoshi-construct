@@ -360,7 +360,7 @@ describe('the text of a refused handoff', () => {
     expect(continuationRefusal(built)).toBeNull()
   })
 
-  it.each(['question: which one', 'window-question: which one', 'Report: /x.md', 'verification: run', 'PR #1', 'no PR', '```question', '~~~ question'])('keeps the closing line %s as a quoted line, and the queue above it stays the session\'s', (closing) => {
+  it.each(['question: which one', 'window-question: which one', 'Report: /x.md', 'verification: run', 'PR #1', 'no PR', '```question', '~~~ question', 'QUESTION: which one', 'Verification: run', 'NO PR'])('keeps the closing line %s as a quoted line, and the queue above it stays the session\'s', (closing) => {
     const report = [...without('queue'), 'queue: #1801, #1802', closing].join('\n')
 
     const built = builtFrom(report)
@@ -370,6 +370,37 @@ describe('the text of a refused handoff', () => {
     expect(continuationRefusal(built)).toBeNull()
     expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
     expect(reportClosingOf(built)).toBeNull()
+  })
+
+  it('writes one line before several quoted lines in a row under the queue', () => {
+    const built = builtFrom([...without('queue'), 'queue: #1801', 'PR #1', 'verification: run', 'no PR'].join('\n'))
+
+    expect(sessionWrittenPart(built).split('\n').slice(-5)).toEqual(['queue: #1801', 'quoted by the bus:', '> PR #1', '> verification: run', '> no PR'])
+    expect(continuationRefusal(built)).toBeNull()
+  })
+
+  it('leaves a note that only begins like a closing line unquoted', () => {
+    const report = [...RECORDED, 'PR #1 is merged', 'no PR yet'].join('\n')
+
+    expect(sessionWrittenPart(builtFrom(report))).toBe(report)
+  })
+
+  it('quotes a second in-flight and keeps the first', () => {
+    const report = [...RECORDED, 'in-flight: #1801 build', 'in-flight: #1802 build']
+
+    const built = builtFrom(report.join('\n'))
+
+    expect(sessionWrittenPart(built)).toBe([...report.slice(0, -1), '> in-flight: #1802 build'].join('\n'))
+    expect(continuationRefusal(built)).toBeNull()
+  })
+
+  it.each([
+    ['done', 'the tree diff is what it left'],
+    ['not done', 'compare the card body with the tree diff'],
+    ['next task', 'compare the card body with the tree diff, finish what the card still asks, then write the shift report'],
+    ['local decisions', 'read them from the diff'],
+  ])('says where to find what the session left out of "%s"', (label, hint) => {
+    expect(busPart(builtFrom(without(label).join('\n')))[0]).toBe(`${label}: not recorded by the session; ${hint}`)
   })
 
   it('quotes a second queue and keeps the first, and quotes a queue whose block holds prose', () => {
@@ -393,6 +424,15 @@ describe('the text of a refused handoff', () => {
     expect(lines.at(-1)).toBe(`> ... the end of the session's text is cut: kept ${Buffer.byteLength(kept)} of 7000 bytes`)
     expect(report.startsWith(kept)).toBe(true)
     expect(report.slice(kept.length)).toMatch(/^\s/)
+    expect(Buffer.byteLength(built)).toBeGreaterThan(HANDOFF_LIMIT - 200)
+    expect(continuationRefusal(built)).toBeNull()
+  })
+
+  it.each([1500, 3000, 30000])('fills the handoff when each of %i lines has to be quoted', (count) => {
+    const built = builtFrom('PR #1\n'.repeat(count))
+
+    const kept = Number(/is cut: kept (\d+) of/.exec(built)?.[1])
+    expect(kept).toBeGreaterThan(3000)
     expect(Buffer.byteLength(built)).toBeGreaterThan(HANDOFF_LIMIT - 200)
     expect(continuationRefusal(built)).toBeNull()
   })
@@ -457,6 +497,14 @@ describe('the evidence after the text of the session', () => {
     expect(cutDiff).toContain('\n> Edit x\n')
     expect(cutDiff).toContain('\n> ... cut here, read it whole in the tree\n')
     expect(Buffer.byteLength(cutDiff)).toBe(HANDOFF_LIMIT)
+  })
+
+  it('leaves a part out rather than keep fewer than 100 bytes of it', () => {
+    const keptSteps = Array.from({ length: 500 }, (_, at) => builtFrom(padded(RECORDED, 5300 + at), { diff: huge, body: huge, steps: [huge] }))
+      .map(built => /## last steps of the session\n([\s\S]*?)\n> \.\.\. cut here/.exec(built)?.[1].length ?? null)
+
+    expect(keptSteps).toContain(null)
+    expect(Math.min(...keptSteps.filter(kept => kept !== null))).toBe(100)
   })
 
   it('cuts the body last and leaves out what has no room', () => {

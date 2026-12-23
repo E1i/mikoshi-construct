@@ -104,6 +104,7 @@ export function reportedStopReason(report: string | null): string | null {
 export const BUILT_HANDOFF_HEADING = '## the handoff the bus built'
 
 const SMALLEST_PART_BYTES = 100
+const MOST_BYTES_WRITTEN_PER_KEPT_BYTE = 4
 const ANY_LINE_BREAK = /\r\n?|[\n\p{Zl}\p{Zp}]/u
 const PARTIAL_LAST_WORD = /(?<=\s)\S{1,100}$/
 const QUOTE = '> '
@@ -250,9 +251,13 @@ function headOf(left: SessionLeftovers, own: SessionText): string {
 }
 
 function fittedHead(left: SessionLeftovers, own: SessionText, room: number, limit: number): string {
-  const head = headOf(left, cutTo(own, limit))
+  const kept = cutTo(own, limit)
+  const head = headOf(left, kept)
   const over = handoffBytes(head) - room
-  return over <= 0 || limit === 0 ? head : fittedHead(left, own, room, Math.max(0, limit - over))
+  if (over <= 0 || limit === 0)
+    return head
+  const step = Math.ceil(over / MOST_BYTES_WRITTEN_PER_KEPT_BYTE)
+  return fittedHead(left, own, room, Math.max(0, handoffBytes(kept.text) - step))
 }
 
 function leftOut({ name, whole }: EvidencePart): string {
@@ -282,7 +287,8 @@ export function builtHandoff(left: SessionLeftovers): string {
     { name: 'card body', text: left.body ?? 'the bus holds no card body', whole: 'the task' },
   ]
   const own = sessionTextOf(left.report)
-  const head = fittedHead(left, own, HANDOFF_LIMIT - handoffBytes(parts.map(leftOut).join('')), handoffBytes(own.text))
+  const room = HANDOFF_LIMIT - handoffBytes(parts.map(leftOut).join(''))
+  const head = fittedHead(left, own, room, Math.min(room, handoffBytes(own.text)))
   return parts.reduce((built, part, at) => {
     const kept = handoffBytes(parts.slice(at + 1).map(leftOut).join(''))
     return `${built}${fittedPart(part, HANDOFF_LIMIT - handoffBytes(built) - kept)}`
