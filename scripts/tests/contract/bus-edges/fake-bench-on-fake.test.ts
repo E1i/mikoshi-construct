@@ -19,6 +19,9 @@ const MOVED_HELPERS = [
   'scripts/tests/bus/review-detection.ts',
   'scripts/tests/bus/update-detection.ts',
   'scripts/tests/bus/close-detection.ts',
+  'scripts/tests/bus/witness-detection.ts',
+  'scripts/tests/bus/launch-detection.ts',
+  'scripts/tests/bus/answer-detection.ts',
 ]
 const MERGE_AND_BENCH_TESTS = [
   'scripts/tests/bus/a-drop-is-not-a-lifted-stop.test.ts',
