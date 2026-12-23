@@ -6,5 +6,10 @@
     "scripts/cli/task-close-root.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/nodes/close/close-worker.ts",
+    "scripts/nodes/close/task-close.ts",
+    "scripts/nodes/close/task-merged.ts"
+  ]
 }

@@ -7,37 +7,27 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { buildCatalog, catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { CATALOG_REBUILD_FAILED, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
-import { MERGE_NODE, UPDATE_NODE } from '../../nodes/node-rows.js'
-import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
+import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
 import { Meter } from '../../ports/meter.js'
-import { requiredCheckOf } from '../../ports/snapshot.js'
-import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
-import { UPDATE as UPDATE_READS } from './update-detection.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
+import { UPDATE_NODE_WIRING, updateCandidatesOf } from './update-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const { needsUpdate: NEEDS_UPDATE } = BUS_CONTRACT
 const CARDS = cardTransitionsOnTheFake()
-const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
 const NODE = { rejection: Rejection, supply: nodeSupplyOnFakeStore(CARDS, pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine } }
 const CATALOG_WATCH = { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: catalogIsEmpty, changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) }
-const MERGE_WIRING = { ...NODE, catalog: CATALOG_WATCH, declared: MERGE_NODE, scopeOf: mergeScopeOf, candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES), executor: MergeExecutor, bus: BUS_CONTRACT, cards: CARDS, rules: RULES, overlaps: benchOverlaps, requiredCheck: () => requiredCheckOf(readAttachRecord), windowDecision: windowDecisionOfTheCard }
-const UPDATE_WIRING = { ...NODE, declared: UPDATE_NODE, scopeOf: updateScopeOf, candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE), executor: UpdateExecutor, source: UPDATE, lineOf: updateStepLine }
+const MERGE_WIRING = { ...NODE, catalog: CATALOG_WATCH, ...MERGE_NODE_WIRING, cards: CARDS, overlaps: benchOverlaps }
+const UPDATE_WIRING = { ...NODE, ...UPDATE_NODE_WIRING }
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const WORKER = 'scripts/nodes/merge/merge-worker.ts'
@@ -323,7 +313,7 @@ describe('a merge refused with a 405', () => {
 
     await once(merge)
 
-    expect(updateCandidates(made.db, made.clock.now().toISOString(), UPDATE).map(task => task.pr)).toEqual([970])
+    expect(updateCandidatesOf(made.db, made.clock.now().toISOString()).map(task => task.pr)).toEqual([970])
 
     await once(update)
     made.tick()
