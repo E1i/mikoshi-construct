@@ -6,11 +6,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { vitestRun } from '../../cli/check-matrix.js'
+import { spawnInherited } from '../../cli/slot.js'
 import { OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { runPnpmCommand } from '../../ladder/install.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
-import { killedAgainLine, killedLauncherPath, launcherOf, launcherWait, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedStep, repeatedAfterAKill } from '../../ports/bin-launcher.js'
+import { killedAgainLine, killedLauncherPath, launcherOf, launcherWait, launchLine, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedRun, repairedStep, repeatedAfterAKill, startedEnd } from '../../ports/bin-launcher.js'
 import { treePrPublisher } from '../../ports/tree-publish.js'
+import { HELD_VARIABLE, LOCK_DIR_VARIABLE } from '../../quality/lock.js'
 import { BusFakeStore, openBusWaitOnFakeStore } from '../bus/bus-fake.js'
 
 const CARD = 3027
@@ -29,19 +33,19 @@ afterEach(() => {
 
 interface Checkout { tree: string, launcher: string, inode: number, command: string, runs: () => number }
 
-function checkout(kills: number): Checkout {
+function checkout(kills: number, name = TOOL): Checkout {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'bin-launcher-')))
   roots.push(root)
   const tree = path.join(root, 'it\'s a tree')
   const bin = path.join(tree, 'node_modules', '.bin')
   mkdirSync(bin, { recursive: true })
   writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ scripts: { check: `NODE_ENV=test ${TOOL} --all`, both: `${TOOL} && ${TOOL}`, other: 'node other.js', build: TOOL, prepack: 'pnpm --silent build --silent', here: 'pnpm run there', there: 'pnpm here' } }))
-  const launcher = path.join(bin, TOOL)
+  const launcher = path.join(bin, name)
   const runs = path.join(root, 'runs')
   writeFileSync(runs, '')
   writeFileSync(launcher, `#!/bin/sh\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -gt ${kills} ] || kill -9 $$\n`)
   chmodSync(launcher, 0o751)
-  return { tree, launcher, inode: statSync(launcher).ino, command: `pnpm --dir '${tree.replaceAll('\'', '\'\\\'\'')}' --silent exec ${TOOL}`, runs: () => readFileSync(runs, 'utf8').split('\n').length - 1 }
+  return { tree, launcher, inode: statSync(launcher).ino, command: `pnpm --dir '${tree.replaceAll('\'', '\'\\\'\'')}' --silent exec ${name}`, runs: () => readFileSync(runs, 'utf8').split('\n').length - 1 }
 }
 
 function waitsOnTheFake(): { waits: (ask: LauncherAsk) => void, opened: () => Record<string, unknown>[] } {
@@ -183,6 +187,126 @@ describe('a step repaired without a card', () => {
     expect(killedAgain).toMatchObject({ launcher: { file: made.launcher, recreated: true }, command: `pnpm --dir '${made.tree.replaceAll('\'', '\'\\\'\'')}' exec ${TOOL} --version` })
     expect(killedAgainLine(killedAgain)).toBe(`\n${killedAgain!.text}; check it with: ${killedAgain!.command}`)
     expect(killedAgain!.text).toContain(made.launcher)
+  })
+})
+
+describe('a step that does not block, repaired the same way', () => {
+  const KILLED: StepEnd = { status: 137, signal: null }
+
+  it('repeats a killed step once and recreates its launcher', async () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const step = vi.fn(async (): Promise<StepEnd> => step.mock.calls.length === 1 ? KILLED : { status: 3, signal: null })
+    expect(await repairedRun(made.command, made.tree, step)).toEqual({ end: { status: 3, signal: null }, killedAgain: null })
+    expect(step).toHaveBeenCalledTimes(2)
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+  })
+
+  it('names the launcher when the repeated step is killed too', async () => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const step = vi.fn(async () => KILLED)
+    const { end, killedAgain } = await repairedRun(made.command, made.tree, step)
+    expect(end).toEqual(KILLED)
+    expect(step).toHaveBeenCalledTimes(2)
+    expect(killedAgain?.launcher.file).toBe(made.launcher)
+  })
+
+  it.each([
+    { why: 'an aborted run', end: KILLED, aborted: true },
+    { why: 'a run that failed by itself', end: { status: 1, signal: null }, aborted: false },
+  ])('$why is not repeated and its launcher is kept', async ({ end, aborted }) => {
+    const made = checkout(RUNS_EVERY_TIME)
+    const step = vi.fn(async (): Promise<StepEnd> => end)
+    expect(await repairedRun(made.command, made.tree, step, () => aborted)).toEqual({ end, killedAgain: null })
+    expect(step).toHaveBeenCalledTimes(1)
+    expect(statSync(made.launcher).ino).toBe(made.inode)
+  })
+})
+
+describe('the line a started program is repaired by', () => {
+  it.each([
+    { argv: ['pnpm', 'exec', TOOL], line: `'pnpm' 'exec' '${TOOL}'` },
+    { argv: [TOOL, 'it\'s'], line: `'pnpm' 'exec' '${TOOL}' 'it'\\''s'` },
+    { argv: [`node_modules/.bin/${TOOL}`], line: `'node_modules/.bin/${TOOL}'` },
+  ])('$argv is read as $line, which names the launcher', ({ argv, line }) => {
+    const made = checkout(RUNS_EVERY_TIME)
+    expect(launchLine(argv)).toBe(line)
+    expect(launcherOf(line, made.tree)?.file).toBe(made.launcher)
+  })
+
+  it('a program started without pnpm and ended by SIGKILL ended with 137; a killed pnpm and another signal stay what they are', () => {
+    expect(startedEnd([TOOL], { status: null, signal: 'SIGKILL' })).toEqual({ status: 137, signal: null })
+    expect(startedEnd(['pnpm', TOOL], { status: null, signal: 'SIGKILL' })).toEqual({ status: null, signal: 'SIGKILL' })
+    expect(startedEnd([TOOL], { status: null, signal: 'SIGTERM' })).toEqual({ status: null, signal: 'SIGTERM' })
+  })
+})
+
+describe('the starts that go through the repair', () => {
+  const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+  const TSX_LOADER = import.meta.resolve('tsx')
+
+  function wrapped(script: string, made: Checkout): { status: number | null, stderr: string } {
+    const root = path.dirname(made.tree)
+    const { [HELD_VARIABLE]: _held, ...env } = process.env
+    return spawnSync(process.execPath, ['--import', TSX_LOADER, path.join(REPO_ROOT, script), TOOL], { cwd: made.tree, encoding: 'utf8', env: { ...env, [LOCK_DIR_VARIABLE]: path.join(root, 'lock'), PATH: `${path.dirname(made.launcher)}${path.delimiter}${process.env.PATH}` } })
+  }
+
+  it.each(['scripts/quality/lock.ts', 'scripts/scratch/run.ts'])('%s recreates the killed launcher it starts by its bare name', (script) => {
+    const made = checkout(1)
+    const { status, stderr } = wrapped(script, made)
+    expect(status, stderr).toBe(0)
+    expect(made.runs()).toBe(2)
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+
+    const lost = checkout(100)
+    const again = wrapped(script, lost)
+    expect(again.status).toBe(137)
+    expect(again.stderr).toContain(`the host killed the launcher ${lost.launcher}`)
+    expect(lost.runs()).toBe(2)
+  })
+
+  it('the slot recreates the killed launcher of the command it is given', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const made = checkout(1)
+    expect(await spawnInherited(['pnpm', '--dir', made.tree, 'exec', TOOL])).toBe(0)
+    expect(made.runs()).toBe(2)
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+    expect(log).not.toHaveBeenCalled()
+
+    const lost = checkout(100)
+    expect(await spawnInherited(['pnpm', '--dir', lost.tree, 'exec', TOOL])).toBe(137)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`the host killed the launcher ${lost.launcher}`))
+  })
+
+  it('the pnpm runner of the ladder recreates the killed launcher and says when it is killed again', () => {
+    const made = checkout(1)
+    expect(runPnpmCommand(made.tree, ['exec', TOOL])).toMatchObject({ code: 0 })
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+
+    const lost = checkout(100)
+    const again = runPnpmCommand(lost.tree, ['exec', TOOL])
+    expect(again.code).toBe(137)
+    expect(again.stderr).toContain(`the host killed the launcher ${lost.launcher}`)
+  })
+
+  it('a mutation test killed once is judged by its second run, and one killed twice is an error and no kill', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const never = new AbortController().signal
+    const made = checkout(1, 'vitest')
+    expect(await vitestRun(made.tree, 'a.test.ts', never)).toBe('passed')
+    expect(made.runs()).toBe(2)
+    expect(statSync(made.launcher).ino).not.toBe(made.inode)
+    expect(log).not.toHaveBeenCalled()
+
+    const lost = checkout(100, 'vitest')
+    expect(await vitestRun(lost.tree, 'a.test.ts', never)).toBe('error')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(`the host killed the launcher ${lost.launcher}`))
+  })
+
+  it('an aborted mutation test is interrupted and is not started again', async () => {
+    const made = checkout(100, 'vitest')
+    expect(await vitestRun(made.tree, 'a.test.ts', AbortSignal.abort())).toBe('interrupted')
+    expect(made.runs()).toBeLessThan(2)
+    expect(statSync(made.launcher).ino).toBe(made.inode)
   })
 })
 

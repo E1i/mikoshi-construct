@@ -10,8 +10,8 @@ import { FACTORY_RUNTIME, reportPath, treeReportPath } from '../core/factory-pat
 import { repeatedAfterAKill, shellWord } from './bin-launcher.js'
 import { processGit } from './git.js'
 
-export type { KilledLauncher, LauncherAsk, LauncherWaits } from './bin-launcher.js'
-export { killedAgainLine, killedLauncherPath, launcherWait, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedStep, shellRepeatedAfterAKill, shellWord } from './bin-launcher.js'
+export type { KilledLauncher, LauncherAsk, LauncherWaits, StepEnd } from './bin-launcher.js'
+export { killedAgainLine, killedLauncherPath, launcherWait, launchLine, lifecycleEnd, openNotedLauncherWait, repairedLauncher, repairedRun, repairedStep, shellRepeatedAfterAKill, shellWord, startedEnd } from './bin-launcher.js'
 
 export const TECHNOLOGY_WORDS = ['https', 'shell'] as const
 

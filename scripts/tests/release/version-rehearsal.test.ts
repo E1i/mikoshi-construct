@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -174,14 +174,55 @@ describe('every pull request rehearses the version step its changesets will take
     expect(processGit.read(clone, ['status', '--porcelain'])).toBe('')
   })
 
+  function ownerOfKilledLaunchers(kills: number): { modules: string, inodes: () => number[], runs: (name: string) => number } {
+    const owner = realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-owner-')))
+    roots.push(owner)
+    const modules = path.join(owner, 'node_modules')
+    const files = ['changeset', 'vitest'].map(name => path.join(modules, '.bin', name))
+    mkdirSync(path.join(modules, '.bin'), { recursive: true })
+    for (const file of files) {
+      const runs = path.join(owner, `${path.basename(file)}.runs`)
+      writeFileSync(file, `#!/bin/sh\necho run >> '${runs}'\n[ "$(wc -l < '${runs}')" -gt ${kills} ] || kill -9 $$\nrm -f .changeset/rehearsed-change.md\n`, { mode: 0o755 })
+    }
+    return { modules, inodes: () => files.map(file => statSync(file).ino), runs: name => readFileSync(path.join(owner, `${name}.runs`), 'utf8').trim().split('\n').length }
+  }
+
+  const LAUNCHER_SCRIPTS = { 'version-packages': 'changeset version', 'privacy:check': 'node -e ""' }
+
+  it('a killed launcher is recreated in the checkout that owns the modules, and the step is repeated', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const root = fixtureRepository('The bus records a shift when it starts.', {}, { scripts: LAUNCHER_SCRIPTS })
+    const owner = ownerOfKilledLaunchers(1)
+    const before = owner.inodes()
+
+    const verdict = rehearseVersion({ root, modules: owner.modules, tests: ['a.test.ts'] })
+
+    expect(verdict).toMatchObject({ passed: true })
+    expect([owner.runs('changeset'), owner.runs('vitest')]).toEqual([2, 2])
+    expect(owner.inodes().filter((inode, index) => inode === before[index])).toEqual([])
+  })
+
+  it('a launcher killed again is red at its step and is named by its file', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const root = fixtureRepository('The bus records a shift when it starts.', {}, { scripts: LAUNCHER_SCRIPTS })
+    const owner = ownerOfKilledLaunchers(100)
+
+    const verdict = rehearseVersion({ root, modules: owner.modules, tests: [] })
+
+    expect(verdict.passed ? null : verdict.step).toBe(VERSION_STEP)
+    expect(verdict.lines.join('\n')).toContain(`the host killed the launcher ${path.join(owner.modules, '.bin', 'changeset')}`)
+    expect(owner.runs('changeset')).toBe(2)
+  })
+
   it('a step that does not finish in its time is red, named, and never waits', { timeout: REHEARSAL_TIMEOUT }, () => {
-    const scripts = { 'version-packages': 'node -e "setTimeout(() => {}, 600000)"' }
+    const started = path.join(mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-started-')), 'started')
+    roots.push(path.dirname(started))
+    const scripts = { 'version-packages': `echo run >> '${started}'; node -e "setTimeout(() => {}, 600000)"` }
     const root = fixtureRepository('The bus records a shift when it starts.', {}, { scripts })
 
     const verdict = rehearseVersion({ root, modules: MODULES, tests: [], packageStepMs: 3000 })
 
     expect(verdict.passed ? null : { step: verdict.step, file: verdict.file }).toEqual({ step: VERSION_STEP, file: null })
     expect(verdict.lines.join('\n')).toContain(`${VERSION_STEP} was stopped after 3s`)
+    expect(readFileSync(started, 'utf8')).toBe('run\n')
   })
 
   it('a clean changeset passes the rehearsal', { timeout: REHEARSAL_TIMEOUT }, () => {

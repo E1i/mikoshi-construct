@@ -39,6 +39,12 @@ export function shellWord(text: string): string {
   return `'${text.replaceAll('\'', `'\\''`)}'`
 }
 
+export function launchLine(argv: readonly string[]): string {
+  const [program = '', ...args] = argv
+  const inTheTree = program === 'pnpm' || program.includes('/') ? [program] : ['pnpm', 'exec', program]
+  return [...inTheTree, ...args].map(shellWord).join(' ')
+}
+
 const SHELL_WORD = /(?:\\.|'[^']*'|"[^"]*"|[^\s'"\\])+/g
 const SHELL_PIECE = /\\(.)|'([^']*)'|"([^"]*)"/g
 const JOINED_COMMANDS = /[;&|\n`]|\$\(/
@@ -155,13 +161,28 @@ export function lifecycleEnd<T extends StepEnd & { stdout: string | null, stderr
   return killed ? { ...end, status: KILLED } : end
 }
 
+export function startedEnd([program]: readonly string[], end: StepEnd): StepEnd {
+  return program !== 'pnpm' && end.signal === 'SIGKILL' ? { status: KILLED, signal: null } : end
+}
+
+function repeatedStep<T extends StepEnd>(launcher: KilledLauncher | null, end: T): RepairedStep<T> {
+  return { end, killedAgain: launcher === null ? null : killedAgainOf(launcher, end.status, 'lasting') }
+}
+
 export function repairedStep<T extends StepEnd>(command: string, cwd: string, step: () => T): RepairedStep<T> {
   const first = step()
   if (!killedByTheHost(first.status, first.signal))
     return { end: first, killedAgain: null }
   const launcher = repairedLauncher(command, cwd, first.status)
-  const end = step()
-  return { end, killedAgain: launcher === null ? null : killedAgainOf(launcher, end.status, 'lasting') }
+  return repeatedStep(launcher, step())
+}
+
+export async function repairedRun<T extends StepEnd>(command: string, cwd: string, step: () => Promise<T>, aborted: () => boolean = () => false): Promise<RepairedStep<T>> {
+  const first = await step()
+  if (aborted() || !killedByTheHost(first.status, first.signal))
+    return { end: first, killedAgain: null }
+  const launcher = repairedLauncher(command, cwd, first.status)
+  return repeatedStep(launcher, await step())
 }
 
 export function repeatedAfterAKill<T extends StepEnd>(command: string, cwd: string, card: number, step: () => T, waits: LauncherWaits): T {

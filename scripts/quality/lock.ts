@@ -1,4 +1,5 @@
 import type { LoadReading, MachineLoad } from '../core/machine-sessions.js'
+import type { StepEnd } from '../ports/tree-publish.js'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
+import { killedAgainLine, launchLine, repairedRun, startedEnd } from '../ports/tree-publish.js'
 import { pidAlive } from './pid-alive.js'
 
 export const LOCK_DIR_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_DIR'
@@ -330,15 +332,18 @@ export function heavyStep(run: () => Promise<number>, dir: string = queueDir()):
   })
 }
 
-function runCommand(argv: string[]): Promise<number> {
-  return new Promise((resolve) => {
+async function runCommand(argv: string[]): Promise<number> {
+  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), () => new Promise<StepEnd>((resolve) => {
     const child = spawn(argv[0]!, argv.slice(1), { stdio: 'inherit', env: { ...process.env, [HELD_VARIABLE]: '1' } })
     child.on('error', (error) => {
       process.stderr.write(`${PREFIX}${error.message}\n`)
-      resolve(1)
+      resolve({ status: 1, signal: null })
     })
-    child.on('exit', (code, signal) => resolve(code ?? (signal === null ? 1 : 128 + os.constants.signals[signal])))
-  })
+    child.on('exit', (status, signal) => resolve(startedEnd(argv, { status, signal })))
+  }))
+  if (killedAgain !== null)
+    process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)
+  return end.status ?? (end.signal === null ? 1 : 128 + os.constants.signals[end.signal as NodeJS.Signals])
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
