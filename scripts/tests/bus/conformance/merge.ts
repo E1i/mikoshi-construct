@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MergeNodeParts } from '../../../nodes/merge/merge-worker.js'
 import { describe, expect, it, vi } from 'vitest'
-import { readAttachRecord } from '../../../../src/commands/attach/record.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { appendEvent } from '../../../core/db.js'
 import { events } from '../../../core/events-query.js'
@@ -9,27 +8,21 @@ import { BOARD_ALARM, MERGE_DONE, NODE_DETECTED, POLICY_DENIED, REVIEW_RECORDED 
 import { firstLiveVerdict, noLiveVerdictLine } from '../../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored.js'
-import { mergeCandidates, mergeSource } from '../../../nodes/merge/merge-candidates.js'
-import { MergeExecutor } from '../../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../../nodes/merge/merge-root.js'
-import { mergeScopeOf } from '../../../nodes/merge/merge-worker.js'
 import { REPOSITORY_OF_THE_CHECKOUT, statusesPath, VERSION_SMOKE_DUTY, VersionHeadWatch, VersionSmoke } from '../../../nodes/merge/version-smoke.js'
 import { driftLine } from '../../../nodes/merge/weights-drift.js'
-import { MERGE_NODE } from '../../../nodes/node-rows.js'
-import { requiredCheckOf } from '../../../ports/snapshot.js'
-import { windowDecisionOfTheCard } from '../../../supervisor/card-waits.js'
 import * as fakeModule from '../bus-fake.js'
 import { sha } from '../github-fake.js'
-import { benchOverlaps, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, mergeBench } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
+import { benchOverlaps, cardTransitionsOnTheFake, mergeBench } from '../merge-bench.js'
+import { MERGE_NODE_WIRING, MERGE_SOURCE, mergeCandidatesOf } from '../merge-detection.js'
 import { event, NODE_RUNS, onTheFixedTime, SILENT_MS } from './shared.js'
 
-export function mergeCandidatesOnTheFake(db: DatabaseSync, ts: string): ReturnType<typeof mergeCandidates> {
-  return mergeCandidates(db, ts, FAKE_RULES)
+export function mergeCandidatesOnTheFake(db: DatabaseSync, ts: string): ReturnType<typeof mergeCandidatesOf> {
+  return mergeCandidatesOf(db, ts)
 }
 
-export function mergeSourceOnTheFake(): ReturnType<typeof mergeSource> {
-  return mergeSource({ rules: FAKE_RULES, laterShards: fakeModule.FAKE_LATER_SHARDS })
+export function mergeSourceOnTheFake(): typeof MERGE_SOURCE {
+  return MERGE_SOURCE
 }
 
 export function mergeCases(): void {
@@ -44,16 +37,9 @@ export function mergeCases(): void {
       rejection: Rejection,
       supply: fakeModule.nodeSupplyOnFakeStore(MERGE_CARDS, pullRequests),
       verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
-      declared: MERGE_NODE,
-      scopeOf: mergeScopeOf,
-      candidates: (db, ts) => mergeCandidates(db, ts, FAKE_RULES),
-      executor: MergeExecutor,
-      bus: FAKE_CONTRACT,
+      ...MERGE_NODE_WIRING,
       cards: MERGE_CARDS,
-      rules: FAKE_RULES,
       overlaps: benchOverlaps,
-      requiredCheck: () => requiredCheckOf(readAttachRecord),
-      windowDecision: windowDecisionOfTheCard,
       versionHeads: { watch: VersionHeadWatch, duty: VERSION_SMOKE_DUTY },
       driftLine,
     }, parts)

@@ -6,26 +6,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { CARD_ADMITTED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
-import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { requiredCheckOf } from '../../ports/snapshot.js'
-import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { benchOrderTick, benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { benchOrderTick, benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { MERGE_NODE_WIRING } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -38,16 +31,9 @@ const MERGE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
   verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
-  declared: MERGE_NODE,
-  scopeOf: mergeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
-  executor: MergeExecutor,
-  bus: BUS_CONTRACT,
+  ...MERGE_NODE_WIRING,
   cards: CARDS,
-  rules: RULES,
   overlaps: benchOverlaps,
-  requiredCheck: () => requiredCheckOf(readAttachRecord),
-  windowDecision: windowDecisionOfTheCard,
 }
 
 beforeEach(() => {

@@ -1,7 +1,8 @@
 import type { CardsSelected } from '../ci/card-automaton.js'
 import type { CandidateRules, QueueSource } from '../core/queue.js'
+import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { WeightsRecomputeParts } from '../intake/intake.js'
-import type { MergeBusReads, MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
+import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
 import type { GitHub } from '../ports/github.js'
 import { homedir } from 'node:os'
@@ -9,10 +10,11 @@ import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { appendEvent, defaultBusPath } from '../core/db.js'
-import { byId, EITHER_JOURNAL, events, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { byId, events, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { Node, runNode, UNDERSTOOD_NOW } from '../core/node.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { decidedPastRoundLimit, holdsTheTurn, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, openCandidates, QUESTION_OPEN, recordedOrder, WITHDRAWN } from '../core/queue.js'
+import { mergeRepositoryOf } from '../core/repositories/merge-repository.js'
 import * as tasks from '../core/tasks-query.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
@@ -23,20 +25,20 @@ import { launchDirOf } from '../ports/tree-publish.js'
 
 export const MERGE_BUS = { Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
 
-export const mergeReadsUnder = (rules: CandidateRules): MergeBusReads => ({ eitherJournal: EITHER_JOURNAL, withdrawn: WITHDRAWN, questionOpen: QUESTION_OPEN, cardReads: busCardReads, byId, events, tasksOfQueue: tasks.ofQueue, recordedOrder, holdsTheTurn, noTurnHeldBeside, rowsWithAPass: mergeCandidateRows, rowsWithoutAPass: mergeCandidateRowsWithoutPass, decidedPastRoundLimit: (db, ts) => decidedPastRoundLimit(db, ts, rules), openMerges: (db, ts, rows) => openCandidates(db, ts, 'merge', rows, rules) })
+export const mergeReadsUnder = (rules: CandidateRules): MergeBusReads => ({ withdrawn: WITHDRAWN, questionOpen: QUESTION_OPEN, cardReads: busCardReads, byId, events, tasksOfQueue: tasks.ofQueue, recordedOrder, holdsTheTurn, noTurnHeldBeside, rowsWithAPass: mergeCandidateRows, rowsWithoutAPass: mergeCandidateRowsWithoutPass, decidedPastRoundLimit: (db, ts) => decidedPastRoundLimit(db, ts, rules), openMerges: (db, ts, rows) => openCandidates(db, ts, 'merge', rows, rules) })
 
 export const mergeParts = (rules: MergeRules): MergeParts => ({ rules, laterShards: { named: unspentShardsOf('tasks.card_id', 'tasks.pr'), window: WINDOW_SHARDS_LIVE_AT } })
 
 export function mergeQueueRow(rules: MergeRules): QueueSource {
-  return mergeSource(mergeParts(rules))
+  return mergeSource(db => mergeRepositoryOf(db, mergeParts(rules)))
 }
 
 export function mergesDue(rules: MergeRules): Required<QueueSource>['enqueue'] {
-  return (db, ts) => mergeCandidates(db, ts, rules)
+  return (db, ts) => mergeCandidates(mergeRepositoryOf(db, mergeParts(rules)), ts)
 }
 
 export function mergeCardsSelected(rules: MergeRules): CardsSelected {
-  return (db, ts) => mergeCandidates(db, ts, rules).map(task => task.cardId)
+  return (db, ts) => mergesDue(rules)(db, ts).map(task => task.cardId)
 }
 
 export function mainOverlapAt(root: string): (pr: readonly string[], main: readonly string[]) => boolean {

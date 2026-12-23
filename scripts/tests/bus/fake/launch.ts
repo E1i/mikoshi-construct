@@ -243,10 +243,24 @@ export function reportCollectorOnFakeStore(reports: FakeReportCollection): (laun
   }
 }
 
-export interface FakeHandoffParts extends FakeLaunchReports {
+export interface FakeTreeReads {
+  commitsAhead: (worktree: string, base: string) => string
+  changedPaths: (worktree: string) => readonly string[]
+}
+
+function owesEditMapOnFake(tree: FakeTreeReads, { worktree, base }: StartedCard): boolean {
+  try {
+    const code = tree.changedPaths(worktree).filter(changed => !/^(?:\.changeset\/|\.construct\/report\.md$)/.test(changed))
+    return code.length === 0 && Number(tree.commitsAhead(worktree, base)) === 0
+  }
+  catch {
+    return false
+  }
+}
+
+export interface FakeHandoffParts extends FakeLaunchReports, FakeTreeReads {
   built: typeof builtHandoff
   write: (file: string, text: string) => void
-  changedPaths: (worktree: string) => readonly string[]
   diff: (worktree: string, base: string) => string
   lastSteps: (worktree: string, session: string) => string[] | null
 }
@@ -262,7 +276,7 @@ export function handoffBuilderOnFakeStore(parts: FakeHandoffParts): (launchDir: 
   }
   return launchDir => (card, start, body) => {
     const saved = parts.reportPath(launchDir, String(start.cardId))
-    parts.write(saved, parts.built({ cardId: start.cardId, session: card.session, report: parts.treeFile(saved)?.content ?? null, diff: diffOf(card), body, steps: parts.lastSteps(card.worktree, card.session) }))
+    parts.write(saved, parts.built({ cardId: start.cardId, session: card.session, report: parts.treeFile(saved)?.content ?? null, diff: diffOf(card), body, steps: parts.lastSteps(card.worktree, card.session), owesEditMap: owesEditMapOnFake(parts, card) }))
   }
 }
 
@@ -362,9 +376,8 @@ export function handoffLadderStepsOnFakeStore(files: FakeLadderBodies): (handoff
   })
 }
 
-export interface FakeSessionResults extends FakeLaunchReports {
+export interface FakeSessionResults extends FakeLaunchReports, FakeTreeReads {
   refusal: typeof continuationRefusal
-  commitsAhead: (worktree: string, base: string) => string
   eddiesJournalPath: (worktree: string) => string
   evidence: typeof eddiesEvidence
 }
@@ -372,7 +385,7 @@ export interface FakeSessionResults extends FakeLaunchReports {
 export interface SessionResultsOnFake {
   hasCommitsAhead: (card: StartedCard) => boolean
   reportWrittenSince: (launchDir: string, start: SessionStart) => boolean
-  handoffWrittenSince: (launchDir: string) => (start: SessionStart) => boolean
+  handoffWrittenSince: (launchDir: string) => (card: StartedCard, start: SessionStart) => boolean
   reportResultLine: (launchDir: string) => (start: SessionStart) => string | null
   eddiesWarned: (card: StartedCard) => boolean
 }
@@ -391,9 +404,9 @@ export function sessionResultsOnFake(parts: FakeSessionResults): SessionResultsO
       }
     },
     reportWrittenSince: (launchDir, start) => savedSince(parts, launchDir, start),
-    handoffWrittenSince: launchDir => (start) => {
+    handoffWrittenSince: launchDir => (card, start) => {
       const report = reportOf(launchDir, start)
-      return report !== null && report.mtimeMs >= Date.parse(start.ts) && parts.refusal(report.content) === null
+      return report !== null && report.mtimeMs >= Date.parse(start.ts) && parts.refusal(report.content, owesEditMapOnFake(parts, card)) === null
     },
     reportResultLine: launchDir => (start) => {
       const report = savedSince(parts, launchDir, start) ? reportOf(launchDir, start) : null
