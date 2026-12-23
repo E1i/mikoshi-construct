@@ -80,7 +80,14 @@ export function findingsThatCount({ findings, outsideTouches = [] }: MarkedFindi
   return findings.filter(finding => !notes.has(finding.trim()))
 }
 
-type JudgedFindings = MarkedFindings & { verdict: 'pass' | 'changes', advice?: readonly string[] }
+type AdvisedFindings = MarkedFindings & { advice?: readonly string[] }
+
+export function findingsThatKeepChanges(review: AdvisedFindings): string[] {
+  const harmless = new Set([...(review.survivingMutations ?? []), ...(review.prBodyNotes ?? []), ...(review.advice ?? [])].map(finding => finding.trim()))
+  return findingsThatCount(review).filter(finding => !harmless.has(finding.trim()))
+}
+
+type JudgedFindings = AdvisedFindings & { verdict: 'pass' | 'changes' }
 
 export function notesNeverMakeChanges<R extends JudgedFindings>(review: R): R {
   const counted = findingsThatCount(review)

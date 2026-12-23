@@ -32,7 +32,7 @@ import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } fro
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
 import { PREFIX, REVIEW_BAR_LINE, REVIEW_CEILING, REVIEW_CEILING_MINUTES, ReviewFailed, withBusFindings } from './reviewer.js'
-import { acceptedMarks, findingsThatCount, limitWaitOf, mutationOnlyFindings, notesNeverMakeChanges } from './tail-card.js'
+import { acceptedMarks, findingsThatCount, findingsThatKeepChanges, limitWaitOf, mutationOnlyFindings, notesNeverMakeChanges } from './tail-card.js'
 
 const CI_NOT_READY = 'ci_not_ready'
 export const REVIEW_FAILED = 'review_failed'
@@ -283,8 +283,8 @@ function clearedByMarks(readings: readonly Review[]): boolean {
 }
 
 function pathsToWiden(review: Review, plan: ReviewPlan): string[] {
-  const counted = findingsThatCount(review)
-  const held = (plan.outside?.held ?? []).filter(file => !counted.some(finding => finding.includes(file)))
+  const blocking = findingsThatKeepChanges(review)
+  const held = (plan.outside?.held ?? []).filter(file => !blocking.some(finding => finding.includes(file)))
   return [...new Set([...(review.outsideTouches ?? []).map(mark => mark.path), ...held])]
 }
 

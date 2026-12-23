@@ -1,14 +1,19 @@
+import type { RoundLimitAt } from '../../nodes/review/pr-close.js'
 import type { DepthSources, ReviewPlanner } from '../../nodes/review/review-depth.js'
 import type { Review } from '../../nodes/review/reviewer.js'
 import type { OutsideTouchMark, Tail } from '../../nodes/review/tail-card.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { afterEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { REVIEW_RECORDED, SCOPE_WIDENED } from '../../core/events.js'
+import { REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, SCOPE_WIDENED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -19,6 +24,7 @@ import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { acceptedMarks, findingsThatCount, mutationOnlyFindings, notesNeverMakeChanges } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
+import { REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
@@ -41,6 +47,9 @@ const R1 = 'eslint.config.mjs'
 const INSTRUCTIONS = '.claude/agents/review.md'
 const MUTATION = 'src/atlas/index.ts:9 flipping the comparison survives the suite'
 const DEFECT = 'src/atlas/index.ts:12 drops the second row'
+const OTHER_DEFECT = 'src/atlas/index.ts:40 opens the page before the engram is written'
+const FREE_FILE_MUTATION = `${FREE}:9 flipping the comparison survives the suite`
+const CHANGESET = '.changeset/a-card.md'
 const DESCRIPTION = 'the pull request description names no count line'
 const UNREACHED_MODULE = 'src/unreached.ts'
 
@@ -85,11 +94,13 @@ interface Round {
   review: Omit<Review, 'session' | 'verdict'> & { verdict?: Review['verdict'] }
   head?: string
   unreached?: string[]
+  prBody?: string
 }
 
 class ReviewedCard {
   readonly bench = liveBench()
   readonly tails: Tail[] = []
+  readonly recuts: RoundLimitAt[] = []
 
   constructor(admitted = true) {
     benches.push(this.bench)
@@ -97,8 +108,8 @@ class ReviewedCard {
       admit(this.bench)
   }
 
-  async round({ changed, review, head = sha('c'), unreached = [] }: Round): Promise<{ verdict: string, findings: string[] }> {
-    const { bench, tails } = this
+  async round({ changed, review, head = sha('c'), unreached = [], prBody = cardBody(PR) }: Round): Promise<{ verdict: string, findings: string[] }> {
+    const { bench, tails, recuts } = this
     const worker = new ReviewWorkerOnFakeStore(REVIEW, {
       silentMs: SILENT_MS,
       isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }),
@@ -110,11 +121,15 @@ class ReviewedCard {
       clock: bench.clock.now,
       session: 'worker-1',
       tail: { file: tail => tail.findings.length === 0 ? null : tails.push(tail) },
+      recut: { recut: (at) => {
+        recuts.push(at)
+        return { kind: 'parked', pr: PR, card: CARD }
+      } },
       cardDiff: () => 'one card diff',
       dripSources: { changed: () => changed, files: () => changed },
       reach: () => ({ added: unreached, files: () => ['package.json', 'src/cli.ts', ...unreached], read: file => file === 'package.json' ? '{"name":"p","bin":"dist/cli.js"}' : '' }),
     })
-    bench.gitHub.open({ number: PR, head, ref: `feat/card-${CARD}`, body: cardBody(PR) })
+    bench.gitHub.open({ number: PR, head, ref: `feat/card-${CARD}`, body: prBody })
     bench.tick()
     expect(await worker.step()).toMatchObject({ kind: 'recorded' })
     bench.tick()
@@ -180,6 +195,16 @@ describe('a file outside the touches that nothing reserves', () => {
     expect(card.widened()).toEqual([OTHER_FREE])
   })
 
+  it.each([
+    { kind: 'a surviving mutation', marks: { survivingMutations: [FREE_FILE_MUTATION] } },
+    { kind: 'a note on the pull request body', marks: { prBodyNotes: [FREE_FILE_MUTATION] } },
+    { kind: 'advice', marks: { verdict: 'pass' as const, advice: [FREE_FILE_MUTATION] } },
+  ])('a free path is widened when the finding that names it is $kind', async ({ marks }) => {
+    const card = new ReviewedCard()
+    expect(await card.round({ changed: [TOUCHED, FREE], review: { findings: [FREE_FILE_MUTATION], ...marks } })).toMatchObject({ verdict: 'pass', findings: [FREE_FILE_MUTATION] })
+    expect(card.widened()).toEqual([FREE])
+  })
+
   it('a mark clears a finding of a full review and of a re-review as well', async () => {
     const card = new ReviewedCard()
     expect(await card.round({ changed: [TOUCHED, INSTRUCTIONS, FREE], review: { findings: [DEFECT, outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'changes', depth: 'full' })
@@ -193,6 +218,39 @@ describe('a file outside the touches that nothing reserves', () => {
     const findings = [outsideFinding(FREE)]
     expect(await card.round({ changed: [TOUCHED, FREE], review: { findings } })).toMatchObject({ verdict: 'changes' })
     expect(await card.round({ head: sha('d'), changed: [TOUCHED, FREE], review: { findings, outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'pass', findings })
+  })
+
+  it('a changes verdict is not carried over a finding that is marked now beside a surviving mutation', async () => {
+    const card = new ReviewedCard()
+    const review = { findings: [MUTATION, outsideFinding(FREE)], survivingMutations: [MUTATION] }
+    expect(await card.round({ changed: [TOUCHED, FREE], review })).toMatchObject({ verdict: 'changes' })
+    expect(await card.round({ head: sha('d'), changed: [TOUCHED, FREE], review: { ...review, outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'pass', findings: review.findings })
+    expect(card.tails.map(tail => tail.findings)).toEqual([[MUTATION]])
+  })
+
+  it('a pass verdict with an accepted mark is carried to the next head', async () => {
+    const card = new ReviewedCard()
+    const review = { findings: [outsideFinding(FREE)], outsideTouches: [markOf(FREE)] }
+    await card.round({ changed: [TOUCHED, FREE], review })
+    expect(await card.round({ head: sha('d'), changed: [TOUCHED, FREE], review })).toMatchObject({ verdict: 'pass', depth_why: expect.stringContaining('recorded again') })
+  })
+
+  it('a round whose defect was closed on the head records pass on the mark and the advice that are left', async () => {
+    const card = new ReviewedCard()
+    const changed = [TOUCHED, FREE]
+    const prBody = (round: string): string => `${cardBody(PR)}\n${round}`
+    await card.round({ changed, prBody: prBody('first'), review: { findings: [DEFECT] } })
+    await card.round({ changed, prBody: prBody('second'), review: { findings: [OTHER_DEFECT] } })
+    expect(await card.round({ changed, prBody: prBody('third'), review: { findings: [DEFECT, DESCRIPTION, outsideFinding(FREE)], advice: [DESCRIPTION], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'pass', findings: [DESCRIPTION, outsideFinding(FREE)] })
+  })
+
+  it('a repeated defect stops the rounds with a new marked finding beside it, and the stop names the defect alone', async () => {
+    const card = new ReviewedCard()
+    const changed = [TOUCHED, FREE]
+    await card.round({ changed, review: { findings: [DEFECT] } })
+    expect(await card.round({ head: sha('d'), changed, review: { findings: [DEFECT, outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'changes' })
+    expect(eventsOf(card.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([expect.objectContaining({ state: REPEAT_FINDINGS, findings: [DEFECT] })])
+    expect(card.recuts.map(at => at.findings)).toEqual([[DEFECT]])
   })
 
   it('a changes verdict on the same findings is carried while a defect stands beside the mark', async () => {
@@ -245,6 +303,7 @@ describe('the marks of a verdict', () => {
     const outsideTouches = [{ finding: ` ${FINDING} `, path: FREE }]
     expect(findingsThatCount({ findings: [`${FINDING} `, DEFECT], outsideTouches })).toEqual([DEFECT])
     expect(mutationOnlyFindings({ findings: [FINDING, DEFECT], survivingMutations: [MUTATION], outsideTouches })).toBeNull()
+    expect(mutationOnlyFindings({ findings: [FINDING, MUTATION], survivingMutations: [FINDING, MUTATION], outsideTouches })).toEqual([MUTATION])
     const judged = (findings: string[], advice?: string[]): string => notesNeverMakeChanges({ verdict: 'changes', findings, outsideTouches, ...(advice === undefined ? {} : { advice }) }).verdict
     expect(judged([FINDING])).toBe('pass')
     expect(judged([FINDING, ` ${DESCRIPTION}`], [`${DESCRIPTION} `])).toBe('pass')
@@ -273,6 +332,22 @@ describe('the plan and the prompt', () => {
 
   it('leave a path the card already holds unmarkable, so the check of the widened paths stands', () => {
     expect(planReview(lease, null, sourcesOf([TOUCHED, FREE], [TOUCHED, FREE])).outside).toBeUndefined()
+  })
+
+  it('reserve every file when the record of the owner paths cannot be read', () => {
+    const repository = mkdtempSync(path.join(tmpdir(), 'review-no-owner-record-'))
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(repository)
+    try {
+      expect(planReview(lease, null, sourcesOf([TOUCHED, FREE]))).toMatchObject({ touchFindings: [expect.stringContaining(FREE)], touchNotes: [], outside: { markable: [], held: [], reserved: [FREE] } })
+    }
+    finally {
+      cwd.mockRestore()
+      rmSync(repository, { recursive: true, force: true })
+    }
+  })
+
+  it('hold no changeset of the card on a re-review, because it follows the touches', () => {
+    expect(planReview(lease, { head: sha('a'), verdict: 'changes', findings: [] }, sourcesOf([TOUCHED, CHANGESET, FREE])).outside).toMatchObject({ held: [FREE], reserved: [] })
   })
 
   it('keep the review going when the touches of a re-review cannot be read', () => {
