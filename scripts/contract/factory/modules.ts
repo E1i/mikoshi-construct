@@ -256,7 +256,7 @@ const GRAPH_SOURCE = 'the hand-drawn part of the module graph'
 
 function staleRecords(differs: (id: string) => string, derived: ModuleRecord, generated: ModuleRecord): string[] {
   const rebuild = commandLine(GENERATED_FILES.moduleOwns.rebuild)
-  return [...new Set([...Object.keys(derived), ...Object.keys(generated)])].sort().filter(id => JSON.stringify(derived[id] ?? []) !== JSON.stringify(generated[id] ?? [])).map(id => `${GENERATED_FILES.moduleOwns.path}: ${differs(id)} from ${declarationFileOf(id)}; run ${rebuild}`)
+  return [...new Set([...Object.keys(derived), ...Object.keys(generated)])].sort().filter(id => JSON.stringify(derived[id]) !== JSON.stringify(generated[id])).map(id => `${GENERATED_FILES.moduleOwns.path}: ${differs(id)} from ${declarationFileOf(id)}; run ${rebuild}`)
 }
 
 export function moduleOwnershipProblems(generated: ModuleRecords, declarations: readonly ModuleDeclaration[], drawn: Readonly<Record<string, DrawnModule>> = DRAWN): string[] {

@@ -99,6 +99,12 @@ describe('the module ownership of the module graph is generated from declaration
     expect(moduleOwnershipProblems(RECORDED, undeclared)).toEqual([differs])
   })
 
+  it('an empty contract declared where the generated file records none fails the check', () => {
+    const emptied = withDeclaration({ ...declarationOf('rules'), contract: [] })
+
+    expect(moduleOwnershipProblems(RECORDED, emptied)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the contract of rules differs from declarations/modules/rules.json; run pnpm declarations:update`])
+  })
+
   it('a module present in only one of the declarations and the hand-edited graph fails the check', () => {
     const stray: ModuleDeclaration = { module: 'stray', layer: 'core', paths: [STRAY], exclude: [], shared: [] }
     const declaredOnly = [...DECLARED, stray]
