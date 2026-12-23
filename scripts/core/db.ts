@@ -326,6 +326,7 @@ export interface OwnerWaitAsk {
   pr?: number
   request?: number
   decision?: string
+  question?: object
 }
 
 const UNCLOSED_WAIT_OF = `

@@ -25,7 +25,6 @@ import * as prs from '../../core/pr-readings.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
-import { asksOnlyAbout } from '../../policy/shards.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
@@ -84,14 +83,6 @@ export type TreeReader = (worktree: string) => boolean
 
 export interface HeldSessionStop { code: SessionStopCode, stop: number, paths: string[] }
 
-export interface WindowQuestion { question: string, decision: string }
-
-const WINDOW_QUESTION_LINE = /^window-question:([^·\n]+)·[ \t]*(D-\d+)[ \t]*$/gm
-
-export function reportedWindowQuestions(report: string | null): WindowQuestion[] {
-  return [...(report ?? '').matchAll(WINDOW_QUESTION_LINE)].map(line => ({ question: line[1]!.trim(), decision: line[2]! })).filter(asked => asked.question !== '')
-}
-
 const stopCodeOf = (value: unknown): SessionStopCode | null => SESSION_STOP_CODES.find(code => code === value) ?? null
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
 
@@ -117,8 +108,6 @@ export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: numb
   const isNew = (file: string): boolean => isNewFile(worktree, file)
   return { widened: [...existing.widened, ...missing.widened.filter(isNew)], outside: [...existing.outside, ...missing.outside], dropped: missing.widened.filter(file => !isNew(file)), admission: existing.admission ?? missing.admission }
 }
-
-export const stillAsks = (question: string, { widened, outside }: ConceptWidening): boolean => outside.some(file => question.includes(file)) || !asksOnlyAbout([question], widened)
 
 function decidedOnTheCardSince(slices: LaunchSlices, cardId: number, stop: number): boolean {
   return slices.where({ from: stop + 1 }).slice(DECISION_RECORDED, ['scope']).some(decided => Array.isArray(decided.fields.scope) && decided.fields.scope.includes(cardId))

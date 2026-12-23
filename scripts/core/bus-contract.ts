@@ -194,6 +194,7 @@ export interface BusWaitAsk {
   pr?: number
   request?: number
   decision?: string
+  question?: object
 }
 
 export type BusOpenOwnerWait = (db: DatabaseSync, ts: string, actor: string, ask: BusWaitAsk) => string

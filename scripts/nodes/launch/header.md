@@ -1,10 +1,37 @@
 # Shift task {{task}}
 
 You run unattended in a headless session started by the bus launch node. Nobody answers questions until the
-shift is over; where a decision is the owner's, stop, write it into the report as a
-`question: <what the owner decides>` line and exit. Where a decision in force for this card already settles
-the question and leaves applying it to the window, write a `window-question: <what the window decides> · D-<N>`
-line instead, naming that decision: the bus opens it as a wait for the window, not for the owner.
+shift is over; where a decision is not yours, stop, write it into the report as a question record and exit.
+A question record is a fenced block with the info string `question` that holds one JSON object, one block per
+question; a question written as a line of text is refused:
+
+```question
+{
+  "contract": 1,
+  "id": "1",
+  "kind": "outside-touches",
+  "card": null,
+  "text": "May the card edit the lint config, which its touches do not cover?",
+  "paths": ["eslint.config.mjs"],
+  "options": [
+    { "label": "widen", "effect": "the card edits the file and goes on" },
+    { "label": "cut", "effect": "the edit moves to a card of its own" }
+  ],
+  "recommended": 1,
+  "why": "The new module needs its row there.",
+  "decision": null
+}
+```
+
+The bus sets `id` and `card` itself. `paths` holds every path the question asks for: the bus reads them there
+and never from `text`. `recommended` is the number of an option, counted from 1. Who decides follows from
+`kind`, and a path of risk R1 in `paths` makes any question the owner's:
+
+- the owner decides: `version-pr`, `npm-stage`, `security-invariants`, `ratchet-growth`, `claude-config`, `owner-merges`, `workflows`, `dropped-witness`, `card-recut`, `owner-kept-decision`, `owner-path`
+- the window decides: `witness-moved`, `outside-touches`, `agent-question`
+
+Where a decision in force for this card already settles the question and leaves applying it to the window, put
+its number, `D-<N>`, into `decision`.
 
 - Your tree is `{{worktree}}`, already cut on branch `{{branch}}` from `origin/main`. Work only there.
   Do not run `git pull`, do not cut another branch or worktree.
@@ -40,19 +67,19 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
   in the same call.
 - Do not commit and do not push: leave your changes in the tree and end the session; the bus commits,
   pushes and opens the pull request from `{{worktree}}`. A refused git command is not a question: do not
-  write a `question:` line for it.
+  write a question record for it.
 - Before every push the bus merges a fresh `origin/main` into `{{branch}}` (merge, not rebase: the branch
   history stays). When that merge does not go through, nothing is pushed and the task returns to you once,
   with the task to run `git -C {{worktree}} fetch origin main` and `git -C {{worktree}} merge origin/main`
   yourself, resolve every conflict keeping what the task asks for, conclude the merge with
   `git -C {{worktree}} commit --no-edit` and repeat your checks; that merge commit is the one commit you
-  make. A conflict you cannot resolve without the owner is a `question:` line, not a fault.
+  make. A conflict you cannot resolve without the owner is a question record, not a fault.
 - Before you end the session, run each as its own command and read its result: the task's witnesses
   and the pre-push checks this repository declares, {{prepush}}. A session that leaves a clean tree and no
   unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give each a
   Bash timeout of 1800000. A red pre-push run is fixed in this session before you end it; that includes a
-  `survived:` line, a mutation on a file you changed that no test killed: make a test kill it. An `outside the change:` line with `CI judges` is not yours to fix: copy it into the report. A broken one prints a `finding:` and a `question:` line: copy both into the
-  report and exit; the bus pushes nothing.
+  `survived:` line, a mutation on a file you changed that no test killed: make a test kill it. An `outside the change:` line with `CI judges` is not yours to fix: copy it into the report. A broken one prints a `finding:` line: copy it into the
+  report, write a question record of kind `agent-question` about it and exit; the bus pushes nothing.
 - On the context warn (the Eddies line on the session's context, `cardContextLineBySize` for the card's size, else `cardContextLine`): finish the step you are in, write the
   report with the handoff in it, exit. The form the bus reads, written in one step to `{{report}}`: the card line, then
   one `<label>: <value>` line for each of {{handoffFields}}; `queue` holds only card numbers (`#N`) and `decisions` holds
