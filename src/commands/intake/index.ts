@@ -20,7 +20,7 @@ import { BUS_REQUEST_COMMAND } from '../../../scripts/core/owner-commands.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
 import { parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
-import { WINDOW_WHO } from '../../card/parking.js'
+import { parseParkingFile, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
 import { visualLineOf } from '../../card/visual-only.js'
 import { fieldCommand, isWitnessFieldLine, witnessFieldsOf } from '../../card/witness-fields.js'
@@ -100,7 +100,11 @@ export interface BaseWitness { card: number, field: WitnessField }
 
 export type BaseWitnessPort = (witnesses: readonly BaseWitness[], repository: string) => string | null
 
-export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[], baseWitnesses?: BaseWitnessPort }
+export interface CardWrites { touches: readonly string[], creates: readonly string[] }
+
+export type ClosedPathsPort = (cardId: number, writes: CardWrites) => readonly string[]
+
+export type CardAdmissionsPort = ((cardId: number) => RecordedIntake | null) & { everAdmitted?: () => readonly EverAdmitted[], archivedCards?: () => readonly number[], baseWitnesses?: BaseWitnessPort, closedPaths?: ClosedPathsPort }
 
 export function baseWitnessRefusal(cards: readonly Pick<SlicedCard, 'id' | 'text'>[], admissions: CardAdmissionsPort | undefined, repository: string, recordedText = ''): string | null {
   const admitted = witnessFieldsOf(recordedText) ?? []
@@ -109,6 +113,22 @@ export function baseWitnessRefusal(cards: readonly Pick<SlicedCard, 'id' | 'text
     .filter(field => field.base !== 'pass' && !sameOnTheBase(field))
     .map(field => ({ card: card.id, field })))
   return witnesses.length === 0 ? null : admissions?.baseWitnesses?.(witnesses, repository) ?? null
+}
+
+function writesOf(card: Pick<SlicedCard, 'file' | 'text'>): CardWrites {
+  const parsed = parseParkingFile(path.basename(card.file), card.text)
+  return parsed.kind === 'refused' ? { touches: [], creates: [] } : { touches: parsed.parked.task.touches, creates: parsed.parked.creates }
+}
+
+function closedPathsText(cardId: number, closed: readonly string[]): string {
+  return `#${cardId} is not admitted: its touches or creates reach ${closed.join(', ')}, and the client lets no card session write there; take ${closed.length === 1 ? 'that path' : 'those paths'} out, narrowing a glob that covers more, or give the card to the window with who: ${WINDOW_WHO}`
+}
+
+export function closedPathRefusals(cards: readonly Pick<SlicedCard, 'id' | 'file' | 'text' | 'who'>[], admissions: CardAdmissionsPort | undefined): string[] {
+  return cards.filter(card => card.who === SHIFT_WHO).flatMap((card) => {
+    const closed = admissions?.closedPaths?.(card.id, writesOf(card)) ?? []
+    return closed.length === 0 ? [] : [closedPathsText(card.id, closed)]
+  })
 }
 
 export interface IntakeWait {
@@ -400,6 +420,9 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
+  const closed = closedPathRefusals(parkedSlice.cards, options.admissions)
+  if (closed.length > 0)
+    return refused('invalid', closed)
   const notRedOnTheBase = baseWitnessRefusal(parkedSlice.cards, options.admissions, options.dir)
   if (notRedOnTheBase !== null)
     return refused('invalid', [notRedOnTheBase])

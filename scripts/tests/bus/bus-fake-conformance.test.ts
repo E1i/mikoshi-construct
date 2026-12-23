@@ -3014,6 +3014,15 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     db.close()
   })
 
+  it.each([
+    ['pnpm intake', (db: DatabaseSync) => busIntakePorts(db).cardAdmissions?.closedPaths],
+    ['the window amend', () => windowRequestBus().closedPaths],
+  ])('the real port of %s names the paths closed to card sessions', (_entry, portOf) => {
+    const db = openComposedBus(':memory:')
+    expect(portOf(db)?.(CARD, { touches: ['src/a.ts', '.claude/skills/a/SKILL.md'], creates: [] })).toEqual(['.claude/skills/a/SKILL.md'])
+    db.close()
+  })
+
   it('three minutes into its base run the window amend is out of time and pnpm intake is not', () => {
     const red = repositoryWith('red', 1)
     vi.spyOn(process.stderr, 'write').mockReturnValue(true)

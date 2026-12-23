@@ -10,6 +10,7 @@ import { BusDecisions } from '../policy/decisions/index.js'
 import * as intake from './bus-intake.js'
 import { busHeldCards } from './bus-intake.js'
 
+export { pathsClosedToSessions } from '../nodes/launch/sandbox-contract.js'
 export { baseWitnessesOn, windowBaseWitnessesOn } from './base-witness.js'
 
 export interface IntakeBusPorts extends Record<'cardStates', () => CardsOfTheBus> {

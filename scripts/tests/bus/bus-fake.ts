@@ -3882,9 +3882,10 @@ export interface FakeWindowRequestParts<Contract extends BusContract> {
   launch: WindowRequestBus['launch']
   archivedCardOf?: WindowRequestBus['archivedCardOf']
   baseWitnesses?: WindowRequestBus['baseWitnesses']
+  closedPaths?: WindowRequestBus['closedPaths']
 }
 
-export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch, archivedCardOf = () => null, baseWitnesses = () => null }: FakeWindowRequestParts<Contract>): WindowRequestBus {
+export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch, archivedCardOf = () => null, baseWitnesses = () => null, closedPaths = () => [] }: FakeWindowRequestParts<Contract>): WindowRequestBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
   const { storedByKey, unanswered, inTransaction } = decisionRequestsOnFakeStore(rejection)
@@ -3904,6 +3905,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
     cardIdsInEvents: db => cardIdsIn(storeOf(db)),
     archivedCardOf,
     baseWitnesses,
+    closedPaths,
     tasksOfCard: (db, card) => tasksOf(storeOf(db), { card }) as (StoredCardTask & NonNullable<ReturnType<WindowRequestBus['taskOf']>>)[],
     taskOf: (db, key) => (tasksOf(storeOf(db), {}).find(task => task.task_key === key) ?? null) as ReturnType<WindowRequestBus['taskOf']>,
     cardBodyShaOfCard: (db, cardId) => cardBodyIn(storeOf(db), cardId),

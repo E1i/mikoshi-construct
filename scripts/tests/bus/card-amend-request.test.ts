@@ -15,6 +15,7 @@ import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import * as intake from '../../intake/bus-intake.js'
+import { CLIENT_DIR, pathsClosedToSessions } from '../../nodes/launch/sandbox-contract.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -168,6 +169,19 @@ describe('bus:request amend edits a card in the bus with no file', () => {
     }) satisfies typeof WINDOW_REQUEST_BUS.baseWitnesses
     expect(asked(w, { card: 80, add_witness: [JSON.stringify(witness('W3'))] }, NOW, { ...WINDOW_REQUEST_BUS, baseWitnesses })).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining('W3 is green on the base') })
     expect([seen, admissionCount(w, 80)]).toEqual([[['#80 W3'], w.repo], 1])
+  })
+
+  it('an amend that brings a path closed to card sessions refuses the request and admits nothing', () => {
+    const w = world()
+    admitted(w, 80)
+    const skill = `${CLIENT_DIR}/skills/intake/SKILL.md`
+    mkdirSync(path.join(w.repo, path.dirname(skill)), { recursive: true })
+    writeFileSync(path.join(w.repo, skill), '')
+    const requestBus = { ...WINDOW_REQUEST_BUS, closedPaths: pathsClosedToSessions }
+    expect(asked(w, { card: 80, touches: `+${skill}` }, NOW, requestBus)).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining(`reach ${skill}`) })
+    expect(admissionCount(w, 80)).toBe(1)
+    expect(asked(w, { card: 80, touches: `+${OTHER_TOUCH}` }, NOW, requestBus).type).toBe(REQUEST_DONE)
+    w.db.close()
   })
 
   it('each field operation edits the body in the bus', () => {
