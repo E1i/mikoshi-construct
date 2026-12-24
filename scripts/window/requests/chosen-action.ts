@@ -2,13 +2,12 @@ import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { OptionAction } from '../../core/question.js'
 import type { ChosenAnswer } from './asked-question.js'
 import type { RequestContext } from './context.js'
-import type { GeneralDecision } from './general-decision.js'
 import type { Answered, Binding, Move } from './owner-wait-close.js'
 import type { Executed, RequestPayload } from './request.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { writtenGeneralDecision } from './general-decision.js'
 import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, downgradeAskedBy, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
-import { ANSWER_SOURCE, ASKED_SEPARATOR, changesRoundsOf, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
+import { ANSWER_SOURCE, ASKED_SEPARATOR, changesRoundsOf, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
 export type Wait = Omit<OwnerWaitRow, 'state'>
@@ -35,14 +34,10 @@ export function bound(context: RequestContext, words: string, card: number | nul
   return { done: written.code === 0, why: written.lines.join('; ') }
 }
 
-function general(context: RequestContext, words: string): GeneralDecision {
-  return writtenGeneralDecision({ inForce: () => decisionsInForceAt(context.db, context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
-}
-
 export function decisionOf(context: RequestContext, wait: Wait, answer: string): string {
   const words = decisionOnAWait(wait.id, answer)
   if (wait.card_id === null) {
-    const decision = general(context, words)
+    const decision = writtenGeneralDecision({ inForce: () => decisionsInForceAt(context.db, context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
     return decision.done ? `written as a general decision: ${decision.why}` : `the general decision is not written: ${decision.why}`
   }
   const decision = bound(context, words, wait.card_id)
@@ -85,13 +80,9 @@ function besideTheChoice({ option, record }: ChosenAnswer): string {
   return `${CHOICE_BESIDE}"${readByNoDecisionParser(beside)}"`
 }
 
-function left({ word }: Choice, why: string): Executed {
-  return { done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` }
-}
+const left: (choice: Choice, why: string) => Executed = ({ word }, why) => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
 
-function told(lines: readonly string[]): Executed {
-  return { done: true, why: lines.filter(line => line !== '').join('; ') }
-}
+const told: (lines: readonly string[]) => Executed = lines => ({ done: true, why: lines.filter(line => line !== '').join('; ') })
 
 function commentBound(context: RequestContext, { chosen, wait, words }: Choice): string {
   return chosen.record.comment === null ? '' : decisionOf(context, wait, words)
@@ -146,6 +137,13 @@ function downgradeAllowed(context: RequestContext, choice: CardChoice): Executed
   return closedByTheMove(context, choice, { within, after: () => '' }, () => '')
 }
 
+function growthAllowed(context: RequestContext, choice: CardChoice): Executed {
+  const { at, id, said, chosen } = choice
+  const growth = growthAskedIn(chosen.question.text)
+  const binding = growth === null ? { line: 'its question names no grown row to allow', decision: null } : bindingWordsToTheCard(context, at.cardId, `${decisionOnAWait(id, `${said}: allow ${growth}`)}${besideTheChoice(chosen)}`)
+  return closedByTheMove(context, choice, binding.decision === null ? binding : { within: () => binding.line, after: () => '' }, () => '')
+}
+
 const MOVES_WITHOUT_A_CARD = {
   'keep-open': (_context: RequestContext, { id, said }: Choice): Executed => ({ done: true, why: `${id} stays open on the owner's ${said}` }),
   'window-takes': (context: RequestContext, choice: Choice): Executed => {
@@ -161,6 +159,7 @@ const MOVES_OF_A_CARD: Readonly<Record<Exclude<OptionAction, keyof typeof MOVES_
   'launch': (context, choice) => closedByTheMove(context, choice, launchMove(context, choice.at), () => commentBound(context, choice)),
   'widen': widened,
   'allow-downgrade': downgradeAllowed,
+  'allow-growth': growthAllowed,
 }
 
 function moved(context: RequestContext, choice: Choice): Executed {

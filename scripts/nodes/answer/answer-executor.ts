@@ -332,7 +332,7 @@ export class AnswerExecutor {
   private waiting(lease: Lease, card: CardSession, why: string): AnswerOutcome {
     const detail = `pull request #${lease.pr} conflicts with ${MAIN_BRANCH} at ${lease.head}, and the tree ${card.worktree} of card #${lease.cardId} ${UNREADABLE_TREE}: ${why}`
     this.answers.completeTask(this.ts(), lease, [])
-    const ask = { need: 'decision' as const, question: unreadableTreeQuestion(lease.cardId, detail), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }
+    const ask = { need: 'decision' as const, question: unreadableTreeQuestion(lease.cardId, lease.pr, detail), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }
     const held = this.answers.liftHeldAtOpen(ask)
     if (held !== null)
       return { kind: 'waiting', taskKey: lease.taskKey, wait: held, detail: `${detail}; no owner wait opens, its lift ${held} already holds` }

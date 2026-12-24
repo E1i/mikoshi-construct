@@ -43,10 +43,10 @@ const windowAsked = (change: Partial<WindowAsked> = {}): WindowAsked => ({ need:
 
 const BUILT: Record<string, Question[]> = {
   allowLiveQuestion: [allowLiveQuestion(TEXT)],
-  amendOwedQuestion: [amendOwedQuestion(CARD, TEXT, null), amendOwedQuestion(CARD, TEXT, []), amendOwedQuestion(CARD, TEXT, PATHS, 'D-441')],
+  amendOwedQuestion: [amendOwedQuestion(CARD, null, TEXT, null), amendOwedQuestion(CARD, PR, TEXT, []), amendOwedQuestion(CARD, PR, TEXT, PATHS, 'D-441')],
   busRepairQuestion: [busRepairQuestion(TEXT)],
   deadEndQuestion: [deadEndQuestion(CARD, null, TEXT), deadEndQuestion(CARD, PR, TEXT)],
-  emptyRoundQuestion: [emptyRoundQuestion(CARD, TEXT)],
+  emptyRoundQuestion: [emptyRoundQuestion(CARD, null, TEXT), emptyRoundQuestion(CARD, PR, TEXT)],
   growthQuestion: [growthQuestion(CARD, ROWS_TEXT), growthQuestion(null, TEXT)],
   intakeChoicesQuestion: [intakeChoicesQuestion(TEXT)],
   lostRecutQuestion: [lostRecutQuestion(CARD, PR, TEXT)],
@@ -56,7 +56,7 @@ const BUILT: Record<string, Question[]> = {
   shardTermQuestion: [shardTermQuestion(TEXT)],
   stoppedCardQuestion: [stoppedCardQuestion(CARD, TEXT), stoppedCardQuestion(CARD, TEXT, PATHS, 'D-441')],
   unprovenHolderQuestion: [unprovenHolderQuestion(TEXT)],
-  unreadableTreeQuestion: [unreadableTreeQuestion(CARD, TEXT)],
+  unreadableTreeQuestion: [unreadableTreeQuestion(CARD, PR, TEXT)],
   windowQuestion: [windowQuestion(windowAsked()), windowQuestion(windowAsked({ need: 'command', command: 'pnpm bus' })), windowQuestion(windowAsked({ need: 'merge', pr: PR })), windowQuestion(windowAsked({ options: ['a: first', 'b: second'], recommended: '2' }))],
   witnessNotCheckedQuestion: [witnessNotCheckedQuestion(CARD, TEXT)],
 }
@@ -120,15 +120,23 @@ describe('the questions the bus asks itself', () => {
   })
 
   it('names the paths it widens, the decision it stands on and each ratchet row once', () => {
-    expect(amendOwedQuestion(CARD, TEXT, PATHS, 'D-441')).toMatchObject({ card: CARD, paths: PATHS, decision: 'D-441', options: [{ action: 'widen' }, { action: 'answer' }] })
+    expect(amendOwedQuestion(CARD, PR, TEXT, PATHS, 'D-441')).toMatchObject({ card: CARD, paths: PATHS, decision: 'D-441', options: [{ action: 'widen' }, { action: 'answer' }] })
     expect(stoppedCardQuestion(CARD, TEXT, PATHS)).toMatchObject({ paths: PATHS, options: [{ action: 'widen' }, {}] })
     expect(growthQuestion(CARD, ROWS_TEXT)).toMatchObject({ kind: 'ratchet-growth', paths: ['contract/ratchet.json'], rows: ['gate:bus', 'boundary:bus->ports'], recommended: 2 })
     expect(growthQuestion(CARD, TEXT)).not.toHaveProperty('rows')
   })
 
-  it('a dead end goes back to the launch without a pull request and to an answer round with one', () => {
-    expect(actionsOf(deadEndQuestion(CARD, null, TEXT))).toEqual(['launch', 'window-takes'])
-    expect(actionsOf(deadEndQuestion(CARD, PR, TEXT))).toEqual(['answer', 'window-takes'])
+  it('a card goes back to the launch without a pull request and to an answer round with one', () => {
+    const goesOn = (pr: number | null): (string | undefined)[][] => [deadEndQuestion(CARD, pr, TEXT), emptyRoundQuestion(CARD, pr, TEXT), unreadableTreeQuestion(CARD, pr, TEXT), amendOwedQuestion(CARD, pr, TEXT, null)].map(actionsOf)
+    expect(goesOn(null)).toEqual([['launch', 'window-takes'], ['launch', 'window-takes'], ['launch', 'window-takes'], ['window-takes', 'launch']])
+    expect(goesOn(PR)).toEqual([['answer', 'window-takes'], ['answer', 'window-takes'], ['answer', 'window-takes'], ['window-takes', 'answer']])
+    expect(amendOwedQuestion(CARD, null, TEXT, null).options[1]!.effect).not.toContain('answer round')
+  })
+
+  it('only the growth of a card is allowed by an option, and a growth with no card says that it allows nothing', () => {
+    expect(actionsOf(growthQuestion(CARD, ROWS_TEXT))).toEqual(['allow-growth', 'answer'])
+    expect(actionsOf(growthQuestion(null, ROWS_TEXT))).toEqual([undefined, 'window-takes'])
+    expect(growthQuestion(null, ROWS_TEXT).options[0]!.effect).toContain('the bus allows no row by it')
   })
 
   it('the question of an owner merge offers no merge action', () => {

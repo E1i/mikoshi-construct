@@ -231,11 +231,12 @@ export function derivedGrowthLine(grown: readonly GrownDerived[]): string {
   return `the derived ${grown.map(each => `${each.file} grows by ${each.entries.join(', ')}`).join('; ')}; the rerun reproduces it, and growth is the owner's decision (${DECISION}), so it waits for the owner`
 }
 
+const GROWTH_ASKED = /the derived (.+ grows by .+); the rerun reproduces it/s
+export const growthAskedIn: (text: string) => string | null = text => GROWTH_ASKED.exec(text)?.[1] ?? null
+
 const MEASURED_FROM = /\((?:-?\d+ → |new: )(-?\d+)\)/g
 
-function rowsAndValuesOf(text: string): string {
-  return text.replace(MEASURED_FROM, '(→ $1)')
-}
+const rowsAndValuesOf: (text: string) => string = text => text.replace(MEASURED_FROM, '(→ $1)')
 
 export function growthAskedBefore(line: string, closedWaitTexts: readonly string[]): boolean {
   const asked = rowsAndValuesOf(line)
@@ -247,6 +248,4 @@ export function growthToAsk(grown: readonly GrownDerived[], allowances: readonly
   return unallowed.length > 0 && growthAskedBefore(derivedGrowthLine(unallowed), closedWaitTexts) ? [] : unallowed
 }
 
-export function derivedRefusalLine(refused: readonly RefusedDerived[]): string {
-  return refused.map(each => each.why).join('; ')
-}
+export const derivedRefusalLine: (refused: readonly RefusedDerived[]) => string = refused => refused.map(each => each.why).join('; ')

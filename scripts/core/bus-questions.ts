@@ -36,6 +36,11 @@ const RATCHET_ROW = /\b(?:boundary|debt|gate|lines|lines-scope|overlaps):[^\s,;(
 
 const WINDOW_TAKES: QuestionOption = { label: 'leave it to the window', effect: 'the wait closes and a board alarm hands it to the window', action: 'window-takes' }
 const NEW_ROUND: QuestionOption = { label: 'a new answer round', effect: 'the card gets an answer round on its pull request, with your comment as a decision', action: 'answer' }
+const LAUNCH_AGAIN: QuestionOption = { label: 'launch it again', effect: 'the card has no pull request, so it goes back to the launch queue, with your comment as a decision', action: 'launch' }
+
+function goesOnBy(pr: number | null): QuestionOption {
+  return pr === null ? LAUNCH_AGAIN : NEW_ROUND
+}
 
 function questionOf({ card = null, paths = [], options, decision = null, rows = [], ...asked }: Asked): Question {
   return { contract: 1, id: `${asked.kind}-${card ?? 'bus'}`, card, paths: [...paths], options: [...options], ...asked, ...(decision === null ? {} : { decision }), ...(rows.length === 0 ? {} : { rows: [...rows] }) }
@@ -103,7 +108,9 @@ export function growthQuestion(card: number | null, text: string): Question {
     paths: [RATCHET_FILE.path],
     rows: [...new Set(text.match(RATCHET_ROW))],
     options: [
-      { label: 'allow the growth', effect: 'your answer is recorded as a decision and the pull request goes on with the grown record' },
+      card === null
+        ? { label: 'I take the growth myself', effect: 'the wait closes; no card carries your answer, so the bus allows no row by it' }
+        : { label: 'allow the growth', effect: 'the rows and values asked are recorded as allowed for the card, and the pull request goes on with them', action: 'allow-growth' },
       card === null ? WINDOW_TAKES : { label: 'cut the growth', effect: 'the card gets an answer round that brings the record back down', action: 'answer' },
     ],
     recommended: SECOND,
@@ -111,16 +118,16 @@ export function growthQuestion(card: number | null, text: string): Question {
   })
 }
 
-function roundQuestion(card: number, text: string, why: string): Question {
-  return questionOf({ kind: 'dead-end', card, text, options: [NEW_ROUND, WINDOW_TAKES], recommended: SECOND, why })
+function roundQuestion(card: number, pr: number | null, text: string, why: string): Question {
+  return questionOf({ kind: 'dead-end', card, text, options: [goesOnBy(pr), WINDOW_TAKES], recommended: SECOND, why })
 }
 
-export function emptyRoundQuestion(card: number, text: string): Question {
-  return roundQuestion(card, text, 'The last round changed nothing, so the same round without a new word ends the same way.')
+export function emptyRoundQuestion(card: number, pr: number | null, text: string): Question {
+  return roundQuestion(card, pr, text, 'The last round changed nothing, so the same round without a new word ends the same way.')
 }
 
-export function unreadableTreeQuestion(card: number, text: string): Question {
-  return roundQuestion(card, text, 'The tree has to be put in order before a session can work in it.')
+export function unreadableTreeQuestion(card: number, pr: number | null, text: string): Question {
+  return roundQuestion(card, pr, text, 'The tree has to be put in order before a session can work in it.')
 }
 
 export function deadEndQuestion(card: number, pr: number | null, text: string): Question {
@@ -128,7 +135,7 @@ export function deadEndQuestion(card: number, pr: number | null, text: string): 
     kind: 'dead-end',
     card,
     text,
-    options: [pr === null ? { label: 'launch it again', effect: 'the card goes back to the launch queue', action: 'launch' } : NEW_ROUND, WINDOW_TAKES],
+    options: [goesOnBy(pr), WINDOW_TAKES],
     recommended: FIRST,
     why: 'No node moves the card in this state, so it stands until someone gives it a route.',
   })
@@ -165,7 +172,7 @@ export function lostRecutQuestion(card: number, pr: number, text: string): Quest
   })
 }
 
-export function amendOwedQuestion(card: number, text: string, widen: readonly string[] | null, decision: string | null = null): Question {
+export function amendOwedQuestion(card: number, pr: number | null, text: string, widen: readonly string[] | null, decision: string | null = null): Question {
   const paths = widen ?? []
   const amended: QuestionOption = paths.length > 0
     ? { label: 'widen the touches', effect: `the card may change ${paths.join(', ')} and goes on`, action: 'widen' }
@@ -176,7 +183,7 @@ export function amendOwedQuestion(card: number, text: string, widen: readonly st
     text,
     paths,
     decision,
-    options: [amended, { label: 'keep the card as it is', effect: 'your answer and its comment go to the card in a new answer round', action: 'answer' }],
+    options: [amended, { ...goesOnBy(pr), label: 'keep the card as it is' }],
     recommended: FIRST,
     why: widen === null ? 'The same question came twice, so the body of the card does not answer it.' : 'The card cannot be done inside its touches.',
   })

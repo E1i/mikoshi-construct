@@ -444,7 +444,7 @@ function openLostRecutWaits(queues: QueueRepository, ts: string): void {
 
 function askOfTheRow(row: WindowQuestionRow): Pick<BusWaitAsk, 'question' | 'decision'> {
   const decision = row.widen === 1 ? windowDecisionOfTheCard({ kind: 'widen', paths: row.paths }) : null
-  return { question: amendOwedQuestion(row.card_id, windowWaitText(row), row.widen === 1 ? row.paths : null, decision), ...(decision === null ? {} : { decision }) }
+  return { question: amendOwedQuestion(row.card_id, row.pr, windowWaitText(row), row.widen === 1 ? row.paths : null, decision), ...(decision === null ? {} : { decision }) }
 }
 
 function openWindowWaits(queues: QueueRepository, ts: string): void {

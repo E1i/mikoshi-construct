@@ -247,7 +247,7 @@ export class AnswerSources {
       return
     const text = `${emptyRoundWaitPrefix(lease.cardId)}${stop.reason} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
     const lift: WaitLift = { on: [...EMPTY_ROUND_LIFTS, ...(this.heldByADependency(lease) ? ['dependency-merged' as const] : [])], ...(lease.head === null ? {} : { head: lease.head }) }
-    const ask = { need: 'decision' as const, question: emptyRoundQuestion(lease.cardId, text), command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
+    const ask = { need: 'decision' as const, question: emptyRoundQuestion(lease.cardId, lease.pr, text), command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
     if (answers.liftHeldAtOpen({ ...ask, lift }) !== null)
       return
     answers.inTransaction(() => answers.openOwnerWait(this.parts.clock().toISOString(), lease.actor, { ...ask, lift }))

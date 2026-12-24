@@ -136,7 +136,7 @@ describe('the parsers', () => {
 describe('the reader of a session question', () => {
   it('refuses the two actions only the bus offers, beside every other fault', () => {
     const refusedActions = OPTION_ACTIONS.filter(action => 'refused' in parseSessionQuestion(acting({ action })))
-    expect(refusedActions).toEqual(['merge', 'allow-downgrade'])
+    expect(refusedActions).toEqual(['merge', 'allow-downgrade', 'allow-growth'])
     expect(parseSessionQuestion({ ...acting({ action: 'merge' }), why: '' })).toEqual({ refused: ['question.why: expected text that is not empty', 'question.options[0].action: only the bus offers this action, never a session'] })
   })
 })

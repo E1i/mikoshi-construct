@@ -6,7 +6,6 @@ import { draftHoldOf as draftHoldOn, openPrOfCard as openPrOn } from '../../node
 
 type Connection = Parameters<typeof answerPullReadsOf>[0]
 type ResumeBus = Parameters<typeof answerScopeReadsOf>[1] & Pick<AnswerRoundBus, 'latestAnswerOf'>
-
 export function answerToResumeAfterAmend(bus: ResumeBus, db: Connection, cardId: number, stop: AmendedStop, delta: string | null): ReturnType<typeof answerToResumeOver> {
   return answerToResumeOver({ ...answerScopeReadsOf(db, bus), latestAnswerOf: card => bus.latestAnswerOf(db, card) }, cardId, stop, delta)
 }
@@ -39,6 +38,7 @@ export { consumeOwnerWord, consumeOwnerWordClosing, decisionOnAWait, OWNER_WORD_
 export { OWNER_SOURCE } from '../../policy/decisions/decisions.js'
 export { BusDecisions } from '../../policy/decisions/index.js'
 export { settledCards } from '../../policy/decisions/read.js'
+export { growthAskedIn } from '../../policy/derived-files.js'
 export { type MergeFacts, mergePolicy, OWNER_MERGES, type PatchedFile } from '../../policy/policy.js'
 export { allowMergeOfPrAtHead, changesRoundsOf, cleanUpdatesOf, closedByRounds, dryRunHoldsAt, observedHeadsOnTheBus, roundLimitDecisionOf, type RoundReads } from '../../policy/round-limit-decision.js'
 export { activeDecisionsShard, activeWindowShards, deciderUnderAShard, decisionsInForceAt, OWNER_DECIDES, type ShardReads, stopKindOf } from '../../policy/shards.js'

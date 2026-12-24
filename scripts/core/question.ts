@@ -24,8 +24,8 @@ export const QUESTION_KINDS = {
 const QUESTION_CONTRACT = 1
 export const ANSWER_CONTRACT = 1
 const MIN_OPTIONS = 2
-export const OPTION_ACTIONS = ['merge', 'review', 'answer', 'launch', 'widen', 'allow-downgrade', 'keep-open', 'window-takes'] as const
-const ACTIONS_ONLY_THE_BUS_OFFERS: readonly unknown[] = ['merge', 'allow-downgrade'] satisfies OptionAction[]
+export const OPTION_ACTIONS = ['merge', 'review', 'answer', 'launch', 'widen', 'allow-downgrade', 'allow-growth', 'keep-open', 'window-takes'] as const
+const ACTIONS_ONLY_THE_BUS_OFFERS: readonly unknown[] = ['merge', 'allow-downgrade', 'allow-growth'] satisfies OptionAction[]
 
 export type OptionAction = typeof OPTION_ACTIONS[number]
 export type QuestionKind = keyof typeof QUESTION_KINDS
