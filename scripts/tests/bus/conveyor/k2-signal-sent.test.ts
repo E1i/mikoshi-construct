@@ -19,6 +19,7 @@ import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { RESTART_WHY, signalLog } from '../../../supervisor/signal-sent.js'
 import { stopInstance } from '../../../supervisor/worker-keeper.js'
+import { answerRoundsOnTheFake } from '../answer-detection.js'
 import { busOnFakeStore, drainsOnFakeStore, leaseHoldersOnFakeStore, RESTART_CUT, slicesOnFakeStore } from '../bus-fake.js'
 import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../merge-bench.js'
 
@@ -119,7 +120,7 @@ async function benchWithALiveSession(): Promise<Bench> {
     log.ended(run, session, ended.code, ended.signal)
     return ended
   })()
-  const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
+  const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, answers: answerRoundsOnTheFake(db, cardTransitions()), clock: () => new Date(), ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
   const workerExited = new Promise(resolve => worker.once('exit', resolve))
   return { db, lease, worker, session, run, log, sessionEnded, workerExited, outcomes }
 }

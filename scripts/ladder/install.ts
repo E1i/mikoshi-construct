@@ -1,5 +1,6 @@
-import { spawn, spawnSync } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { closeSync, openSync } from 'node:fs'
+import { processPrograms } from '../ports/child-process.js'
 import { killedAgainLine, launchLine, repairedStep } from '../ports/tree-publish.js'
 
 export interface PnpmResult {
@@ -10,36 +11,24 @@ export interface PnpmResult {
 
 const PNPM_OUTPUT_LIMIT = 64 * 1024 * 1024
 
-export function runPnpmCommand(cwd: string, args: string[], input?: string): PnpmResult {
-  const { end: result, killedAgain } = repairedStep(launchLine(['pnpm', ...args]), cwd, () => spawnSync('pnpm', args, { cwd, input, encoding: 'utf8', maxBuffer: PNPM_OUTPUT_LIMIT }))
-  const said = result.error === undefined ? result.stderr ?? '' : result.error.message
-  return { code: result.status ?? 1, stdout: result.stdout ?? '', stderr: `${said}${killedAgainLine(killedAgain)}` }
+export function runPnpmCommand(cwd: string, args: string[], input?: string, programs: Programs = processPrograms): PnpmResult {
+  const { end, killedAgain } = repairedStep(launchLine(['pnpm', ...args]), cwd, () => {
+    const { exitCode, ...ran } = programs.run('pnpm', args, { cwd, input, outputLimit: PNPM_OUTPUT_LIMIT })
+    return { ...ran, status: exitCode }
+  })
+  const said = (end.startError ?? end.runError)?.message ?? end.errors
+  return { code: end.status ?? 1, stdout: end.output, stderr: `${said}${killedAgainLine(killedAgain)}` }
 }
 
-export function runInstall(cwd: string, logPath: string): Promise<number> {
-  const fd = openSync(logPath, 'w')
-  let closed = false
-  const closeOnce = (): void => {
-    if (!closed) {
-      closed = true
-      closeSync(fd)
-    }
+export async function runInstall(cwd: string, logPath: string, programs: Programs = processPrograms): Promise<number> {
+  const logFd = openSync(logPath, 'w')
+  try {
+    const { exitCode, startError } = await programs.start('pnpm', ['install', '--frozen-lockfile'], { cwd, output: logFd, errors: logFd }).ended
+    if (startError !== null)
+      throw new Error(startError.message)
+    return exitCode ?? 1
   }
-
-  return new Promise((resolve, reject) => {
-    const child = spawn('pnpm', ['install', '--frozen-lockfile'], {
-      cwd,
-      stdio: ['ignore', fd, fd],
-    })
-
-    child.on('error', (error) => {
-      closeOnce()
-      reject(error)
-    })
-
-    child.on('close', (code) => {
-      closeOnce()
-      resolve(code ?? 1)
-    })
-  })
+  finally {
+    closeSync(logFd)
+  }
 }

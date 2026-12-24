@@ -15,8 +15,6 @@ import { CONFIG_DIR_VARIABLE, transcriptFile } from '../../ports/client/claude/t
 import { InMemoryGh } from '../../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import {
-  AdapterRoleSession,
-  answerOwnerQuestionOf,
   baseBranchOf,
   CARD_SESSION_ROLE,
   cardBranchOf,
@@ -24,21 +22,12 @@ import {
   consumerSmoke,
   consumerSmokeArgsOf,
   defaultSmokeRecord,
-  headlessArgs,
   MACHINE_SMOKE_PARTS,
-  NO_DOMAINS_LINE,
-  OUTSIDE_SANDBOX,
   packedCheckoutOf,
   postSmokeStatus,
   prepareConsumer,
-  READING_DEFECT,
   recordSmokeTrust,
-  recordsOfTranscript,
   runSmoke,
-  sandboxHostsOf,
-  sessionPrompt,
-  sessionPromptHead,
-  sessionTranscript,
   SMOKE_ROLES,
   smokeAndPost,
   smokePlan,
@@ -48,8 +37,20 @@ import {
   smokeStatus,
   smokeVerdict,
   STATUS_DESCRIPTION_LIMIT,
-  withSandboxHosts,
 } from '../../release/consumer-smoke.js'
+import {
+  AdapterRoleSession,
+  answerOwnerQuestionOf,
+  headlessArgs,
+  NO_DOMAINS_LINE,
+  OUTSIDE_SANDBOX,
+  sandboxHostsOf,
+  sessionPrompt,
+  sessionPromptHead,
+  sessionTranscript,
+  withSandboxHosts,
+} from '../../release/smoke-client.js'
+import { READING_DEFECT, recordsOfTranscript } from '../../release/smoke-transcript.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
@@ -677,6 +678,16 @@ describe('the smoke reads the transcript of the session it started and never rep
     expect(session.run('window', steps).every(record => record.output.startsWith('the session never ran this command'))).toBe(true)
     const partial = recordsOfTranscript(steps, [bashUse('a', steps[0]!.command), bashResult('a', 'ok')].join('\n'), null, true)
     expect(partial.slice(1).every(record => record.output === 'the session never ran this command')).toBe(true)
+  })
+
+  it.each<Partial<SpawnSyncReturns<string>>>([{ error: new Error('spawnSync client-bin ENOBUFS') }, { signal: 'SIGTERM' }])('a session with a run error or a signal did not work, whatever its exit code', (broken) => {
+    const steps = windowSteps()
+    const neverRan = (ran: SpawnSyncReturns<string>): boolean => new AdapterRoleSession(() => '/scratch/trees/window', { invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }), spawn: () => ran, transcriptOf: () => '' })
+      .run('window', steps)
+      .every(record => record.output.startsWith('the session never ran this command'))
+
+    expect(neverRan(spawned(''))).toBe(false)
+    expect(neverRan({ ...spawned(''), ...broken })).toBe(true)
   })
 })
 

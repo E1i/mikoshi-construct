@@ -92,6 +92,16 @@ describe('the real form of the port', () => {
     process.kill(-started.pid!, 'SIGKILL')
     await expect(started.ended).resolves.toEqual({ ...ENDED_WELL, exitCode: null, signal: 'SIGKILL' })
   })
+
+  it('an abort stops a started program, before or after its start, and its end is the end it had', async () => {
+    const stopped = { ...ENDED_WELL, exitCode: null, signal: 'SIGTERM' }
+    const guard = new AbortController()
+    const started = processPrograms.start(NODE, script(STAYS_ALIVE), { stopOn: guard.signal })
+    guard.abort()
+    await expect(started.ended).resolves.toEqual(stopped)
+    await expect(processPrograms.start(NODE, script(STAYS_ALIVE), { stopOn: guard.signal }).ended).resolves.toEqual(stopped)
+    await expect(processPrograms.start(ABSENT, [], { stopOn: guard.signal }).ended).resolves.toMatchObject({ startError: { code: 'ENOENT' } })
+  })
 })
 
 describe('the port in memory', () => {

@@ -155,7 +155,7 @@ export function launcherWait(launcher: KilledLauncher, status: number | null, ca
   return killed === null ? null : askOf(killed, card)
 }
 
-const KILLED_LIFECYCLE = /ERR_PNPM_EXECUTOR_LIFECYCLE_SCRIPT_FAILED[\s\S]* exited with (?:exit status: 137|signal: 9)\b/
+const KILLED_LIFECYCLE = /ERR_PNPM_EXECUTOR_LIFECYCLE_SCRIPT_FAILED[\s\S]*\sexited\s+with\s+(?:exit\s+status:\s+137|signal:\s+9)\b/
 
 export function lifecycleEnd<T extends StepEnd & { stdout: string | null, stderr: string | null }>(end: T): T {
   const killed = end.status !== 0 && [end.stderr, end.stdout].some(said => KILLED_LIFECYCLE.test(said ?? ''))
