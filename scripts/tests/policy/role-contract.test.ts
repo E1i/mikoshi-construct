@@ -52,7 +52,7 @@ const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
   'handoff': null,
   'report': null,
   'brief': null,
-  'bus-verdict': null,
+  'bus-verdict': 'bus-review',
   'proofs': null,
 }
 
@@ -83,7 +83,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   review: {
     accepts: ['card'],
     returns: ['bus-verdict'],
-    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
+    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
   },
   ladder: {
     accepts: ['card', 'brief'],

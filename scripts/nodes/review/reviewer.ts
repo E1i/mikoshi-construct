@@ -7,9 +7,8 @@ import type { SessionInput } from '../../ports/prompt-store.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { AppendBus, Lease, ReviewChildLog, ReviewStartBus } from './depth-sources.js'
-import type { VerdictWord } from './record-verdict.js'
 import type { ReviewPlan, VisualReading } from './review-depth.js'
-import type { OutsideTouchMark } from './tail-card.js'
+import type { ReviewRecord } from './review-record.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -25,7 +24,7 @@ import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.j
 import { reviewModelOf, sessionSpawner, streamReading, withoutCard } from '../../ports/session.js'
 import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
-import { outsideTouchMarksOf } from './tail-card.js'
+import { reviewOf, verdictFileLine } from './review-record.js'
 
 export interface TreeState {
   head: string
@@ -44,14 +43,7 @@ export interface ReviewedTree extends HeldTree {
   mutated: string[]
 }
 
-export interface Review {
-  verdict: VerdictWord
-  findings: string[]
-  survivingMutations?: string[]
-  prBodyNotes?: string[]
-  outsideTouches?: OutsideTouchMark[]
-  advice?: string[]
-  session: string
+export interface Review extends ReviewRecord {
   model?: string
   cache?: CacheTokens
   tree?: ReviewedTree
@@ -99,8 +91,6 @@ export interface LeftoverTree {
 
 export const PREFIX = '[bus:review] '
 
-const VERDICTS = new Set<string>(['pass', 'changes'])
-
 export const REVIEW_CEILING_MINUTES = 20
 
 export const REVIEW_CEILING_MS = REVIEW_CEILING_MINUTES * 60_000
@@ -112,35 +102,6 @@ export type SessionPulse = (lease: Lease, session: string) => void
 export const HEAD_MOVED = 'HEAD'
 
 export const PREPARED_TREE_LINE = 'The worker prepared this tree before the session: its dependencies are in place, so run the harness there as it is. Read and run; leave the tree as the worker left it, because the worker compares it before and after the review and a moved HEAD or a changed or new file git does not ignore makes the verdict changes.'
-
-function optionalStrings(value: unknown, field: string, session: string): string[] | undefined {
-  if (value !== undefined && !(Array.isArray(value) && value.every(finding => typeof finding === 'string')))
-    throw new Error(`the review of session ${session} has a ${field} that is no list of strings`)
-  return value as string[] | undefined
-}
-
-function verdictWithoutAdvice(verdict: VerdictWord, findings: readonly string[], advice: readonly string[] | undefined): VerdictWord {
-  if (verdict !== 'changes' || advice === undefined || findings.length === 0)
-    return verdict
-  const marked = new Set(advice.map(entry => entry.trim()))
-  return findings.every(finding => marked.has(finding.trim())) ? 'pass' : verdict
-}
-
-const MARK_LISTS = ['survivingMutations', 'prBodyNotes', 'advice'] as const
-
-export function reviewOf(text: string, session: string): Review {
-  const parsed = JSON.parse(text) as Partial<Record<keyof Review, unknown>>
-  if (typeof parsed.verdict !== 'string' || !VERDICTS.has(parsed.verdict))
-    throw new Error(`the review of session ${session} names no verdict pass | changes`)
-  if (!Array.isArray(parsed.findings) || !parsed.findings.every(finding => typeof finding === 'string'))
-    throw new Error(`the review of session ${session} has no findings list of strings`)
-  const findings = parsed.findings as string[]
-  const marks: Pick<Review, typeof MARK_LISTS[number]> = Object.fromEntries(MARK_LISTS.flatMap((field) => {
-    const listed = optionalStrings(parsed[field], field, session)
-    return listed === undefined ? [] : [[field, listed]]
-  }))
-  return { verdict: verdictWithoutAdvice(parsed.verdict as VerdictWord, findings, marks.advice), findings, ...marks, ...outsideTouchMarksOf(parsed.outsideTouches, session), session }
-}
 
 const ONE_PASS = 'Walk every mutation over the changed lines and report every finding of this pass in one verdict, not in portions.'
 
@@ -281,7 +242,7 @@ export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdi
     ...widenedLines(prBody),
     ...busFindingLines(plan),
     VERDICT_ENDS_LINE,
-    `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"], "outsideTouches": [{"finding": "a finding string, repeated exactly", "path": "the changed file outside the touches that the finding is about"}]}. outsideTouches is optional.`,
+    verdictFileLine(verdictPath),
     SURVIVING_MUTATIONS_LINE,
     ESCAPED_MUTATIONS_LINE,
     PR_BODY_NOTES_LINE,

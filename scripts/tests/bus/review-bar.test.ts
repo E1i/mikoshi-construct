@@ -17,8 +17,9 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { reviewOf } from '../../nodes/review/review-record.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
+import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { mutationOnlyFindings } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { followsTouches, neverFollows } from '../../policy/touch-scope.js'
@@ -225,7 +226,7 @@ describe('a finding on the pull request description, third bar', () => {
   })
 
   it('an advice that is no list of strings is refused', () => {
-    expect(() => reviewOf(JSON.stringify({ verdict: 'changes', findings: [DESCRIPTION], advice: DESCRIPTION }), 's-1')).toThrow(/advice that is no list of strings/)
+    expect(() => reviewOf(JSON.stringify({ verdict: 'changes', findings: [DESCRIPTION], advice: DESCRIPTION }), 's-1')).toThrow(/advice: expected array/)
   })
 
   it('every prompt states that only code, test and contract defects make the verdict changes', () => {
