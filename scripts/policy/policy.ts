@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Witness } from '../ports/witnesses.js'
 import type { InForceDecision } from './decisions/index.js'
+import type { ImportBinding, PatchSide } from './port-starts.js'
 import { readBodyCard } from '../../src/card/grammar.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
 import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
@@ -11,6 +12,7 @@ import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
 import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
+import { importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
@@ -161,7 +163,6 @@ const ARRAY_PUNCTUATION_ONLY = /^[[\]\s,()]*$/
 const CHILD_PROCESS_IMPORT = 'an import of child_process'
 const FROM_CHILD_PROCESS = /\bfrom\s*["'](?:node:)?child_process["']/g
 const BARE_CHILD_PROCESS_IMPORT = /\bimport\s*["'](?:node:)?child_process["']/
-const IMPORT_KEYWORD = 'import'
 const TYPE_ONLY_CLAUSE = /^type[\s{*]/
 const SIDE_EFFECT_IMPORT = '*side-effect'
 const UNSANDBOXED_LINE_FORMS: readonly { form: string, line: RegExp }[] = [
@@ -176,29 +177,19 @@ const MODULE_BINDINGS: ReadonlySet<string> = new Set(['*', 'default'])
 const DATA_WITHOUT_COMMANDS = /^(?:contract|declarations)\/.+\.json$/
 const WEIGHTS_TABLE = /^\s*\{(?:\s*"[\w-]+(?:\/[\w-][\w.-]*)*\.test\.ts"\s*:\s*-?\d+(?:\.\d+)?\s*(?:,(?!\s*\})|(?=\})))*\}\s*$/
 
-type PatchSide = '-' | '+'
-
-interface ImportBinding {
-  imported: string
-  local: string
-}
-
-function callsCommand(text: string, bindings: readonly ImportBinding[]): boolean {
-  for (const match of text.matchAll(CALL_SITE)) {
+function commandCallsIn(text: string, bindings: readonly ImportBinding[]): number {
+  return [...text.matchAll(CALL_SITE)].filter((match) => {
     const { callee, member } = match.groups as { callee: string, member?: string }
     const binding = bindings.find(entry => entry.local === callee)
-    if (binding === undefined)
-      continue
-    if (member === undefined ? COMMAND_NAMES.has(binding.imported) : MODULE_BINDINGS.has(binding.imported) && COMMAND_NAMES.has(member))
-      return true
-  }
-  return false
+    return binding !== undefined && (member === undefined ? COMMAND_NAMES.has(binding.imported) : MODULE_BINDINGS.has(binding.imported) && COMMAND_NAMES.has(member))
+  }).length
 }
 
 interface CommandCall {
   form: string
   text: string
   line: string
+  at?: number
 }
 
 function callKey(call: CommandCall): string {
@@ -238,8 +229,7 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
     if (own) {
       const importLine = new RegExp(FROM_CHILD_PROCESS.source).test(text) || BARE_CHILD_PROCESS_IMPORT.test(text)
       calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed, line: trimmed })))
-      if (callsCommand(text, bindings))
-        calls.push({ form: SPAWN_CALL, text: trimmed, line: trimmed })
+      calls.push(...Array.from({ length: commandCallsIn(text, bindings) }, () => ({ form: SPAWN_CALL, text: trimmed, line: trimmed })))
     }
     let inside: string | undefined
     if (depth > 0) {
@@ -272,43 +262,11 @@ function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBin
   return calls
 }
 
-function sideText(hunk: string, side: PatchSide): string {
-  return hunk.split('\n').slice(1).filter(line => line[0] === ' ' || line[0] === side).map(line => line.slice(1)).join('\n')
-}
-
-function importBindingsOf(clause: string): ImportBinding[] {
-  const bindings: ImportBinding[] = []
-  const named = /\{(?<names>[^}]*)\}/.exec(clause)
-  for (const entry of (named?.groups?.names ?? '').split(',')) {
-    const name = entry.trim()
-    if (name !== '' && !name.startsWith('type ')) {
-      const [imported, local] = name.split(/\s+as\s+/).map(part => part.trim())
-      bindings.push({ imported: imported!, local: local ?? imported! })
-    }
-  }
-  const outside = clause.replace(/\{[^}]*\}/, '')
-  const namespace = /\*\s*as\s+(?<local>[\w$]+)/.exec(outside)
-  if (namespace !== null)
-    bindings.push({ imported: '*', local: namespace.groups!.local! })
-  const fallback = /^\s*(?<local>[\w$]+)\s*(?:,|$)/.exec(outside)
-  if (fallback !== null)
-    bindings.push({ imported: 'default', local: fallback.groups!.local! })
-  return bindings
-}
-
 function childProcessBindingsOn(hunks: readonly string[], side: PatchSide): (ImportBinding & { clause: string })[] {
-  const bindings: (ImportBinding & { clause: string })[] = []
-  for (const hunk of hunks) {
-    const text = sideText(hunk, side)
-    for (const match of text.matchAll(FROM_CHILD_PROCESS)) {
-      const head = text.slice(0, match.index)
-      const start = head.lastIndexOf(IMPORT_KEYWORD)
-      const clause = start === -1 ? '' : head.slice(start + IMPORT_KEYWORD.length).trim()
-      if (!TYPE_ONLY_CLAUSE.test(clause))
-        bindings.push(...importBindingsOf(clause).map(binding => ({ ...binding, clause })))
-    }
-  }
-  return bindings
+  return hunks
+    .flatMap(hunk => importClausesOf(sideText(hunk, side), FROM_CHILD_PROCESS))
+    .filter(clause => !TYPE_ONLY_CLAUSE.test(clause))
+    .flatMap(clause => importBindingsOf(clause).map(binding => ({ ...binding, clause })))
 }
 
 function childProcessImportsOn(hunks: readonly string[], side: PatchSide): CommandCall[] {
@@ -317,7 +275,7 @@ function childProcessImportsOn(hunks: readonly string[], side: PatchSide): Comma
   return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function unpairedCalls<Call extends CommandCall>(calls: readonly Call[], others: readonly CommandCall[], keyOf: (call: CommandCall) => string): Call[] {
+function unpairedCalls<Call>(calls: readonly Call[], others: readonly Call[], keyOf: (call: Call) => string): Call[] {
   const held = new Map<string, number>()
   for (const other of others)
     held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
@@ -332,7 +290,7 @@ function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
   const otherSide = side === '+' ? '-' : '+'
   const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
-  const callsOn = (at: PatchSide): CommandCall[] => hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at)))
+  const callsOn = (at: PatchSide): CommandCall[] => [...hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at))), ...portStartsOn(hunks, at)]
   return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...unpairedCalls(callsOn(side), callsOn(otherSide), callKey)]
 }
 
@@ -343,8 +301,14 @@ function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   if (unread !== undefined)
     return denied('unsandboxed_command', `GitHub gives no patch for ${unread.filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
   const unpairedOn = (side: PatchSide): (CommandCall & { filename: string })[] => judged.flatMap(({ filename, patch = '' }) => unpairedInFile(patch, side).map(call => ({ ...call, filename })))
-  const call = unpairedCalls(unpairedOn('+'), unpairedOn('-').filter(closesOnItsLine), moved => `${callKey(moved)}\u0000${moved.line}`)[0]
-  return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
+  const lineKey = (moved: CommandCall): string => `${callKey(moved)}\u0000${moved.line}`
+  const [added, removed] = [unpairedOn('+'), unpairedOn('-')]
+  const closed = removed.filter(closesOnItsLine)
+  const fresh = unpairedCalls(added, closed, lineKey)
+  const directLeft = [...removed.filter(call => !closesOnItsLine(call)), ...unpairedCalls(closed, added, lineKey)].filter(({ form }) => form === SPAWN_CALL)
+  const uncovered = new Set(unpairedCalls(fresh.filter(({ form }) => form === PORT_START), directLeft, ({ filename }) => filename))
+  const call = fresh.find(entry => entry.form !== PORT_START || uncovered.has(entry))
+  return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form}${call.at === undefined ? '' : ` at line ${call.at}`} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
