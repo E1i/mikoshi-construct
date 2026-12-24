@@ -71,6 +71,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
       factoryFile('nodes/launch/sandbox-contract.ts'),
       factoryFile('nodes/launch/tree-pr-process.ts'),
       TREE_PR,
+      factoryFile('nodes/launch/tree-pr-format.ts'),
       WITNESSES,
       '.claude/skills/probe/SKILL.md',
     ],

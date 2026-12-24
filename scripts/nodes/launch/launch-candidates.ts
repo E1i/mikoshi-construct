@@ -9,7 +9,7 @@ import type { Holder } from './holders.js'
 import type { LaunchHost } from './host-gate.js'
 import type { CursorFoldOf, LaunchReads, LaunchSlices, QueuedLaunch } from './launch-executor.js'
 import type { OverlapHold } from './overlap.js'
-import type { ConceptWidening } from './tree-pr.js'
+import type { ConceptWidening } from './tree-pr-widening.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -39,7 +39,7 @@ import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
-import { CONCEPT_RULES, conceptWidening, isNewFile } from './tree-pr.js'
+import { CONCEPT_RULES, conceptWidening, isNewFile } from './tree-pr-widening.js'
 
 export const FALLS_BEFORE_CUT = 2
 export const PLANNED_STALL_MINUTES = 15

@@ -56,7 +56,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
     returns: ['report', 'handoff', 'question'],
     instruction: [
       ...SHIFT_FILES,
-      ...inTheFactory('nodes/launch/launch-root.ts', 'nodes/launch/launch-starter.ts', 'nodes/launch/sandbox-contract.ts', 'nodes/launch/tree-pr-process.ts', 'nodes/launch/tree-pr.ts', 'ports/witnesses.ts'),
+      ...inTheFactory('nodes/launch/launch-root.ts', 'nodes/launch/launch-starter.ts', 'nodes/launch/sandbox-contract.ts', 'nodes/launch/tree-pr-process.ts', 'nodes/launch/tree-pr.ts', 'nodes/launch/tree-pr-format.ts', 'ports/witnesses.ts'),
       '.claude/skills/probe/SKILL.md',
     ],
   },

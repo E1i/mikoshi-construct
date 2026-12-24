@@ -19,7 +19,7 @@ import { claudeAnswerer, FreshBaseConflict, ownerQuestionPath, windowGateRule } 
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
-import { CONCEPT_WIDENING_REASON, isNewFile } from '../../nodes/launch/tree-pr.js'
+import { CONCEPT_WIDENING_REASON, isNewFile } from '../../nodes/launch/tree-pr-widening.js'
 import { asksForThePath } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
