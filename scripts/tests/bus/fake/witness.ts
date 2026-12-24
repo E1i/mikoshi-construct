@@ -44,8 +44,8 @@ export class WitnessNodeOnFakeStore extends QueueNodeOnFakeStore {
 
   constructor({ bindingsOf, executor: Executor, identity, ...wiring }: FakeWitnessWiring, parts: WitnessNodeParts<DatabaseSync>) {
     super('witness', wiring, parts)
-    const { db, clock, silentMs, trees, shell } = parts
-    this.executor = new Executor({ ...bindingsOf(db, wiring.supply.cards, silentMs), clock, trees, shell, log: line => this.log(line), identity })
+    const { db, clock, env, silentMs, trees, shell } = parts
+    this.executor = new Executor({ ...bindingsOf(db, wiring.supply.cards, silentMs), env, clock, trees, shell, log: line => this.log(line), identity })
   }
 
   protected handle(lease: Lease): Promise<NodeStep> {
