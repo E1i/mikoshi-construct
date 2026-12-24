@@ -7,7 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { MACHINE_SMOKE_FILE, machineDir, machineFileOf } from '../../core/machine-sessions.js'
 import { VERSION_BRANCH } from '../../policy/version-branch.js'
-import { processPrograms } from '../../ports/child-process.js'
+import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { readThroughPort } from '../../ports/git.js'
@@ -362,7 +362,7 @@ function detachedStart(cwd: string, env: NodeJS.ProcessEnv, originOf: OriginOf, 
     const log = smokeLogOf(head)
     mkdirSync(path.dirname(log), { recursive: true })
     const fd = openSync(log, 'a')
-    const { pid } = programs.start(command.file, command.args, { cwd, env, detached: true, output: fd, errors: fd })
+    const { pid } = unlessRefused(programs.start(command.file, command.args, { cwd, env, detached: true, output: fd, errors: fd }))
     if (pid === null)
       throw new Error(`${CONSUMER_SMOKE_SCRIPT} did not start on ${head}`)
   }

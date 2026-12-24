@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { InMemoryPrograms, outputOf, processPrograms } from '../../ports/child-process.js'
+import { InMemoryPrograms, outputOf, processPrograms, unlessRefused } from '../../ports/child-process.js'
 
 const NODE = process.execPath
 const ABSENT = '/no/such/program'
@@ -42,6 +42,15 @@ describe('the real form of the port', () => {
     const started = processPrograms.start(NODE, [TOO_LONG_AN_ARGUMENT])
     expect(started.pid).toBeNull()
     await expect(started.ended).resolves.toMatchObject({ exitCode: null, startError: { code: 'E2BIG' } })
+    expect(started.refusedAtOnce).toMatchObject({ code: 'E2BIG' })
+    expect(() => unlessRefused(started)).toThrow('E2BIG')
+  })
+
+  it('a program that is not there is not refused at once', async () => {
+    const started = processPrograms.start(ABSENT, [])
+    expect(started.refusedAtOnce).toBeUndefined()
+    expect(unlessRefused(started)).toBe(started)
+    await expect(started.ended).resolves.toMatchObject({ startError: { code: 'ENOENT' } })
   })
 
   it('a program run to its end gets its input, folder and environment and gives back both outputs', () => {

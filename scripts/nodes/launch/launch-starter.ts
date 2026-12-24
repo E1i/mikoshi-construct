@@ -17,7 +17,7 @@ import { messageOf } from '../../core/errors.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
-import { processPrograms } from '../../ports/child-process.js'
+import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
@@ -410,7 +410,7 @@ export function spawnDetached(run: DetachedSpawn, programs: Programs = processPr
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {
-    const { pid, input, exited } = programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd })
+    const { pid, input, exited } = unlessRefused(programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd }))
     if (pid === null)
       throw new Error(`${run.command} did not start`)
     void (async () => {

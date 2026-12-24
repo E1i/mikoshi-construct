@@ -1,6 +1,6 @@
 import type { AnswerRun } from '../../nodes/answer/duties/client.js'
 import type { DetachedSpawn } from '../../nodes/launch/launch-starter.js'
-import type { TimedShell } from '../../nodes/witness/witness-executor.js'
+import type { TimedShell, WitnessOutcome } from '../../nodes/witness/witness-executor.js'
 import type { ProgramAnswer, ProgramEnd, Programs, StartedProgram, StartOptions } from '../../ports/child-process.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,9 +33,21 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...real, spawn: refused, spawnSync: refused, exec: refused, execSync: refused, execFile: refused, execFileSync: refused }
 })
 
-const SERVE = { command: 'node server.mjs', url: 'http://127.0.0.1:9/', readyTimeoutMs: 5_000 }
+const SERVE = { command: 'node server.mjs', url: 'http://127.0.0.1:9/' }
 
-vi.mock('../../ports/serve-record.js', () => ({ serveRecordAt: () => SERVE }))
+const serving = vi.hoisted(() => ({ readyTimeoutMs: 5_000 }))
+
+vi.mock('../../ports/serve-record.js', () => ({ serveRecordAt: () => ({ ...SERVE, ...serving }) }))
+
+vi.mock('node:timers/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:timers/promises')>()
+  const graceMs = 2_000
+  const pause = async (ms: number): Promise<void> => new Promise((resolve) => {
+    if (ms < graceMs)
+      setImmediate(resolve)
+  })
+  return { ...real, setTimeout: pause }
+})
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const CHILD_PROCESS = /^(?:node:)?child_process$/
@@ -47,6 +59,8 @@ const MAIN = 'a'.repeat(40)
 const A_DESCRIPTOR = expect.any(Number) as unknown
 const ENDED_WELL: ProgramEnd = { exitCode: 0, signal: null, startError: null, runError: null }
 const MISSING: ProgramAnswer = { startError: { code: 'ENOENT', message: 'spawn ENOENT' } }
+
+const REFUSED_AT_ONCE: ProgramAnswer = { refusedAtOnce: { code: 'E2BIG', message: 'spawn E2BIG' } }
 
 const roots: string[] = []
 
@@ -62,6 +76,7 @@ function heldClock(): { at: number } {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  serving.readyTimeoutMs = 5_000
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -122,6 +137,47 @@ describe('scripts/nodes starts its programs through the port', () => {
 })
 
 describe('the witness node', () => {
+  const BROWSER_WITNESS = `node scripts/construct/browser-lab.mjs page ${SERVE.url}`
+
+  interface WitnessOnMain {
+    command: string
+    programs: Programs
+    shell?: TimedShell
+    complete?: () => void
+  }
+
+  async function witnessedOnMain({ command, programs, shell = vi.fn<TimedShell>(), complete = () => {} }: WitnessOnMain): Promise<WitnessOutcome> {
+    const executor = new WitnessExecutor({
+      cards: {
+        subjectOf: cardId => ({ cardId, cardBody: 'd'.repeat(12), creates: [], acceptance: [{ criterion: 'W1: the page is there', command }], invariants: [] }),
+        eventsOf: () => [],
+        latestEvent: () => null,
+        pullRequestsOf: () => [],
+        closedWaitIds: () => [],
+      },
+      tasks: {
+        assertHeld: () => {},
+        complete,
+        fail: () => 'queued',
+        appendEvent: () => true,
+        openOwnerWait: () => 'Q1',
+        recordChildStarted: () => true,
+        recordChildEnded: () => true,
+        isStaleLease: () => false,
+        baseOfKey: () => undefined,
+        instanceOf: () => ({ instance: 'i-1', generation: 'g-1' }),
+        budgetMs: 60_000,
+      },
+      env: {},
+      clock: () => new Date('2026-12-25T10:00:00.000Z'),
+      trees: { baseOf: async () => MAIN, withTree: async (_base, run) => run('/tree') },
+      shell,
+      log: () => {},
+      programs,
+    })
+    return executor.run({ taskKey: `witness:${CARD}:-:${MAIN}`, queue: 'witness', cardId: CARD, pr: null, head: MAIN, leaseGen: 1, actor: 'worker:witness:w' })
+  }
+
   it('a witness runs through the port it is given and a killed run is told from a red one', async () => {
     const red = new InMemoryPrograms(() => ({ exitCode: 1 }))
     const started: number[] = []
@@ -165,38 +221,44 @@ describe('the witness node', () => {
   it('the server of a browser witness is started through the port, and its early exit leaves the witness unchecked', async () => {
     const programs = new InMemoryPrograms(() => MISSING)
     const shell = vi.fn<TimedShell>()
-    const executor = new WitnessExecutor({
-      cards: {
-        subjectOf: cardId => ({ cardId, cardBody: 'd'.repeat(12), creates: [], acceptance: [{ criterion: 'W1: the page is there', command: `node scripts/construct/browser-lab.mjs page ${SERVE.url}` }], invariants: [] }),
-        eventsOf: () => [],
-        latestEvent: () => null,
-        pullRequestsOf: () => [],
-        closedWaitIds: () => [],
-      },
-      tasks: {
-        assertHeld: () => {},
-        complete: () => {},
-        fail: () => 'queued',
-        appendEvent: () => true,
-        openOwnerWait: () => 'Q1',
-        recordChildStarted: () => true,
-        recordChildEnded: () => true,
-        isStaleLease: () => false,
-        baseOfKey: () => undefined,
-        instanceOf: () => ({ instance: 'i-1', generation: 'g-1' }),
-        budgetMs: 60_000,
-      },
-      env: {},
-      clock: () => new Date('2026-12-25T10:00:00.000Z'),
-      trees: { baseOf: async () => MAIN, withTree: async (_base, run) => run('/tree') },
-      shell,
-      log: () => {},
-      programs,
-    })
-    const outcome = await executor.run({ taskKey: `witness:${CARD}:-:${MAIN}`, queue: 'witness', cardId: CARD, pr: null, head: MAIN, leaseGen: 1, actor: 'worker:witness:w' })
+    const outcome = await witnessedOnMain({ command: BROWSER_WITNESS, programs, shell })
     expect(outcome).toMatchObject({ verdict: UNCHECKED, detail: expect.stringContaining('the serve command "node server.mjs" exited before') as unknown })
     expect(programs.calls).toEqual([{ form: 'start', program: 'bash', args: ['-c', SERVE.command], options: { cwd: '/tree', env: witnessEnv(), detached: true, errors: 'piped' } }])
     expect(shell).not.toHaveBeenCalled()
+  })
+
+  it('a runner the system refuses at once is a thrown error and records no verdict', async () => {
+    const programs = new InMemoryPrograms(() => REFUSED_AT_ONCE)
+    const shell: TimedShell = async (command, cwd, timeoutMs, started) => realTimedShell(command, cwd, timeoutMs, started, programs)
+    const complete = vi.fn()
+    await expect(shell('pnpm test', '/tree', 60_000)).rejects.toThrow('spawn E2BIG')
+    await expect(witnessedOnMain({ command: 'pnpm test', programs, shell, complete })).rejects.toThrow('spawn E2BIG')
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it('a server the system refuses at once is a thrown error and records no verdict', async () => {
+    const complete = vi.fn()
+    await expect(witnessedOnMain({ command: BROWSER_WITNESS, programs: new InMemoryPrograms(() => REFUSED_AT_ONCE), complete })).rejects.toThrow('spawn E2BIG')
+    expect(complete).not.toHaveBeenCalled()
+  })
+
+  it('a server that exited is told as exited while a child of it still holds its errors', async () => {
+    vi.spyOn(process, 'kill').mockReturnValue(true)
+    const held = heldProgram()
+    held.exit({ exitCode: 1 })
+    expect(await witnessedOnMain({ command: BROWSER_WITNESS, programs: held.programs })).toMatchObject({ verdict: UNCHECKED, detail: expect.stringContaining('the serve command "node server.mjs" exited before') as unknown })
+  })
+
+  it('stopping the server signals its process group and waits for its exit, not for its streams', async () => {
+    serving.readyTimeoutMs = 0
+    const held = heldProgram()
+    const kill = vi.spyOn(process, 'kill').mockImplementation((_target, signal) => {
+      if (signal === 'SIGTERM')
+        held.exit({ exitCode: null, signal })
+      return true
+    })
+    expect(await witnessedOnMain({ command: BROWSER_WITNESS, programs: held.programs })).toMatchObject({ verdict: UNCHECKED, detail: expect.stringContaining('did not answer within 0 ms') as unknown })
+    expect(kill.mock.calls).toEqual([[-PID, 'SIGTERM'], [-PID, 'SIGKILL']])
   })
 })
 
@@ -271,6 +333,10 @@ describe('the launch node', () => {
     expect(ended).not.toHaveBeenCalled()
   })
 
+  it('a card session the system refuses at once is a thrown error with its cause', () => {
+    expect(() => spawnDetached(cardSession(), new InMemoryPrograms(() => REFUSED_AT_ONCE))).toThrow('spawn E2BIG')
+  })
+
   function resumedOn(programs: Programs): boolean {
     const root = scratch()
     const busPath = path.join(root, 'bus.db')
@@ -306,5 +372,6 @@ describe('the merge node', () => {
     const smokeOn = (programs: Programs) => versionSmokeOnTheMachine(machine, { [MACHINE_DIR_VARIABLE]: machine }, new InMemoryGh(() => '{}').port(), () => 'git@github.com:owner/product.git', programs).onHead('a'.repeat(40), () => [])
     expect(smokeOn(new InMemoryPrograms()).kind).toBe('started')
     expect(smokeOn(new InMemoryPrograms(() => MISSING)).kind).not.toBe('started')
+    expect(smokeOn(new InMemoryPrograms(() => REFUSED_AT_ONCE))).toMatchObject({ kind: 'not_started', why: expect.stringContaining('spawn E2BIG') as unknown })
   })
 })

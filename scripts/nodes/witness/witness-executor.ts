@@ -15,7 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
-import { processPrograms } from '../../ports/child-process.js'
+import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
@@ -63,7 +63,7 @@ function signalQuietly(target: number, signal: NodeJS.Signals): void {
 export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void, programs: Programs = processPrograms): Promise<TimedShellResult> {
   const limitMs = Math.max(1, Math.floor(timeoutMs))
   const startedAt = performance.now()
-  const { pid, output, errors, exited, ended } = programs.start(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, output: 'piped', errors: 'piped' })
+  const { pid, output, errors, exited, ended } = unlessRefused(programs.start(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, output: 'piped', errors: 'piped' }))
   const said = { output: '', errors: '' }
   let overBuffer = false
   let running = true
@@ -284,7 +284,7 @@ interface RunningServer {
 }
 
 function startServer(command: string, cwd: string, programs: Programs): RunningServer {
-  const program = programs.start('bash', ['-c', command], { cwd, env: witnessEnv(), detached: true, errors: 'piped' })
+  const program = unlessRefused(programs.start('bash', ['-c', command], { cwd, env: witnessEnv(), detached: true, errors: 'piped' }))
   let exited = false
   let stderr = ''
   program.errors?.on('data', (chunk) => {
