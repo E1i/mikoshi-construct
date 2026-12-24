@@ -27,7 +27,8 @@ import { clientInvocation, sessionEnv, withAccountToken } from '../../ports/sess
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
 import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
-import { CONCEPT_WIDENING_REASON, followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
+import { CONCEPT_WIDENING_REASON, followedLine } from './tree-pr-widening.js'
+import { refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
 export const PREFIX = '[shift:tree-pr] '
 

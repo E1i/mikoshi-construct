@@ -13,7 +13,7 @@ import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, OWNE
 import { ownerGlobs } from '../../policy/widening.js'
 import { visualRecordAtBase } from '../../ports/serve-record.js'
 import { gitIn } from '../../ports/worktree.js'
-import { CONCEPT_RULES, conceptWidening } from '../launch/tree-pr.js'
+import { CONCEPT_RULES, conceptWidening } from '../launch/tree-pr-widening.js'
 
 export const REVIEW_DEPTHS = ['full', 'diff'] as const
 

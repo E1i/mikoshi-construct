@@ -11,7 +11,7 @@ import { textSha } from '../../../../src/card/text-sha.js'
 import { CARD_ADMITTED, PR_OPENED, SCOPE_WIDENED } from '../../../core/events.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { busCardText, busPrOpened, busScopeWidened, runTreePr } from '../../../nodes/launch/tree-pr-process.js'
-import { CONCEPT_WIDENING_REASON } from '../../../nodes/launch/tree-pr.js'
+import { CONCEPT_WIDENING_REASON } from '../../../nodes/launch/tree-pr-widening.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../../bus/bus-fake.js'
 import { BUS_CONTRACT, eventsOf, mergeBench } from '../../bus/merge-bench.js'
 

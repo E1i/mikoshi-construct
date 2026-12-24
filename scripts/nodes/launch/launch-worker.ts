@@ -41,7 +41,8 @@ import { cardEventReader, continuedAndRecorded, LaunchExecutor, launchLeaseOf } 
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
 import { askedPathsOf, asksNothing, leftAfterTheWidening, questionStop, questionWaits, sessionQuestions } from './session-questions.js'
-import { CONCEPT_WIDENING_REASON, reportClosingOf } from './tree-pr.js'
+import { reportClosingOf } from './tree-pr-format.js'
+import { CONCEPT_WIDENING_REASON } from './tree-pr-widening.js'
 
 export { heldSessionStop, LAUNCH_LOG_PREFIX, launchDirOf }
 export const LAUNCH_LIMIT_MINUTES = 600

@@ -23,7 +23,7 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
-import { CONCEPT_WIDENING_REASON } from '../launch/tree-pr.js'
+import { CONCEPT_WIDENING_REASON } from '../launch/tree-pr-widening.js'
 import { gitVisualSources, planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
