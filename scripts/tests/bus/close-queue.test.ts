@@ -26,7 +26,7 @@ import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampO
 import { detectClose } from './close-detection.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, cardVerified, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 
 const { appendEvent, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
@@ -36,7 +36,7 @@ const CLOSE_WIRING = {
   supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
   bus: CLOSE_BUS,
   executor: CloseExecutor,
   recordEndedTrees,

@@ -23,7 +23,7 @@ import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, RELEASE_WAIT_BUS, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, releaseWaitsOfTheBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
@@ -894,7 +894,7 @@ describe('the reducer of the owner_waits projection', () => {
     }
     expect(waits(db).map(wait => [wait.id, wait.state])).toEqual([[named, 'open']])
 
-    const closed = new WaitLifts(db, () => new Date(ts), waitLiftParts(db, () => new Date(ts))).step()
+    const closed = new WaitLifts(() => new Date(ts), waitLiftParts(db, () => new Date(ts))).step()
     expect(closed).toEqual([expect.stringMatching(new RegExp(`^${unnamed} #2196 refused by the reducer: ${unnamed} is refused: the bus names no owner action`))])
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 1, rejected: 0 })
     expect(openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, 'policy', { need: 'decision', text: 'card #2196 is at a dead end', card: 2196, lift })).not.toBe(unnamed)
@@ -917,7 +917,7 @@ describe('the reducer of the owner_waits projection', () => {
     const redRelease = event(RELEASE_RUN, { payload: { run_id: 41, sha: MAIN, conclusion: 'failure', failed_step: 'publish', verdict: RED_RELEASE, steps: [] } })
     const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), dependent(2449, 2450), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
     const ts = '2026-10-09T12:00:00.000Z'
-    const released = [...openReleaseWaits(RELEASE_WAIT_BUS, db, ts), ...openRedMainWaits(RELEASE_WAIT_BUS, db, ts)].map(line => line.slice(0, line.indexOf(':')))
+    const released = [...openReleaseWaits(releaseWaitsOfTheBus(db), ts), ...openRedMainWaits(releaseWaitsOfTheBus(db), ts)].map(line => line.slice(0, line.indexOf(':')))
     launchPass(db)
     expect(dependencyAlarms(db)).toEqual([expect.objectContaining({ card: 2449, reason: 'dependency_dropped' })])
     const opened = [

@@ -9,14 +9,13 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { appendCardEvent, backfillPendingSliceParents, backfillSliceParents, foldCardBody, SLICE_PARENTS_BUS_ACTOR } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
-import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions, sliceParentsOnceOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
-import { contract, decisionsAt, MERGE_SOURCE, QUEUES, RULES } from '../bus/merge-detection.js'
+import { contract, MERGE_SOURCE, queuePassOnTheFake } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
@@ -27,13 +26,12 @@ const composeBus = composeBusOnFakeStore({
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
-const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
 const COMPOSITION = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/composition.ts'), 'utf8')
-const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): Derived {\n  sliceParentsOnce(db, ts)\n  return derivedQueues(db, ts, queuePass())\n}'
+const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): Derived {\n  sliceParentsOnce(db, ts)\n  return derivedQueues(queuePassOf(db, queuePass()), ts)\n}'
 
 function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): void {
   sliceParentsOnce(db, ts)
-  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: [MERGE_SOURCE, launchSource(LAUNCH_BUS)], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+  derivedQueues(queuePassOnTheFake(db, [MERGE_SOURCE, launchSource(LAUNCH_BUS)]), ts)
 }
 
 const TS = '2026-11-17T09:00:00.000Z'

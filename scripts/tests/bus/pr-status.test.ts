@@ -27,7 +27,7 @@ import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE 
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
-import { decisionsInForceAt, withDecisionsHeldAt } from '../../policy/shards.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
@@ -44,7 +44,7 @@ import { closeCandidatesOf } from './close-detection.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, taskRowOnTheFake } from './merge-bench.js'
-import { contract, decisionReadsOnTheCard, decisionsAt, MERGE_SOURCE, mergeCandidatesOf, QUEUES, RULES } from './merge-detection.js'
+import { candidatesOnTheFake, contract, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
 import { WITNESS_SOURCE } from './witness-detection.js'
@@ -69,16 +69,16 @@ const compose = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => prs.ofCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const NAMED_QUEUE_SOURCES: readonly { node: string, source: BusQueueSource }[] = [
-  { node: 'answer', source: noCardTreeSource(QUEUES, prs) },
+  { node: 'answer', source: noCardTreeSource(queuesOnTheFake) },
   { node: 'witness', source: WITNESS_SOURCE },
   { node: 'merge', source: MERGE_SOURCE },
-  { node: 'answer', source: downgradeParkedSource(QUEUES, prs) },
-  { node: 'merge', source: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]) },
+  { node: 'answer', source: downgradeParkedSource(queuesOnTheFake) },
+  { node: 'merge', source: dueAgainSource(queuesOnTheFake, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]) },
   { node: 'update', source: UPDATE_SOURCE },
-  { node: 'review', source: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))) },
-  { node: 'answer', source: stopNoLongerHoldsSource(QUEUES, prs, questionAnswered, cardBusOnTheFake) },
-  { node: 'window', source: settleSource(QUEUES, prs, cardBusOnTheFake) },
-  { node: 'restart', source: restartSource(prs, RULES) },
+  { node: 'review', source: causeGoneSource(queuesOnTheFake, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))) },
+  { node: 'answer', source: stopNoLongerHoldsSource(queuesOnTheFake, questionAnswered) },
+  { node: 'window', source: settleSource(queuesOnTheFake) },
+  { node: 'restart', source: restartSource(queuesOnTheFake, candidatesOnTheFake) },
   { node: 'answer', source: ANSWER_QUEUE_SOURCE },
   { node: 'launch', source: LAUNCH_SOURCE },
 ]
@@ -116,7 +116,7 @@ const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   client: () => claudeClient,
   deriveQueues: (db, ts) => {
     sliceParentsOnce(db, ts)
-    return derivedQueues(db, ts, { queues: QUEUES, prs, sources: NAMED_QUEUE_SOURCES.map(named => named.source), mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+    return derivedQueues(queuePassOnTheFake(db, NAMED_QUEUE_SOURCES.map(named => named.source)), ts)
   },
   deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
   netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckOf(readAttachRecord), PR_HISTORY),

@@ -11,7 +11,7 @@ import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
-import { decisionsInForceAt, withDecisionsHeldAt } from '../../policy/shards.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
@@ -21,7 +21,7 @@ import { WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, prHistoryOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -38,7 +38,7 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
   projections: projectionsOnTheFake,
   cards: cardTransitionsOnTheFake,
   client: () => claudeClient,
-  deriveQueues: (db, ts) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db, ts) => derivedQueues(queuePassOnTheFake(db), ts),
   deadEndParts: db => ({
     selecting: (card, ts) => selectingNodes(db, ts, [], card),
     events: deadEndEventsOnFakeStore(Rejection, db, {

@@ -109,7 +109,7 @@ class Factory {
   }
 
   private lifts(now: Date): WaitLifts {
-    return new WaitLifts(this.db, () => now, { ...waitLiftPartsOnFakeStore(Rejection, this.db, () => now, LIFTS), liveShards: () => shards.activeWindowShards(this.db, RULE_READS, now) })
+    return new WaitLifts(() => now, { ...waitLiftPartsOnFakeStore(Rejection, this.db, () => now, LIFTS), liveShards: () => shards.activeWindowShards(this.db, RULE_READS, now) })
   }
 
   private supervisorStarted(): { step: () => string[] } {
@@ -253,6 +253,6 @@ describe('the running supervisor wires the ended term', () => {
     expect(composition).toContain('shardTermTick(db, endedTerm)')
     expect(composition).toContain('termEnd: { ended, asked: since => ')
     expect(composition).toContain('ready: () => mergeCandidateRows(db, prs.all(db), prs.mergedCards(db)).length }')
-    expect(composition).toContain('closeStandingWaits({ events, cards: cardReadsOfTheBus, closeOwnerWait }, db, now, SHARD_TERM_ACTOR, closingOlder)')
+    expect(composition).toContain('closeStandingWaits(waitsOfTheBus(db), now, SHARD_TERM_ACTOR, closingOlder)')
   })
 })

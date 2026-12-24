@@ -23,7 +23,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, FAILURES_TO_STOP, FakeStaleLease, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
 
 const { appendEvent, completeTask, failTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -33,7 +33,7 @@ const CLOSE_WIRING = {
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
   bus: CLOSE_BUS,
   executor: CloseExecutor,
   recordEndedTrees,
@@ -151,7 +151,7 @@ function byEvent(made: CloseBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: CloseBench): string[] {
-  return closeCandidates(made.db, made.clock.now().toISOString(), RULES).map(keyOf)
+  return closeCandidates(candidatesOnTheFake(made.db), made.clock.now().toISOString()).map(keyOf)
 }
 
 function closeTasks(made: CloseBench, pr: number): number {

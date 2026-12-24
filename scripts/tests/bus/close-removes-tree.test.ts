@@ -21,7 +21,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
@@ -31,7 +31,7 @@ const CLOSE_WIRING = {
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
   bus: CLOSE_BUS,
   executor: CloseExecutor,
   recordEndedTrees,

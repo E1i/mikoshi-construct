@@ -45,7 +45,7 @@ import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fa
 import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
@@ -67,7 +67,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
   pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
 }
 

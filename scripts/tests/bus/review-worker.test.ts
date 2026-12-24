@@ -48,7 +48,7 @@ import { claudeClient } from '../client/claude-client.js'
 import { answererBusOnFakeStore, busCardBodyOnFakeStore, busOnFakeStore, dryRunOnFakeStore, eventsStampOnFakeStore, keyOf, LEASE_MS, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, sparingLiveLeasesOnFakeStore, FakeStaleLease as StaleLease, startReviewWorkersOnFakeStore, supervisorDbOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, ownerInbox, projectionsOnTheFake } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { candidatesOnTheFake, queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
@@ -70,7 +70,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
   pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
 }
 
@@ -84,7 +84,7 @@ const REVIEW_WIRING = {
   supply: { ...nodeSupplyOnFakeStore(CARDS, pullRequests), timers: globalThis },
   declared: REVIEW_NODE,
   scopeOf: reviewWorker.reviewScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(candidatesOnTheFake(db), ts),
   review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
   lineOf: stepLine,
   gate: (db: DatabaseSync, actor: string, ts: string) => {
@@ -571,7 +571,7 @@ describe('review worker', () => {
     tick()
     admit(newer, 'cccc3333dddd4444')
     const ts = clock.now().toISOString()
-    const amended = reviewCandidates(db, ts, RULES).find(candidate => candidate.pr === 967)!
+    const amended = reviewCandidates(candidatesOnTheFake(db), ts).find(candidate => candidate.pr === 967)!
     queueTaskWithin(db, ts, amended)
     const prompts: string[] = []
     const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-keyed-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), realReviewStart(REVIEW_BUS), async (params) => {

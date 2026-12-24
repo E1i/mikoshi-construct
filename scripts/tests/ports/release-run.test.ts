@@ -15,14 +15,13 @@ import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
 import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, releaseWaitsTick, unreleasedMainShas } from '../../supervisor/release-waits.js'
-import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore, releaseWaitBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore, releaseWaitsOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
 import { benchOrderTick } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const RELEASE_WAIT_BUS = releaseWaitBusOnFakeStore(Rejection)
-const PR_HISTORY: PrHistory = { ...prHistoryOnFakeStore(Rejection, pullRequests), unreleasedMainShas: db => unreleasedMainShas(RELEASE_WAIT_BUS, db) }
+const PR_HISTORY: PrHistory = { ...prHistoryOnFakeStore(Rejection, pullRequests), unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, db)) }
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
 const RUN_ID = 44616314560
@@ -73,7 +72,7 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
   const ci = new InMemoryCi({ releaseRuns, jobs: { [run.databaseId]: jobs } })
   const netWatch = new NetWatch(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), history, ci)
   const order = benchOrderTick(db, clock)
-  const releaseWaits = releaseWaitsTick(RELEASE_WAIT_BUS, db, clock.now)
+  const releaseWaits = releaseWaitsTick(releaseWaitsOnFakeStore(Rejection, db), clock.now)
   const payloads = (type: string, actor?: string): Record<string, unknown>[] => (db.prepare(`SELECT payload FROM events WHERE type = ? AND (? IS NULL OR actor = ?) ORDER BY id`).all(type, actor ?? null, actor ?? null)).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)
   return {
     db,
@@ -98,8 +97,8 @@ describe('the bus observes the Release run of each main sha', () => {
 
   it('the composition runs the release waits on the supervisor tick and catches up the unreleased main shas, as this bench does', () => {
     const composition = readFileSync(COMPOSITION, 'utf8')
-    expect(composition).toMatch(/export function orderAndShardTermTicks\([^\n]*\n {2}const ticks = \[busOrderTick\(db, root\),[^\n]* prefixed\(releaseWaitsTick\(RELEASE_WAIT_BUS, db, \(\) => new Date\(\)\)\)\]\n {2}return \{ step: \(\) => ticks\.flatMap\(tick => tick\.step\(\)\) \}/)
-    expect(composition).toContain('unreleasedMainShas: db => unreleasedMainShas(RELEASE_WAIT_BUS, db),')
+    expect(composition).toMatch(/export function orderAndShardTermTicks\([^\n]*\n {2}const ticks = \[busOrderTick\(db, root\),[^\n]* prefixed\(releaseWaitsTick\(releaseWaitsOfTheBus\(db\), \(\) => new Date\(\)\)\)\]\n {2}return \{ step: \(\) => ticks\.flatMap\(tick => tick\.step\(\)\) \}/)
+    expect(composition).toContain('unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOfTheBus(db)),')
   })
 
   it('a red release run on main is recorded with its failed step and opens one owner wait', () => {
@@ -137,7 +136,7 @@ describe('the bus observes the Release run of each main sha', () => {
     const made = bench({ databaseId: RUN_ID, status: 'in_progress', conclusion: null }, [releaseJob('failure')])
     made.tick()
     expect(made.released()).toEqual([])
-    expect(unreleasedMainShas(RELEASE_WAIT_BUS, made.db)).toEqual([MAIN_1])
+    expect(unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, made.db))).toEqual([MAIN_1])
 
     made.releaseRuns[MAIN_1] = { databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }
     made.tick()
@@ -145,7 +144,7 @@ describe('the bus observes the Release run of each main sha', () => {
 
     expect(made.released()).toEqual([expect.objectContaining({ sha: MAIN_1, run_id: RUN_ID, conclusion: 'failure', verdict: 'red' })])
     expect(made.waits()).toHaveLength(1)
-    expect(unreleasedMainShas(RELEASE_WAIT_BUS, made.db)).toEqual([])
+    expect(unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, made.db))).toEqual([])
   })
 
   it('a sha re-read on a later tick with the same run and conclusion writes no second release.run', () => {

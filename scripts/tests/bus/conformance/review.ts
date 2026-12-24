@@ -38,7 +38,7 @@ import * as fakeModule from '../bus-fake.js'
 import { FakeStaleLease } from '../bus-fake.js'
 import { FakeGitHub } from '../github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, liveBench, projectionsOnTheFake } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
+import { candidatesOnTheFake } from '../merge-detection.js'
 import { ACTOR, ADMISSION_AND_TASK, answerOf, at, BODY, CARD, CARDS, event, HEAD, NOW, onPr, onTheFixedTime, OTHER_HEAD, portAt, scratchHome, SILENT_MS, StaleLease, storedEvents } from './shared.js'
 
 export function reviewBusOnTheFake(): ReturnType<typeof fakeModule.reviewBusOnFakeStore> {
@@ -46,7 +46,7 @@ export function reviewBusOnTheFake(): ReturnType<typeof fakeModule.reviewBusOnFa
 }
 
 export function reviewCandidatesOnTheFake(db: DatabaseSync, ts: string): ReturnType<typeof reviewCandidates> {
-  return reviewCandidates(db, ts, FAKE_RULES)
+  return reviewCandidates(candidatesOnTheFake(db), ts)
 }
 
 export function reviewNodes(): NodeOnBothBuses {

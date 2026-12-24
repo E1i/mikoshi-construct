@@ -32,7 +32,7 @@ import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
 import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { benchOrderTick, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
-import { RULES } from '../bus/merge-detection.js'
+import { candidatesOnTheFake, RULES } from '../bus/merge-detection.js'
 
 const { appendEvent, liftHeldAtOpen, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
@@ -105,7 +105,7 @@ function opened(db: DatabaseSync, lift: WaitLift, text = `card #${CARD} waits fo
 }
 
 function swept(db: DatabaseSync): string[] {
-  const lines = new WaitLifts(db, () => NOW, waitLiftPartsOnFakeStore(Rejection, db, () => NOW, LIFTS)).step()
+  const lines = new WaitLifts(() => NOW, waitLiftPartsOnFakeStore(Rejection, db, () => NOW, LIFTS)).step()
   reduce(db, 'pending', busProjections())
   return lines
 }
@@ -421,7 +421,7 @@ describe('the composition root runs the sweep', () => {
     const ticks = source.slice(source.indexOf('export function orderAndShardTermTicks('))
     expect(ticks).toMatch(/const ticks = \[busOrderTick\(db, root\), .*waitLiftsTick\(db, /)
     expect(ticks).toContain('ticks.flatMap(tick => tick.step())')
-    expect(source).toContain('new WaitLifts(db, clock, waitLiftParts(db, clock))')
+    expect(source).toContain('new WaitLifts(clock, waitLiftParts(db, clock))')
     expect(source).toContain('liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,')
     expect(source).toContain('pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),')
     const unlifted = source.slice(source.indexOf('export function liftOfAWaitOpenedBeforeLifts('))
@@ -476,7 +476,7 @@ describe('a clean update moves the card past its question stop', () => {
     const ts = bench.clock.now().toISOString()
     return {
       answer: answerCandidates(bench.db, ts, ANSWER).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
-      review: reviewCandidates(bench.db, ts, RULES).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      review: reviewCandidates(candidatesOnTheFake(bench.db), ts).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
     }
   }
 

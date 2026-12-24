@@ -11,8 +11,9 @@ import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
+import { candidateRepositoryOf } from '../../core/repositories/queue-repository.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, candidateRules, cardTransitions, deriveQueuesOfTheBus, openComposedBus, QUEUE_BUS } from '../../supervisor/composition.js'
+import { busProjections, candidateRules, cardTransitions, deriveQueuesOfTheBus, openComposedBus, queuesOfTheBus } from '../../supervisor/composition.js'
 import { reviewCandidates, reviewKeysOfAnOldInput, reviewKeysOfTheCurrentInputAgain } from '../../supervisor/derive-queues.js'
 
 const HEADS = ['0123456789abcdef0123456789abcdef01234567', '89abcdef0123456789abcdef0123456789abcdef']
@@ -72,8 +73,8 @@ function expectReplayKeepsOldReviews(copy: DatabaseSync): void {
   reduce(copy, 'pending', busProjections())
   expect(projectionDump(copy)).toBe(folded)
 
-  const ofAnOldInput = new Set(reviewKeysOfAnOldInput(QUEUE_BUS, copy, pullRequests(copy)))
-  const ofTheCurrentInputAgain = new Set(reviewKeysOfTheCurrentInputAgain(QUEUE_BUS, copy, pullRequests(copy)))
+  const ofAnOldInput = new Set(reviewKeysOfAnOldInput(queuesOfTheBus(copy), pullRequests(copy)))
+  const ofTheCurrentInputAgain = new Set(reviewKeysOfTheCurrentInputAgain(queuesOfTheBus(copy), pullRequests(copy)))
   deriveQueuesOfTheBus(copy, '2026-10-11T17:30:00.000Z')
   const after = new Map((copy.prepare(`SELECT task_key, state FROM tasks WHERE queue = 'review'`).all() as { task_key: string, state: string }[]).map(row => [row.task_key, row.state]))
   for (const old of oldReviews) {
@@ -183,7 +184,7 @@ describe('replay determinism', () => {
     const body = (text: string): BusEvent => ({ ...observed(950, 850, head, 'green'), dedupeKey: `pr:950:${text}`, payload: { base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: prBodySha(text) } })
     appendEvent(copy, body('card: #850'))
     reduce(copy, 'pending', busProjections())
-    for (const task of reviewCandidates(copy, '2026-10-11T17:00:00.000Z', candidateRules()))
+    for (const task of reviewCandidates(candidateRepositoryOf(copy, candidateRules()), '2026-10-11T17:00:00.000Z'))
       queueTask(copy, '2026-10-11T17:00:00.000Z', task)
     const first = taskKey({ queue: 'review', cardId: 850, pr: 950, head, input: { prBody: prBodySha('card: #850'), cardBody: null } })
     expect(copy.prepare(`SELECT state FROM tasks WHERE task_key = ?`).get(first)).toEqual({ state: 'queued' })

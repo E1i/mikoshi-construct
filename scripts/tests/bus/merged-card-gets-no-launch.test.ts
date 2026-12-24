@@ -33,7 +33,7 @@ import { requestFromWindow, requestOf, WindowRequests } from '../../window/windo
 import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake, RULES } from './merge-detection.js'
 
 const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -52,7 +52,7 @@ const SOURCES: Readonly<Record<string, BusQueueSource>> = {
 }
 const CANDIDATES: readonly NodeCandidates[] = [
   ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
-  { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'review', selects: (db, ts) => reviewCandidates(candidatesOnTheFake(db), ts).map(task => task.cardId) },
 ]
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
@@ -71,8 +71,8 @@ function deadEndParts(db: DatabaseSync): DeadEndParts {
 }
 
 function waitLiftsTick(db: DatabaseSync, clock: () => Date, caller: GhCaller): FakeTick {
-  const merges = new UnrecordedMerges(db, clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(bus, cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
-  const lifts = new WaitLifts(db, clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+  const merges = new UnrecordedMerges(clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(bus, cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
+  const lifts = new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
   return { step: () => [...merges.step(), ...lifts.step()] }
 }
 

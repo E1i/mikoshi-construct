@@ -26,7 +26,7 @@ import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, nodeSupplyOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, runSwitchedNodeOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -37,7 +37,7 @@ const REVIEW_WIRING = {
   supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
   declared: REVIEW_NODE,
   scopeOf: reviewScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(candidatesOnTheFake(db), ts),
   review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha },
   lineOf: stepLine,
 }

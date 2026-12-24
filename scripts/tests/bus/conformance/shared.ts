@@ -24,7 +24,7 @@ import * as fakeModule from '../bus-fake.js'
 import { busOnFakeStore } from '../bus-fake.js'
 import { cardBody, sha } from '../github-fake.js'
 import { cardTransitionsOnTheFake, cardVerified, BUS_CONTRACT as FAKE_CONTRACT, mergeBench } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
+import { candidatesOnTheFake } from '../merge-detection.js'
 
 export const HEAD = '0123456789abcdef0123456789abcdef01234567'
 export const WORKER = 'worker:launch:s1'
@@ -147,7 +147,7 @@ export function benchOfEveryNode(benches: ReturnType<typeof mergeBench>[]): Retu
   for (const pr of [43, 45, 46])
     cardVerified(bench.db, ts(), pr + 100, pr)
   cardVerified(bench.db, ts(), 144, 44)
-  const review = reviewCandidates(bench.db, ts(), FAKE_RULES).find(each => each.cardId === 144)! as QueuedTask
+  const review = reviewCandidates(candidatesOnTheFake(bench.db), ts()).find(each => each.cardId === 144)! as QueuedTask
   const reviewer = 'worker:review:roots'
   queueModule.queueTask(bench.db, ts(), review)
   const lease = leaseModule.leaseQueued(bench.db, ts(), keyOf(review), reviewer)!

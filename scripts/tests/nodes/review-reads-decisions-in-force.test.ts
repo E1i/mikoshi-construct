@@ -22,7 +22,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
-import { RULES } from '../bus/merge-detection.js'
+import { candidatesOnTheFake } from '../bus/merge-detection.js'
 import { detectReview } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -61,7 +61,7 @@ async function promptOfTheReview(decisions: readonly Recorded[]): Promise<string
     recordDecision(db, { ts: ts(), decisionId, text, cards: [] }, DECISION_EVENT_READS)
   gitHub.open({ number: PR, head: sha('a') })
   bench.tick()
-  const candidate = reviewCandidates(db, ts(), RULES).find(each => each.pr === PR)!
+  const candidate = reviewCandidates(candidatesOnTheFake(db), ts()).find(each => each.pr === PR)!
   queueTaskWithin(db, ts(), candidate)
   const prompts: string[] = []
   const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), realReviewStart(REVIEW_BUS), async (params) => {
