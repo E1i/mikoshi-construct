@@ -3,7 +3,8 @@ import type { Surface } from '../../scripts/contract/surface.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { REFUSAL_NOT_READ, SURFACE_VERSION } from '../../scripts/contract/surface.js'
+import { REFUSAL_NOT_READ } from '../../scripts/contract/surface-scripts.js'
+import { SURFACE_VERSION } from '../../scripts/contract/surface.js'
 
 const LEAF_SOURCE = `const ON = '--on'\nexport const ON_FLAG = ON\n`
 const HUB_SOURCE = `export { ON_FLAG } from './leaf.js'\nexport { ON_FLAG as RENAMED_FLAG } from './leaf.js'\n`
