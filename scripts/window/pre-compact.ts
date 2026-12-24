@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { repositoryRoot } from '../core/built-entry.js'
+import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
 import { HANDOFF_WRITE_COMMAND } from '../core/owner-commands.js'
 import { FRESH_MS, windowTreeHomes } from './exit.js'
@@ -125,4 +125,4 @@ export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv,
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  void handToRoot(new URL('./pre-compact-root.ts', import.meta.url))
+  void handToRoot(builtEntry(new URL('./pre-compact-root.ts', import.meta.url), import.meta.url).url)

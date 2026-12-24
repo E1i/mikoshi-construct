@@ -3,6 +3,7 @@ import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { builtEntry } from '../core/built-entry.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { repositoryContinuePrompt } from './loop.js'
@@ -36,4 +37,4 @@ export function startContextOf(client: SessionOwner, source: string | null, env:
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  void handToRoot(new URL('./compact-start-root.ts', import.meta.url))
+  void handToRoot(builtEntry(new URL('./compact-start-root.ts', import.meta.url), import.meta.url).url)

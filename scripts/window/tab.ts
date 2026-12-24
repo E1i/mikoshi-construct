@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { isTabWindowIn, tabCandidate, worktreeHomesOf } from '../../.claude/hooks/tab-window.mjs'
+import { builtEntry } from '../core/built-entry.js'
 import { isOwnerCheckout, REPO_ID_SEPARATOR, repoIdOf } from '../core/bus-path.js'
 import { statusOfFile } from '../core/handoff-status.js'
 import { windowModeOf } from '../ports/session.js'
@@ -60,4 +61,4 @@ export function misaddressedPromptRefusal(prompt: string, env: NodeJS.ProcessEnv
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  void handToRoot(new URL('./tab-root.ts', import.meta.url))
+  void handToRoot(builtEntry(new URL('./tab-root.ts', import.meta.url), import.meta.url).url)
