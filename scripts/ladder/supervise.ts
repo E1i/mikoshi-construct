@@ -1,6 +1,7 @@
 import type { JournalEntry, LadderBus, RangeDiffOutcome } from '../core/journal.js'
 import type { StartedTree, Task } from '../core/tasks.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { Programs, StartOptions } from '../ports/child-process.js'
 import type { ClientAdapter, RoleStamp } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
@@ -9,7 +10,6 @@ import type { LadderFallRecorder } from './ladder-fall.js'
 import type { RunMark, RunSource } from './ledger.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
-import { spawn } from 'node:child_process'
 import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -17,6 +17,7 @@ import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
 import { NO_ROLE_STAMP, recordGhostLine, taskLine } from '../core/journal.js'
 import { policyOf, roleStampOf } from '../policy/role-contract.js'
+import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
@@ -305,23 +306,34 @@ export function resultPathOf(payloadPath: string): string {
   return `${payloadPath.replace(/\.json$/, '')}.result.json`
 }
 
-export function supervisorSpawnOptions(logFd: number): { detached: true, stdio: ['ignore', number, number] } {
-  return { detached: true, stdio: ['ignore', logFd, logFd] }
+const HOLD_TICK_MS = 60_000
+
+export function supervisorStartOptions(logFd: number): StartOptions {
+  return { detached: true, input: 'dropped', output: logFd, errors: logFd }
 }
 
-export function spawnSupervisor(payloadPath: string, logPath: string): Promise<number> {
+async function processHeldOpenUntil<T>(ended: Promise<T>): Promise<T> {
+  const hold = setInterval(() => {}, HOLD_TICK_MS)
+  try {
+    return await ended
+  }
+  finally {
+    clearInterval(hold)
+  }
+}
+
+export async function spawnSupervisor(payloadPath: string, logPath: string, programs: Programs = processPrograms): Promise<number> {
   const logFd = openSync(logPath, 'w')
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...process.execArgv, SUPERVISE_PATH, payloadPath], supervisorSpawnOptions(logFd))
-    child.on('error', (error) => {
-      closeSync(logFd)
-      reject(error)
-    })
-    child.on('close', (code) => {
-      closeSync(logFd)
-      resolve(code ?? 1)
-    })
-  })
+  try {
+    const { ended } = programs.start(process.execPath, [...process.execArgv, SUPERVISE_PATH, payloadPath], supervisorStartOptions(logFd))
+    const { exitCode, startError } = await processHeldOpenUntil(ended)
+    if (startError !== null)
+      throw new Error(startError.message)
+    return exitCode ?? 1
+  }
+  finally {
+    closeSync(logFd)
+  }
 }
 
 async function supervise(client: ClientAdapter, bus: LadderBus, payloadPath: string): Promise<boolean> {
