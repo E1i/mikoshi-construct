@@ -16,7 +16,9 @@
     "scripts/core/pr-status.ts",
     "scripts/core/withdrawn-status.ts",
     "scripts/nodes/answer/answer-source.ts",
-    "scripts/nodes/launch/tree-pr.ts"
+    "scripts/nodes/launch/tree-pr.ts",
+    "scripts/nodes/launch/tree-pr-format.ts",
+    "scripts/nodes/launch/tree-pr-widening.ts"
   ],
   "exclude": [],
   "shared": []

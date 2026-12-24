@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { touchesFollowed, worktreeCoverage } from '../../nodes/launch/tree-pr.js'
+import { touchesFollowed, worktreeCoverage } from '../../nodes/launch/tree-pr-widening.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { classify } from '../../policy/morse/rules.js'
 

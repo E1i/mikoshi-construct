@@ -20,7 +20,7 @@ import { gitChangedPaths, pathTokens } from '../../nodes/launch/launch-starter.j
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { transcriptFile } from '../../nodes/launch/session-journal.js'
 import { asksNothing, sessionQuestions } from '../../nodes/launch/session-questions.js'
-import { reportClosingOf } from '../../nodes/launch/tree-pr.js'
+import { reportClosingOf } from '../../nodes/launch/tree-pr-format.js'
 import { clientLastSteps } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { processGit } from '../../ports/git.js'
