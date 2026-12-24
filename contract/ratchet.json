@@ -14,7 +14,6 @@
   "debt:env:scripts/supervisor": 13,
   "debt:spawn:scripts/ci": 7,
   "debt:spawn:scripts/construct": 5,
-  "debt:spawn:scripts/window": 5,
   "debt:spawn:src/commands": 2,
   "debt:spawn:src/detect": 2,
   "factory-laws-unwitnessed": 0,

@@ -1,8 +1,9 @@
-import { spawnSync } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { processPrograms } from '../ports/child-process.js'
 
 export const LOOP_SCRIPT_NAME = 'loop-root'
 export const TAB_WORD = '--tab'
@@ -49,11 +50,14 @@ export function mikoRoute(argv: readonly string[], here: string): MikoRoute {
   return { script: path.join(dir, extension === SOURCE_EXTENSION ? PRODUCT_CLI_FROM_SOURCE : PRODUCT_CLI_BUILT), args: [...argv] }
 }
 
+export function runRoute({ script, args }: MikoRoute, programs: Programs = processPrograms): number {
+  return programs.runInTerminal(process.execPath, [...process.execArgv, script, ...args]).exitCode ?? 1
+}
+
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const route = mikoRoute(process.argv.slice(2), fileURLToPath(import.meta.url))
   if (process.argv[2] === '--help')
     process.stdout.write(`${mikoHelp()}\n\n`)
   process.on('SIGINT', () => {})
-  const run = spawnSync(process.execPath, [...process.execArgv, route.script, ...route.args], { stdio: 'inherit' })
-  process.exitCode = run.status ?? 1
+  process.exitCode = runRoute(route)
 }
