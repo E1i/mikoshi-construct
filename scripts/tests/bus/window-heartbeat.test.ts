@@ -142,7 +142,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     let now = START
     let measures = 0
-    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => now, () => {
       measures += 1
       return {}
     })
@@ -157,7 +157,7 @@ describe('the window heartbeat', () => {
 
   it('a session that is not a window beats nothing', () => {
     const silent = busFile()
-    windowBeat(WINDOW_SESSION_BUS, silent, null, () => START, () => ({}))()
+    windowBeat(WINDOW_SESSION_BUS, silent, null, {}, () => START, () => ({}))()
     expect(beats(silent)).toEqual([])
   })
 
@@ -165,7 +165,7 @@ describe('the window heartbeat', () => {
     const file = busFile()
     const locked = lockedBusError(file)
     expect(locked).toMatchObject({ errcode: 5 })
-    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw locked
     })
     expect(() => beat()).not.toThrow()
@@ -177,7 +177,7 @@ describe('the window heartbeat', () => {
     const locked = lockedBusError(file)
     let now = START
     let measures = 0
-    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => now, () => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => now, () => {
       measures += 1
       if (measures === 1)
         throw locked
@@ -197,11 +197,11 @@ describe('the window heartbeat', () => {
     const file = busFile()
     const malformed = sqliteErrorOf(() => new DatabaseSync(':memory:').exec('SELEKT 1'))
     expect(malformed).toMatchObject({ errcode: 1 })
-    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw malformed
     })()).toThrow(malformed as Error)
     const broken = new Error('the transcript cannot be read')
-    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
+    expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, () => {
       throw broken
     })()).toThrow(broken)
   })
@@ -215,14 +215,14 @@ describe('the window heartbeat', () => {
     writeFileSync(transcript, `${JSON.stringify({ requestId: 'r1', message: { role: 'assistant', usage: { input_tokens: 2_000, cache_creation_input_tokens: 30_000, cache_read_input_tokens: 10_000 } } })}\n`)
     const file = busFile()
     const look = (window: WindowSession): WindowLook => lookAtWindow({ ...window, root }, {}, home)
-    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const db = openBus(file)
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }
     db.close()
     expect(JSON.parse(row.payload)).toEqual({ session: 'abc-1', mode: 'loop', context: 42_000, spent: 2_000 + 30_000 * 1.25 + 10_000 * 0.1, crawlers: [], skills: [] })
 
     const unread = busFile()
-    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, () => START, session => sessionGauges(home, root, session), () => {}, look)()
+    windowBeat(WINDOW_SESSION_BUS, unread, { session: 'abc-2', mode: 'tab' }, {}, () => START, session => sessionGauges(home, root, session), () => {}, look)()
     const quiet = openBus(unread)
     expect(quiet.prepare('SELECT payload FROM events WHERE type = ?').all(WINDOW_HEARTBEAT)).toEqual([{ payload: JSON.stringify({ session: 'abc-2', mode: 'tab', reason: NO_TRANSCRIPT, crawlers: [], skills: [] }) }])
     quiet.close()
@@ -290,7 +290,7 @@ describe('a crawler reaches the bus at once', () => {
   it('a SubagentStart beats a window.heartbeat carrying the crawler within seconds, a SubagentStop one without it, and the five-minute schedule stays', () => {
     const { home, root, bus } = crawlerTree()
     let now = START
-    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
     beat()
     hook(root, 'SubagentStart', 'a1')
     now += 2 * SECOND
@@ -317,7 +317,7 @@ describe('a crawler reaches the bus at once', () => {
     const locked = lockedBusError(bus)
     let now = START
     let lock = false
-    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, (seen) => {
+    const beat = windowBeat(WINDOW_SESSION_BUS, bus, { session: SESSION, mode: 'loop', root }, {}, () => now, () => ({}), () => {}, (seen) => {
       if (lock)
         throw locked
       return lookAtWindow(seen, {}, home)

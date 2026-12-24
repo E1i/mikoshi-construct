@@ -78,9 +78,9 @@ describe('a window is what miko started, not what a hook read', () => {
 
     expect(windowOf(claudeClient, BARE)).toBeNull()
     expect(tabWindowOf(claudeClient, BARE)).toBeNull()
-    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, BARE), Date.now, () => ({}), () => {})()
+    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, BARE), BARE, Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(0)
-    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, TAB), Date.now, () => ({}), () => {})()
+    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, TAB), TAB, Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(1)
 
     const write = script('handoff-write-root', [handoff, draft], dir, BARE)

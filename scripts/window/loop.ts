@@ -361,15 +361,15 @@ export async function pauseUntilCtrlC(ms: number, sessionCtrlCs = 0): Promise<Pa
   }
 }
 
-function loadedCoreOfTheNextSession(): string | undefined {
-  const version = coreVersionIn(exitRootOf(process.env, process.cwd()))
+function loadedCoreOfTheNextSession(env: NodeJS.ProcessEnv): string | undefined {
+  const version = coreVersionIn(exitRootOf(env, process.cwd()))
   return version === UNKNOWN ? undefined : String(version)
 }
 
-export function runSession(command: string, prompt: string | undefined, request: string, pollMs: number = EXIT_POLL_MS): Promise<SessionEnd> {
+export function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS): Promise<SessionEnd> {
   return new Promise((resolve) => {
     rmSync(request, { force: true })
-    const child = spawn('sh', claudeArgv(command, prompt), { stdio: 'inherit', env: { ...process.env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession() } })
+    const child = spawn('sh', claudeArgv(command, prompt), { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env) } })
     const watcher = setInterval(() => {
       const requester = requesterOf(request)
       if (!takeExitRequest(request))
@@ -390,8 +390,8 @@ export function runSession(command: string, prompt: string | undefined, request:
   })
 }
 
-export function runTabSession(command: string, args: readonly string[]): number {
-  const run = spawnSync('sh', ['-c', sessionScript(command), 'miko', ...args], { stdio: 'inherit', env: { ...process.env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } })
+export function runTabSession(command: string, args: readonly string[], env: NodeJS.ProcessEnv): number {
+  const run = spawnSync('sh', ['-c', sessionScript(command), 'miko', ...args], { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } })
   return run.status ?? 1
 }
 
