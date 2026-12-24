@@ -9,6 +9,7 @@ import type { TreeOrigin } from '../../ports/worktree.js'
 import type { AppendBus, Lease, ReviewChildLog, ReviewStartBus } from './depth-sources.js'
 import type { VerdictWord } from './record-verdict.js'
 import type { ReviewPlan, VisualReading } from './review-depth.js'
+import type { OutsideTouchMark } from './tail-card.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -23,6 +24,7 @@ import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.j
 import { reviewModelOf, sessionSpawner, streamReading, withoutCard } from '../../ports/session.js'
 import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
+import { outsideTouchMarksOf } from './tail-card.js'
 
 export interface TreeState {
   head: string
@@ -46,6 +48,7 @@ export interface Review {
   findings: string[]
   survivingMutations?: string[]
   prBodyNotes?: string[]
+  outsideTouches?: OutsideTouchMark[]
   advice?: string[]
   session: string
   model?: string
@@ -122,24 +125,20 @@ function verdictWithoutAdvice(verdict: VerdictWord, findings: readonly string[],
   return findings.every(finding => marked.has(finding.trim())) ? 'pass' : verdict
 }
 
+const MARK_LISTS = ['survivingMutations', 'prBodyNotes', 'advice'] as const
+
 export function reviewOf(text: string, session: string): Review {
-  const parsed = JSON.parse(text) as { verdict?: unknown, findings?: unknown, survivingMutations?: unknown, prBodyNotes?: unknown, advice?: unknown }
+  const parsed = JSON.parse(text) as Partial<Record<keyof Review, unknown>>
   if (typeof parsed.verdict !== 'string' || !VERDICTS.has(parsed.verdict))
     throw new Error(`the review of session ${session} names no verdict pass | changes`)
   if (!Array.isArray(parsed.findings) || !parsed.findings.every(finding => typeof finding === 'string'))
     throw new Error(`the review of session ${session} has no findings list of strings`)
   const findings = parsed.findings as string[]
-  const marked = optionalStrings(parsed.survivingMutations, 'survivingMutations', session)
-  const notes = optionalStrings(parsed.prBodyNotes, 'prBodyNotes', session)
-  const advice = optionalStrings(parsed.advice, 'advice', session)
-  return {
-    verdict: verdictWithoutAdvice(parsed.verdict as VerdictWord, findings, advice),
-    findings,
-    ...(marked === undefined ? {} : { survivingMutations: marked }),
-    ...(notes === undefined ? {} : { prBodyNotes: notes }),
-    ...(advice === undefined ? {} : { advice }),
-    session,
-  }
+  const marks: Pick<Review, typeof MARK_LISTS[number]> = Object.fromEntries(MARK_LISTS.flatMap((field) => {
+    const listed = optionalStrings(parsed[field], field, session)
+    return listed === undefined ? [] : [[field, listed]]
+  }))
+  return { verdict: verdictWithoutAdvice(parsed.verdict as VerdictWord, findings, marks.advice), findings, ...marks, ...outsideTouchMarksOf(parsed.outsideTouches, session), session }
 }
 
 const ONE_PASS = 'Walk every mutation over the changed lines and report every finding of this pass in one verdict, not in portions.'
@@ -196,11 +195,11 @@ const SURVIVING_MUTATIONS_LINE = 'survivingMutations is optional: list only the 
 
 export const ESCAPED_MUTATIONS_LINE = 'Before the push the card session ran the mutations its gate generated on the lines it changed. A survivor there never holds the push; the body of the pull request lists the survived: lines of that gate. Repeat each of those lines word for word in findings and in survivingMutations: they go to the tail card and are no reason for changes. Report another surviving mutation only when it escaped that run, because the gate has no operator for it or printed it under mutations unchecked; do not re-run or re-report a mutation the session already killed.'
 
-export const PR_BODY_NOTES_LINE = 'prBodyNotes is optional: list only the findings about the body of the pull request itself, such as a missing measurement or count line, repeated exactly. When every finding is in survivingMutations or prBodyNotes, the bus records the verdict as pass and files them all as one tail card at p1; a behaviour defect keeps changes and files nothing.'
+export const PR_BODY_NOTES_LINE = 'prBodyNotes is optional: list only the findings about the body of the pull request itself, such as a missing measurement or count line, repeated exactly. When every finding is in survivingMutations, prBodyNotes or outsideTouches, the bus records the verdict as pass and files the surviving mutations as one tail card at p1; a behaviour defect keeps changes and files nothing.'
 
 export const ADVICE_LINE = 'Only a defect of code, tests or the contract makes the verdict changes. A finding only on the description of the pull request, the changeset or the prose of the card is advice: keep it in findings and repeat it exactly in advice; when every finding is advice the bus records the verdict as pass with the findings kept.'
 
-export const REVIEW_BAR_LINE = 'A test or a generated file outside the touches is a note, not a finding, and no reason for changes; on a .claude, owner-merges, security or other R1 path it stays a finding, as does any other file outside the touches. A surviving mutation with no behaviour defect is a finding listed in survivingMutations: when every finding is listed there, the bus records the verdict as pass on a card of any risk, with the findings kept, and files them word for word as one tail card at p1; a finding outside survivingMutations keeps changes and files nothing.'
+export const REVIEW_BAR_LINE = 'A file outside the touches that nothing reserves, a test and a generated file among them, is a note, not a finding, and no reason for changes: the review node adds it to the card itself. On a .claude, owner-merges, security or other R1 path, and on a registered derived file that does not follow the touches, it stays a finding. A finding whose only complaint is that such an unreserved file lies outside the touches goes into outsideTouches with its path: a mark the bus accepts never makes the verdict changes, alone or beside other findings, and files nothing. A surviving mutation with no behaviour defect is a finding listed in survivingMutations: when every finding is listed there or in outsideTouches, the bus records the verdict as pass on a card of any risk, with the findings kept, and files the mutations word for word as one tail card at p1; a finding outside both lists keeps changes and files nothing.'
 
 const HANDS_OFF = 'Change nothing, commit nothing, push nothing, and post nothing to GitHub.'
 
@@ -281,7 +280,7 @@ export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdi
     ...widenedLines(prBody),
     ...busFindingLines(plan),
     VERDICT_ENDS_LINE,
-    `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"]}.`,
+    `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"], "outsideTouches": [{"finding": "a finding string, repeated exactly", "path": "the changed file outside the touches that the finding is about"}]}. outsideTouches is optional.`,
     SURVIVING_MUTATIONS_LINE,
     ESCAPED_MUTATIONS_LINE,
     PR_BODY_NOTES_LINE,

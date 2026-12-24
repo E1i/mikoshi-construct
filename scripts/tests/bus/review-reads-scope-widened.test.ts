@@ -45,14 +45,14 @@ function widen(made: MergeBench): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}`, payload: { paths: [WIDENED], admission, detail: 'in the concept of the card' }, legacy: false })
 }
 
-function touchFindings(made: MergeBench): string[] {
+function touchNotes(made: MergeBench): string[] {
   const sources = {
     ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(busPortAt(made.busPath)), () => EMPTY, () => '', busWidenedPaths(REVIEW_BUS, made.busPath)),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: CHANGED }, files: CHANGED, added: [] }),
   }
   const plan = planReview({ taskKey: `review:${CARD}:1560:x`, queue: 'review', cardId: CARD, pr: 1560, head: 'head', leaseGen: 1, actor: 'worker:review:x' }, null, sources)
-  return plan.depth === 'diff' && plan.round === 'first' ? plan.touchFindings : [`the plan is ${plan.depth}`]
+  return plan.depth === 'diff' && plan.round === 'first' ? [...plan.touchFindings, ...plan.touchNotes] : [`the plan is ${plan.depth}`]
 }
 
 function bench(): MergeBench {
@@ -65,11 +65,11 @@ describe('the review reads the scope the answer node widened', () => {
   it('a path the answer node widened for the latest admission is inside the review touches', () => {
     const made = bench()
     admit(made, 'first')
-    expect(touchFindings(made)).toEqual([expect.stringContaining(`${WIDENED} is outside the touches of card #${CARD}`)])
+    expect(touchNotes(made)).toEqual([expect.stringContaining(`${WIDENED} is outside the touches of card #${CARD}`)])
 
     widen(made)
 
-    expect(touchFindings(made)).toEqual([])
+    expect(touchNotes(made)).toEqual([])
   })
 
   it('a path widened for an earlier admission is still outside the touches', () => {
@@ -79,7 +79,7 @@ describe('the review reads the scope the answer node widened', () => {
     admit(made, 'second')
 
     expect(busWidenedPaths(REVIEW_BUS, made.busPath)(CARD)).toEqual([])
-    expect(touchFindings(made)).toEqual([expect.stringContaining(`${WIDENED} is outside the touches of card #${CARD}`)])
+    expect(touchNotes(made)).toEqual([expect.stringContaining(`${WIDENED} is outside the touches of card #${CARD}`)])
   })
 
   it('an admission without a body is not the latest admission the widening is bound to', () => {

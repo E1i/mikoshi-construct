@@ -27,12 +27,12 @@ import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
-import { gitCardDiff, gitChangedFiles, gitTestSource, provenWitnesses } from './depth-sources.js'
+import { gitCardDiff, gitChangedFiles, gitTestSource, provenWitnesses, widenedByTheReview } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
 import { PREFIX, REVIEW_BAR_LINE, REVIEW_CEILING, REVIEW_CEILING_MINUTES, ReviewFailed, withBusFindings } from './reviewer.js'
-import { limitWaitOf, mutationOnlyFindings } from './tail-card.js'
+import { acceptedMarks, findingsThatCount, findingsThatKeepChanges, limitWaitOf, mutationOnlyFindings, notesNeverMakeChanges } from './tail-card.js'
 
 const CI_NOT_READY = 'ci_not_ready'
 export const REVIEW_FAILED = 'review_failed'
@@ -128,9 +128,9 @@ const STALE_HEAD = 'stale_head'
 export { REVIEW_ROUNDS_SPENT }
 export const ROUND_LIMIT_REACHED = 'round_limit_reached'
 export const SPAWNS_NO_SESSION = 'spawns-no-session'
-export const REVIEW_RULES_VERSION = 3
+export const REVIEW_RULES_VERSION = 4
 export const REVIEW_RULES_FILE = '.claude/agents/review.md'
-export const REVIEW_RULES_SHA = 'eb1f7a6f297465dc86437f2f4d64c6de76d1782178f6cb7fcaa2b79a77cb56e1'
+export const REVIEW_RULES_SHA = 'fab37b72c5888cdf0c900b0ac3ff3b968fa0b8487f849ce022ababc6903bdfde'
 
 export function reviewRulesSha(rulesFileText: string): string {
   return createHash('sha256').update(`${rulesFileText}\n${REVIEW_BAR_LINE}`).digest('hex')
@@ -272,6 +272,20 @@ function notReopened(bus: RoundsBus, db: DatabaseSync, lease: Lease, review: Rev
   if (findings.length === review.findings.length)
     return review
   return findings.length === 0 ? { ...review, verdict: 'pass', findings } : { ...review, findings }
+}
+
+function withAcceptedMarks({ review, plan, unreached }: Reviewed): Review {
+  return notesNeverMakeChanges({ ...review, outsideTouches: acceptedMarks(review, plan.outside, unreached) })
+}
+
+function clearedByMarks(readings: readonly Review[]): boolean {
+  return readings.some(review => (review.outsideTouches ?? []).length > 0 && (review.verdict === 'pass' || mutationOnlyFindings(review) !== null))
+}
+
+function pathsToWiden(review: Review, plan: ReviewPlan): string[] {
+  const blocking = findingsThatKeepChanges(review)
+  const held = (plan.outside?.held ?? []).filter(file => !blocking.some(finding => finding.includes(file)))
+  return [...new Set([...(review.outsideTouches ?? []).map(mark => mark.path), ...held])]
 }
 
 interface Tailed {
@@ -495,25 +509,27 @@ export class ReviewExecutor {
     const { bus, db, gitHub, publish, clock, requiredCheck } = this.parts
     if ('kind' in reviewed)
       return this.denied(lease, reviewed)
-    const marked = this.markedDrip(lease, reviewed.review)
-    const judged = withUnreached(notReopened(bus, db, lease, marked.review), reviewed.unreached)
-    const earlier = this.carriedFrom(lease, [withUnreached(reviewed.review, reviewed.unreached), judged])
+    const read = withAcceptedMarks(reviewed)
+    const marked = this.markedDrip(lease, read)
+    const judged = withUnreached(notesNeverMakeChanges(notReopened(bus, db, lease, marked.review)), reviewed.unreached)
+    const earlier = this.carriedFrom(lease, [withUnreached(read, reviewed.unreached), judged])
     const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
     const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
     const outcome = recordVerdict(bus, db, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
-    const repeats = this.repeatsAnEarlierRound(lease, review)
-    const limit = this.roundLimit(lease, review, repeats)
+    const counted = { ...review, findings: findingsThatCount(review) }
+    const repeats = this.repeatsAnEarlierRound(lease, counted)
+    const limit = this.roundLimit(lease, counted, repeats)
     const drip = earlier === null ? marked.drip : []
-    bus.completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...(limit === null ? [] : [limit.event])])
+    bus.completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...widenedByTheReview(bus, db, this.ts(), lease, pathsToWiden(read, plan)), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
     if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
       const line = repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, bus.reviewRounds)
       if (limit.rule.kind !== 'park')
         this.noted(lease.pr, line)
-      const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
+      const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: counted.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
       const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, line }, outcome)
       if (wait !== null)
         this.choiceAtTheLimit(lease, wait)
@@ -524,9 +540,10 @@ export class ReviewExecutor {
   private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
     const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.bus, this.parts.db, lease)?.data)
     const now = { head: lease.head, cardBody: this.parts.bus.reviewInputOfKey(lease.taskKey)?.cardBody ?? null, rulesVersion: REVIEW_RULES_VERSION, readings: readings.map(review => review.findings) }
-    return carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
+    const carried = carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
       console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
     })
+    return carried?.verdict === CHANGES && clearedByMarks(readings) ? null : carried
   }
 
   private withTail(lease: Lease, review: Review): Tailed {
