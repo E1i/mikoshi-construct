@@ -36,6 +36,7 @@ import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
+import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, VERSION_PR_RESERVATION } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
@@ -775,7 +776,7 @@ describe('the answer node', () => {
     let given = ''
     const answerer = async (request: Parameters<Answerer>[0]): Promise<Answered & { input: AnswerInput }> => {
       given = answerPrompt(request, cardBody, windowGateRule(request.card, OWN_GATE, '/answers/card-session-1.1.owner.txt'))
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, cardBody } }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, stamp: roleStampOf('answer'), cardBody } }
     }
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(trees, 'prompts') })
 
@@ -795,13 +796,38 @@ describe('the answer node', () => {
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
     const blocker = path.join(trees, 'a-file')
     writeFileSync(blocker, '')
-    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', cardBody: 'the card body' } })
+    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', stamp: roleStampOf('answer'), cardBody: 'the card body' } })
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(blocker, 'prompts') })
 
     expect(await executor.answer(lease())).toMatchObject({ kind: 'answered', head: sha('e') })
     const [answered] = eventsOf(made.db, CARD_ANSWERED)
     expect(answered).toMatchObject({ prompt_sha: createHash('sha256').update('the answer prompt').digest('hex'), prompt_unstored: expect.any(String) as unknown, card_body_sha: createHash('sha256').update('the card body').digest('hex') })
     expect(answered).not.toHaveProperty('prompt_path')
+  })
+
+  it('card.answered names the version of the answer contract and the hash of its instruction', async () => {
+    const made = bench()
+    const { trees, lease } = questionUnderShard(made, made.clock.now(), null)
+    const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
+    const heads = [sha('a'), sha('e')]
+    const answerer = claudeAnswerer(path.join(trees, 'answers'), {
+      client: claudeClient,
+      cardText: () => null,
+      available: () => true,
+      remoteHead: () => heads.shift() ?? null,
+      spawn: async (run) => {
+        writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
+        return 0
+      },
+      newSession: () => 'new-session-1',
+      publish: () => {},
+    })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees })
+
+    expect(await executor.answer(lease())).toMatchObject({ kind: 'answered', head: sha('e') })
+    const [answered] = eventsOf(made.db, CARD_ANSWERED)
+    expect(answered).toMatchObject({ role: 'answer', role_version: ROLE_CONTRACTS.answer.version, instruction_sha: instructionShaOf('answer', file => readFileSync(file, 'utf8')) })
+    expect(answered).not.toHaveProperty('instruction_unread')
   })
 
   it('card.answered carries no measurement from an answerer that reports no usage', async () => {

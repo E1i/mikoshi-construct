@@ -29,7 +29,7 @@ import { TOUCHES_FOLLOWED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { policyOf } from '../../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { clientTranscript, hasClientTranscript } from '../../ports/client/claude/transcript.js'
@@ -584,6 +584,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     if (start.kind === 'over')
       return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size), gate: gate.prepush }
     const prompt = start.prompt
+    const stamp = roleStampOf('answer')
     const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: tools.cardTools?.(request.lease.cardId, cardBody) }) })
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })
@@ -755,7 +756,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || leftAtLine || unprovedNow().length > 0 || (gateDecision === null && green === null) ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(askedByTheBus ? { askedByTheBus } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, stamp, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(askedByTheBus ? { askedByTheBus } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())

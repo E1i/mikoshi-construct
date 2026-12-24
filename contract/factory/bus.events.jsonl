@@ -7,9 +7,9 @@
 {"key":"bus.heal.held","value":{"complete":true,"keys":["backup","failure"]}}
 {"key":"bus.healed","value":{"complete":true,"keys":["backup","broken","count","max_id","steps"]}}
 {"key":"card.admitted","value":{"complete":true,"keys":["admission","bodySha","card","cardVersion","closure","confirmation","contour","corrections","decision","depends","lane","moved","ownerPlan","parent","plan","prevAdmissionId","prevTextSha","source","text","textSha"]}}
-{"key":"card.answered","value":{"complete":true,"keys":["card_body_sha","from","head","minutes","pr","prompt_path","prompt_sha","prompt_unstored","published","reentry","resumed","session","source","steps","to","tokens","worktree"]}}
+{"key":"card.answered","value":{"complete":true,"keys":["card_body_sha","from","head","instruction_sha","instruction_unread","minutes","pr","prompt_path","prompt_sha","prompt_unstored","published","reentry","resumed","role","role_version","session","source","steps","to","tokens","worktree"]}}
 {"key":"card.closed","value":{"complete":true,"keys":["calibration","report","verification","witnessedOnMain"]}}
-{"key":"card.continued","value":{"complete":true,"keys":["base","branch","continuation","contour","from","pgid","pid","prompt_path","prompt_sha","prompt_unstored","session","step","stop_reason","worktree"]}}
+{"key":"card.continued","value":{"complete":true,"keys":["base","branch","continuation","contour","from","instruction_sha","instruction_unread","pgid","pid","prompt_path","prompt_sha","prompt_unstored","role","role_version","session","step","stop_reason","worktree"]}}
 {"key":"card.deferred","value":{"complete":true,"keys":["bodySha","from","lane","to"]}}
 {"key":"card.dropped","value":{"complete":true,"keys":["bodySha","from","lane","reason","recut","request","to"]}}
 {"key":"card.fell","value":{"complete":true,"keys":["kind"]}}
@@ -19,7 +19,7 @@
 {"key":"card.pulse","value":{"complete":true,"keys":["pgid","session","since"]}}
 {"key":"card.released","value":{"complete":true,"keys":["reason","request","takeover"]}}
 {"key":"card.session.ended","value":{"complete":true,"keys":["detail","pgid","published","session","stopped"]}}
-{"key":"card.started","value":{"complete":true,"keys":["admission","adopts","base","branch","card","contour","entry","forecast","isolation","isolationGaps","lease_gen","path","pgid","pid","prompt_path","prompt_sha","prompt_unstored","risk","session","shift","started","step","tree_origin","who","worktree"]}}
+{"key":"card.started","value":{"complete":true,"keys":["admission","adopts","base","branch","card","contour","entry","forecast","instruction_sha","instruction_unread","isolation","isolationGaps","lease_gen","path","pgid","pid","prompt_path","prompt_sha","prompt_unstored","risk","role","role_version","session","shift","started","step","tree_origin","who","worktree"]}}
 {"key":"card.stopped","value":{"complete":true,"keys":["blocker","code","detail","dropped","paths","questions","reason","stop_reason","touches","widen","window"]}}
 {"key":"card.takeover","value":{"complete":true,"keys":["ground","reason","request"]}}
 {"key":"card.unplanned","value":{"complete":true,"keys":["card","request"]}}
@@ -84,7 +84,7 @@
 {"key":"reducer.rejected","value":{"complete":true,"keys":["event_id","reason","type"]}}
 {"key":"release.run","value":{"complete":true,"keys":["conclusion","failed_step","run_id","sha","steps","verdict"]}}
 {"key":"review.drip","value":{"complete":true,"keys":["card","finding","head","pr"]}}
-{"key":"review.recorded","value":{"complete":true,"keys":["cache_r","cache_w","card_body","depth","depth_why","drip","findings","head","isolation","isolationGaps","model","prompt_path","prompt_sha","prompt_unstored","review_ms","reviewer_session","rules_version","since","tail_card","treeAfter","treeBefore","treeMutated","tree_origin","verdict"]}}
+{"key":"review.recorded","value":{"complete":true,"keys":["cache_r","cache_w","card_body","depth","depth_why","drip","findings","head","instruction_sha","instruction_unread","isolation","isolationGaps","model","prompt_path","prompt_sha","prompt_unstored","review_ms","reviewer_session","role","role_version","rules_version","since","tail_card","treeAfter","treeBefore","treeMutated","tree_origin","verdict"]}}
 {"key":"review.rounds_spent","value":{"complete":true,"keys":["findings","pr","rounds","state"]}}
 {"key":"review.tree.orphaned","value":{"complete":true,"keys":["detail","path"]}}
 {"key":"role.leased","value":{"complete":true,"keys":["lease_gen","role"]}}
