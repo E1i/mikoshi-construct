@@ -4,7 +4,8 @@ import type { EventPayload } from '../../../core/events.js'
 import type { Question } from '../../../core/question.js'
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { SessionQuestion } from '../../../policy/session-question.js'
-import type { AdmittedScope, AnswerBus, AnswerCards, DowngradeWaitOpen, Lease } from '../answer-source.js'
+import type { AnswerBus, AnswerCards, DowngradeWaitOpen } from '../answer-bus.js'
+import type { AdmittedScope, Lease } from '../answer-source.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { QUEUED } from '../../../core/stored-event.js'
@@ -105,7 +106,7 @@ export class AnswerOutcomes {
   }
 
   windowWidens(lease: Lease, question: Question): string[] {
-    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
+    const scope = admittedScopeOf(this.bus.answers(this.parts.db), lease.cardId)
     return wideningAsked(question, scope, paths => this.paths.reserved(scope, paths))
   }
 

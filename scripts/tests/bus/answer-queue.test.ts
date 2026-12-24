@@ -11,20 +11,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { SECURITY_INVARIANTS, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
-import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions, withDecidedContinuations } from '../../core/card-decisions.js'
+import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '../../core/card-decisions.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
 import { inboxText } from '../../core/inbox.js'
-import { headOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { headOf, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { importJournal } from '../../intake/import.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf, NO_RECORDED_SESSION } from '../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
@@ -41,10 +39,10 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { writtenQuestion } from '../nodes/question-report.js'
-import { answerCardBodyOf, AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { answerCardBodyOf, AnswerNodeOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
 
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -57,7 +55,6 @@ const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: car
 const PROJECTIONS = busProjections()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const CARDS = cardTransitions()
 const ANSWER_BUS = CARDS.bus
 const ANSWER_WIRING = {
@@ -65,7 +62,7 @@ const ANSWER_WIRING = {
   supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
   declared: ANSWER_NODE,
   scopeOf: answerScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  candidates: (db: DatabaseSync, ts: string) => answerCandidatesOf(db, ts),
   executor: AnswerExecutor,
   cards: CARDS,
   contract: BUS_CONTRACT,
@@ -289,7 +286,7 @@ describe('the answer queue', () => {
     bench.tick()
     const lease = bench.leaseAnswer()!
 
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
     await bench.answer(lease)
     const prompt = bench.tools.runs[0]!.argv.at(-1)!
     expect(prompt).toContain('- the lease is not renewed while the session runs')
@@ -667,7 +664,7 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     expect(queued).toEqual([answer(1101, 1001, sha('a'))])
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1101, 1001, sha('a')), head: PUSHED })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain('The failed checks: lint, vitest (1/2).')
@@ -704,7 +701,7 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     const verdict = (bench.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${REVIEW_RECORDED}' AND pr = 1004`).get() as { id: number }).id
     expect(queued).toEqual([`${answer(1104, 1004, sha('a'))}:act-${answerActionOf(verdict)}`])
-    expect(answerSourceOf(ANSWER_BUS, bench.db, bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
     bench.close()
   })
 
@@ -1110,7 +1107,7 @@ describe('a decision on a card is an event, and the card body stays as admitted'
 
     const lease = bench.leaseAnswer()!
     expect(lease).toMatchObject({ taskKey: decided })
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease, bench.clock.now())).toMatchObject({ kind: 'decision', decisionId: DECISION, text: DECIDED })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease, bench.clock.now())).toMatchObject({ kind: 'decision', decisionId: DECISION, text: DECIDED })
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', head: PUSHED })
     const answerPromptText = bench.tools.runs[0]!.argv.at(-1)!
     expect(answerPromptText).toContain(block)
@@ -1317,7 +1314,7 @@ describe('the answer executor', () => {
     expect(queued).toEqual([answer(1130, 1030, PUSHED)])
     bench.tools.heads = [PUSHED, sha('f')]
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toBeNull()
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1130, 1030, PUSHED), head: sha('f') })
     expect(bench.tools.runs[1]!.argv.at(-1)).toContain(`pull request #1030 conflicts with main at ${PUSHED}`)
     expect(eventsOf(bench.db, POLICY_DENIED)).toEqual([{ command: 'update_branch', kind: 'technical', reason: MERGE_REFUSED, detail: 'the card tree could not take main' }])

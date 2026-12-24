@@ -4,20 +4,17 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../../src/card/parking.js'
 import { NOT_MINE, notMine } from '../../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../../core/card-bodies.js'
-import { withDecidedContinuations } from '../../../core/card-decisions.js'
 import { openBus } from '../../../core/db.js'
 import { EITHER_JOURNAL, events } from '../../../core/events-query.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE } from '../../../core/events.js'
 import * as leaseModule from '../../../core/lease.js'
-import { headOf, ofCard as prsOfCard, all as pullRequests } from '../../../core/pr-readings.js'
+import { headOf, all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
 import { Rejection } from '../../../core/stored.js'
 import { cardContract } from '../../../intake/card-contract.js'
-import { answerCandidates, answerSource } from '../../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../../nodes/answer/answer-executor.js'
 import { AnswerNode, answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { answerSourceOf } from '../../../nodes/answer/answer-source.js'
@@ -30,9 +27,9 @@ import { promptsDirOf } from '../../../ports/prompt-store.js'
 import { windowDecisionOfTheCard } from '../../../supervisor/card-waits.js'
 import { ANSWER_BUS, composeBus, nodeSupply } from '../../../supervisor/composition.js'
 import { busSessionPulseOn } from '../../../supervisor/heartbeat.js'
+import { ANSWER_QUEUE_SOURCE, answerCandidatesOf } from '../answer-detection.js'
 import * as fakeModule from '../bus-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
 import { ACTOR, at, benchesClosedAfterEach, benchOfEveryNode, BODY, CARD, CARDS, HANDED, identityOf, NOW, onPr, onTheFixedTime, scratchHome, seeded, SILENT_MS, storedEvents, task, UNKNOWN_PID } from './shared.js'
 
 const OUTSIDE_RED = 'outside the change: a/b.test.ts > holds — Test timed out in 5000ms.; CI judges'
@@ -68,12 +65,8 @@ const ONLY_ABOUT_THE_RED = [
   'check-matrix timed out at 600 s',
 ]
 
-function answerPartsOnTheFake(): ReturnType<typeof fakeModule.answerPartsOnFakeStore> {
-  return fakeModule.answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: FAKE_RULES, continued: withDecidedContinuations, pullsOfCard: prsOfCard, windowWho: WINDOW_WHO })
-}
-
-export function answerSourceOnTheFake(): ReturnType<typeof answerSource> {
-  return answerSource(answerPartsOnTheFake())
+export function answerSourceOnTheFake(): typeof ANSWER_QUEUE_SOURCE {
+  return ANSWER_QUEUE_SOURCE
 }
 
 export function answerNodes(): NodeOnBothBuses {
@@ -160,17 +153,31 @@ export function answerCases(): void {
     const scratch = scratchHome('bus-fake-roots-')
     const benches = benchesClosedAfterEach()
 
+    it('the real answer node finds only the candidates of the card or the pull request its scope names', () => {
+      class ScopedAnswerNode extends AnswerNode {
+        cardsIn(scope: Parameters<AnswerNode['candidates']>[0]): number[] {
+          return this.candidates(scope).map(found => found.cardId)
+        }
+      }
+      const bench = benchOfEveryNode(benches)
+      const node = new ScopedAnswerNode({ liveSession: () => null, silentMs: SILENT_MS, db: composeBus(bench.db), answerer: async () => {
+        throw new Error('the scope is read without an answer')
+      }, ownerMerges: () => '', clock: bench.clock.now, session: 'w1', cardText: () => null, mode: 'shadow', env: {} })
+      expect(node.cardsIn({})).toEqual(expect.arrayContaining([5, 142]))
+      expect(node.cardsIn({ cardId: 5 })).toEqual([5])
+      expect(node.cardsIn({ pr: 42 })).toEqual([142])
+    })
+
     it('the answer node a run builds detects as the one the real run builds', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => {})
       const cards = cardTransitionsOnTheFake()
-      const parts = answerPartsOnTheFake()
       const fakeNodeOf = fakeModule.answerNodeOfOnFakeStore({
         node: {
           rejection: Rejection,
           supply: fakeModule.nodeSupplyOnFakeStore(cards, pullRequests),
           declared: ANSWER_NODE,
           scopeOf: answerScopeOf,
-          candidates: (db, ts) => answerCandidates(db, ts, parts),
+          candidates: (db, ts) => answerCandidatesOf(db, ts),
           executor: AnswerExecutor,
           cards,
           contract: FAKE_CONTRACT,

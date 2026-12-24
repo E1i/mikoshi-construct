@@ -7,14 +7,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OPEN_QUESTION, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
-import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards } from '../../core/pr-readings.js'
 import { isWaitLift, Rejection } from '../../core/stored-event.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../../nodes/answer/duties/source.js'
@@ -29,15 +26,15 @@ import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALA
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
-import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
+import { answerCandidatesOf } from '../bus/answer-detection.js'
+import { busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { benchOrderTick, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
-import { candidatesOnTheFake, RULES } from '../bus/merge-detection.js'
+import { candidatesOnTheFake } from '../bus/merge-detection.js'
 
 const { appendEvent, liftHeldAtOpen, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const WALL_CLOCK = { now: () => new Date() } as Clock
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
@@ -475,7 +472,7 @@ describe('a clean update moves the card past its question stop', () => {
   function candidatesOf(bench: MergeBench): { answer: (string | undefined)[], review: (string | undefined)[] } {
     const ts = bench.clock.now().toISOString()
     return {
-      answer: answerCandidates(bench.db, ts, ANSWER).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      answer: answerCandidatesOf(bench.db, ts).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
       review: reviewCandidates(candidatesOnTheFake(bench.db), ts).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
     }
   }

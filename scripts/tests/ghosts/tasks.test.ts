@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { ghostJournalAt } from '../../core/journal.js'
+import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardStartedLines, parseTasksFile, startedTree } from '../../core/tasks.js'
 import { importJournal } from '../../intake/import.js'
@@ -173,7 +174,7 @@ describe('startedTree reads card.started from the bus', () => {
       importJournal(IMPORT_BUS, db, pathLine)
       expect(startedTree(pathLine, card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(startedTree(pathLine, card, ghostJournalOf(path.join(path.dirname(bus.file), 'absent.db')).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
-      expect(cardSessionOf(BUS_CONTRACT, db, 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })
+      expect(cardSessionOf(answerCardReadsOf(db, BUS_CONTRACT), 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })
     }
     finally {
       db.close()

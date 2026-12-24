@@ -11,6 +11,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
+import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
@@ -128,7 +129,7 @@ describe('a hold keeps the launch node', () => {
     const db = busWithCards()
     draftPr(db, PARENT)
 
-    expect(ownerHoldOf(db, cardBusOnTheFake(db), PARENT)).toContain('has the draft pull request')
+    expect(ownerHoldOf(answerPullReadsOf(db), cardBusOnTheFake(db), PARENT)).toContain('has the draft pull request')
     expect(cardHoldOf(db, PARENT)).toBeNull()
     db.close()
   })

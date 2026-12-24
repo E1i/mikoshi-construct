@@ -12,6 +12,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CLOSED_CARD } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
@@ -153,7 +154,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(eventsOf(made.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ reason: REASON, ground: expect.stringContaining('owner stop') as unknown })])
     const actors = made.db.prepare(`SELECT actor FROM events WHERE type IN ('${CARD_HELD}', '${CARD_TAKEOVER}')`).all() as { actor: string }[]
     expect(actors.map(row => row.actor)).toEqual(['worker:window:window-1', 'worker:window:window-1'])
-    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
   })
 
   it('takeover refused while the bus has a route: a live answer task', () => {
@@ -163,7 +164,7 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('the answer task') as unknown })
 
     expect(heldOrTakenOver(made)).toEqual([])
-    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBeNull()
   })
 
   it('takeover refused while the bus has a route: an open pull request in review', () => {
@@ -223,7 +224,7 @@ describe('a window takeover of a card the bus has no route for', () => {
 
     expect(request(made, ['release', '--card', String(CARD)])).toMatchObject({ kind: 'done', detail: expect.stringContaining('queued again') as unknown })
     expect(eventsOf(made.db, CARD_RELEASED)).toHaveLength(1)
-    expect(ownerHoldOf(made.db, cardBusOnTheFake(made.db), CARD)).toBeNull()
+    expect(ownerHoldOf(answerPullReadsOf(made.db), cardBusOnTheFake(made.db), CARD)).toBeNull()
     await expect(answerExecutor(card).answer(leaseAnswer(made))).resolves.toMatchObject({ kind: 'answered' })
   })
 

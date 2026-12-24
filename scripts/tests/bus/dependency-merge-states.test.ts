@@ -157,8 +157,7 @@ describe('the admission whose depends stand', () => {
 describe('the merged cards the composition passes', () => {
   it('hold a pull request on its dependency by the list the rules carry, not by a read of the prs table', () => {
     const bench = openDependent([DEPENDENCY], { review: 'failure' })
-    const parts = ANSWER
-    const mergedByTheComposition = { ...parts, rules: { ...parts.rules, mergedCards: () => [DEPENDENCY] } }
+    const mergedByTheComposition = answerPartsOf({ ...ARCHIVING_RULES, mergedCards: () => [DEPENDENCY] })
 
     expect(mergedCards(bench.db)).toEqual([])
     expect(answersOfTheCard(bench)).toEqual([])
@@ -180,8 +179,7 @@ function closedBeforeTheHead(merged: boolean, card = DEPENDENCY): MergeBench {
 }
 
 function answersWithNoMergedCardsRead(bench: MergeBench): (string | undefined)[] {
-  const parts = ANSWER
-  const noMergedCards = { ...parts, rules: { ...parts.rules, mergedCards: () => [] } }
+  const noMergedCards = answerPartsOf({ ...ARCHIVING_RULES, mergedCards: () => [] })
   return answerCandidatesOf(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
 }
 

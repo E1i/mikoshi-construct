@@ -10,32 +10,28 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { ABANDONED_TITLE, blockingJobs, ranNeeds, REQUIRED_JOB, requiredSummary, rerunDue } from '../../ci/required.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CI_RERUN_REQUESTED, OWNER_WAIT_OPENED, PR_OPENED, SCOPE_WIDENED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { writtenQuestion } from '../nodes/question-report.js'
-import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, leaseNext, openBus, queueTask, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
     registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
@@ -248,7 +244,7 @@ function busReading(failed: readonly string[], abandoned: readonly string[], fai
   gitHub.open({ number: PR, required: 'failure', failed: failedChecks, runs: [{ id: RUN, run_attempt: 1, status: 'completed', conclusion: 'failure' }] })
   tick()
   const ts = clock.now().toISOString()
-  const answers = answerCandidates(db, ts, ANSWER).filter(task => task.pr === PR).length
+  const answers = answerCandidatesOf(db, ts).filter(task => task.pr === PR).length
   const updates = updateCandidatesOf(db, ts).filter(task => task.pr === PR)
   for (const task of updates)
     queueTaskWithin(db, ts, task)
