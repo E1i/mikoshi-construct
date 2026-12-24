@@ -56,6 +56,12 @@ describe('the launch node is given a repository', () => {
     expect(HOLDS_NO_CONNECTION.filter(file => /['"](?:node:)?sqlite['"]/.test(source(file)))).toEqual([])
   })
 
+  it('the composition hands on the bus of the launch node as its own file declares it', () => {
+    const composition = readFileSync(path.join(NODE_DIR, '../../supervisor/composition.ts'), 'utf8')
+    expect(composition).toMatch(/^export \{ LAUNCH_BUS, .*\} from '\.\/composition-launch\.js'$/m)
+    expect(composition).not.toMatch(/\bconst LAUNCH_BUS\b/)
+  })
+
   it('the launch executor works over a repository that has no database behind it', () => {
     const queued = launchesInMemory([admittedRow()])
     expect(executorOver(queued.launches).launch(LEASE)).toMatchObject({ kind: 'started', card: { pid: PID } })
