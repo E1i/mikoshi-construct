@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { claudeClient } from './claude-client.js'
 
@@ -44,7 +45,7 @@ function aSpec(overrides: Partial<SessionSpec> = {}): SessionSpec {
     prompt: 'Review this change.',
     addDirs: [],
     pick: { model: null },
-    policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false },
+    policy: { ...policyOf('review'), mcpOff: false },
     ...overrides,
   }
 }

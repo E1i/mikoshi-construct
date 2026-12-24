@@ -3,11 +3,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 
 const TREE = '/tree'
 const W1 = path.join(import.meta.dirname, 'fixtures', 'codex-w1.jsonl')
-const NOTHING_ASKED: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
+const NOTHING_ASKED: SessionPolicy = { ...policyOf('review'), mcpOff: false }
 const BOOT_ERROR = 'error: unexpected argument found\n'
 
 const roots: string[] = []

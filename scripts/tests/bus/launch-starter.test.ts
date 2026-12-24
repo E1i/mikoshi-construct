@@ -18,10 +18,11 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { launchArgv, launchEnv, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { chainedClient, launchArgv, launchEnv, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { CLIENT_DENIED_WRITES, CLIENT_DIR, INSTALL_COMMAND, OWNER_PATCH_PLAN, SANDBOX_UNMET } from '../../nodes/launch/sandbox-contract.js'
 import { importsReorderedOnly, sessionResult } from '../../nodes/launch/session-journal.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -201,14 +202,15 @@ describe('the bus of a launch', () => {
 
   it('the claude command of a launch runs without CONSTRUCT_BUS_DB, and tree-pr after it with the launching bus', () => {
     const probe = (name: string): string => `sh -c 'echo "${name}=\${${BUS_DB_VARIABLE}:-unset}"' ${name}`
-    const args = launchArgv({ command: probe('claude'), treePr: probe('treepr'), cardId: CARD, worktree: TREE, report: '/r', exit: '/dev/null', id: SESSION })
+    const args = launchArgv({ command: probe('claude'), treePr: probe('treepr'), cardId: CARD, worktree: TREE, report: '/r', exit: '/dev/null' }, [])
     const run = spawnSync('sh', args, { encoding: 'utf8', env: { ...process.env, [BUS_DB_VARIABLE]: LAUNCHING_BUS } })
     expect(run.stdout.split('\n')).toEqual(['claude=unset', `treepr=${LAUNCHING_BUS}`, ''])
   })
 
   it('a card session starts with --strict-mcp-config, so no MCP server of the owner\'s user config starts in it', () => {
     const probe = `sh -c 'printf "%s\\n" "$@"' claude`
-    const args = launchArgv({ command: probe, treePr: 'true', cardId: CARD, worktree: TREE, report: '/r', exit: '/dev/null', id: SESSION })
+    const { positional } = chainedClient(claudeClient, { kind: 'start', role: 'launch', session: SESSION, cwd: TREE, prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf('launch') }, 4)
+    const args = launchArgv({ command: probe, treePr: 'true', cardId: CARD, worktree: TREE, report: '/r', exit: '/dev/null' }, positional)
     const run = spawnSync('sh', args, { encoding: 'utf8' })
     expect(run.stdout.split('\n')).toEqual(['--strict-mcp-config', '-p', '--session-id', SESSION, ''])
   })

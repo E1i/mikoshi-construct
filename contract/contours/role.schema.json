@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "mikoshi-construct/contours/role/1",
   "title": "Role contract",
-  "description": "The contract of one role of the factory, one record of ROLE_CONTRACTS in scripts/policy/role-contract.ts. contract is the version of this form and version is the version of the role. rights says what the session is started with: its profile, whether MCP is off, and what it writes; an empty writes means nothing. accepts and returns name records, each with the name of its schema beside this file, or null when the record has none. decides lists the question kinds the role settles itself. instruction lists the source files of its instruction, in the order they are hashed.",
+  "description": "The contract of one role of the factory, one record of ROLE_CONTRACTS in scripts/policy/role-contract.ts. contract is the version of this form and version is the version of the role. rights says what the session is started with: its form, its profile, whether MCP is off, whether its tools are narrowed to the listed ones, whether the instructions of the user are read, whether it may be resumed, whether it may probe the second client, and what it writes; an empty writes means nothing. accepts and returns name records, each with the name of its schema beside this file, or null when the record has none. decides lists the question kinds the role settles itself. instruction lists the source files of its instruction, in the order they are hashed.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "version", "rights", "accepts", "returns", "decides", "instruction"],
@@ -12,10 +12,15 @@
     "rights": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["profile", "mcpOff", "writes"],
+      "required": ["form", "profile", "mcpOff", "narrowedTools", "userInstructions", "resumable", "secondClientProbe", "writes"],
       "properties": {
+        "form": { "enum": ["card", "headless", "window"] },
         "profile": { "enum": ["sandboxed", "client-default"] },
         "mcpOff": { "type": "boolean" },
+        "narrowedTools": { "type": "boolean" },
+        "userInstructions": { "type": "boolean" },
+        "resumable": { "type": "boolean" },
+        "secondClientProbe": { "type": "boolean" },
         "writes": { "type": "array", "items": { "enum": ["tree", "question-file", "proofs-file"] } }
       }
     },
