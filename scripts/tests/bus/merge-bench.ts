@@ -198,6 +198,8 @@ export function projectionsOnTheFake(): FakeStoreProjections {
     closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),
     eventsOf: query => eventsIn(db, query),
     latestIdOf: type => contract.latest(db, { types: [type] })?.id ?? null,
+    endAfterTheWaitOpened: () => null,
+    waitClosedBefore: () => false,
   })
   const waits = foldsOver(OWNER_WAIT_FOLDS, ownerWaitParts)
   const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
