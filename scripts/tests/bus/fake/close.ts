@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CloseBus as CardCloseBus, CloseRepository } from '../../../core/repositories/close-repository.js'
 import type { alarmOverBudget, recordFreedArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
-import type { CloseBus as CardCloseBus, cardClosed, CloseExecutor, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
+import type { CloseExecutor, CloseRepositories } from '../../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../../nodes/close/close-worker.js'
 import type { recordEndedTrees } from '../../../nodes/close/ended-card-trees.js'
 import type { Lease, QueuedTask } from './names.js'
@@ -17,14 +18,14 @@ import { cardBodyIn, cardTreeRootsOnFake, FAKE_TREE_LEFT, GHOST_LINE, tasksOf } 
 import { BusFakeStore, EITHER_JOURNAL } from './store.js'
 
 export interface FakeCloseWiring extends FakeNodeWiring {
-  bus: CardCloseBus
+  repositoriesOf: (db: DatabaseSync) => CloseRepositories
   executor: typeof CloseExecutor
   recordEndedTrees: typeof recordEndedTrees
-  reports: { closing: typeof probeClosingCardIds, closed: typeof cardClosed }
   keeping?: { recordFreed: typeof recordFreedArtifacts, alarmOver: typeof alarmOverBudget }
 }
 
 export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
+  private readonly closes: CloseRepository
   private readonly executor: CloseExecutor
   private homeMeasuredAt = Number.NEGATIVE_INFINITY
 
@@ -32,9 +33,11 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
     super('close', wiring, close)
     if ((close.artifacts !== undefined || close.home !== undefined) && wiring.keeping === undefined)
       throw new Error('a close node handed artifacts or a home needs the keeping of the home in its wiring')
-    const { bus, supply: { cards }, executor: Executor } = wiring
+    const { repositoriesOf, supply: { cards: transitions }, executor: Executor } = wiring
     const { db, reported, clock, parking, silentMs, trees, cwds, mergeDiff } = close
-    this.executor = new Executor({ bus, cards, db, reported, clock, parking, silentMs, trees, cwds, mergeDiff })
+    const repositories = repositoriesOf(db)
+    this.closes = repositories.closes
+    this.executor = new Executor({ ...repositories, transitions, reported, clock, parking, silentMs, trees, cwds, mergeDiff })
   }
 
   freeEndedTrees(): void {
@@ -42,7 +45,7 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
     if (endedTrees === undefined)
       return
     try {
-      this.wiring.recordEndedTrees(this.wiring.bus, this.db, this.actor, this.ts(), endedTrees())
+      this.wiring.recordEndedTrees(this.closes, this.actor, this.ts(), endedTrees())
     }
     catch (error) {
       console.error(`[${nodeProcess('close')}] the pass over ended cards' trees failed, the close goes on: ${error instanceof Error ? error.message : String(error)}`)
@@ -54,7 +57,7 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
     if (artifacts === undefined)
       return
     try {
-      this.wiring.keeping!.recordFreed(this.wiring.bus, this.db, this.actor, this.ts(), artifacts())
+      this.wiring.keeping!.recordFreed(this.closes, this.actor, this.ts(), artifacts())
     }
     catch (error) {
       console.error(`[${nodeProcess('close')}] the pass over ended artifacts failed, the close goes on: ${error instanceof Error ? error.message : String(error)}`)
@@ -68,7 +71,7 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
       return
     this.homeMeasuredAt = now
     try {
-      this.wiring.keeping!.alarmOver(this.wiring.bus, this.db, this.actor, this.ts(), home.path, home.budget, home.sizes)
+      this.wiring.keeping!.alarmOver(this.closes, this.actor, this.ts(), home.path, home.budget, home.sizes)
     }
     catch (error) {
       console.error(`[${nodeProcess('close')}] measuring the construct home failed, the close goes on: ${error instanceof Error ? error.message : String(error)}`)
@@ -93,14 +96,13 @@ export class CloseNodeOnFakeStore extends QueueNodeOnFakeStore {
     this.keepTheHome()
     const outcome = this.executor.close(lease)
     if (outcome.kind === 'closed' && outcome.cycle.treeLeft !== null)
-      this.wiring.recordEndedTrees(this.wiring.bus, this.db, this.actor, this.ts(), [{ cardId: lease.cardId, ...outcome.cycle.treeLeft }])
+      this.wiring.recordEndedTrees(this.closes, this.actor, this.ts(), [{ cardId: lease.cardId, ...outcome.cycle.treeLeft }])
     return outcome
   }
 
   private ofReports(): QueuedTask[] {
-    const { bus, rejection, reports: { closing, closed } } = this.wiring
-    return closing(bus, this.db).map((cardId) => {
-      const cardBody = closed(bus, this.db, cardId) ? answerCardBodyOf({ card_body: cardBodyIn(new BusFakeStore(this.db, rejection), cardId) }) : undefined
+    return this.closes.probesToClose().map((cardId) => {
+      const cardBody = this.closes.cardClosed(cardId) ? answerCardBodyOf({ card_body: cardBodyIn(new BusFakeStore(this.db, this.wiring.rejection), cardId) }) : undefined
       return cardBody === undefined ? { queue: 'close', cardId } : { queue: 'close', cardId, cardBody }
     })
   }
@@ -117,7 +119,7 @@ export function closeBusOnFakeStore(rejection: RejectionClass, { contract, readO
   }
   return {
     ...contract,
-    ...taskBusOn(db => new TaskQueueFake(storeOf(db), {})) as unknown as Pick<CardCloseBus, 'assertHeld' | 'completeTask' | 'failTask'>,
+    ...taskBusOn(db => new TaskQueueFake(storeOf(db), {})) as unknown as Pick<CardCloseBus, 'assertHeld' | 'completeTask' | 'failTask' | 'releaseTask'>,
     eventsOf: (db, query) => storeOf(db).events(query),
     mergeRecordOf,
     mergeCommitOf: (db, pr) => {

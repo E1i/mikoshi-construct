@@ -1,5 +1,6 @@
 import type { CostBus } from '../../src/commands/cost/bus.js'
 import type { TaskCloseDeps } from '../nodes/close/task-close.js'
+import type { WitnessDenial } from '../policy/policy.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -13,8 +14,11 @@ import { busCardReads } from '../core/bus-readings.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { defaultBusPath } from '../core/db.js'
 import { ghInRepositoryOf } from '../core/places.js'
+import { headOf } from '../core/pr-readings.js'
+import { closeBusFileOf } from '../core/repositories/close-repository.js'
 import { openIssueOf, prBodyOf, prCardOf, realpathOrSelf, runTaskClose } from '../nodes/close/task-close.js'
 import { defaultDecisionsFile } from '../policy/decisions/read.js'
+import { closeWitnessDenial } from '../policy/policy.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { execGh } from '../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -27,19 +31,22 @@ const CLOSE_COST_BUS: CostBus = {
 
 function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
   const gh = ghInRepositoryOf(process.cwd(), execGh)
+  const busPath = defaultBusPath()
+  const bus = closeBusFileOf(CLOSE_BUS, busPath)
   return {
-    bus: CLOSE_BUS,
+    bus,
+    witnessDenial: (cardId, pr) => CLOSE_BUS.readOnlyPortAt(busPath)<WitnessDenial | null>(null, db => closeWitnessDenial(db, CLOSE_BUS, cardId, pr, headOf(db, pr))),
     cwd: process.cwd(),
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => new Date(),
     constructDir: path.join(os.homedir(), '.construct'),
     realpath: realpathOrSelf,
-    busPath: defaultBusPath(),
-    prCard: pr => prCardOf(CLOSE_BUS, defaultBusPath(), pr),
+    busPath,
+    prCard: pr => prCardOf(bus, pr),
     exists: existsSync,
     session: client.ownSession(process.env) ?? undefined,
     projectsDir: claudeProjectsDir(),
-    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), defaultBusPath(), CLOSE_COST_BUS),
+    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), busPath, CLOSE_COST_BUS),
     style: terminalStyle(process.stdout.isTTY, process.env.NO_COLOR),
     prBody: prBodyOf(gh),
     decisionsFile: defaultDecisionsFile(),

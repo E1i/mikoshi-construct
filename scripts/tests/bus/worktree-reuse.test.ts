@@ -13,6 +13,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { STOPPED_CARD } from '../../core/card-automaton.js'
 import { ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CloseExecutor, gitTreeRemover, treeMayBeReused } from '../../nodes/close/close-executor.js'
 import { EndedCardTrees, gitWorktrees, recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
@@ -23,7 +24,7 @@ import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, pnpmInstall } from '../../port
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
-import { detectClose } from './close-detection.js'
+import { closeRepositoriesOnTheFake, detectClose } from './close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
@@ -100,8 +101,8 @@ function closedEvent(cardId: number): void {
 }
 
 function sweep(cwds: () => ProcessCwds = NO_SESSION): void {
-  const ended = new EndedCardTrees(CLOSE_BUS, bench.db, [home], gitWorktrees(repo), bench.clock.now, [home], cwds).free()
-  recordEndedTrees(CLOSE_BUS, bench.db, 'worker:close:pass', bench.clock.now().toISOString(), ended)
+  const ended = new EndedCardTrees(closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), [home], gitWorktrees(repo), bench.clock.now, [home], cwds).free()
+  recordEndedTrees(closeRepositoryOf(bench.db, CLOSE_BUS), 'worker:close:pass', bench.clock.now().toISOString(), ended)
 }
 
 beforeEach(() => {
@@ -216,13 +217,13 @@ describe('what never enters the pool', () => {
     const first = cut(FIRST)
     const card = { session: 's', worktree: first.worktree, branch: `feat/card-${FIRST}` }
     started(FIRST, first.worktree)
-    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, NO_SESSION)).toBe(true)
-    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'listed', cwds: [`${first.worktree}/scripts`] }))).toBe(false)
-    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'unreadable', why: 'lsof refused' }))).toBe(false)
+    expect(treeMayBeReused(closeRepositoryOf(bench.db, CLOSE_BUS), FIRST, card, NO_SESSION)).toBe(true)
+    expect(treeMayBeReused(closeRepositoryOf(bench.db, CLOSE_BUS), FIRST, card, () => ({ kind: 'listed', cwds: [`${first.worktree}/scripts`] }))).toBe(false)
+    expect(treeMayBeReused(closeRepositoryOf(bench.db, CLOSE_BUS), FIRST, card, () => ({ kind: 'unreadable', why: 'lsof refused' }))).toBe(false)
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: FIRST, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${FIRST}`, payload: { card: `#${FIRST} part [implement/netwatch/S/cheap/auto] · depends — · blocks —`, lane: null, decision: 'auto', contour: 'cheap', depends: [] }, legacy: false })
     reduce(bench.db, 'pending', projectionsOnTheFake())
     bench.db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run(STOPPED_CARD, FIRST)
-    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, NO_SESSION)).toBe(false)
+    expect(treeMayBeReused(closeRepositoryOf(bench.db, CLOSE_BUS), FIRST, card, NO_SESSION)).toBe(false)
   })
 
   it('the sweep parks an ended card\'s clean tree and records where, and removes one with a live session', () => {
@@ -256,7 +257,7 @@ describe('the close that frees and the start that takes are one lifecycle', () =
     bench.tick()
     detectClose(bench.db, bench.clock.now)
     const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'close', 'worker:close:lifecycle')!
-    const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
+    const executor = new CloseExecutor({ ...closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), transitions: cardTransitionsOnTheFake(), silentMs: SILENT_MS, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
 
     expect(executor.close(lease)).toMatchObject({ kind: 'closed' })
 

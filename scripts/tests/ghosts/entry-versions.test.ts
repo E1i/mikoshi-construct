@@ -9,6 +9,7 @@ import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { taskCloseBusOnTheFake } from '../bus/close-detection.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
@@ -26,10 +27,9 @@ function closeCard(journal: string[], id: string): string[] {
   const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'entry-versions-')), 'bus.db')
   journalInBus(busPath, journal, BUS_CONTRACT)
   const deps: TaskCloseDeps = {
-    bus: CLOSE_BUS,
+    ...taskCloseBusOnTheFake(CLOSE_BUS, busPath),
     cwd: '/work',
     read: () => null,
-    busPath,
     now: () => new Date('2026-10-05T09:00:00.000Z'),
     constructDir: '/',
     realpath: file => file,

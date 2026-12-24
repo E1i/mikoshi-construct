@@ -17,6 +17,7 @@ import { fallRecorder } from '../../ladder/supervise.js'
 import { recordDisposition } from '../../ladder/verdict.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { taskCloseBusOnTheFake } from '../bus/close-detection.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
@@ -53,10 +54,9 @@ function closeDeps(handoffDir: string, busPath: string): TaskCloseDeps {
   const start = JSON.stringify({ event: 'path', task: '123', path: 'cheap', started: 'x', worktree: '/mc-123', branch: 'feat/123', card: { id: 123, name: 'n', kind: 'implement', milestone: 'ghosts', size: 'S', contour: 'cheap', decision: 'owner', depends: [], blocks: [], line: 'l' }, ts: 'x' })
   journalInBus(busPath, [start], BUS_CONTRACT)
   return {
-    bus: CLOSE_BUS,
+    ...taskCloseBusOnTheFake(CLOSE_BUS, busPath),
     cwd: handoffDir,
     read: () => null,
-    busPath,
     now: () => NOW,
     constructDir: path.join(handoffDir, '.construct'),
     realpath: file => file,

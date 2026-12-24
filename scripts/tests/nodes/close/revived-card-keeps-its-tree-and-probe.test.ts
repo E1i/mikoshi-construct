@@ -9,10 +9,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, REVIVE_SOURCE, writtenBeforeHistoryEnds } from '../../../core/events.js'
+import { closeRepositoryOf } from '../../../core/repositories/close-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { sweepArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
 import { cardTreeSweep, gitWorktrees } from '../../../nodes/close/ended-card-trees.js'
 import { busOnFakeStore, busWorktreeHomeOf as busWorktreeHome, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
+import { closeRepositoriesOnTheFake } from '../../bus/close-detection.js'
 import { BUS_CONTRACT, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -104,11 +106,11 @@ function probeClosedAndRevived(): { report: string, copy: string } {
 }
 
 function sweepTrees(): void {
-  cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, gitWorktrees(repo), bench.clock.now, NO_LIVE_SESSION).free()
+  cardTreeSweep(closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), {}, bus, repo, gitWorktrees(repo), bench.clock.now, NO_LIVE_SESSION).free()
 }
 
 function sweepProbes(): void {
-  sweepArtifacts(CLOSE_BUS, bench.db, { home, busDir: busDirOf(bus) }, gitWorktrees(repo), bench.clock.now())
+  sweepArtifacts(closeRepositoryOf(bench.db, CLOSE_BUS), { home, busDir: busDirOf(bus) }, gitWorktrees(repo), bench.clock.now())
 }
 
 beforeEach(() => {
