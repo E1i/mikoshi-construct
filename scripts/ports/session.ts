@@ -27,16 +27,16 @@ export function clientInvocation(adapter: ClientAdapter, spec: SessionSpec): Inv
   return invocation
 }
 
-const HEADLESS_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+const NOTHING_ASKED: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
 
-const ANY_HEADLESS_SESSION: SessionSpec = { kind: 'start', role: 'ghost', session: '', cwd: '', prompt: '', addDirs: [], pick: { model: null }, policy: HEADLESS_POLICY }
+const NO_SESSION: SessionSpec = { kind: 'start', role: 'review', session: '', cwd: '', prompt: '', addDirs: [], pick: { model: null }, policy: NOTHING_ASKED }
 
-export function headlessInvocation(adapter: ClientAdapter, parts: Partial<SessionSpec> = {}): Invocation {
-  return clientInvocation(adapter, { ...ANY_HEADLESS_SESSION, ...parts })
+function withNoSession(adapter: ClientAdapter): Invocation {
+  return clientInvocation(adapter, NO_SESSION)
 }
 
 export function clientCommand(adapter: ClientAdapter): string {
-  return headlessInvocation(adapter).command
+  return withNoSession(adapter).command
 }
 
 export function streamReading(adapter: ClientAdapter, stdoutPath: string): SessionReading {
@@ -136,7 +136,7 @@ export function withAccountToken(session: NodeJS.ProcessEnv, launching: NodeJS.P
 }
 
 export function sessionEnv(adapter: ClientAdapter, base: NodeJS.ProcessEnv = process.env, card?: number, cardOverlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(base)), ...headlessInvocation(adapter).env }
+  const env: NodeJS.ProcessEnv = { ...witnessEnv(listedVariables(base)), ...withNoSession(adapter).env }
   if (card === undefined)
     return env
   const { [BUS_DB_VARIABLE]: _ownersBus, [CARD_SIZE_VARIABLE]: _inheritedSize, ...cardEnv } = env
@@ -144,6 +144,8 @@ export function sessionEnv(adapter: ClientAdapter, base: NodeJS.ProcessEnv = pro
 }
 
 export interface SpawnSessionParams {
+  role: Extract<Role, 'review' | 'ghost'>
+  policy: SessionPolicy
   cwd: string
   sessionId: string
   prompt: string
@@ -152,12 +154,11 @@ export interface SpawnSessionParams {
   env?: NodeJS.ProcessEnv
   addDirs?: string[]
   model?: string
-  role?: Extract<Role, 'review' | 'ghost'>
   started?: (pid: number) => void
 }
 
 export function spawnSession(adapter: ClientAdapter, params: SpawnSessionParams): Promise<number> {
-  const invocation = headlessInvocation(adapter, { role: params.role ?? ANY_HEADLESS_SESSION.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null } })
+  const invocation = clientInvocation(adapter, { kind: 'start', role: params.role, session: params.sessionId, cwd: params.cwd, prompt: params.prompt, addDirs: params.addDirs ?? [], pick: { model: params.model ?? null }, policy: params.policy })
   const env = { ...withAccountToken(sessionEnv(adapter, params.env), params.env), ...invocation.env }
   const outFd = openSync(params.stdoutPath, 'w')
   const errFd = openSync(params.stderrPath, 'w')
@@ -198,10 +199,6 @@ export function sessionSpawner(adapter: ClientAdapter): SessionSpawner {
   return params => spawnSession(adapter, params)
 }
 
-export function reviewSessionSpawner(adapter: ClientAdapter): SessionSpawner {
-  return params => spawnSession(adapter, { ...params, role: 'review' })
-}
-
 export interface SessionRun {
   code: number
   stdout?: string
@@ -224,6 +221,4 @@ export class InMemorySessions {
     writeFileSync(params.stderrPath, answered.stderr ?? '')
     return answered.code
   }
-
-  readonly spawnReview: SessionSpawner = async params => this.spawn({ ...params, role: 'review' })
 }

@@ -1,14 +1,15 @@
-import type { Role, SessionPolicy } from '../../../ports/client/contract.js'
+import type { SessionPolicy } from '../../../ports/client/contract.js'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CAPABILITY_SANDBOX_RULES, CODEX_READ_ONLY_COMMAND, CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../../../../src/client-record.js'
+import { policyOf } from '../../../policy/role-contract.js'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy, roleCommandsOf, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
+import { roleCommandsOf, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../../ports/shift-settings.js'
 import { CLAIMED_CAPABILITIES, secondClientStep } from '../../../release/consumer-smoke.js'
 
@@ -33,9 +34,6 @@ function carriesEveryRule(sandbox: SandboxLayer): boolean {
 }
 
 describe('every role session and the consumer template read the one capability sandbox table', () => {
-  const clientDefault: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
-  const policies: Record<Exclude<Role, 'ladder' | 'ghost' | 'window'>, SessionPolicy> = { launch: launchPolicy(GATE), answer: answerPolicy(GATE, []), review: clientDefault }
-
   it('names only capabilities the consumer smoke claims, and holds the second client and the gh TLS lookup', () => {
     expect(Object.keys(CAPABILITY_SANDBOX_RULES).every(capability => (CLAIMED_CAPABILITIES as readonly string[]).includes(capability))).toBe(true)
     expect(Object.keys(CAPABILITY_SANDBOX_RULES)).toEqual(expect.arrayContaining(['codex-exec', 'gh-read']))
@@ -45,8 +43,8 @@ describe('every role session and the consumer template read the one capability s
     const tree = mkdtempSync(path.join(tmpdir(), 'capability-sandbox-'))
     try {
       const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
-      for (const [role, policy] of Object.entries(policies)) {
-        const invocation = claude.invocation({ kind: 'start', role: role as Role, session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy })
+      for (const role of ['launch', 'answer', 'review'] as const) {
+        const invocation = claude.invocation({ kind: 'start', role, session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf(role, { gateCommands: GATE }) })
         if ('kind' in invocation)
           throw new Error(invocation.reason)
         expect(carriesEveryRule(sandboxLayerOf(invocation.args)), role).toBe(true)
@@ -58,7 +56,7 @@ describe('every role session and the consumer template read the one capability s
   })
 
   it('the window loads the project layer, and the consumer template carries every rule of the table there', () => {
-    const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'window', session: 'session-1', cwd: '/tree', prompt: 'p', addDirs: [], pick: { model: null }, policy: clientDefault })
+    const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'window', session: 'session-1', cwd: '/tree', prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf('window') })
     if ('kind' in invocation)
       throw new Error(invocation.reason)
     expect(carriesEveryRule(sandboxLayerOf(invocation.args))).toBe(false)
@@ -80,7 +78,7 @@ function allowedBy(rule: string, command: string): boolean {
 }
 
 function launchInvocation(tree: string): { args: string[] } {
-  const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'launch', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: launchPolicy(GATE) })
+  const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'launch', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: GATE }) })
   if ('kind' in invocation)
     throw new Error(invocation.reason)
   return invocation
@@ -176,13 +174,32 @@ describe('the window runs the second client only through the read-only wrapper',
   })
 })
 
-describe('the role session policy has one source', () => {
-  it('a launch session is sandboxed with the tree gate, no extra write path and its card tools', () => {
-    expect(launchPolicy(GATE, [])).toEqual({ profile: 'sandboxed', gateCommands: GATE, writePaths: [], mcpOff: true, tools: [] })
-  })
+const SCRIPTS = path.resolve(import.meta.dirname, '../../..')
+const ROLE_CONTRACT_FILE = 'policy/role-contract.ts'
+const STATED_PROFILE = /\bprofile: '(sandboxed|client-default)'(?! \|)/g
 
-  it('an answer session is sandboxed with the tree gate and only the write paths it is given', () => {
-    expect(answerPolicy(GATE, ['/factory/answer/q.md'])).toEqual({ profile: 'sandboxed', gateCommands: GATE, writePaths: ['/factory/answer/q.md'], mcpOff: true, tools: undefined })
+const STATES_NO_ROLE: Readonly<Record<string, { profile: SessionPolicy['profile'], says: string }>> = {
+  'ports/session.ts': { profile: 'client-default', says: 'const NOTHING_ASKED: SessionPolicy = {' },
+  'release/consumer-smoke.ts': { profile: 'sandboxed', says: 'prompt: SECOND_CLIENT_PROBE_PROMPT,' },
+}
+
+function productFiles(): string[] {
+  return readdirSync(SCRIPTS, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts') && !file.startsWith('tests/') && !file.includes('node_modules'))
+}
+
+function statedPoliciesIn(file: string): { profile: string, line: string }[] {
+  return readFileSync(path.join(SCRIPTS, file), 'utf8').split('\n').flatMap(line => [...line.matchAll(STATED_PROFILE)].map(match => ({ profile: match[1]!, line })))
+}
+
+describe('the role session policy has one source', () => {
+  it('no file outside the role contract states the rights of a role', () => {
+    const stating = productFiles().filter(file => statedPoliciesIn(file).length > 0)
+    expect(stating.sort()).toEqual([ROLE_CONTRACT_FILE, ...Object.keys(STATES_NO_ROLE)].sort())
+    for (const [file, { profile, says }] of Object.entries(STATES_NO_ROLE)) {
+      const stated = statedPoliciesIn(file)
+      expect(stated.map(each => each.profile), file).toEqual([profile])
+      expect(stated[0]!.line, file).toContain(says)
+    }
   })
 
   it('only the launch role carries commands of its own, and only the exact read-only second client call in its own tree', () => {
@@ -238,7 +255,7 @@ describe('the role session policy has one source', () => {
     const tree = mkdtempSync(path.join(tmpdir(), 'answer-no-card-'))
     try {
       const command = secondClientStep(codexAdapter, () => tree)('answer')
-      const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'answer', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: answerPolicy(GATE, []) })
+      const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'answer', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf('answer', { gateCommands: GATE }) })
       if ('kind' in invocation)
         throw new Error(invocation.reason)
       const settings = JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { permissions: { allow: string[] } }

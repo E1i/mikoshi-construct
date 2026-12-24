@@ -10,6 +10,7 @@ import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { HOST_FAULT_RETRY_MS } from '../../nodes/launch/host-gate.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { syncThroughPort } from '../../ports/git.js'
 import { HOST_DEGRADED, hostFaultOf, HostFaultPersists, killedByTheHost } from '../../ports/host-fault.js'
@@ -94,7 +95,7 @@ describe('a host fault is not a card fault', () => {
     const sleeps: number[] = []
     const work = mkdtempSync(path.join(tmpdir(), 'host-fault-spawn-'))
     roots.push(work)
-    const spawned = spawnSession(claudeClient, { cwd: work, sessionId: 's-enoent', prompt: 'p', stdoutPath: path.join(work, 'out'), stderrPath: path.join(work, 'err'), env: { PATH: work } })
+    const spawned = spawnSession(claudeClient, { role: 'ghost', policy: policyOf('ghost'), cwd: work, sessionId: 's-enoent', prompt: 'p', stdoutPath: path.join(work, 'out'), stderrPath: path.join(work, 'err'), env: { PATH: work } })
     await expect(spawned).rejects.toBeInstanceOf(HostFaultPersists)
     await expect(spawned).rejects.toMatchObject({ fault: { source: 'os' }, code: 'ENOENT' })
 
