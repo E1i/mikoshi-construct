@@ -31,6 +31,7 @@
     "scripts/ports/bus-process-flags.ts",
     "scripts/ports/bus-shapes.ts",
     "scripts/ports/card-grants.ts",
+    "scripts/ports/child-process.ts",
     "scripts/ports/ci-reading.ts",
     "scripts/ports/client/claude/adapter.ts",
     "scripts/ports/client/claude/session-journal.ts",

@@ -1,8 +1,8 @@
 import type { ArgsDef, CommandDef } from 'citty'
 import type { AuthorityRule } from '../policy/policy.js'
+import type { Programs } from '../ports/child-process.js'
 import type { JsonForms, JsonKeys, ObservedCli } from './json-samples.js'
 import type { SurfaceReading, Unbaselined } from './semantic-diff.js'
-import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -31,6 +31,7 @@ import { PRESET_LIST } from '../../src/presets/index.js'
 import { packageScriptStarter, repositoryRoot } from '../core/built-entry.js'
 import { treeReportPath } from '../core/places.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../policy/policy.js'
+import { outputOf, processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { contourSchemaNames, readContourSchema, schemaId } from './contours.js'
 import { commandFromHelp, listsCommands, usageCommands } from './help.js'
@@ -523,8 +524,8 @@ export function exitTables(): Record<ContractCommand | typeof SYNC_APPLY_FORM, R
   }
 }
 
-function runCli(cli: ObservedCli, args: string[], dir: string, home: string): void {
-  execFileSync(process.execPath, cliArgs(cli, [...args, '--dir', dir]), { env: cliEnv(home), stdio: 'ignore' })
+function runCli(cli: ObservedCli, args: string[], dir: string, home: string, programs?: Programs): void {
+  outputOf(process.execPath, cliArgs(cli, [...args, '--dir', dir]), { env: cliEnv(home), output: 'dropped', errors: 'dropped' }, programs)
 }
 
 function filesUnder(root: string, relative = ''): string[] {
@@ -541,7 +542,7 @@ interface Runs {
   paths: Surface['paths']
 }
 
-function observedRuns(cli: ObservedCli, presets: string[]): Runs {
+function observedRuns(cli: ObservedCli, presets: string[], programs?: Programs): Runs {
   const scratch = mkdtempSync(path.join(tmpdir(), 'construct-surface-'))
   try {
     const home = path.join(scratch, 'home')
@@ -551,16 +552,16 @@ function observedRuns(cli: ObservedCli, presets: string[]): Runs {
     for (const preset of presets) {
       const dir = path.join(scratch, `init-${preset}`)
       mkdirSync(dir)
-      runCli(cli, ['init', '--yes', '--preset', preset], dir, home)
+      runCli(cli, ['init', '--yes', '--preset', preset], dir, home, programs)
       init[preset] = filesUnder(dir).sort()
       initialised = dir
     }
 
     const repository = path.join(scratch, 'attach')
-    execFileSync('cp', ['-R', ATTACH_SAMPLE, repository])
+    outputOf('cp', ['-R', ATTACH_SAMPLE, repository], { errors: 'shown' }, programs)
     processGit.read(repository, ['init', '-q'])
     const before = new Set(filesUnder(repository))
-    runCli(cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], repository, home)
+    runCli(cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], repository, home, programs)
     const writes = filesUnder(repository).filter(file => !before.has(file)).sort()
 
     return {
@@ -604,15 +605,14 @@ export function refusalCode(command: string, status: number | null): number {
   return status
 }
 
-function refusalOf(cli: ObservedCli, command: string, scratch: string): number {
-  const result = spawnSync(process.execPath, cliArgs(cli, [...command.split(' '), UNDECLARED_FLAG_PROBE]), { cwd: scratch, env: cliEnv(scratch), stdio: 'ignore', timeout: PROBE_TIMEOUT_MS })
-  return refusalCode(command, result.status)
+function refusalOf(cli: ObservedCli, command: string, scratch: string, programs: Programs = processPrograms): number {
+  return refusalCode(command, programs.run(process.execPath, cliArgs(cli, [...command.split(' '), UNDECLARED_FLAG_PROBE]), { cwd: scratch, env: cliEnv(scratch), output: 'dropped', errors: 'dropped', timeoutMs: PROBE_TIMEOUT_MS }).exitCode)
 }
 
-export function unknownFlagRefusals(cli: ObservedCli, commands: Record<string, CommandSurface>): Record<string, number> {
+export function unknownFlagRefusals(cli: ObservedCli, commands: Record<string, CommandSurface>, programs?: Programs): Record<string, number> {
   const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-refusal-')))
   try {
-    return Object.fromEntries(ownCommands(commands).map(([name]) => [name, refusalOf(cli, name, scratch)]))
+    return Object.fromEntries(ownCommands(commands).map(([name]) => [name, refusalOf(cli, name, scratch, programs)]))
   }
   finally {
     rmSync(scratch, { recursive: true, force: true })
@@ -656,17 +656,17 @@ export function undeclared(recorded: Pick<Surface, 'commands' | 'exits' | 'jsonF
   return [...aliases, ...own, ...unsampled]
 }
 
-export function generateSurface(): Surface {
-  const runs = observedRuns(HEAD_CLI, PRESET_LIST.filter(candidate => candidate.available !== false).map(preset => preset.id))
+export function generateSurface(programs?: Programs): Surface {
+  const runs = observedRuns(HEAD_CLI, PRESET_LIST.filter(candidate => candidate.available !== false).map(preset => preset.id), programs)
   const commands = headCommands()
-  const json = headJson()
+  const json = headJson(programs)
   return {
     surfaceVersion: SURFACE_VERSION,
     commands,
     exits: exitTables(),
     jsonKeys: json.keys,
     jsonForms: json.forms,
-    unknownFlag: unknownFlagRefusals(HEAD_CLI, commands),
+    unknownFlag: unknownFlagRefusals(HEAD_CLI, commands, programs),
     formats: runs.formats,
     paths: runs.paths,
     markers: markers(),
@@ -677,30 +677,30 @@ export function generateSurface(): Surface {
   }
 }
 
-function helpOf(cli: ObservedCli, args: string[], home: string): string {
-  return execFileSync(process.execPath, cliArgs(cli, args), { env: cliEnv(home), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+function helpOf(cli: ObservedCli, args: string[], home: string, programs?: Programs): string {
+  return outputOf(process.execPath, cliArgs(cli, args), { env: cliEnv(home) }, programs)
 }
 
-function commandsInHelp(cli: ObservedCli, prefix: string[], help: string, home: string): [string, CommandSurface][] {
+function commandsInHelp(cli: ObservedCli, prefix: string[], help: string, home: string, programs?: Programs): [string, CommandSurface][] {
   return usageCommands(help).flatMap((name) => {
     const words = [...prefix, name]
-    const own = helpOf(cli, [...words, '--help'], home)
-    return listsCommands(own) ? commandsInHelp(cli, words, own, home) : [[words.join(' '), commandFromHelp(words.join(' '), own)] as [string, CommandSurface]]
+    const own = helpOf(cli, [...words, '--help'], home, programs)
+    return listsCommands(own) ? commandsInHelp(cli, words, own, home, programs) : [[words.join(' '), commandFromHelp(words.join(' '), own)] as [string, CommandSurface]]
   })
 }
 
-export function commandsFromHelp(cli: ObservedCli): Record<string, CommandSurface> {
+export function commandsFromHelp(cli: ObservedCli, programs?: Programs): Record<string, CommandSurface> {
   const home = mkdtempSync(path.join(tmpdir(), 'construct-help-'))
   try {
-    return Object.fromEntries(commandsInHelp(cli, [], helpOf(cli, ['--help'], home), home))
+    return Object.fromEntries(commandsInHelp(cli, [], helpOf(cli, ['--help'], home, programs), home, programs))
   }
   finally {
     rmSync(home, { recursive: true, force: true })
   }
 }
 
-function availablePresets(cli: ObservedCli): string[] {
-  const listed = JSON.parse(execFileSync(process.execPath, [path.join(cli.root, 'node_modules/tsx/dist/cli.mjs'), '--eval', AVAILABLE_PRESETS], { cwd: cli.root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })) as unknown
+function availablePresets(cli: ObservedCli, programs?: Programs): string[] {
+  const listed = JSON.parse(outputOf(process.execPath, [path.join(cli.root, 'node_modules/tsx/dist/cli.mjs'), '--eval', AVAILABLE_PRESETS], { cwd: cli.root }, programs)) as unknown
   if (!Array.isArray(listed) || !listed.every(id => typeof id === 'string'))
     throw new Error('the tag\'s PRESET_LIST is not a list of presets with ids')
   return listed as string[]
@@ -715,16 +715,16 @@ function observedOrUnbaselined<T>(what: string, observe: () => T): T | Unbaselin
   }
 }
 
-export function tagSurfaceReading(worktree: string): SurfaceReading {
+export function tagSurfaceReading(worktree: string, programs?: Programs): SurfaceReading {
   const cli = tagCli(worktree)
-  const runs = observedOrUnbaselined('init and attach', () => observedRuns(cli, availablePresets(cli)))
-  const commands = observedOrUnbaselined('--help', () => commandsFromHelp(cli))
+  const runs = observedOrUnbaselined('init and attach', () => observedRuns(cli, availablePresets(cli, programs), programs))
+  const commands = observedOrUnbaselined('--help', () => commandsFromHelp(cli, programs))
   return {
     commands,
     exits: unbaselined(EXITS_NOT_OBSERVABLE),
-    jsonKeys: tagJsonKeys(cli),
+    jsonKeys: tagJsonKeys(cli, programs),
     jsonForms: unbaselined(JSON_FORMS_NOT_OBSERVABLE),
-    unknownFlag: isUnbaselined(commands) ? commands : observedOrUnbaselined('the refusal of an unknown flag', () => unknownFlagRefusals(cli, commands)),
+    unknownFlag: isUnbaselined(commands) ? commands : observedOrUnbaselined('the refusal of an unknown flag', () => unknownFlagRefusals(cli, commands, programs)),
     formats: 'formats' in runs ? runs.formats : runs,
     paths: 'paths' in runs ? runs.paths : runs,
     markers: unbaselined(MARKERS_NOT_OBSERVABLE),
