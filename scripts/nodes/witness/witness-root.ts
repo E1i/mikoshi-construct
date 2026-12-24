@@ -55,7 +55,7 @@ export class WitnessNode extends Node<WitnessOutcome> {
 
   constructor(parts: WitnessNodeParts<BusConnection>) {
     super('witness', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
-    this.executor = new WitnessExecutor({ ...witnessBindingsOf(parts.db, this.suppliedCards, parts.silentMs), clock: parts.clock, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
+    this.executor = new WitnessExecutor({ ...witnessBindingsOf(parts.db, this.suppliedCards, parts.silentMs), env: parts.env, clock: parts.clock, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
     this.declare(WITNESS_NODE, witnessScopeOf)
   }
 
