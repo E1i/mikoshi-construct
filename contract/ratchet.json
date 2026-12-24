@@ -23,7 +23,6 @@
   "debt:env:scripts/nodes/review": 2,
   "debt:env:scripts/nodes/witness": 1,
   "debt:env:scripts/supervisor": 13,
-  "debt:env:scripts/window": 6,
   "debt:spawn:scripts/ci": 7,
   "debt:spawn:scripts/cli": 3,
   "debt:spawn:scripts/construct": 5,

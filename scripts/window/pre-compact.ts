@@ -8,12 +8,11 @@ import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../core/built-entry.js'
 import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
 import { HANDOFF_WRITE_COMMAND } from '../core/owner-commands.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { FRESH_MS, windowTreeHomes } from './exit.js'
 import { PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { PREFIX } from './loop.js'
+import { handToRoot } from './root-handover.js'
 import { tabWindowIn } from './tab.js'
 
 export const PRE_COMPACT = 'pre-compact:'
@@ -126,4 +125,4 @@ export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv,
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runPreCompact(realPreCompactDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env))
+  void handToRoot(new URL('./pre-compact-root.ts', import.meta.url))

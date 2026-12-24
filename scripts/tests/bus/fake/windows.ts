@@ -476,7 +476,7 @@ export function watchDepsOnFakeStore(bus: WatchBusOnFakeStore, parts: FakeWatchP
       },
       emit: watch.emitLine,
       beforeCommit: async () => {},
-      beat: parts.heartbeat.windowBeat(bus, busPath, parts.heartbeat.windowOf(client, parts.env), Date.now),
+      beat: parts.heartbeat.windowBeat(bus, busPath, parts.heartbeat.windowOf(client, parts.env), parts.env, Date.now),
     }
   }
 }

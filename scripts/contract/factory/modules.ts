@@ -69,7 +69,7 @@ export const BUS_PORTS: readonly string[] = [factory('cli/board-page/board-bus.t
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
-const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'exit-root.ts', 'handoff-check-root.ts', 'handoff-write-root.ts', 'loop-root.ts', 'owner-command-root.ts', 'turn-watch-root.ts', 'watch-root.ts', 'window-requests-root.ts', 'window-root.ts', 'window-subagents-root.ts')
+const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'compact-start-root.ts', 'exit-root.ts', 'handoff-check-root.ts', 'handoff-write-root.ts', 'loop-root.ts', 'owner-command-root.ts', 'pre-compact-root.ts', 'tab-root.ts', 'turn-watch-root.ts', 'watch-root.ts', 'window-requests-root.ts', 'window-root.ts', 'window-subagents-root.ts')
 
 export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
 

@@ -201,6 +201,6 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
   })
 
   it('reads no agents from a missing journal', () => {
-    expect(liveAgentsOf(path.join(tmpdir(), 'no-such-window-root'))).toEqual([])
+    expect(liveAgentsOf(path.join(tmpdir(), 'no-such-window-root'), THIS_SESSION)).toEqual([])
   })
 })

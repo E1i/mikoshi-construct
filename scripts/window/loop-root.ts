@@ -19,7 +19,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const command = window.command(process.env)
   if (process.argv[2] === TAB_WORD) {
     process.on('SIGINT', () => {})
-    process.exit(runTabSession(command, process.argv.slice(3)))
+    process.exit(runTabSession(command, process.argv.slice(3), process.env))
   }
   const refusal = compoundCommandRefusal(command, window.variable)
   if (refusal !== null) {
@@ -50,7 +50,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     process.exitCode = await runMikoLoop({
       status: () => statusOfFile(handoff),
       handoffMtime: () => mtimeOf(handoff),
-      ...sessionAndPauseSharingCtrlCs(ctrlC, prompt => runSession(command, prompt, request)),
+      ...sessionAndPauseSharingCtrlCs(ctrlC, prompt => runSession(command, prompt, request, process.env)),
       doubleCtrlC: ctrlC.seen,
       err: line => console.error(line),
       ended,

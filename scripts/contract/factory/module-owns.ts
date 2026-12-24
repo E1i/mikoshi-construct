@@ -572,10 +572,12 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'window': [
     `${FACTORY_ROOT}/window/board.ts`,
     `${FACTORY_ROOT}/window/card-measure.ts`,
+    `${FACTORY_ROOT}/window/compact-start.ts`,
     `${FACTORY_ROOT}/window/exit.ts`,
     `${FACTORY_ROOT}/window/handoff-write.ts`,
     `${FACTORY_ROOT}/window/loop.ts`,
     `${FACTORY_ROOT}/window/owner-command.ts`,
+    `${FACTORY_ROOT}/window/pre-compact.ts`,
     `${FACTORY_ROOT}/window/requests/limit.ts`,
     `${FACTORY_ROOT}/window/role-bus.ts`,
     `${FACTORY_ROOT}/window/role-end.ts`,

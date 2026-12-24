@@ -13,10 +13,12 @@
   "contract": [
     "scripts/window/board.ts",
     "scripts/window/card-measure.ts",
+    "scripts/window/compact-start.ts",
     "scripts/window/exit.ts",
     "scripts/window/handoff-write.ts",
     "scripts/window/loop.ts",
     "scripts/window/owner-command.ts",
+    "scripts/window/pre-compact.ts",
     "scripts/window/requests/limit.ts",
     "scripts/window/role-bus.ts",
     "scripts/window/role-end.ts",

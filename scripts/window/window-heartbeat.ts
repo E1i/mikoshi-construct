@@ -117,7 +117,7 @@ export function loadedCoreOf(env: NodeJS.ProcessEnv): number | null {
   return Number.isSafeInteger(core) && core > 0 ? core : null
 }
 
-export function lookAtWindow(window: WindowSession, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): WindowLook {
+export function lookAtWindow(window: WindowSession, env: NodeJS.ProcessEnv, home: string = os.homedir()): WindowLook {
   const core = loadedCoreOf(env)
   return { ...(core === null ? {} : { core }), ...windowPresenceOf(home, window.root ?? process.cwd(), window.session) }
 }
@@ -185,7 +185,7 @@ function markWindowAgents(window: WindowSession): string | null {
   return agentsMarkOf(window.root ?? process.cwd())
 }
 
-export function windowBeat(bus: WindowBeatBus, busPath: string, window: WindowSession | null, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = lookAtWindow, marker: AgentsMarker = markWindowAgents): () => void {
+export function windowBeat(bus: WindowBeatBus, busPath: string, window: WindowSession | null, env: NodeJS.ProcessEnv, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = seen => lookAtWindow(seen, env), marker: AgentsMarker = markWindowAgents): () => void {
   if (window === null)
     return () => {}
   const named = new Set<string>()
