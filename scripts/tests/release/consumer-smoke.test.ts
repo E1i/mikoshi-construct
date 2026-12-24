@@ -678,6 +678,16 @@ describe('the smoke reads the transcript of the session it started and never rep
     const partial = recordsOfTranscript(steps, [bashUse('a', steps[0]!.command), bashResult('a', 'ok')].join('\n'), null, true)
     expect(partial.slice(1).every(record => record.output === 'the session never ran this command')).toBe(true)
   })
+
+  it.each<Partial<SpawnSyncReturns<string>>>([{ error: new Error('spawnSync client-bin ENOBUFS') }, { signal: 'SIGTERM' }])('a session with a run error or a signal did not work, whatever its exit code', (broken) => {
+    const steps = windowSteps()
+    const neverRan = (ran: SpawnSyncReturns<string>): boolean => new AdapterRoleSession(() => '/scratch/trees/window', { invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }), spawn: () => ran, transcriptOf: () => '' })
+      .run('window', steps)
+      .every(record => record.output.startsWith('the session never ran this command'))
+
+    expect(neverRan(spawned(''))).toBe(false)
+    expect(neverRan({ ...spawned(''), ...broken })).toBe(true)
+  })
 })
 
 describe('the consumer is materialized by the package the smoke certifies', () => {
