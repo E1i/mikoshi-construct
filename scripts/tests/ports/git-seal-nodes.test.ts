@@ -21,7 +21,7 @@ const THROUGH_THE_PORT = [
   'scripts/nodes/launch/launch-starter.ts',
   'scripts/nodes/launch/tree-pr-cli.ts',
   'scripts/nodes/review/depth-sources.ts',
-  'scripts/nodes/review/reviewer.ts',
+  'scripts/nodes/review/review-trees.ts',
 ]
 
 const PLANTED: readonly (readonly [string, string])[] = [

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { failureOf } from '../../ports/prepare-tree.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
-const FORMER_COPIES = ['scripts/nodes/close/close-executor.ts', 'scripts/nodes/review/reviewer.ts']
+const FORMER_COPIES = ['scripts/nodes/close/close-executor.ts', 'scripts/nodes/review/review-trees.ts']
 
 function failed(message: string, stderr: unknown): Error {
   return Object.assign(new Error(message), { stderr })
