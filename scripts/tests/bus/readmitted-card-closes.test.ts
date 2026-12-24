@@ -9,27 +9,28 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../nodes/node-rows.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { closeRepositoriesOnTheFake } from './close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 const CLOSE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds }),
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
 }
 
 interface Bench extends MergeBench {

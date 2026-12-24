@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusCloseContract } from '../../core/bus-contract.js'
+import type { CloseRepository } from '../../core/repositories/close-repository.js'
 import { existsSync, lstatSync, readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { endsSinceTheLastRevive } from '../../core/card-automaton.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 
 export type ArtifactBase = 'home' | 'bus'
@@ -126,19 +124,6 @@ export function freeDryRunTrees(places: ConstructPlaces, git: TreeRemover): Free
   return freed
 }
 
-export type ArtifactBus = Pick<BusCloseContract, 'appendEvent' | 'eventsOf'>
-
-function closedProbeReports(bus: ArtifactBus, db: DatabaseSync): Map<number, string> {
-  const reports = new Map<number, string>()
-  const closes = bus.eventsOf(db, { types: [CARD_CLOSED], withCard: true })
-  for (const row of endsSinceTheLastRevive(closes, bus.eventsOf(db, { types: [CARD_ADMITTED], withCard: true }))) {
-    const report = row.data?.report
-    if (typeof report === 'string' && report !== '' && row.card_id !== null)
-      reports.set(row.card_id, report)
-  }
-  return reports
-}
-
 function inside(parent: string, child: string): boolean {
   const relative = path.relative(parent, child)
   return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)
@@ -155,9 +140,9 @@ function allButReport(directory: string, report: string): string[] {
   })
 }
 
-export function freeClosedProbes(bus: ArtifactBus, db: DatabaseSync, places: ConstructPlaces): FreedArtifact[] {
+export function freeClosedProbes(closes: Pick<CloseRepository, 'closedProbeReports'>, places: ConstructPlaces): FreedArtifact[] {
   const root = rootOfKind(PROBES, places)
-  const reports = closedProbeReports(bus, db)
+  const reports = closes.closedProbeReports()
   return directoriesIn(root).flatMap((name) => {
     const cardId = PROBE_DIRECTORY.exec(name)?.[1]
     const report = cardId === undefined ? undefined : reports.get(Number(cardId))
@@ -174,16 +159,16 @@ export function freeExpiredPatches(places: ConstructPlaces, now: Date): FreedArt
   return directoriesIn(root).map(name => path.join(root, name)).filter(saved => lstatSync(saved).mtimeMs < term).map(saved => ({ kind: ENDED_TREE_PATCHES, path: saved, left: removedOrLeft(() => rmSync(saved, { recursive: true, force: true })) }))
 }
 
-export function sweepArtifacts(bus: ArtifactBus, db: DatabaseSync, places: ConstructPlaces, git: TreeRemover, now: Date): FreedArtifact[] {
-  return [...freeDryRunTrees(places, git), ...freeClosedProbes(bus, db, places), ...freeExpiredPatches(places, now)]
+export function sweepArtifacts(closes: Pick<CloseRepository, 'closedProbeReports'>, places: ConstructPlaces, git: TreeRemover, now: Date): FreedArtifact[] {
+  return [...freeDryRunTrees(places, git), ...freeClosedProbes(closes, places), ...freeExpiredPatches(places, now)]
 }
 
-export function recordFreedArtifacts(bus: ArtifactBus, db: DatabaseSync, actor: string, ts: string, freed: FreedArtifact[]): void {
+export function recordFreedArtifacts(closes: Pick<CloseRepository, 'append'>, actor: string, ts: string, freed: FreedArtifact[]): void {
   for (const artifact of freed) {
     if (artifact.left === null)
-      bus.appendEvent(db, { ts, type: ARTIFACT_REMOVED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${artifact.path}:${ts}`, payload: { path: artifact.path, by: actor }, legacy: false })
+      closes.append({ ts, type: ARTIFACT_REMOVED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ARTIFACT_REMOVED}:${artifact.path}:${ts}`, payload: { path: artifact.path, by: actor }, legacy: false })
     else
-      bus.appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:artifact_left:${artifact.path}:${ts.slice(0, 10)}`, payload: { reason: 'artifact_left', path: artifact.path, detail: `${artifact.kind}: ${artifact.left}` }, legacy: false })
+      closes.append({ ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:artifact_left:${artifact.path}:${ts.slice(0, 10)}`, payload: { reason: 'artifact_left', path: artifact.path, detail: `${artifact.kind}: ${artifact.left}` }, legacy: false })
   }
 }
 
@@ -236,9 +221,9 @@ export function overBudgetLine(sizes: RootSize[], budget: number): string | null
   return `${gib(total)} over the budget of ${gib(budget)}; largest roots: ${sizes.slice(0, LISTED_ROOTS).map(root => `${root.path} ${gib(root.bytes)}`).join(', ')}`
 }
 
-export function alarmOverBudget(bus: ArtifactBus, db: DatabaseSync, actor: string, ts: string, home: string, budget: number = HOME_BUDGET_BYTES, sizes: (home: string) => RootSize[] = rootSizes): string | null {
+export function alarmOverBudget(closes: Pick<CloseRepository, 'append'>, actor: string, ts: string, home: string, budget: number = HOME_BUDGET_BYTES, sizes: (home: string) => RootSize[] = rootSizes): string | null {
   const line = overBudgetLine(sizes(home), budget)
   if (line !== null)
-    bus.appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${HOME_OVER_BUDGET}:${home}:${ts.slice(0, 10)}`, payload: { reason: HOME_OVER_BUDGET, path: home, detail: line }, legacy: false })
+    closes.append({ ts, type: BOARD_ALARM, actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${HOME_OVER_BUDGET}:${home}:${ts.slice(0, 10)}`, payload: { reason: HOME_OVER_BUDGET, path: home, detail: line }, legacy: false })
   return line
 }

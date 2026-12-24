@@ -6,6 +6,7 @@ import { BUS_CONTRACT, CLOSE_BUS } from '../core/bus-adapter.js'
 import { busHistory } from '../core/bus-history.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { events } from '../core/events-query.js'
+import { closeBusFileOf } from '../core/repositories/close-repository.js'
 import { busIntakeAdmissions } from '../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../nodes/close/task-close.js'
 import { busMerges } from '../nodes/close/task-merged.js'
@@ -29,7 +30,7 @@ function realDeps(): EvidenceDeps {
     bus,
     history: () => busHistory(bus),
     busMerges: () => [...busMerges(CLOSE_BUS, bus), ...mergesLinkedOnlyThroughThePr(bus)].sort((left, right) => left.event - right.event),
-    verified: () => cardVerifiedClosings(CLOSE_BUS, bus),
+    verified: () => cardVerifiedClosings(closeBusFileOf(CLOSE_BUS, bus)),
     witnessed: () => greenWitnesses(bus),
     admissions: () => busIntakeAdmissions(BUS_CONTRACT, bus),
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
