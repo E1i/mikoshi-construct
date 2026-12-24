@@ -1,17 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../src/card/grammar.js'
 import type { BusEventData, BusEventRow } from '../core/bus-contract.js'
+import type { EvidenceBusFile } from '../core/repositories/release-evidence-repository.js'
 import type { IntakeAdmission } from '../intake/bus-intake.js'
 import type { VerifiedClosing } from '../nodes/close/task-close.js'
 import type { BusMerge } from '../nodes/close/task-merged.js'
-import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
 import { parseCard } from '../../src/card/grammar.js'
-import { INTAKE_EVENT, PR_CLOSED, WITNESS_RECORDED } from '../core/events.js'
+import { INTAKE_EVENT } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { SHIFT_JOURNAL } from '../core/places.js'
-import * as prs from '../core/pr-readings.js'
 import { GREEN } from '../policy/policy.js'
 
 export const PREFIX = '[release:evidence] '
@@ -31,18 +29,6 @@ function textOrNull(value: unknown): string | null {
 export interface Line {
   entry: Record<string, unknown>
   source: string
-}
-
-export interface EvidenceEventsQuery {
-  types: readonly string[]
-  withCard?: boolean
-  withPr?: boolean
-  from?: string
-}
-
-export interface EvidenceBus {
-  openReadOnly: (busPath: string) => DatabaseSync
-  events: (db: DatabaseSync, query: EvidenceEventsQuery) => BusEventRow[]
 }
 
 export interface EvidenceDeps {
@@ -143,41 +129,29 @@ function shiftMergeField(deps: EvidenceDeps, task: string, shift: unknown): Fiel
     : { name, value: merges.join(' | '), source: line!.source }
 }
 
-export function greenWitnesses(bus: EvidenceBus, busPath: string): GreenWitness[] {
-  if (!existsSync(busPath))
-    return []
-  const db = bus.openReadOnly(busPath)
-  try {
-    const heads = new Map(prs.all(db).map(row => [row.pr, row.head]))
+export function greenWitnesses(bus: EvidenceBusFile): GreenWitness[] {
+  return bus.read<GreenWitness[]>([], (evidence) => {
+    const heads = new Map(evidence.pullRequests().map(row => [row.pr, row.head]))
     const lastOfEachCardAndPr = new Map<string, BusEventRow>()
-    for (const row of bus.events(db, { types: [WITNESS_RECORDED], withCard: true, withPr: true }))
+    for (const row of evidence.witnessesRecorded())
       lastOfEachCardAndPr.set(`${row.card_id}:${row.pr}`, row)
     return [...lastOfEachCardAndPr.values()]
       .filter(row => row.data?.verdict === GREEN && row.head !== null && heads.get(Number(row.pr)) === row.head)
       .sort((a, b) => a.id - b.id)
       .map(row => ({ task: String(row.card_id), pr: Number(row.pr), event: row.id }))
-  }
-  finally {
-    db.close()
-  }
+  })
 }
 
-export function mergesLinkedOnlyThroughThePr(bus: EvidenceBus, busPath: string): BusMerge[] {
-  if (!existsSync(busPath))
-    return []
-  const db = bus.openReadOnly(busPath)
-  try {
-    const cardOfPr = new Map(prs.all(db).map(row => [row.pr, row.card_id]))
-    return bus.events(db, { types: [PR_CLOSED], withPr: true, from: JOURNAL_HISTORY_ENDS }).flatMap((closed) => {
+export function mergesLinkedOnlyThroughThePr(bus: EvidenceBusFile): BusMerge[] {
+  return bus.read<BusMerge[]>([], (evidence) => {
+    const cardOfPr = new Map(evidence.pullRequests().map(row => [row.pr, row.card_id]))
+    return evidence.pullRequestsClosedSince(JOURNAL_HISTORY_ENDS).flatMap((closed) => {
       const card = cardOfPr.get(Number(closed.pr))
       if (closed.card_id !== null || card == null || !MERGED.includes(closed.data?.merged))
         return []
       return [{ task: String(card), pr: Number(closed.pr), by: textOrNull(closed.data?.merged_by), commit: textOrNull(closed.data?.commit), merged: textOrNull(closed.data?.merged_at), event: closed.id }]
     })
-  }
-  finally {
-    db.close()
-  }
+  })
 }
 
 function witnessedClosingOf(deps: EvidenceDeps, witnessed: readonly GreenWitness[], merge: Line): Line | undefined {

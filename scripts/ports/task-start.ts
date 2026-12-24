@@ -4,7 +4,8 @@ import type { ParkedTask } from '../../src/card/parking.js'
 import type { CheapForecast } from '../../src/commands/cost/index.js'
 import type { Signal } from '../../src/ui/signal.js'
 import type { BusEventRow } from '../core/bus-contract.js'
-import type { BodyAdmission, TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
+import type { BodyAdmission } from '../core/repositories/brief-repository.js'
+import type { TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
 import type { BusEvent } from './bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { cardLine, cardTerms, parseCard } from '../../src/card/grammar.js'
@@ -19,6 +20,7 @@ import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry-line.js'
 import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../core/events.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
+import { briefRepositoryOf } from '../core/repositories/brief-repository.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
 import { STARTER_ACTOR, windowOpenPrs } from '../window/window-prs.js'
 import { SESSION_VARIABLE } from './client/claude/adapter.js'
@@ -147,7 +149,7 @@ function busAdmission(contract: TaskStartContract, bus: string, card: Card, with
     const admittedLine = admittedCardLine(contract, db, card.id, admitted)
     if (admittedLine !== undefined && !sameCard(admittedLine, card))
       return { kind: 'refused', reason: `card #${card.id} was admitted in the bus ${bus} as a different card (${admittedLine}) by ${admitted.dedupe_key}: admit the current card through ${ADMIT_COMMAND}, or pass ${withoutIntake} "<reason>" to record an exception` }
-    const body = contract.cardBodyAdmissionOf(db, card.id)
+    const body = briefRepositoryOf(db, contract).bodyAdmissionOf(card.id)
     return { kind: 'admitted', by: 'bus', event: admitted.dedupe_key, ts: admitted.ts, ...(body === null ? {} : { body }) }
   }
   finally {
@@ -175,12 +177,8 @@ type StartWrite = { kind: 'written' } | { kind: 'launch-owns-it' }
 function recordStart(contract: TaskStartContract, bus: string, event: BusEvent): StartWrite {
   const db = contract.open(bus)
   try {
-    return contract.inTransaction(db, (): StartWrite => {
-      if (launchLeased(contract, db, event.cardId))
-        return { kind: 'launch-owns-it' }
-      contract.appendEvent(db, event)
-      return { kind: 'written' }
-    })
+    const free = briefRepositoryOf(db, contract).appendUnless(() => launchLeased(contract, db, event.cardId), event)
+    return { kind: free ? 'written' : 'launch-owns-it' }
   }
   finally {
     db.close()
