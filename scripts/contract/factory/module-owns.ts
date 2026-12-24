@@ -399,6 +399,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/lane-assign.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-candidates.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-starter.ts`,
+    `${FACTORY_ROOT}/nodes/launch/owner-waiting-pr.ts`,
   ],
   'node-merge': [
     `${FACTORY_ROOT}/nodes/merge/merge-worker.ts`,
