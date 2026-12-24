@@ -1,7 +1,7 @@
 import type { Answer, Question } from '../../core/question.js'
 import { describe, expect, it } from 'vitest'
 import { readContourSchema, violations } from '../../contract/contours.js'
-import { chosenOption, parseAnswer, parseQuestion, QUESTION_KINDS } from '../../core/question.js'
+import { chosenOption, OPTION_ACTIONS, parseAnswer, parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../../core/question.js'
 import { OWNER_DECIDES, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS } from '../../policy/shards.js'
 
 const QUESTION: Question = {
@@ -20,6 +20,7 @@ const UNKNOWN_KIND = `question.kind: expected a known kind, one of ${Object.keys
 
 const without = (record: object, key: string): object => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 const question = (change: object): object => ({ ...QUESTION, ...change })
+const acting = (change: object): object => question({ options: [{ ...QUESTION.options[0], ...change }, QUESTION.options[1]] })
 const answer = (change: object): object => ({ ...ANSWER, ...change })
 
 interface Sample {
@@ -62,6 +63,10 @@ const SAMPLES: Sample[] = [
   { of: 'question', name: 'one option', value: question({ options: QUESTION.options.slice(0, 1) }), refused: ['question.options: fewer than 2 options'] },
   { of: 'question', name: 'an option with no effect and an unknown key', value: question({ options: [QUESTION.options[0], { label: 'cut', risk: 'R1' }] }), refused: ['question.options[1].effect: missing', 'question.options[1].risk: unknown key'] },
   { of: 'question', name: 'an option with empty texts', value: question({ options: [{ label: '', effect: '' }, QUESTION.options[1]] }), refused: ['question.options[0].label: expected text that is not empty', 'question.options[0].effect: expected text that is not empty'] },
+  ...OPTION_ACTIONS.map((action): Sample => ({ of: 'question', name: `an option with the action ${action}`, value: acting({ action }), refused: [] })),
+  { of: 'question', name: 'an option with an unknown action', value: acting({ action: 'close' }), refused: [`question.options[0].action: expected a known action, one of ${OPTION_ACTIONS.join(', ')}`] },
+  { of: 'question', name: 'a widen with no path', value: { ...acting({ action: 'widen' }), paths: [] }, refused: ['question.options[0].action: widen needs a path in question.paths'], schemaCannotState: true },
+  { of: 'question', name: 'another action with no path', value: { ...acting({ action: 'launch' }), paths: [] }, refused: [] },
   { of: 'question', name: 'a recommendation in text', value: question({ recommended: '3' }), refused: ['question.recommended: expected a whole number'] },
   { of: 'question', name: 'a recommendation between two numbers', value: question({ recommended: 2.5 }), refused: ['question.recommended: expected a whole number'] },
   { of: 'question', name: 'a recommendation past the options', value: question({ recommended: 3 }), refused: ['question.recommended: 3 is not one of the 2 options'], schemaCannotState: true },
@@ -125,6 +130,14 @@ describe('the parsers', () => {
       return schemaRefuses !== (sample.schemaCannotState !== true && reasonsOf(sample).length > 0)
     })
     expect(disagreements.map(({ of, name }) => `${of}: ${name}`)).toEqual([])
+  })
+})
+
+describe('the reader of a session question', () => {
+  it('refuses the two actions only the bus offers, beside every other fault', () => {
+    const refusedActions = OPTION_ACTIONS.filter(action => 'refused' in parseSessionQuestion(acting({ action })))
+    expect(refusedActions).toEqual(['merge', 'allow-downgrade'])
+    expect(parseSessionQuestion({ ...acting({ action: 'merge' }), why: '' })).toEqual({ refused: ['question.why: expected text that is not empty', 'question.options[0].action: only the bus offers this action, never a session'] })
   })
 })
 

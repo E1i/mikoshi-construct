@@ -27,7 +27,6 @@ import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card-automa
 import { cardBodyText } from '../../core/card-bodies.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_MOVED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OPENED, TASK_ENQUEUED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
@@ -48,7 +47,7 @@ import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
-import { sayToOwnerChannel } from '../../owner/channel.js'
+import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
@@ -62,7 +61,7 @@ import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.
 import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
 import { heartbeatEnv, measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
 import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -790,9 +789,8 @@ describe('the launch node', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-launch-owner-word-'))
     try {
       const channel = path.join(root, 'owner-answers')
-      sayToOwnerChannel(channel, `${wait}: go on without them`, made.clock.now())
-      requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
-      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
+      expect(runOwnerAnswer([wait, '1', 'go on without them'], made.db, channel, made.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
       rmSync(root, { recursive: true, force: true })
