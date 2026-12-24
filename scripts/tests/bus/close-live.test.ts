@@ -11,7 +11,7 @@ import { CARD_CLOSED, NODE_DETECTED, TASK_ENQUEUED, writtenBeforeHistoryEnds } f
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../nodes/node-rows.js'
@@ -21,7 +21,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { detectionCommand } from '../../supervisor/supervisor-process.js'
 import { liveWorkers, switchDetection, switchWorker, wantedLaunches, WORKERS, WORKERS_FILE } from '../../supervisor/workers.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore } from './bus-fake.js'
-import { detectClose } from './close-detection.js'
+import { closeRepositoriesOnTheFake, detectClose } from './close-detection.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
@@ -29,16 +29,16 @@ import { benchNetWatch } from './net-watch-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 const CLOSE_WIRING = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds }),
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
 }
 const MODE_READ = 'the mode of the launch was read'
 

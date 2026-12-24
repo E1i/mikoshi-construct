@@ -14,13 +14,14 @@ import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_ENQUEUED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../nodes/node-rows.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, FAILURES_TO_STOP, FakeStaleLease, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { closeRepositoriesOnTheFake } from './close-detection.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
@@ -34,10 +35,9 @@ const CLOSE_WIRING = {
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: CLOSE_BUS,
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
 }
 
 interface Scope {
@@ -513,7 +513,7 @@ describe('the close node', () => {
     const lease = leaseNext(made.db, pullRequests(made.db), ts, 'close', 'worker:close:node-1')!
     closedEarlier(made, 1220)
 
-    const outcome = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, parking: path.join(made.root, 'parking'), trees: { remove: () => null } }).close(lease)
+    const outcome = new CloseExecutor({ ...closeRepositoriesOnTheFake(CLOSE_BUS, made.db), transitions: cardTransitionsOnTheFake(), silentMs: SILENT_MS, reported: () => 'run', clock: made.clock.now, parking: path.join(made.root, 'parking'), trees: { remove: () => null } }).close(lease)
 
     expect(outcome).toMatchObject({ kind: 'denied', denial: { reason: 'card_closed' }, next: 'withdrawn' })
     expect(eventsOf(made.db, CARD_CLOSED)).toHaveLength(1)
