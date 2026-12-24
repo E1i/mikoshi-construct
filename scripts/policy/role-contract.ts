@@ -224,10 +224,15 @@ function isSubagent(name: string): name is Subagent {
   return Object.hasOwn(SUBAGENT_CONTRACTS, name)
 }
 
+export function mayDecide(role: Role, kind: QuestionKind): boolean {
+  return ROLE_CONTRACTS[role].decides.includes(kind)
+}
+
 export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolicy {
   const { writes, ...rights } = ROLE_CONTRACTS[role].rights
   return {
     ...rights,
+    writesTree: writes.includes('tree'),
     gateCommands: rights.profile === 'sandboxed' ? place.gateCommands ?? [] : [],
     writePaths: writes.flatMap(write => write === 'tree' ? [] : place.files?.[write] ?? []),
     tools: place.tools,

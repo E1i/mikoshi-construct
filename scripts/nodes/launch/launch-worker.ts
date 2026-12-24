@@ -436,7 +436,7 @@ export class LaunchDuty {
   }
 
   private askedIn(start: RunningStart, card: StartedCard, session: SessionStart): AskedQuestions {
-    return sessionQuestions(this.launchParts.reportOf?.(session) ?? null, { card: start.card_id, start: start.dedupe_key, worktree: card.worktree })
+    return sessionQuestions(this.launchParts.reportOf?.(session) ?? null, { role: card.contour === 'ladder' ? 'ladder' : 'launch', card: start.card_id, start: start.dedupe_key, worktree: card.worktree })
   }
 
   private reportedStopReason(start: RunningStart): string | null {

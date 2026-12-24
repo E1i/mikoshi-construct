@@ -1,8 +1,8 @@
 import type { LawCells } from '../nodes/laws.js'
+import type { Programs } from '../ports/child-process.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ModuleGraphSpec, ModulesSection } from './factory/modules.js'
 import type { BoundarySide, MovedEdges } from './module-graph/boundary.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +10,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../core/built-entry.js'
 import { gapRows, LAW_CELLS } from '../nodes/laws.js'
+import { outputOf } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { DEBT_PREFIX, debtFiles, debtGrowthCause, debtNumbers } from './debt-counters.js'
 import { FACTORY_LAWS_KEY, factoryLawNumbers, factoryLawsGrowthCause } from './factory-laws.js'
@@ -48,6 +49,7 @@ type PublishedModules = Omit<ModulesSection, 'composition_imports'> & Partial<Pi
 export interface BaseSources {
   mainRefs?: readonly string[]
   git?: GitRunner
+  programs?: Programs
   env?: Readonly<Record<string, string | undefined>>
 }
 
@@ -232,9 +234,9 @@ export function renamesSince(root: string, base: string, git: GitRunner = proces
   return new Map(rows.filter(([status, was, now]) => RENAMED.test(status ?? '') && was !== undefined && now !== undefined).map(([, was, now]) => [was!, now!]))
 }
 
-function treeAt(root: string, commit: string, git: GitRunner): string {
+function treeAt(root: string, commit: string, git: GitRunner, programs?: Programs): string {
   const tree = mkdtempSync(path.join(tmpdir(), 'ratchet-base-'))
-  execFileSync('tar', ['-x', '-C', tree], { timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT, TIMED) })
+  outputOf('tar', ['-x', '-C', tree], { timeoutMs: GIT_TIMEOUT_MS, endSignal: 'SIGKILL', errors: 'shown', input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT, TIMED) }, programs)
   if (existsSync(path.join(root, DEPENDENCIES)))
     symlinkSync(path.join(root, DEPENDENCIES), path.join(tree, DEPENDENCIES))
   return tree
@@ -255,7 +257,7 @@ export function ownershipMoves(root: string, grown: readonly string[], sources: 
   const git = sources.git ?? processGit
   const base = branchBase(root, sources)
   const readSpec = sources.readSpec ?? specInTree
-  const tree = treeAt(root, base, git)
+  const tree = treeAt(root, base, git, sources.programs)
   try {
     return movedRows(sideOf(tree, readSpec(tree)), sideOf(root, sources.headSpec ?? MODULE_GRAPH), grown, renamesSince(root, base, git))
   }
@@ -282,7 +284,7 @@ function gateBase(root: string, sources: BaseSources): string {
 }
 
 function readAtBase<Reading>(root: string, sources: BaseSources, read: (tree: string) => Reading): Reading {
-  const tree = treeAt(root, gateBase(root, sources), sources.git ?? processGit)
+  const tree = treeAt(root, gateBase(root, sources), sources.git ?? processGit, sources.programs)
   try {
     return read(tree)
   }
