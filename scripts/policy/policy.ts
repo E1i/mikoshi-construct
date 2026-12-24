@@ -12,7 +12,7 @@ import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
 import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
-import { importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText } from './port-starts.js'
+import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
@@ -190,6 +190,7 @@ interface CommandCall {
   text: string
   line: string
   at?: number
+  inCode?: boolean
 }
 
 function callKey(call: CommandCall): string {
@@ -217,19 +218,22 @@ function entriesOf(segment: string): string[] {
 
 function callsOnSide(hunk: string, side: PatchSide, bindings: readonly ImportBinding[]): CommandCall[] {
   const calls: CommandCall[] = []
+  const codeLines = codeLinesOf(sideText(hunk, side)).values()
   let depth = 0
   let keyAwaitsArray = false
   for (const line of hunk.split('\n').slice(1)) {
     const mark = line[0]
     if (mark !== ' ' && mark !== side)
       continue
+    const code = codeLines.next().value ?? ''
     const own = mark === side
     const text = line.slice(1)
     const trimmed = text.trim()
     if (own) {
       const importLine = new RegExp(FROM_CHILD_PROCESS.source).test(text) || BARE_CHILD_PROCESS_IMPORT.test(text)
       calls.push(...UNSANDBOXED_LINE_FORMS.filter(({ form, line: pattern }) => pattern.test(text) && !(importLine && form === CHILD_PROCESS_IMPORT)).map(({ form }) => ({ form, text: trimmed, line: trimmed })))
-      calls.push(...Array.from({ length: commandCallsIn(text, bindings) }, () => ({ form: SPAWN_CALL, text: trimmed, line: trimmed })))
+      const callsInCode = commandCallsIn(code, bindings)
+      calls.push(...Array.from({ length: commandCallsIn(text, bindings) }, (_, index) => ({ form: SPAWN_CALL, text: trimmed, line: trimmed, inCode: index < callsInCode })))
     }
     let inside: string | undefined
     if (depth > 0) {
@@ -305,7 +309,7 @@ function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   const [added, removed] = [unpairedOn('+'), unpairedOn('-')]
   const closed = removed.filter(closesOnItsLine)
   const fresh = unpairedCalls(added, closed, lineKey)
-  const directLeft = [...removed.filter(call => !closesOnItsLine(call)), ...unpairedCalls(closed, added, lineKey)].filter(({ form }) => form === SPAWN_CALL)
+  const directLeft = [...removed.filter(call => !closesOnItsLine(call)), ...unpairedCalls(closed, added, lineKey)].filter(({ inCode }) => inCode === true)
   const uncovered = new Set(unpairedCalls(fresh.filter(({ form }) => form === PORT_START), directLeft, ({ filename }) => filename))
   const call = fresh.find(entry => entry.form !== PORT_START || uncovered.has(entry))
   return call === undefined ? null : denied('unsandboxed_command', `the diff of ${call.filename} adds ${call.form}${call.at === undefined ? '' : ` at line ${call.at}`} (${call.text}) that no line removed in the same diff holds: a command outside the sandbox stays the owner's under every shard and every decision`)

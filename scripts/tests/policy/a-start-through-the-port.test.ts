@@ -97,6 +97,8 @@ describe('a start through the port is a command', () => {
       ['import { outputOf, type Programs as Runner } from \'../../ports/child-process.js\'', 'function list(runner: Runner): void {', 'runner.run(\'ls\', [])'],
       ['import { processPrograms as $real } from \'../../ports/child-process.js\'', 'const { runner = $real } = options', 'runner.run(\'ls\', [])'],
       [PORT_IMPORT, 'const { runner = processPrograms } = options', 'runner.runInTerminal(\'ls\', [])'],
+      [PORT_IMPORT, 'const { programs: runner = processPrograms } = options', 'runner.run(\'curl\', [])'],
+      [PORT_IMPORT, 'function list(runner: Runner = processPrograms): void {', 'runner.run(\'ls\', [])'],
       [PORT_IMPORT, 'this.runner = options.runner ?? processPrograms', 'this.runner.run(\'ls\', [])'],
     ]
     for (const lines of forms)
@@ -112,12 +114,17 @@ describe('a start through the port is a command', () => {
       ['export { outputOf } from \'../../ports/child-process.js\'', 'outputOf(\'ls\', [])'],
       [PORT_IMPORT, 'processPrograms.outputOf(\'ls\')'],
       ['const runner = {}', 'runner.run(\'ls\')'],
+      ['function list(runner: ProgramsConfig): void {', 'runner.run(\'ls\', [])'],
+      [PORT_IMPORT, 'const { runner = processProgramsFake } = options', 'runner.run(\'ls\', [])'],
+      [PORT_IMPORT, 'const runner = processPrograms()', 'runner.run(\'ls\', [])'],
+      [PORT_IMPORT, 'make().outputOf(\'ls\', [])'],
       ['let run: Programs[\'run\']', 'run.start()'],
       [PORT_IMPORT, 'const ended = processPrograms.name', 'ended.start()'],
     ]
     for (const lines of harmless)
       expect(verdictOn([added(FILE, ...lines)]), lines.join('\n')).toMatchObject(ALLOWED)
     expect(verdictOn([patchOf(FILE, ` ${PORT_IMPORT}`, ` ${OUTPUT}`, '+const other = 2')])).toMatchObject(ALLOWED)
+    expect(verdictOn([patchOf(FILE, `+${PORT_IMPORT}`, ` ${OUTPUT}`)])).toMatchObject(ALLOWED)
     expect(verdictOn([added('scripts/tests/ports/some.test.ts', PORT_IMPORT, OUTPUT)])).toMatchObject(ALLOWED)
   })
 
@@ -145,6 +152,31 @@ describe('a start through the port is a command', () => {
     expect(verdictOn([patchOf(FILE, ` ${DIRECT_IMPORT}`, `-${DIRECT}`, `+${PORT_IMPORT}`, `+${DIRECT}`, `+${OUTPUT}`)])).toMatchObject(refusalNaming(FILE, 24))
   })
 
+  it('a removed mention of a direct start in a string or a comment covers no start through the port', () => {
+    const mentions = [
+      ['const hint = \'never execFileSync() here\''],
+      ['const hint = "never execFileSync() here"'],
+      ['const hint = `', 'never execFileSync() here', '`'],
+      ['const hint = \'it\\\'s execFileSync()\''],
+      ['const now = 1 // execFileSync()'],
+      ['/* execFileSync()', 'execFileSync() */'],
+      [' * execFileSync()'],
+      ['const hint = \'first\\n execFileSync()\''],
+      ['const hint = "first\\n execFileSync()"'],
+      ['const hint = `first\\n execFileSync()`'],
+      ['/* execFileSync()'],
+      ['const hint = `execFileSync()'],
+    ]
+    const swapped = (...lines: string[]): PatchedFile => patchOf(FILE, `-${DIRECT_IMPORT}`, ...lines.map(line => `-${line}`), `+${PORT_IMPORT}`, `+${RUN}`)
+    for (const lines of mentions)
+      expect(verdictOn([swapped(...lines)]), lines.join('\n')).toMatchObject(refusalNaming(FILE, 22))
+    for (const lines of [[`${DIRECT} // execFileSync()`], ['/* why */', DIRECT], ['const url = \'https://example.com\'', DIRECT]]) {
+      expect(verdictOn([swapped(...lines)]), lines.join('\n')).toMatchObject(ALLOWED)
+      const { filename, patch } = swapped(...lines)
+      expect(verdictOn([{ filename, patch: `${patch}\n+${OUTPUT}` }]), lines.join('\n')).toMatchObject(refusalNaming(FILE, 23))
+    }
+  })
+
   it('a direct start removed from one file does not cover a start through the port in another', () => {
     expect(verdictOn([removed(FILE, DIRECT_IMPORT, DIRECT), added(OTHER, PORT_IMPORT, OUTPUT)])).toMatchObject(refusalNaming(OTHER, 22))
   })
@@ -152,6 +184,13 @@ describe('a start through the port is a command', () => {
   it('a direct start that moved to another file does not also cover a start through the port', () => {
     const replaced = patchOf(FILE, `-${DIRECT_IMPORT}`, `-${DIRECT}`, `+${PORT_IMPORT}`, `+${OUTPUT}`)
     expect(verdictOn([replaced, added(OTHER, DIRECT_IMPORT, DIRECT)])).toMatchObject(refusalNaming(FILE, 22))
+  })
+
+  it('a start whose callee is spread over lines is read and paired by the text of all of them', () => {
+    const spread = (program: string): string[] => [PORT_IMPORT, 'processPrograms', `  .run('${program}', [])`]
+    expect(portStartsOn([added(FILE, ...spread('ls')).patch!], '+')).toEqual([expect.objectContaining({ text: 'processPrograms .run(\'ls\', [])', at: 22 })])
+    expect(verdictOn([removed(FILE, ...spread('ls')), added(OTHER, ...spread('ls'))])).toMatchObject(ALLOWED)
+    expect(verdictOn([removed(FILE, ...spread('ls')), added(OTHER, ...spread('curl'))])).toMatchObject(refusalNaming(OTHER, 22))
   })
 
   it('a start through the port that moves unchanged is paired by its text', () => {

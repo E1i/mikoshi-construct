@@ -26,10 +26,15 @@ const START_OBJECT = 'processPrograms'
 const START_TYPE = 'Programs'
 const START_METHODS: ReadonlySet<string> = new Set(['run', 'runInTerminal', 'start'])
 const CALLED_PATH = /(?<![\w$#.])(?<lead>\.{0,3})(?<path>[\w$#]+(?:\s*[?!]?\.\s*[\w$#]+)*)\s*(?:\?\.\s*)?\(/g
+const NOT_CODE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|(?<![^\n])[ \t]*\*[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*(?:`|$)/g
 const HUNK_HEADER = /^@@ -(?<before>\d+)(?:,\d+)? \+(?<after>\d+)/
 
 export function sideText(hunk: string, side: PatchSide): string {
   return hunk.split('\n').filter(line => line[0] === ' ' || line[0] === side).map(line => line.slice(1)).join('\n')
+}
+
+export function codeLinesOf(text: string): string[] {
+  return text.replace(NOT_CODE, held => held.replace(/[^\n]/g, ' ')).split('\n')
 }
 
 export function importClausesOf(text: string, from: RegExp): string[] {
@@ -73,9 +78,10 @@ function portNamesIn(text: string): PortNames {
     binding.imported === imported ? [binding.local] : binding.imported === '*' ? [`${binding.local}.${imported}`] : [])
   const objects = localsOf(START_OBJECT)
   const typed = namesMatching(text, `(?<name>[\\w$#]+)\\s*[?!]?\\s*:\\s*${anyOf([START_TYPE, ...localsOf(START_TYPE)])}(?!\\s*\\[)`)
-  const defaulted = objects.length === 0
-    ? []
-    : namesMatching(text, `(?<name>[\\w$#]+)\\s*(?::[^=;,(){}]*)?=\\s*(?:[\\w$.?!#]+\\s*(?:\\?\\?|\\|\\|)\\s*)?${anyOf(objects)}(?!\\s*[?!]?\\.|\\s*\\()`)
+  const given = `=\\s*(?:[\\w$.?!#]+\\s*(?:\\?\\?|\\|\\|)\\s*)?${anyOf(objects)}(?!\\s*[?!]?\\.|\\s*\\()`
+  const annotatedOrRenamed = `(?<name>[\\w$#]+)\\s*(?::[^=;,(){}]*)?${given}`
+  const besideTheDefault = `(?<name>[\\w$#]+)\\s*${given}`
+  const defaulted = objects.length === 0 ? [] : [annotatedOrRenamed, besideTheDefault].flatMap(pattern => namesMatching(text, pattern))
   return {
     functions: new Set(localsOf(START_FUNCTION)),
     receivers: new Set([...objects.map(name => name.split('.').at(-1)!), ...typed, ...defaulted]),
