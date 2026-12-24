@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "mikoshi-construct/contours/question/1",
   "title": "Question",
-  "description": "One question that waits for a decision, read by parseQuestion of scripts/core/question.ts. The kind says who decides it, and QUESTION_KINDS there holds the decider. An option is numbered from 1 by its position, and recommended is such a number; that it names one of the options is checked by the parser, because a schema cannot state it. why is one sentence. decision is optional and names a decision in force that already settles the question.",
+  "description": "One question that waits for a decision, read by parseQuestion of scripts/core/question.ts. The kind says who decides it, and QUESTION_KINDS there holds the decider. An option is numbered from 1 by its position, and recommended is such a number; that it names one of the options is checked by the parser, because a schema cannot state it. why is one sentence. decision is optional and names a decision in force that already settles the question. rows is optional and names the rows of contract/ratchet.json the question asks to grow; the reader of a session question requires it for the kind ratchet-growth and checks that every row exists.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "id", "kind", "card", "text", "paths", "options", "recommended", "why"],
@@ -45,6 +45,7 @@
     },
     "recommended": { "type": "integer" },
     "why": { "type": "string", "minLength": 1 },
-    "decision": { "anyOf": [{ "type": "string", "pattern": "^D-\\d+$" }, { "type": "null" }] }
+    "decision": { "anyOf": [{ "type": "string", "pattern": "^D-\\d+$" }, { "type": "null" }] },
+    "rows": { "type": "array", "items": { "type": "string", "minLength": 1 } }
   }
 }

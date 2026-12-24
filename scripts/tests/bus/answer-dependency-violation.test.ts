@@ -16,6 +16,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, KNOWN_VIOLATIONS, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
@@ -95,7 +96,7 @@ const findsAPath: Round = (worktree) => {
 }
 
 const saysThereIsNone: Round = (_worktree, ownerQuestion) => {
-  writeFileSync(ownerQuestion, `${NO_PATH}\n`)
+  writeFileSync(ownerQuestion, writtenQuestion(NO_PATH))
 }
 
 interface Answering {

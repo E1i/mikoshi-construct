@@ -144,7 +144,7 @@ function brokenGate(why: string): Gate {
     lines: [
       'prepush: broken — the push does not happen.',
       `finding: the pre-push test command is broken: ${why}`,
-      `question: the pre-push test command cannot run in the card session (${why}); the owner decides whether the command or the session is repaired — the card does not repair product code to get past it.`,
+      'The pre-push test command cannot run in the card session: ask about it in a question record of kind agent-question; whether the command or the session is repaired is decided there, and the card does not repair product code to get past it.',
     ],
     code: 2,
   }

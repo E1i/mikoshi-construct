@@ -119,7 +119,7 @@ async function benchWithALiveSession(): Promise<Bench> {
     log.ended(run, session, ended.code, ended.signal)
     return ended
   })()
-  const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { pathsIn: () => [], ownerBoundary: () => undefined, wideningAsked: () => [] })
+  const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
   const workerExited = new Promise(resolve => worker.once('exit', resolve))
   return { db, lease, worker, session, run, log, sessionEnded, workerExited, outcomes }
 }

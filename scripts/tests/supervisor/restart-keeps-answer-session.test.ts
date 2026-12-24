@@ -145,7 +145,7 @@ function bench() {
 }
 
 function outcomesOn(db: DatabaseSync, date: () => Date): AnswerOutcomes {
-  return new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: date, ownerMerges: () => '' }, { pathsIn: () => [], ownerBoundary: () => undefined, wideningAsked: () => [] })
+  return new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: date, ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
 }
 
 describe('a restart after merge.done keeps a live answer session', () => {
