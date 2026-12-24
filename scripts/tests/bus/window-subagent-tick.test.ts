@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { superviseUntilReplacedOn } from '../../supervisor/supervisor-process.js'
 import { WindowSubagentTick } from '../../supervisor/window-subagent-tick.js'
 import { AGENTS_FILE } from '../../window/window-agents.js'
@@ -111,6 +112,19 @@ describe('the supervisor tick that publishes the window subagents', () => {
     const row = db.prepare('SELECT ts, payload FROM events WHERE type = ?').get(WINDOW_SUBAGENT_EVENT) as { ts: string, payload: string }
     expect(row.ts).toBe(started.toISOString())
     expect(JSON.parse(row.payload)).toMatchObject({ session: SESSION, role: 'agent', phase: 'started' })
+    db.close()
+  })
+
+  it('a start is stamped with the hash of the agent file in the root the tick reads', () => {
+    const { root, busPath } = project()
+    const db = openBus(busPath)
+    const scanAgent = path.join(root, SUBAGENT_CONTRACTS.scan.instruction[0]!)
+    mkdirSync(path.dirname(scanAgent), { recursive: true })
+    writeFileSync(scanAgent, 'the scan agent of this root')
+    hookLine(root, 'start', 'agent-a', 'scan')
+    new WindowSubagentTick(appendEvent, db, root, () => NOW.getTime(), PREFIX).step()
+    const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_SUBAGENT_EVENT) as { payload: string }
+    expect(JSON.parse(row.payload)).toMatchObject({ role: 'scan', instruction_sha: subagentInstructionShaOf('scan', () => 'the scan agent of this root') })
     db.close()
   })
 

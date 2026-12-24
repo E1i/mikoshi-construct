@@ -1,10 +1,10 @@
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { PreparedTask } from '../../ladder/supervise.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { RoleRights, RoleWrite } from '../../policy/role-contract.js'
+import type { RoleRights, RoleWrite, Subagent } from '../../policy/role-contract.js'
 import type { ClientAdapter, Role, SessionPolicy, SessionRights, SessionSpec } from '../../ports/client/contract.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -21,7 +21,7 @@ import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/reviewer.js'
-import { instructionShaOf, policyOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
+import { endedSubagentStampOf, instructionShaOf, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -54,6 +54,10 @@ const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
   'brief': null,
   'bus-verdict': 'bus-review',
   'proofs': null,
+  'task': null,
+  'design': null,
+  'implementation': null,
+  'harness-report': null,
 }
 
 interface PinnedRole {
@@ -389,6 +393,90 @@ describe('the role contract', () => {
         expect(() => instructionShaOf(role, readFrom(rest))).toThrow(`the instruction of the role ${role} is missing its file ${file}`)
       }
       expect(instructionShaOf(role, readFrom({ ...texts, [files[0]!]: '' })), role).not.toBe(sha)
+    }
+  })
+})
+
+const AGENTS_DIR = '.claude/agents'
+const AGENT_FILE_SUFFIX = '.md'
+const SUBAGENTS = Object.keys(SUBAGENT_CONTRACTS) as Subagent[]
+
+const PINNED_SUBAGENTS: Readonly<Record<Subagent, { accepts: string[], returns: string[], writes: string[] }>> = {
+  architect: { accepts: ['task', 'implementation', 'harness-report'], returns: ['design'], writes: [] },
+  brief: { accepts: ['card'], returns: ['brief'], writes: ['tree', 'scratch'] },
+  harness: { accepts: ['task', 'implementation'], returns: ['harness-report'], writes: ['scratch'] },
+  implementer: { accepts: ['task', 'design', 'harness-report'], returns: ['implementation'], writes: ['tree'] },
+  review: { accepts: ['brief'], returns: ['report', 'ladder-verdict'], writes: ['scratch'] },
+  scan: { accepts: ['task'], returns: ['report'], writes: ['scratch'] },
+}
+
+function agentText(subagent: Subagent): string {
+  return readFileSync(path.join(REPO_ROOT, AGENTS_DIR, `${subagent}${AGENT_FILE_SUFFIX}`), 'utf8')
+}
+
+function headerField(text: string, field: string): string | null {
+  const line = text.split('---\n')[1]!.split('\n').find(each => each.startsWith(`${field}:`))
+  return line === undefined ? null : line.slice(field.length + 1).trim()
+}
+
+function toolsIn(text: string, field: string): string[] | null {
+  return headerField(text, field)?.split(',').map(tool => tool.trim()) ?? null
+}
+
+describe('the contract of a subagent', () => {
+  it('every agent file has a contract and every subagent contract has an agent file', () => {
+    const files = readdirSync(path.join(REPO_ROOT, AGENTS_DIR)).filter(file => file.endsWith(AGENT_FILE_SUFFIX))
+    expect([...SUBAGENTS].sort()).toEqual(files.map(file => file.slice(0, -AGENT_FILE_SUFFIX.length)).sort())
+    for (const subagent of SUBAGENTS) {
+      expect(headerField(agentText(subagent), 'name'), subagent).toBe(subagent)
+      expect(SUBAGENT_CONTRACTS[subagent].instruction, subagent).toEqual([`${AGENTS_DIR}/${subagent}${AGENT_FILE_SUFFIX}`])
+    }
+  })
+
+  it('the rights of a subagent contract are the tools its agent file gives', () => {
+    for (const subagent of SUBAGENTS) {
+      const { tools, disallowedTools } = SUBAGENT_CONTRACTS[subagent].rights
+      const text = agentText(subagent)
+      expect({ tools, disallowedTools }, subagent).toEqual({ tools: toolsIn(text, 'tools'), disallowedTools: toolsIn(text, 'disallowedTools') ?? [] })
+    }
+  })
+
+  it('a subagent contract has the form the schema accepts, and rights of neither form are refused', () => {
+    for (const subagent of SUBAGENTS) {
+      expect(violations(SUBAGENT_CONTRACTS[subagent], ROLE_SCHEMA), subagent).toEqual([])
+      expect(SUBAGENT_CONTRACTS[subagent], subagent).toMatchObject({ contract: 1, version: 1, decides: [] })
+    }
+    const { scan } = SUBAGENT_CONTRACTS
+    const { tools: _tools, ...withoutTools } = scan.rights
+    for (const rights of [withoutTools, { ...scan.rights, writes: ['question-file'] }, { ...scan.rights, mcpOff: true }])
+      expect(violations({ ...scan, rights }, ROLE_SCHEMA)).toEqual(['rights: matches none of 2 alternatives'])
+  })
+
+  it('a subagent accepts, returns and writes exactly what is pinned for it', () => {
+    for (const subagent of SUBAGENTS) {
+      const { accepts, returns, rights } = SUBAGENT_CONTRACTS[subagent]
+      expect({ accepts: accepts.map(record => record.name), returns: returns.map(record => record.name), writes: rights.writes }, subagent).toEqual(PINNED_SUBAGENTS[subagent])
+      for (const record of [...accepts, ...returns])
+        expect(record.schema, `${subagent}: ${record.name}`).toBe(RECORD_SCHEMAS[record.name])
+    }
+  })
+
+  it('a started subagent is stamped from its file under the given root, and a file that is not there is named', () => {
+    const root = temporary()
+    const file = `${AGENTS_DIR}/scan${AGENT_FILE_SUFFIX}`
+    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_unread: `the instruction of the subagent scan is missing its file ${file}` })
+    mkdirSync(path.join(root, AGENTS_DIR), { recursive: true })
+    writeFileSync(path.join(root, file), 'one')
+    const sha = subagentInstructionShaOf('scan', readFrom({ [file]: 'one' }))
+    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_sha: sha })
+    expect(subagentInstructionShaOf('scan', readFrom({ [file]: 'two' }))).not.toBe(sha)
+  })
+
+  it('an ended subagent is stamped with its version alone, and a name with no contract has no stamp', () => {
+    expect(endedSubagentStampOf('scan')).toEqual({ role_version: 1 })
+    for (const name of ['Explore', 'launch', 'toString']) {
+      expect(startedSubagentStampOf(name, REPO_ROOT), name).toBeNull()
+      expect(endedSubagentStampOf(name), name).toBeNull()
     }
   })
 })
