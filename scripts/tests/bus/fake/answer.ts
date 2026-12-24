@@ -5,9 +5,11 @@ import type { ContinuationReads } from '../../../core/card-decisions.js'
 import type { CardBusEvent, OwnerWaitRow } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { headOf } from '../../../core/pr-readings.js'
-import type { AnswerCandidateBus, AnswerParts } from '../../../nodes/answer/answer-candidates.js'
+import type { AnswerCandidateBus, AnswerPort, AnswerReadPort, answerRepositoryOf } from '../../../core/repositories/answer-repository.js'
+import type { AnswerBus, AnswererBus } from '../../../nodes/answer/answer-bus.js'
+import type { AnswerParts } from '../../../nodes/answer/answer-candidates.js'
 import type { AnswerExecutor, AnswerParts as AnswerExecutorParts } from '../../../nodes/answer/answer-executor.js'
-import type { AnswerBus, AnswererBus, answerSourceOf } from '../../../nodes/answer/answer-source.js'
+import type { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerRun, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../../nodes/answer/answer-worker.js'
 import type { AnswerReadsOf } from '../../../owner/answer-process.js'
 import type { LauncherWaits } from '../../../ports/bin-launcher.js'
@@ -90,27 +92,29 @@ export function continuationReadsOnFakeStore(rejection: RejectionClass, openPrOf
 
 const OPEN_PR = 'open'
 
-export interface FakeAnswerParts extends Pick<AnswerParts, 'rules' | 'windowWho'> {
-  cardsOf: (db: DatabaseSync) => ReturnType<AnswerCandidateBus['cardsOf']> & ReturnType<AnswerParts['nobodyHolds']>
-  continued: (...planned: [...Parameters<AnswerParts['continuations']>, ContinuationReads]) => ReturnType<AnswerParts['continuations']>
+export interface FakeAnswerParts extends Pick<AnswerParts, 'windowWho'>, Pick<AnswerPort, 'rules'> {
+  reads: AnswerReadPort
+  repositoryOf: typeof answerRepositoryOf
+  cardsOf: (db: DatabaseSync) => ReturnType<AnswerCandidateBus['cardsOf']> & ReturnType<AnswerPort['nobodyHolds']>
+  continued: (...planned: [...Parameters<AnswerPort['continuations']>, ContinuationReads]) => ReturnType<AnswerPort['continuations']>
   pullsOfCard: (db: DatabaseSync, card: number) => readonly (NonNullable<ReturnType<ContinuationReads['openPrOf']>> & { state: string | null })[]
 }
 
-export function answerPartsOnFakeStore(rejection: RejectionClass, { cardsOf, rules, continued, pullsOfCard, windowWho }: FakeAnswerParts): AnswerParts {
-  const reads = continuationReadsOnFakeStore(rejection, (db, card) => pullsOfCard(db, card).filter(row => row.state === OPEN_PR).at(-1) ?? null)
+export function answerPartsOnFakeStore(rejection: RejectionClass, { reads, repositoryOf, cardsOf, rules, continued, pullsOfCard, windowWho }: FakeAnswerParts): AnswerParts {
+  const continuationReads = continuationReadsOnFakeStore(rejection, (db, card) => pullsOfCard(db, card).filter(row => row.state === OPEN_PR).at(-1) ?? null)
+  const bus = answerBusOnFakeStore(rejection, cardsOf)
+  const port: AnswerPort = { ...reads, ...bus, rules, nobodyHolds: cardsOf, continuations: (db, planned, how) => continued(db, planned, how, continuationReads) }
   return {
-    bus: answerBusOnFakeStore(rejection, cardsOf),
-    rules,
+    bus,
+    answers: db => repositoryOf(db, port),
     answered: stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`,
-    continuations: (db, planned, how) => continued(db, planned, how, reads),
     windowWho,
-    nobodyHolds: cardsOf,
   }
 }
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/
 const TREE_CARRIER_QUEUE: Queue = 'answer'
 
-export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): AnswerBus & StalledBus {
+export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): Omit<AnswerBus, 'answers'> & StalledBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const tasks = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   const lastOfCard = (db: DatabaseSync, type: EventType, card: number, admits: (data: EventData) => boolean = () => true): EventRow | undefined =>
@@ -252,7 +256,7 @@ export class AnswerNodeOnFakeStore extends QueueNodeOnFakeStore {
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
-    const source = this.wiring.sourceOf(this.wiring.cards.bus, this.db, lease as Parameters<typeof answerSourceOf>[2])
+    const source = this.wiring.sourceOf(this.wiring.cards.bus.answers(this.db), lease as Parameters<typeof answerSourceOf>[1])
     const reviews = lease.head === null ? [] : new BusFakeStore(this.db, this.wiring.rejection).events({ types: [REVIEW_RECORDED], card: lease.cardId, head: lease.head, legacy: EITHER_JOURNAL })
     return source?.kind === 'changes' && !reviews.some(review => review.data?.verdict === 'changes')
   }

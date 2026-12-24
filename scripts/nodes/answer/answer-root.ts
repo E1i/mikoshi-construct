@@ -49,6 +49,11 @@ export function answerLeaseOrder(db: DatabaseSync, cardText: CardText): AnswerLe
   return answerLeaseOrderAmong(ANSWER_BUS.queuedAnswerCards(db), cardText)
 }
 
+function answerTasksOn(db: DatabaseSync, ts: string): ReturnType<typeof answerCandidates> {
+  const parts = answerParts()
+  return answerCandidates(parts.answers(db), ts, parts)
+}
+
 function pullRequestHeadPastTheAnswer(db: DatabaseSync, taskKey: string): string | null {
   const task = ANSWER_BUS.taskOf(db, taskKey)
   if (task === null || task.queue !== 'answer' || task.head === null || task.pr === null)
@@ -75,11 +80,11 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   protected candidates(scope: AnswerScope = {}): QueuedTask[] {
-    return answerCandidates(this.db, this.ts(), answerParts()).filter(task => inAnswerScope(task, scope))
+    return answerTasksOn(this.db, this.ts()).filter(task => inAnswerScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): QueuedTask[] {
-    return answerCandidates(this.db, ts, answerParts())
+    return answerTasksOn(this.db, ts)
   }
 
   protected override leaseOrder(): AnswerLeaseOrder {
@@ -116,7 +121,7 @@ export class AnswerNode extends Node<AnswerStep> {
   }
 
   private verdictNotRecordedYet(lease: Lease): boolean {
-    return answerSourceOf(ANSWER_BUS, this.db, lease)?.kind === 'changes' && !changesRecordedOnHead(this.db, lease.cardId, lease.head)
+    return answerSourceOf(ANSWER_BUS.answers(this.db), lease)?.kind === 'changes' && !changesRecordedOnHead(this.db, lease.cardId, lease.head)
   }
 
   private untilTheNextTick(): string {

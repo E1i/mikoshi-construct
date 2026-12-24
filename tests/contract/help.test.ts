@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { commandFromHelp, listsCommands, usageCommands } from '../../scripts/contract/help.js'
 import { HEAD_CLI } from '../../scripts/contract/json-samples.js'
-import { commandsFromHelp, headCommands } from '../../scripts/contract/surface.js'
+import { headCommands } from '../../scripts/contract/surface-observed.js'
+import { commandsFromHelp } from '../../scripts/contract/surface.js'
 
 const ROOT_HELP = `mikoshi-construct — bootstrap (construct v0.17.2)
 

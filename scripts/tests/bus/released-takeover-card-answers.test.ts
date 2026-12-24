@@ -4,23 +4,20 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerSource } from '../../nodes/answer/answer-candidates.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, registerFakeQueueFunctions } from './bus-fake.js'
+import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, registerFakeQueueFunctions } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
-import { queuePassOnTheFake, RULES } from './merge-detection.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
     registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
@@ -30,7 +27,7 @@ const composeBus = composeBusOnFakeStore({
 })
 
 function deriveAnswers(db: DatabaseSync, ts: string): void {
-  derivedQueues(queuePassOnTheFake(db, [answerSource(ANSWER)]), ts)
+  derivedQueues(queuePassOnTheFake(db, [ANSWER_QUEUE_SOURCE]), ts)
 }
 
 const CARD = 1825

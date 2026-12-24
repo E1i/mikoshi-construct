@@ -44,11 +44,11 @@ import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, 
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
-import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
-import { answerExecutorBusOnFakeStore, busOnFakeStore, closeOpenWaitsOfCardOnFakeStore, decisionRequestsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, LEASE_MS, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore } from './bus-fake.js'
+import { ANSWER_BUS, ANSWER_QUEUE_SOURCE } from './answer-detection.js'
+import { busOnFakeStore, closeOpenWaitsOfCardOnFakeStore, decisionRequestsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, LEASE_MS, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
-import { candidatesOnTheFake, cardBusOnTheFake, contract, decisionReadsOnTheCard, detectMerge, journalOf, MERGE_EXECUTOR_BUS, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
+import { candidatesOnTheFake, cardBusOnTheFake, contract, decisionReadsOnTheCard, detectMerge, journalOf, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview, reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
@@ -61,7 +61,6 @@ const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync,
 const { events: eventsIn } = decisionRequestsOnFakeStore(Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
 const MERGED = 'merged'
-const ANSWER_BUS = answerExecutorBusOnFakeStore(Rejection, MERGE_EXECUTOR_BUS, db => cardReadsOf(db, journalOf(db)))
 
 export function cardTransitionsOnTheFake(): HoldingCardTransitions & StalledCards & { busOf: typeof cardBusOnTheFake } {
   return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(contract, db, event), busOf: cardBusOnTheFake }
