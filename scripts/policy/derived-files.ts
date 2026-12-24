@@ -182,6 +182,7 @@ export interface OwnerAllowance {
   owner: boolean
 }
 
+export const CHOICE_BESIDE = ' — as asked and commented: '
 const MEASURED_ROW = /^(.+) \((?:(-?\d+) → (-?\d+)|new: (-?\d+))\)$/
 const ROW_CHARACTER = /[\w:/.\->]/
 const ALLOWED_VALUE = /^(?=[\s(])\s*(?:\(\s*)?(?:new:\s*)?(?:-?\d+\s*(?:->|→)\s*)?(-?\d+)/
@@ -195,9 +196,7 @@ export function cardAllowancesIn(decisions: AllowanceSource, cardId: number | nu
 }
 
 export function allowancesOf(decisions: readonly OwnerAllowance[], cardId: number | null | undefined): string[] {
-  if (cardId === null || cardId === undefined)
-    return []
-  return decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text)
+  return cardId === null || cardId === undefined ? [] : decisions.filter(decision => decision.owner && decision.cards.includes(cardId)).map(decision => decision.text.split(CHOICE_BESIDE)[0]!)
 }
 
 function valuesAllowedFor(row: string, text: string): number[] {

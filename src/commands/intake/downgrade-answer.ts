@@ -1,5 +1,6 @@
 import type { OwnerWords } from '../../../scripts/policy/decisions/decisions.js'
 
+export { CHOICE_BESIDE } from '../../../scripts/policy/touch-scope.js'
 export const ASKED_SEPARATOR = '; '
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 const KEPT_AS_ASKED = ' — the downgrade is not allowed, kept as asked: '
@@ -7,7 +8,6 @@ const CONSENT_WORDS = ['да', 'ага', 'угу', 'можно', 'ок', 'оке
 const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')).join('|')})`
 const ONLY_CONSENT = new RegExp(`^${A_CONSENT_WORD}(?:[\\s\\p{P}]+${A_CONSENT_WORD})*[\\s\\p{P}]*$`, 'iu')
 const ASKED_CARD_AND_WITNESS = /#(\d+)\s+(\S+)$/u
-const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g
 
 export interface DowngradeAnswer {
   words: string
@@ -16,7 +16,7 @@ export interface DowngradeAnswer {
 }
 
 function namedIn(answer: string, token: string): boolean {
-  return new RegExp(`(?<![\\p{L}\\d#])${token.replace(REGEX_SPECIAL, '\\$&')}(?![\\p{L}\\d])`, 'iu').test(answer)
+  return new RegExp(`(?<![\\p{L}\\d#])${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'iu').test(answer)
 }
 
 function namesTheAskedWitness(answer: string, action: string): boolean {

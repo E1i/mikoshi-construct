@@ -39,6 +39,7 @@ export function answerReadsOnFakeStore(rejection: RejectionClass): AnswerReadsOf
     ownerWaitOf: id => (db.prepare(`${FAKE_WAIT_ROW} WHERE id = ?`).get(id) ?? null) as OwnerWaitRow | null,
     openWaitsOfCard: cardId => db.prepare(`${FAKE_WAIT_ROW} WHERE card_id = ? AND state = '${OPEN_OWNER_WAIT}' ORDER BY event_id`).all(cardId) as unknown as OwnerWaitRow[],
     events: query => new BusFakeStore(db, rejection).events(query) as CardBusEvent[],
+    optionSaid: () => null,
   })
 }
 
