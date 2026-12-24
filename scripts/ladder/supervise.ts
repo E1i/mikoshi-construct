@@ -1,7 +1,7 @@
 import type { JournalEntry, LadderBus, RangeDiffOutcome } from '../core/journal.js'
 import type { StartedTree, Task } from '../core/tasks.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, RoleStamp } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
 import type { Expect } from './expect.js'
@@ -15,7 +15,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
-import { recordGhostLine, taskLine } from '../core/journal.js'
+import { NO_ROLE_STAMP, recordGhostLine, taskLine } from '../core/journal.js'
 import { policyOf, roleStampOf } from '../policy/role-contract.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
@@ -67,7 +67,7 @@ export function git(repo: string, args: string[]): string {
 export const FALL_KINDS = ['base-red', 'ladder-not-done', 'review-hole', 'handoff-without-pr', 'hash-recounted'] as const
 export type FallKind = typeof FALL_KINDS[number]
 
-export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnSessionParams {
+export function sessionParams(client: ClientAdapter, task: PreparedTask, stamp: RoleStamp): SpawnSessionParams {
   return {
     role: 'ghost',
     policy: policyOf('ghost'),
@@ -76,7 +76,7 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
     prompt: task.approvedText,
     stdoutPath: task.reportPath,
     stderrPath: task.stderrPath,
-    env: { ...sessionEnv(client, process.env, task.card.id), ...roleStampEnv(roleStampOf('ghost')) },
+    env: { ...sessionEnv(client, process.env, task.card.id), ...roleStampEnv(stamp) },
   }
 }
 
@@ -140,6 +140,7 @@ function noSessionJournalEntry(task: PreparedTask, baseSha: string, matrixRow: M
     baseSha,
     sketch: sketchSha(task),
     session: null,
+    ...NO_ROLE_STAMP,
     install,
     exit: null,
     ladder: 'no ladder run',
@@ -212,9 +213,10 @@ async function launchTask(client: ClientAdapter, bus: LadderBus, ctx: TaskContex
     recordGhostLine(bus.journal, 'ladder', approvalCarryEvent(task.id, task.approvedSketch, sketchSha(task), task.regenerated, new Date()))
   }
 
+  const stamp = roleStampOf('ghost')
   let code: number
   try {
-    code = await spawnSession(client, sessionParams(client, task))
+    code = await spawnSession(client, sessionParams(client, task, stamp))
   }
   catch (error) {
     const message = errorMessage(error)
@@ -222,7 +224,7 @@ async function launchTask(client: ClientAdapter, bus: LadderBus, ctx: TaskContex
     return { id: task.id, line: `session failed: ${message}`, ok: false }
   }
 
-  return endLadderSession(client, ctx, task, { code, installCode, matrixRow, runs, runsMark }, {
+  return endLadderSession(client, ctx, task, { code, stamp, installCode, matrixRow, runs, runsMark }, {
     close: (outcome, entry) => closeOut(bus, task, start, outcome, entry),
     recordFall: fallRecorder(bus),
   })
@@ -232,6 +234,7 @@ export type EndedTask = Pick<PreparedTask, 'id' | 'worktree' | 'sessionId' | 're
 
 export interface SessionEnd {
   code: number
+  stamp: RoleStamp
   installCode: number
   matrixRow: MatrixLookup | null
   runs: RunSource
@@ -244,7 +247,7 @@ export interface LadderEndEffects {
 }
 
 export async function endLadderSession(client: ClientAdapter, ctx: Pick<TaskContext, 'repo' | 'baseSha'>, task: EndedTask, end: SessionEnd, effects: LadderEndEffects): Promise<TaskOutcome> {
-  const { code, installCode, matrixRow, runs, runsMark } = end
+  const { code, stamp, installCode, matrixRow, runs, runsMark } = end
   const ladder = readLadderOutcome(runs, runsMark)
   const carryFailure = carryIntoMainLedger(runs.runsPath, ctx.repo)
   const resultFields = readResultFields(client, task.reportPath)
@@ -254,6 +257,7 @@ export async function endLadderSession(client: ClientAdapter, ctx: Pick<TaskCont
     baseSha: ctx.baseSha,
     sketch: sketchSha(task),
     session: task.sessionId,
+    ...stamp,
     install: installCode,
     exit: code,
     ladder: ladder.status,
