@@ -135,9 +135,10 @@ interface SeenStart {
 }
 
 function rightsOf({ spec: { policy, cwd }, ownTree, writeOfPath = {} }: SeenStart): RoleRights {
-  const { gateCommands: _gate, writePaths, tools: _tools, ...rights } = policy
+  const { gateCommands: _gate, writePaths, writesTree, tools: _tools, ...rights } = policy
   const files = writePaths.map(file => writeOfPath[file]!)
-  return { ...rights, writes: cwd === ownTree ? ['tree', ...files] : files }
+  expect(writesTree).toBe(cwd === ownTree)
+  return { ...rights, writes: writesTree ? ['tree', ...files] : files }
 }
 
 function sessionRightsOf(role: Role): SessionRights {
@@ -284,17 +285,17 @@ describe('the role contract', () => {
   it('the policy of a session is built from the rights of its contract and the place it runs in', async () => {
     const files = { 'question-file': '/answer/question.md', 'proofs-file': '/answer/proofs.json' }
     const place = { gateCommands: ['pnpm run gate'], files, tools: ['skills' as const] }
-    expect(policyOf('launch', place)).toEqual({ form: 'card', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [], mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, tools: ['skills'] })
-    expect(policyOf('answer', place)).toEqual({ form: 'headless', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, tools: ['skills'] })
-    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ ...sessionRightsOf('answer'), gateCommands: [], writePaths: [files['question-file']] })
+    expect(policyOf('launch', place)).toEqual({ form: 'card', profile: 'sandboxed', writesTree: true, gateCommands: place.gateCommands, writePaths: [], mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, tools: ['skills'] })
+    expect(policyOf('answer', place)).toEqual({ form: 'headless', profile: 'sandboxed', writesTree: true, gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, tools: ['skills'] })
+    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ ...sessionRightsOf('answer'), writesTree: true, gateCommands: [], writePaths: [files['question-file']] })
     for (const role of ROLES)
-      expect(policyOf(role), role).toEqual({ ...sessionRightsOf(role), gateCommands: [], writePaths: [] })
-    expect(policyOf('review', place)).toEqual({ ...sessionRightsOf('review'), gateCommands: [], writePaths: [], tools: ['skills'] })
+      expect(policyOf(role), role).toEqual({ ...sessionRightsOf(role), writesTree: role !== 'review', gateCommands: [], writePaths: [] })
+    expect(policyOf('review', place)).toEqual({ ...sessionRightsOf('review'), writesTree: false, gateCommands: [], writePaths: [], tools: ['skills'] })
 
     const other: RoleRights = { ...otherRights(ROLE_CONTRACTS.review.rights), writes: ['tree', 'proofs-file'] }
     const { writes: _writes, ...otherSession } = other
     const changed = await withRights('review', other, () => policyOf('review', place))
-    expect(changed).toEqual({ ...otherSession, gateCommands: place.gateCommands, writePaths: [files['proofs-file']], tools: ['skills'] })
+    expect(changed).toEqual({ ...otherSession, writesTree: true, gateCommands: place.gateCommands, writePaths: [files['proofs-file']], tools: ['skills'] })
   })
 
   it('every start of a role takes the rights of its contract, and other rights in the contract reach the session', async () => {

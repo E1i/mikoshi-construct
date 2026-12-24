@@ -1,10 +1,24 @@
+import type { LaunchBinding, LaunchPort, LaunchReads } from '../../core/repositories/launch-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
+import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { launchBusOnFakeStore, launchReadsOnFakeStore } from './bus-fake.js'
 import { contract } from './merge-detection.js'
 
-export const LAUNCH_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))
+const FAKE_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))
 
-export const LAUNCH_SOURCE = launchSource(LAUNCH_BUS)
+function boundTo(bus: typeof FAKE_BUS): typeof FAKE_BUS & LaunchBinding {
+  const port: LaunchPort = { ...bus, inForceDecisions, decisionRecordedAfter }
+  return { ...bus, launches: db => launchRepositoryOf(db, port) }
+}
+
+export const LAUNCH_BUS = boundTo(FAKE_BUS)
+
+export function launchBusWithArchive(archivedInState: LaunchReads['archivedInState']): typeof LAUNCH_BUS {
+  return boundTo({ ...FAKE_BUS, archivedInState })
+}
+
+export const LAUNCH_SOURCE = launchSource(LAUNCH_BUS.launches)

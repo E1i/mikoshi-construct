@@ -1,7 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { UnsatisfiedDependencies } from '../../core/card-automaton.js'
+import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { CardLife, LaunchCatch } from './launch-candidates.js'
-import type { LaunchReads } from './launch-executor.js'
 import { BOARD_ALARM, CARD_ADMITTED } from '../../core/events.js'
 import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
 
@@ -29,29 +28,29 @@ const ALARM_TEXT: Record<DependencyAlarm, (cardId: number, parent: number) => st
   [DEPENDENCY_ABSENT]: absentDependencyWaitText,
 }
 
-function raise(bus: LaunchReads, db: DatabaseSync, reason: DependencyAlarm, cardId: number, parent: number, stamp: LaunchCatch['stamp']): void {
-  bus.appendEvent(db, { ts: stamp.ts, type: BOARD_ALARM, actor: stamp.actor, cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${reason}:${cardId}:${parent}`, payload: { reason, detail: ALARM_TEXT[reason](cardId, parent) }, legacy: false })
+function raise(launches: LaunchRepository, reason: DependencyAlarm, cardId: number, parent: number, stamp: LaunchCatch['stamp']): void {
+  launches.append({ ts: stamp.ts, type: BOARD_ALARM, actor: stamp.actor, cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${reason}:${cardId}:${parent}`, payload: { reason, detail: ALARM_TEXT[reason](cardId, parent) }, legacy: false })
 }
 
-function waitOnDroppedDependencies(bus: LaunchReads, db: DatabaseSync, queued: readonly Dependent[], dropped: ReadonlySet<number>, stamp: LaunchCatch['stamp']): void {
+function waitOnDroppedDependencies(launches: LaunchRepository, queued: readonly Dependent[], dropped: ReadonlySet<number>, stamp: LaunchCatch['stamp']): void {
   for (const life of queued) {
     for (const parent of life.depends.filter(each => dropped.has(each)))
-      raise(bus, db, DEPENDENCY_DROPPED, life.cardId, parent, stamp)
+      raise(launches, DEPENDENCY_DROPPED, life.cardId, parent, stamp)
   }
 }
 
-function neverAdmitted(bus: LaunchReads, db: DatabaseSync, cardId: number): boolean {
-  return bus.events(db, { types: [CARD_ADMITTED], card: cardId, legacy: bus.EITHER_JOURNAL, limit: 1 }).length === 0
+function neverAdmitted(launches: LaunchRepository, cardId: number): boolean {
+  return launches.events({ types: [CARD_ADMITTED], card: cardId, legacy: 'either', limit: 1 }).length === 0
 }
 
-function waitOnAbsentDependencies(bus: LaunchReads, db: DatabaseSync, queued: readonly Dependent[], { dropped, unsatisfied }: DependencyStandings, stamp: LaunchCatch['stamp']): void {
+function waitOnAbsentDependencies(launches: LaunchRepository, queued: readonly Dependent[], { dropped, unsatisfied }: DependencyStandings, stamp: LaunchCatch['stamp']): void {
   for (const life of queued) {
-    for (const parent of unsatisfied(life.depends).filter(each => !dropped.has(each) && neverAdmitted(bus, db, each)))
-      raise(bus, db, DEPENDENCY_ABSENT, life.cardId, parent, stamp)
+    for (const parent of unsatisfied(life.depends).filter(each => !dropped.has(each) && neverAdmitted(launches, each)))
+      raise(launches, DEPENDENCY_ABSENT, life.cardId, parent, stamp)
   }
 }
 
-export function waitOnNeverMergingDependencies(bus: LaunchReads, db: DatabaseSync, queued: readonly Dependent[], standings: DependencyStandings, stamp: LaunchCatch['stamp']): void {
-  waitOnDroppedDependencies(bus, db, queued, standings.dropped, stamp)
-  waitOnAbsentDependencies(bus, db, queued, standings, stamp)
+export function waitOnNeverMergingDependencies(launches: LaunchRepository, queued: readonly Dependent[], standings: DependencyStandings, stamp: LaunchCatch['stamp']): void {
+  waitOnDroppedDependencies(launches, queued, standings.dropped, stamp)
+  waitOnAbsentDependencies(launches, queued, standings, stamp)
 }

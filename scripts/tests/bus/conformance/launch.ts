@@ -63,12 +63,12 @@ import * as fakeModule from '../bus-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, mergeBench } from '../merge-bench.js'
 import { ACTOR, answerOf, at, benchesClosedAfterEach, CARD, CARDS, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NODE_RUNS, NOW, onPr, onTheFixedTime, portAt, scratchHome, seeded, SILENT_MS, storedEvents, withoutTheProcessOfTheNode } from './shared.js'
 
-export function launchSourceOnTheFake(): ReturnType<typeof launchSource> {
-  return launchSource(FAKE_LAUNCH)
+export function launchSourceOnTheFake(): ReturnType<typeof launchSource<DatabaseSync>> {
+  return launchSource(FAKE_LAUNCH.launches)
 }
 
 export function launchWaitsOnTheFake(db: DatabaseSync): ReturnType<typeof launchWaitsOf> {
-  return launchWaitsOf(FAKE_LAUNCH, db)
+  return launchWaitsOf(FAKE_LAUNCH.launches(db))
 }
 
 export function launchNodes(): NodeOnBothBuses {
@@ -467,7 +467,7 @@ export function launchCases(): void {
         return answer
       }
       const real = withdrawnBy(runWithdrawLegacy)
-      expect(withdrawnBy(fakeModule.runWithdrawLegacyOnFakeStore({ open: FAKE_TASK_BUS.openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(FAKE_LAUNCH, db, ts), reason: LEGACY_REASON }))).toEqual(real)
+      expect(withdrawnBy(fakeModule.runWithdrawLegacyOnFakeStore({ open: FAKE_TASK_BUS.openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(FAKE_LAUNCH.launches(db), ts), reason: LEGACY_REASON }))).toEqual(real)
       expect(real).toMatchObject({ codes: [0, 0], said: [expect.stringContaining('launch:7'), expect.stringContaining('launch:8'), expect.stringContaining('2 withdrawn'), expect.stringContaining('0 withdrawn')], tasks: [{ state: 'withdrawn' }, { state: 'withdrawn' }, { state: 'queued' }] })
     })
   })

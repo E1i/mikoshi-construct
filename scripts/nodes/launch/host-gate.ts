@@ -1,8 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { MachineClaimant, MachineHold, MachineSessions } from '../../core/machine-sessions.js'
+import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { HostThermal } from '../../ports/host-thermal.js'
 import type { MachineReader } from './launch-candidates.js'
-import type { CardStarter, LaunchReads } from './launch-executor.js'
+import type { CardStarter } from './launch-executor.js'
 import { SLOT_WAIT } from '../../../src/ui/limit-lore.js'
 import { BOARD_ALARM, CARD_WAITING } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineHoldLine } from '../../core/machine-sessions.js'
@@ -42,7 +42,7 @@ export interface EndedSession {
 export class HostGate {
   private readonly thermal: HostThermal
 
-  constructor(private readonly bus: Pick<LaunchReads, 'appendEvent'>, private readonly db: DatabaseSync, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, unsampled: HostThermal = UNREAD_THERMAL) {
+  constructor(private readonly launches: Pick<LaunchRepository, 'append'>, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, unsampled: HostThermal = UNREAD_THERMAL) {
     this.thermal = sampledThermal(() => machine.vitals()?.vitals.thermal, unsampled)
   }
 
@@ -74,7 +74,7 @@ export class HostGate {
   waitForASlot(claimant: MachineClaimant, hold: MachineHold, ended: EndedSession): false {
     this.machine.waits(claimant)
     const detail = `waits for a session slot: ${machineHoldLine(hold)}; ${ended.exited}`
-    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: claimant.cardId, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${SLOT_WAIT}:${ended.startKey}`, payload: { reason: SLOT_WAIT, session: ended.session, detail }, legacy: false })
+    this.launches.append({ ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: claimant.cardId, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${SLOT_WAIT}:${ended.startKey}`, payload: { reason: SLOT_WAIT, session: ended.session, detail }, legacy: false })
     return false
   }
 
@@ -102,6 +102,6 @@ export class HostGate {
 
   private alarm(reason: string, cause: string, detail: string): void {
     const ts = this.ts()
-    this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(reason, cause, ts)}`, payload: { reason, cause, detail }, legacy: false })
+    this.launches.append({ ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(reason, cause, ts)}`, payload: { reason, cause, detail }, legacy: false })
   }
 }

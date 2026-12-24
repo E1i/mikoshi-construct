@@ -1,13 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { BusEventRow } from '../../core/bus-contract.js'
-import type { DependencyReadings, Settled } from '../../core/card-automaton.js'
-import type { HoldReads, SessionStopCode } from '../../core/card-hold.js'
+import type { Settled, UnsatisfiedDependencies } from '../../core/card-automaton.js'
+import type { SessionStopCode } from '../../core/card-hold.js'
 import type { MachineClaimant, MachineHold, MachineSessions } from '../../core/machine-sessions.js'
+import type { PrRow } from '../../core/pr-readings.js'
+import type { FoldedLaunches, LaunchFold, LaunchRepository, LaunchSlices } from '../../core/repositories/launch-repository.js'
 import type { Holder } from './holders.js'
 import type { LaunchHost } from './host-gate.js'
-import type { CursorFoldOf, LaunchReads, LaunchSlices, QueuedLaunch } from './launch-executor.js'
+import type { QueuedLaunch } from './launch-executor.js'
 import type { OverlapHold } from './overlap.js'
 import type { ConceptWidening } from './tree-pr-widening.js'
 import { existsSync, readFileSync } from 'node:fs'
@@ -15,15 +16,11 @@ import { join } from 'node:path'
 import process from 'node:process'
 import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
-import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, generationQueuedBy, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { AMEND_SOURCE, CARD_MOVES, DEFERRED_CARD, isQueued, QUEUED_CARD, settledOf } from '../../core/card-automaton.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
-import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
-import * as prs from '../../core/pr-readings.js'
+import { machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
-import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
@@ -59,25 +56,25 @@ function inTheCardLife(row: BusEventRow): boolean {
   return !isBackfill(row.data ?? {}) && (row.type !== TASK_REQUEUED || (row.data?.queue === 'launch' && Number.isInteger(row.data.request)))
 }
 
-function cardLifeRows(bus: LaunchReads, db: DatabaseSync, after: number, through: number): LifeRow[] {
-  return bus.events(db, { types: CARD_LIFE_TYPES, withCard: true, since: after, before: through + 1 }).filter(inTheCardLife).map(row => ({ ...row, card_id: row.card_id! }))
+function cardLifeRows(launches: LaunchRepository, after: number, through: number): LifeRow[] {
+  return launches.events({ types: CARD_LIFE_TYPES, withCard: true, since: after, before: through + 1 }).filter(inTheCardLife).map(row => ({ ...row, card_id: row.card_id! }))
 }
 
 const PULL_REQUEST_ROWS = new Set<string>([PR_OPENED, PR_OBSERVED, PR_CLOSED])
 const LEGACY_FALL = 'fall'
 const OPEN_TASK_STATES: readonly string[] = ['queued', 'leased']
 
-type CardRead = (bus: LaunchReads, db: DatabaseSync) => Iterable<number>
+type CardRead = (launches: LaunchRepository) => Iterable<number>
 
-const openCardPrs = (db: DatabaseSync): prs.PrRow[] => prs.all(db).filter(row => row.state === 'open' && row.card_id !== null)
-const cardsInStates = (states: readonly string[]): CardRead => (bus, db) => [...cardReadsOf(db, bus.cardReads(db)).cardsWithAState()].filter(([, state]) => states.includes(state)).map(([cardId]) => cardId)
-const MERGED_CARDS: CardRead = (_bus, db) => prs.mergedCards(db)
-const LEGACY_MERGED_CARDS: CardRead = (bus, db) => bus.events(db, { types: ['merge'], withCard: true, legacy: true }).map(row => row.card_id!)
-const OPEN_LAUNCHES: CardRead = (bus, db) => bus.tasksOfQueue(db, 'launch').filter(task => OPEN_TASK_STATES.includes(task.state)).map(task => task.card_id)
-const OPEN_PR_CARDS: CardRead = (_bus, db) => openCardPrs(db).map(row => row.card_id!)
+const openCardPrs = (launches: LaunchRepository): PrRow[] => launches.pullRequests().filter(row => row.state === 'open' && row.card_id !== null)
+const cardsInStates = (states: readonly string[]): CardRead => launches => [...launches.cards().cardsWithAState()].filter(([, state]) => states.includes(state)).map(([cardId]) => cardId)
+const MERGED_CARDS: CardRead = launches => launches.mergedCards()
+const LEGACY_MERGED_CARDS: CardRead = launches => launches.events({ types: ['merge'], withCard: true, legacy: true }).map(row => row.card_id!)
+const OPEN_LAUNCHES: CardRead = launches => launches.tasksOfQueue('launch').filter(task => OPEN_TASK_STATES.includes(task.state)).map(task => task.card_id)
+const OPEN_PR_CARDS: CardRead = launches => openCardPrs(launches).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
-const ARCHIVED_CARDS: CardRead = (bus, db) => bus.archivedInState(db)
-const NO_LONGER_CANDIDATES: CardRead = (bus, db) => [...cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])(bus, db), ...ARCHIVED_CARDS(bus, db)]
+const ARCHIVED_CARDS: CardRead = launches => launches.archivedInState()
+const NO_LONGER_CANDIDATES: CardRead = launches => [...cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])(launches), ...ARCHIVED_CARDS(launches)]
 
 export type TreeReader = (worktree: string) => boolean
 
@@ -96,15 +93,15 @@ function ownerPathHere(): (file: string) => boolean {
   }
 }
 
-export function ruledOnTheCard(bus: LaunchReads, db: DatabaseSync, cardId: number, outside: readonly string[]): ConceptWidening & { admission: number | null } {
-  const body = outside.length === 0 ? null : cardReadsOf(db, bus.cardReads(db)).admittedBodyOf(cardId)
+export function ruledOnTheCard(launches: LaunchRepository, cardId: number, outside: readonly string[]): ConceptWidening & { admission: number | null } {
+  const body = outside.length === 0 ? null : launches.cards().admittedBodyOf(cardId)
   if (body === null)
     return { widened: [], outside: [...outside], admission: null }
   return { ...conceptWidening(outside, { touches: strings(body.touches), creates: strings(body.creates), ownerPath: ownerPathHere() }, CONCEPT_RULES), admission: body.admission_event_id }
 }
 
-export function ruledOnTheAsked(bus: LaunchReads, db: DatabaseSync, cardId: number, worktree: string, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
-  const [existing, missing] = [ruledOnTheCard(bus, db, cardId, asked.widen), ruledOnTheCard(bus, db, cardId, asked.dropped)]
+export function ruledOnTheAsked(launches: LaunchRepository, cardId: number, worktree: string, asked: { widen: readonly string[], dropped: readonly string[] }): ReturnType<typeof ruledOnTheCard> & { dropped: string[] } {
+  const [existing, missing] = [ruledOnTheCard(launches, cardId, asked.widen), ruledOnTheCard(launches, cardId, asked.dropped)]
   const isNew = (file: string): boolean => isNewFile(worktree, file)
   return { widened: [...existing.widened, ...missing.widened.filter(isNew)], outside: [...existing.outside, ...missing.outside], dropped: missing.widened.filter(file => !isNew(file)), admission: existing.admission ?? missing.admission }
 }
@@ -113,52 +110,47 @@ function decidedOnTheCardSince(slices: LaunchSlices, cardId: number, stop: numbe
   return slices.where({ from: stop + 1 }).slice(DECISION_RECORDED, ['scope']).some(decided => Array.isArray(decided.fields.scope) && decided.fields.scope.includes(cardId))
 }
 
-export function holdsOfTheLaunch(bus: LaunchReads, db: DatabaseSync): HoldReads {
-  const reads = bus.cardReads(db)
-  return { ...reads, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text) }
-}
-
-function questionStillOpen(bus: LaunchReads, db: DatabaseSync, slices: LaunchSlices, cardId: number, stop: number): boolean {
+function questionStillOpen(launches: LaunchRepository, slices: LaunchSlices, cardId: number, stop: number): boolean {
   if (decidedOnTheCardSince(slices, cardId, stop))
     return false
-  const closed = new Set(cardReadsOf(db, bus.cardReads(db)).closedWaitsOfCard(cardId).map(wait => wait.id))
+  const closed = new Set(launches.cards().closedWaitsOfCard(cardId).map(wait => wait.id))
   const openedSince = slices.where({ from: stop + 1 }).where({ card: cardId }).slice(OWNER_WAIT_OPENED, ['id'])
   return openedSince.some(opened => !closed.has(String(opened.fields.id)))
 }
 
-export function heldSessionStop(bus: LaunchReads, db: DatabaseSync, cardId: number): HeldSessionStop | null {
-  const slices = bus.slicesOf(db)
+export function heldSessionStop(launches: LaunchRepository, cardId: number): HeldSessionStop | null {
+  const slices = launches.slices()
   const latest = slices.where({ card: cardId }).slice(CARD_STOPPED, ['code', 'paths', 'reason'], 'last')[0]
   const stopCode = stopCodeOf(latest?.fields.code)
   if (latest === undefined || stopCode === null)
     return null
   const named = strings(latest.fields.paths)
   if (stopCode === OUTSIDE_TOUCHES) {
-    const uncovered = pathsStillOutsideOn(holdsOfTheLaunch(bus, db), cardId, latest.id, named)
-    const { outside } = ruledOnTheCard(bus, db, cardId, uncovered)
-    const ownersMatter = uncovered.length > 0 && latest.fields.reason === QUESTION_OWNER && questionStillOpen(bus, db, slices, cardId, latest.id)
+    const uncovered = pathsStillOutsideOn(launches.holds(), cardId, latest.id, named)
+    const { outside } = ruledOnTheCard(launches, cardId, uncovered)
+    const ownersMatter = uncovered.length > 0 && latest.fields.reason === QUESTION_OWNER && questionStillOpen(launches, slices, cardId, latest.id)
     return outside.length === 0 && !ownersMatter ? null : { code: stopCode, stop: latest.id, paths: outside.length === 0 ? uncovered : outside }
   }
-  return questionStillOpen(bus, db, slices, cardId, latest.id) ? { code: stopCode, stop: latest.id, paths: named } : null
+  return questionStillOpen(launches, slices, cardId, latest.id) ? { code: stopCode, stop: latest.id, paths: named } : null
 }
 
 export type LatestSessionStart = Pick<BusEventRow, 'id' | 'ts' | 'dedupe_key' | 'payload'> & { card_id: number, state: string }
 
-export function latestSessionStarts(bus: LaunchReads, db: DatabaseSync, held: (state: string, start: BusEventRow) => boolean): LatestSessionStart[] {
-  const states = cardReadsOf(db, bus.cardReads(db)).cardsWithAState()
-  return bus.lastPer(db, bus.BY_CARD, { types: [CARD_STARTED, CARD_CONTINUED], withCard: true }).flatMap((start) => {
+export function latestSessionStarts(launches: LaunchRepository, held: (state: string, start: BusEventRow) => boolean): LatestSessionStart[] {
+  const states = launches.cards().cardsWithAState()
+  return launches.lastPerCard({ types: [CARD_STARTED, CARD_CONTINUED], withCard: true }).flatMap((start) => {
     const state = states.get(start.card_id!)
     return state !== undefined && held(state, start) ? [{ id: start.id, card_id: start.card_id!, ts: start.ts, dedupe_key: start.dedupe_key, payload: start.payload, state }] : []
   }).sort((a, b) => a.card_id - b.card_id)
 }
 
-export function commandRanSince(bus: LaunchReads, db: DatabaseSync, cardId: number, command: string, since?: number): boolean {
-  const ofTheCard = bus.slicesOf(db).where({ card: cardId })
+export function commandRanSince(launches: LaunchRepository, cardId: number, command: string, since?: number): boolean {
+  const ofTheCard = launches.slices().where({ card: cardId })
   return ofTheCard.where({ from: (since ?? ofTheCard.slice(CARD_STARTED, ['session'], 'last')[0]?.id ?? 0) + 1 }).slice(COMMAND_EXECUTED, ['command']).some(ran => ran.fields.command === command)
 }
 
-export function stopsWithCode(bus: LaunchReads, db: DatabaseSync, cardId: number, code: string): number {
-  return bus.slicesOf(db).where({ card: cardId }).slice(CARD_STOPPED, ['code']).filter(stop => stop.fields.code === code).length
+export function stopsWithCode(launches: LaunchRepository, cardId: number, code: string): number {
+  return launches.slices().where({ card: cardId }).slice(CARD_STOPPED, ['code']).filter(stop => stop.fields.code === code).length
 }
 
 export function heldStopLine(cardId: number, held: HeldSessionStop): string {
@@ -228,38 +220,38 @@ function generationOf(row: Pick<LifeRow, 'dedupe_key'>, payload: Record<string, 
   return typeof payload.admission === 'string' && payload.admission !== '' ? payload.admission : row.dedupe_key
 }
 
-export function launchGenerationOf(bus: LaunchReads, db: DatabaseSync, cardId: number): string | null {
-  const admitted = bus.events(db, { types: [CARD_ADMITTED], card: cardId, newestFirst: true, limit: 1 })[0]
+export function launchGenerationOf(launches: LaunchRepository, cardId: number): string | null {
+  const admitted = launches.events({ types: [CARD_ADMITTED], card: cardId, newestFirst: true, limit: 1 })[0]
   return admitted === undefined ? null : generationOf(admitted, admitted.data ?? {})
 }
 
 const contourOf = (payload: Record<string, unknown>): Contour => payload.contour === 'ladder' ? 'ladder' : 'cheap'
 const dependsOf = (payload: Record<string, unknown>): number[] => Array.isArray(payload.depends) ? payload.depends.map(prOf).filter(each => each !== null) : []
 
-function admittedAtOf(bus: LaunchReads, db: DatabaseSync, row: LifeRow, payload: Record<string, unknown>): { at: number, legacyLine: boolean } {
+function admittedAtOf(launches: LaunchRepository, row: LifeRow, payload: Record<string, unknown>): { at: number, legacyLine: boolean } {
   if (typeof payload.admission !== 'string')
     return { at: row.id, legacyLine: false }
-  const source = bus.events(db, { keys: [payload.admission], legacy: true })[0]
+  const source = launches.events({ keys: [payload.admission], legacy: true })[0]
   return { at: source?.id ?? row.id, legacyLine: source !== undefined }
 }
 
 interface CardLivesFold { liveDecisions: string, lives: Map<number, CardLife> }
 
-function advanceCardLives(bus: LaunchReads, db: DatabaseSync, state: CardLivesFold, after: number, through: number): void {
-  const live = inForceDecisions(db).filter(decision => namesQueueLive(decision.text, 'launch')).map(decision => decision.decisionId)
+function advanceCardLives(launches: LaunchRepository, state: CardLivesFold, after: number, through: number): void {
+  const live = launches.inForceDecisions().filter(decision => namesQueueLive(decision.text, 'launch')).map(decision => decision.decisionId)
   const refold = live.join(',') !== state.liveDecisions
   if (refold)
     Object.assign(state, { liveDecisions: live.join(','), lives: new Map() })
-  foldCardLives(bus, db, state.lives, refold ? 0 : after, through, at => live.length > 0 && live.every(decisionId => decisionRecordedAfter(db, decisionId, at)))
+  foldCardLives(launches, state.lives, refold ? 0 : after, through, at => live.length > 0 && live.every(decisionId => launches.decisionRecordedAfter(decisionId, at)))
 }
 
-function foldCardLives(bus: LaunchReads, db: DatabaseSync, lives: Map<number, CardLife>, after: number, through: number, beforeLive: (at: number) => boolean): void {
-  for (const row of cardLifeRows(bus, db, after, through)) {
+function foldCardLives(launches: LaunchRepository, lives: Map<number, CardLife>, after: number, through: number, beforeLive: (at: number) => boolean): void {
+  for (const row of cardLifeRows(launches, after, through)) {
     const life = lives.get(row.card_id)
     if (row.type === CARD_ADMITTED) {
       const payload = objectOrEmpty(row.payload)
       const running = life !== undefined && runs(life)
-      const admitted = admittedAtOf(bus, db, row, payload)
+      const admitted = admittedAtOf(launches, row, payload)
       const legacyBeforeLive = admitted.legacyLine && beforeLive(admitted.at)
       const parked = parkedOf(row, payload)
       const ended = life?.ended === true && payload.source === AMEND_SOURCE
@@ -296,38 +288,30 @@ function foldCardLives(bus: LaunchReads, db: DatabaseSync, lives: Map<number, Ca
   }
 }
 
-const FOLDS_OF_THE_PORT = new WeakMap<LaunchReads, CursorFoldOf<CardLivesFold>>()
+const CARD_LIVES: LaunchFold<CardLivesFold> = { start: () => ({ liveDecisions: '', lives: new Map() }), advance: advanceCardLives }
+export const cardLivesFold = (launches: LaunchRepository): FoldedLaunches<CardLivesFold> => launches.fold(CARD_LIVES)
 
-export function cardLivesFold(bus: LaunchReads): CursorFoldOf<CardLivesFold> {
-  const known = FOLDS_OF_THE_PORT.get(bus)
-  if (known !== undefined)
-    return known
-  const fold = new bus.CursorFold<CardLivesFold>({ start: () => ({ liveDecisions: '', lives: new Map() }), advance: (db, state, after, through) => advanceCardLives(bus, db, state, after, through) })
-  FOLDS_OF_THE_PORT.set(bus, fold)
-  return fold
+export function cardLives(launches: LaunchRepository): Map<number, CardLife> {
+  return new Map([...cardLivesFold(launches).state().lives].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
 }
 
-export function cardLives(bus: LaunchReads, db: DatabaseSync): Map<number, CardLife> {
-  return new Map([...cardLivesFold(bus).of(db).lives].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
+function cardSet(launches: LaunchRepository, read: CardRead): Set<number> {
+  return new Set(read(launches))
 }
 
-function cardSet(bus: LaunchReads, db: DatabaseSync, read: CardRead): Set<number> {
-  return new Set(read(bus, db))
+function answersOfASession(launches: LaunchRepository): Set<number> {
+  return new Set(launches.events({ types: [CARD_ANSWERED], withCard: true }).filter(row => typeof row.data?.session === 'string').map(row => row.id))
 }
 
-function answersOfASession(bus: LaunchReads, db: DatabaseSync): Set<number> {
-  return new Set(bus.events(db, { types: [CARD_ANSWERED], withCard: true }).filter(row => typeof row.data?.session === 'string').map(row => row.id))
+function settledCards(launches: LaunchRepository, merged: Set<number>): Settled {
+  const lastOf = (types: readonly string[], legacy: boolean): Map<number, number> => new Map(launches.lastPerCard({ types: [...types], withCard: true, legacy }).map(row => [row.card_id!, row.id]))
+  const projectedQueuedSince = launches.cards().stateEventsOfCardsIn([QUEUED_CARD])
+  return settledOf({ merged: new Set([...merged, ...cardSet(launches, LEGACY_MERGED_CARDS)]), latestStartOrClose: lastOf(['path'], true), latestMove: lastOf(CARD_MOVES, false), projectedQueuedSince, answeredInASession: answersOfASession(launches) })
 }
 
-function settledCards(bus: LaunchReads, db: DatabaseSync, merged: Set<number>): Settled {
-  const lastOf = (types: readonly string[], legacy: boolean): Map<number, number> => new Map(bus.lastPer(db, bus.BY_CARD, { types: [...types], withCard: true, legacy }).map(row => [row.card_id!, row.id]))
-  const projectedQueuedSince = cardReadsOf(db, bus.cardReads(db)).stateEventsOfCardsIn([QUEUED_CARD])
-  return settledOf({ merged: new Set([...merged, ...cardSet(bus, db, LEGACY_MERGED_CARDS)]), latestStartOrClose: lastOf(['path'], true), latestMove: lastOf(CARD_MOVES, false), projectedQueuedSince, answeredInASession: answersOfASession(bus, db) })
-}
-
-function fallCounts(bus: LaunchReads, db: DatabaseSync): Map<number, number> {
+function fallCounts(launches: LaunchRepository): Map<number, number> {
   const falls = new Map<number, number>()
-  for (const fall of bus.events(db, { types: [CARD_FELL, LEGACY_FALL], withCard: true, legacy: bus.EITHER_JOURNAL }).filter(row => row.type === (row.legacy ? LEGACY_FALL : CARD_FELL)))
+  for (const fall of launches.events({ types: [CARD_FELL, LEGACY_FALL], withCard: true, legacy: 'either' }).filter(row => row.type === (row.legacy ? LEGACY_FALL : CARD_FELL)))
     falls.set(fall.card_id!, (falls.get(fall.card_id!) ?? 0) + 1)
   return falls
 }
@@ -336,21 +320,21 @@ function reviewDue(life: CardLife, settled: Settled): boolean {
   return life.contour === 'ladder' && life.started && !life.closed && life.freeRow !== null && !settled.merged.has(life.cardId)
 }
 
-export function launchableCard(bus: LaunchReads, db: DatabaseSync, cardId: number): LaunchableCard | null {
-  const life = cardLives(bus, db).get(cardId)
-  if (life === undefined || life.windowsToWork || (fallCounts(bus, db).get(cardId) ?? 0) >= FALLS_BEFORE_CUT || cardSet(bus, db, NO_LONGER_CANDIDATES).has(cardId))
+export function launchableCard(launches: LaunchRepository, cardId: number): LaunchableCard | null {
+  const life = cardLives(launches).get(cardId)
+  if (life === undefined || life.windowsToWork || (fallCounts(launches).get(cardId) ?? 0) >= FALLS_BEFORE_CUT || cardSet(launches, NO_LONGER_CANDIDATES).has(cardId))
     return null
-  const settled = settledCards(bus, db, cardSet(bus, db, MERGED_CARDS))
+  const settled = settledCards(launches, cardSet(launches, MERGED_CARDS))
   return isQueued(life, settled) || reviewDue(life, settled) ? { lane: life.lane, contour: life.contour } : null
 }
 
-function standingTrees(bus: LaunchReads, db: DatabaseSync, treeLive: TreeReader): Map<number, string> {
-  const started = bus.events(db, { types: [CARD_STARTED], withCard: true }).flatMap(row => typeof row.data?.worktree === 'string' ? [[row.card_id!, row.data.worktree] as const] : [])
+function standingTrees(launches: LaunchRepository, treeLive: TreeReader): Map<number, string> {
+  const started = launches.events({ types: [CARD_STARTED], withCard: true }).flatMap(row => typeof row.data?.worktree === 'string' ? [[row.card_id!, row.data.worktree] as const] : [])
   return new Map(started.filter(([, worktree]) => treeLive(worktree)))
 }
 
-function cardsBeatingLive(bus: LaunchReads, db: DatabaseSync, nowMs: number): Set<number> {
-  return new Set(bus.lastPer(db, bus.BY_CARD, { types: [SESSION_HEARTBEAT], withCard: true }).filter(row => beatsLive(row.ts, nowMs)).map(row => row.card_id!))
+function cardsBeatingLive(launches: LaunchRepository, nowMs: number): Set<number> {
+  return new Set(launches.lastPerCard({ types: [SESSION_HEARTBEAT], withCard: true }).filter(row => beatsLive(row.ts, nowMs)).map(row => row.card_id!))
 }
 
 function heldOutside(life: CardLife, openPrs: Set<number>, trees: Map<number, string>, beating: Set<number>): boolean {
@@ -374,15 +358,15 @@ function lastPerCard(slices: LaunchSlices, type: typeof CARD_ADMITTED | typeof C
   return new Map(slices.slice(type, [], 'last-per-card').map(row => [row.card!, row.id]))
 }
 
-export function droppedCards(bus: LaunchReads, db: DatabaseSync): Set<number> {
-  const slices = bus.slicesOf(db).where({ card: 'any' })
+export function droppedCards(launches: LaunchRepository): Set<number> {
+  const slices = launches.slices().where({ card: 'any' })
   const admitted = lastPerCard(slices, CARD_ADMITTED)
-  return new Set([...[...lastPerCard(slices, CARD_DROPPED)].filter(([cardId, drop]) => drop > (admitted.get(cardId) ?? 0)).map(([cardId]) => cardId), ...bus.archivedInState(db, 'dropped').filter(cardId => !admitted.has(cardId))])
+  return new Set([...[...lastPerCard(slices, CARD_DROPPED)].filter(([cardId, drop]) => drop > (admitted.get(cardId) ?? 0)).map(([cardId]) => cardId), ...launches.archivedInState('dropped').filter(cardId => !admitted.has(cardId))])
 }
 
-function withAssignedLanes(bus: LaunchReads, db: DatabaseSync, lives: Map<number, CardLife>): Map<number, CardLife> {
+function withAssignedLanes(launches: LaunchRepository, lives: Map<number, CardLife>): Map<number, CardLife> {
   for (const life of lives.values())
-    life.lane = bus.currentLane(db, life.cardId) ?? life.lane
+    life.lane = launches.currentLane(life.cardId) ?? life.lane
   return lives
 }
 
@@ -393,26 +377,26 @@ interface Holds {
   launching: ReadonlySet<number>
 }
 
-function launchHeldByItsQuestion(bus: LaunchReads, db: DatabaseSync, cardId: number, beating: ReadonlySet<number>): boolean {
-  return !beating.has(cardId) && heldSessionStop(bus, db, cardId) !== null
+function launchHeldByItsQuestion(launches: LaunchRepository, cardId: number, beating: ReadonlySet<number>): boolean {
+  return !beating.has(cardId) && heldSessionStop(launches, cardId) !== null
 }
 
-function holdsOf(bus: LaunchReads, db: DatabaseSync, lives: ReadonlyMap<number, CardLife>, merged: ReadonlySet<number>, openPrs: ReadonlySet<number>, beating: ReadonlySet<number>, shared: readonly string[]): Holds {
-  const archived = cardSet(bus, db, ARCHIVED_CARDS)
-  const launching = new Set([...cardSet(bus, db, OPEN_LAUNCHES)].filter(cardId => !archived.has(cardId)))
-  const ended = cardSet(bus, db, ENDED_CARDS)
-  const stalled = new Set(stalledCards(bus, db).map(stall => stall.cardId))
-  const waitingOnOwner = ownerMergeHolders(bus, db)
+function holdsOf(launches: LaunchRepository, lives: ReadonlyMap<number, CardLife>, merged: ReadonlySet<number>, openPrs: ReadonlySet<number>, beating: ReadonlySet<number>, shared: readonly string[]): Holds {
+  const archived = cardSet(launches, ARCHIVED_CARDS)
+  const launching = new Set([...cardSet(launches, OPEN_LAUNCHES)].filter(cardId => !archived.has(cardId)))
+  const ended = cardSet(launches, ENDED_CARDS)
+  const stalled = new Set(stalledCards(launches).map(stall => stall.cardId))
+  const waitingOnOwner = ownerMergeHolders(launches)
   const holds: Omit<Holds, 'verdict'> = { busy: [], heldByStalls: new Map(), launching }
-  const [holders, launches]: [CardHolder[], [CardLife, CardHolder][]] = [[], []]
+  const [holders, queuedLaunches]: [CardHolder[], [CardLife, CardHolder][]] = [[], []]
   for (const life of [...lives.values()].filter(each => !archived.has(each.cardId))) {
     const running = runs(life) && !merged.has(life.cardId) && !ended.has(life.cardId)
-    const launchHolds = launching.has(life.cardId) && !launchHeldByItsQuestion(bus, db, life.cardId, beating)
+    const launchHolds = launching.has(life.cardId) && !launchHeldByItsQuestion(launches, life.cardId, beating)
     const holding = running || launchHolds || openPrs.has(life.cardId)
     const isStalled = life.lane !== null && stalled.has(life.cardId)
     if (!holding && !isStalled)
       continue
-    const cardHeld = cardHoldOn(holdsOfTheLaunch(bus, db), life.cardId) !== null
+    const cardHeld = cardHoldOn(launches.holds(), life.cardId) !== null
     const sessionless = !launchHolds && !beating.has(life.cardId)
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
@@ -423,13 +407,13 @@ function holdsOf(bus: LaunchReads, db: DatabaseSync, lives: ReadonlyMap<number, 
     else if (life.lane !== null && holdsLane)
       holds.busy.push(holder)
     if (launchHolds && !running && !openPrs.has(life.cardId))
-      launches.push([life, holder])
+      queuedLaunches.push([life, holder])
     else if (holding)
       holders.push(holder)
   }
   const verdict = new OverlapVerdict(holders, (holder, claimant) => HOLDS.holdsAgainst(holder, claimant), shared, withoutDerived)
   const order = startOrder([...lives.values()])
-  launches.sort(([a], [b]) => order(a, b)).forEach(([life, holder]) => verdict.claim(life, holder))
+  queuedLaunches.sort(([a], [b]) => order(a, b)).forEach(([life, holder]) => verdict.claim(life, holder))
   return { ...holds, verdict }
 }
 
@@ -490,8 +474,8 @@ export const unexplainedStall = (line: string): boolean => line.endsWith(UNEXPLA
 
 export interface StartableCard { cardId: number, admittedTs: string, hold: StartableHold }
 
-function openPrNumbers(db: DatabaseSync): Map<number, number> {
-  return new Map(openCardPrs(db).reverse().map(row => [row.card_id!, row.pr]))
+function openPrNumbers(launches: LaunchRepository): Map<number, number> {
+  return new Map(openCardPrs(launches).reverse().map(row => [row.card_id!, row.pr]))
 }
 
 function outsideTheLanes(lane: string | null, lanes: number): boolean {
@@ -515,15 +499,15 @@ function residualHold(life: CardLife, holds: Holds, machine: MachineReader): Sta
   return machineHoldOf(machine) ?? (machine.free() <= 0 ? { kind: 'slots' } : { kind: 'none' })
 }
 
-function stoppedOutsideTouches(bus: LaunchReads, db: DatabaseSync, cardId: number): StartableHold | null {
-  const held = heldSessionStop(bus, db, cardId)
+function stoppedOutsideTouches(launches: LaunchRepository, cardId: number): StartableHold | null {
+  const held = heldSessionStop(launches, cardId)
   return held?.code === OUTSIDE_TOUCHES ? { kind: 'outside-touches', stop: held.stop, paths: held.paths } : null
 }
 
-function holdOf(bus: LaunchReads, db: DatabaseSync, life: CardLife, holds: Holds, openPrs: ReadonlyMap<number, number>, shared: readonly string[], lanes: number, machine: MachineReader): StartableHold {
+function holdOf(launches: LaunchRepository, life: CardLife, holds: Holds, openPrs: ReadonlyMap<number, number>, shared: readonly string[], lanes: number, machine: MachineReader): StartableHold {
   if (life.windowsToWork)
     return windowHold(life)
-  const stopped = stoppedOutsideTouches(bus, db, life.cardId)
+  const stopped = stoppedOutsideTouches(launches, life.cardId)
   if (stopped !== null)
     return stopped
   const overlap = holds.verdict.on(life)
@@ -544,56 +528,54 @@ function laneHold(life: CardLife, lanes: number, busy: readonly CardHolder[], he
 
 export interface HeldExit { cardId: number, startKey: string, session: string, exited: string }
 
-export function waitHeldAtTheExit(bus: LaunchReads, db: DatabaseSync, ts: string, actor: string, exit: HeldExit): boolean {
-  const hold = cardHoldOn(holdsOfTheLaunch(bus, db), exit.cardId)
+export function waitHeldAtTheExit(launches: LaunchRepository, ts: string, actor: string, exit: HeldExit): boolean {
+  const hold = cardHoldOn(launches.holds(), exit.cardId)
   if (hold === null)
     return false
   const detail = `${exit.exited}; ${hold}, so no session continues from it until the hold is released`
-  bus.appendEvent(db, { ts, type: CARD_WAITING, actor, cardId: exit.cardId, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${HELD_AT_THE_EXIT}:${exit.startKey}`, payload: { reason: HELD_AT_THE_EXIT, session: exit.session, detail }, legacy: false })
+  launches.append({ ts, type: CARD_WAITING, actor, cardId: exit.cardId, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${HELD_AT_THE_EXIT}:${exit.startKey}`, payload: { reason: HELD_AT_THE_EXIT, session: exit.session, detail }, legacy: false })
   return true
 }
 
-export function startHold(bus: LaunchReads, db: DatabaseSync, cardId: number, lanes: number, machine: MachineReader, nowMs: number = Date.now(), shared: readonly string[] = sharedAppendFiles()): StartableHold | null {
-  const lives = withAssignedLanes(bus, db, cardLives(bus, db))
-  const [life, merged] = [lives.get(cardId), cardSet(bus, db, MERGED_CARDS)]
-  if (life !== undefined && !START_PICK.startsFirst(life.priority) && outsideTheLanes(life.lane, lanes) && isQueued(life, settledCards(bus, db, merged)))
+export function startHold(launches: LaunchRepository, cardId: number, lanes: number, machine: MachineReader, nowMs: number = Date.now(), shared: readonly string[] = sharedAppendFiles()): StartableHold | null {
+  const lives = withAssignedLanes(launches, cardLives(launches))
+  const [life, merged] = [lives.get(cardId), cardSet(launches, MERGED_CARDS)]
+  if (life !== undefined && !START_PICK.startsFirst(life.priority) && outsideTheLanes(life.lane, lanes) && isQueued(life, settledCards(launches, merged)))
     return { kind: 'lane-outside', lane: life.lane!, lanes }
-  const overlap = holdsOf(bus, db, lives, merged, cardSet(bus, db, OPEN_PR_CARDS), cardsBeatingLive(bus, db, nowMs), shared).verdict.of(cardId)
-  return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
+  const overlap = holdsOf(launches, lives, merged, cardSet(launches, OPEN_PR_CARDS), cardsBeatingLive(launches, nowMs), shared).verdict.of(cardId)
+  return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(launches))
 }
-
-export const dependencyReadings = (bus: LaunchReads, db: DatabaseSync): DependencyReadings => coreDependencyReadings(db, { pullRequests: prs.all, archivedInState: bus.archivedInState, journal: bus.legacyHistory })
 
 interface QueuedView {
   queued: CardLife[]
-  unsatisfied: ReturnType<typeof unsatisfiedDependencies>
+  unsatisfied: UnsatisfiedDependencies
   holds: Holds
   prNumbers: Map<number, number>
 }
 
-function queuedView(bus: LaunchReads, db: DatabaseSync, treeLive: TreeReader, nowMs: number, shared: readonly string[], withWindowCards = false): QueuedView {
-  const lives = withAssignedLanes(bus, db, cardLives(bus, db))
-  const merged = cardSet(bus, db, MERGED_CARDS)
-  const settled = settledCards(bus, db, merged)
-  const openPrs = cardSet(bus, db, OPEN_PR_CARDS)
-  const trees = standingTrees(bus, db, treeLive)
-  const beating = cardsBeatingLive(bus, db, nowMs)
-  const noLongerCandidates = cardSet(bus, db, NO_LONGER_CANDIDATES)
-  const falls = fallCounts(bus, db)
-  const queued = [...lives.values()].filter(releaseScopeOf(db, lives)).filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(bus, db), life.cardId) === null)
-  return { queued, unsatisfied: unsatisfiedDependencies(bus, db, dependencyReadings(bus, db)), holds: holdsOf(bus, db, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(db) }
+function queuedView(launches: LaunchRepository, treeLive: TreeReader, nowMs: number, shared: readonly string[], withWindowCards = false): QueuedView {
+  const lives = withAssignedLanes(launches, cardLives(launches))
+  const merged = cardSet(launches, MERGED_CARDS)
+  const settled = settledCards(launches, merged)
+  const openPrs = cardSet(launches, OPEN_PR_CARDS)
+  const trees = standingTrees(launches, treeLive)
+  const beating = cardsBeatingLive(launches, nowMs)
+  const noLongerCandidates = cardSet(launches, NO_LONGER_CANDIDATES)
+  const falls = fallCounts(launches)
+  const queued = [...lives.values()].filter(releaseScopeOf(launches, lives)).filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(launches.holds(), life.cardId) === null)
+  return { queued, unsatisfied: launches.unsatisfiedDependencies(), holds: holdsOf(launches, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(launches) }
 }
 
-export function startableCards(bus: LaunchReads, db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): StartableCard[] {
-  const view = queuedView(bus, db, treeLive, now(), shared, true)
+export function startableCards(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): StartableCard[] {
+  const view = queuedView(launches, treeLive, now(), shared, true)
   return view.queued
     .filter(life => view.unsatisfied(life.depends).length === 0)
-    .map(life => ({ cardId: life.cardId, admittedTs: life.admittedTs, hold: startableHold(bus, db, life, view, shared, lanes(), machine) }))
+    .map(life => ({ cardId: life.cardId, admittedTs: life.admittedTs, hold: startableHold(launches, life, view, shared, lanes(), machine) }))
 }
 
-function startableHold(bus: LaunchReads, db: DatabaseSync, life: CardLife, view: QueuedView, shared: readonly string[], lanes: number, machine: MachineReader): StartableHold {
-  const hold = holdOf(bus, db, life, view.holds, view.prNumbers, shared, lanes, machine)
-  return hold.kind === 'none' && bodyNotFoldedYet(bus, db, life.cardId) ? { kind: 'unfolded' } : hold
+function startableHold(launches: LaunchRepository, life: CardLife, view: QueuedView, shared: readonly string[], lanes: number, machine: MachineReader): StartableHold {
+  const hold = holdOf(launches, life, view.holds, view.prNumbers, shared, lanes, machine)
+  return hold.kind === 'none' && launches.bodyNotFoldedYet(life.cardId) ? { kind: 'unfolded' } : hold
 }
 
 export interface LaneHeadHold { lane: string, cardId: number, hold: StartableHold }
@@ -606,11 +588,11 @@ function dependencyHold(life: CardLife, dropped: ReadonlySet<number>, unsatisfie
   return open === undefined ? null : { kind: 'depends', depends: open }
 }
 
-export function laneHeadHolds(bus: LaunchReads, db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): LaneHeadHold[] {
-  const [view, dropped, laneLimit] = [queuedView(bus, db, treeLive, now(), shared), droppedCards(bus, db), lanes()]
+export function laneHeadHolds(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): LaneHeadHold[] {
+  const [view, dropped, laneLimit] = [queuedView(launches, treeLive, now(), shared), droppedCards(launches), lanes()]
   const laned = view.queued.filter(life => life.lane !== null)
-  const [order, release] = [startOrder(laned), releaseRankOf(db, laned.map(life => life.cardId))]
-  const queue = laned.sort((a, b) => release(a.cardId) - release(b.cardId) || order(a, b)).map(life => ({ life, hold: dependencyHold(life, dropped, view.unsatisfied) ?? holdOf(bus, db, life, view.holds, view.prNumbers, shared, laneLimit, machine) }))
+  const [order, release] = [startOrder(laned), releaseRankOf(launches, laned.map(life => life.cardId))]
+  const queue = laned.sort((a, b) => release(a.cardId) - release(b.cardId) || order(a, b)).map(life => ({ life, hold: dependencyHold(life, dropped, view.unsatisfied) ?? holdOf(launches, life, view.holds, view.prNumbers, shared, laneLimit, machine) }))
   return [...new Set(queue.map(each => each.life.lane!))].map((lane) => {
     const earliest = queue.filter(each => each.life.lane === lane && release(each.life.cardId) === release(queue.find(first => first.life.lane === lane)!.life.cardId))
     const head = earliest.find(each => each.hold.kind === 'none') ?? earliest[0]!
@@ -625,9 +607,9 @@ interface RecordedLaneHold {
   reason: unknown
 }
 
-function recordedLaneHolds(bus: LaunchReads, db: DatabaseSync): Map<string, RecordedLaneHold> {
+function recordedLaneHolds(launches: LaunchRepository): Map<string, RecordedLaneHold> {
   const latest = new Map<string, RecordedLaneHold>()
-  for (const held of bus.slicesOf(db).slice(LANE_HELD, ['lane', 'card', 'hold', 'reason'])) {
+  for (const held of launches.slices().slice(LANE_HELD, ['lane', 'card', 'hold', 'reason'])) {
     if (typeof held.fields.lane === 'string')
       latest.set(held.fields.lane, { id: held.id, card: held.fields.card ?? null, hold: held.fields.hold ?? null, reason: held.fields.reason ?? null })
   }
@@ -640,15 +622,15 @@ function sameLaneHold(recorded: RecordedLaneHold | undefined, head: LaneHeadHold
   return recorded.card === head.cardId && recorded.hold === head.hold.kind && (head.hold.kind === 'machine' || recorded.reason === holdReason(head.hold))
 }
 
-export function recordLaneHolds(bus: LaunchReads, db: DatabaseSync, heads: readonly LaneHeadHold[], stamp: LaunchCatch['stamp']): void {
-  const recorded = recordedLaneHolds(bus, db)
+export function recordLaneHolds(launches: LaunchRepository, heads: readonly LaneHeadHold[], stamp: LaunchCatch['stamp']): void {
+  const recorded = recordedLaneHolds(launches)
   const current = new Map(heads.map(head => [head.lane, head]))
   for (const lane of new Set([...recorded.keys(), ...current.keys()])) {
     const [before, head] = [recorded.get(lane), current.get(lane)]
     if (sameLaneHold(before, head))
       continue
     const payload = head === undefined ? { lane, card: null, hold: null, reason: null } : { lane, card: head.cardId, hold: head.hold.kind, reason: holdReason(head.hold) }
-    bus.appendEvent(db, { ts: stamp.ts, type: LANE_HELD, actor: stamp.actor, cardId: head?.cardId ?? null, pr: null, head: null, dedupeKey: `${LANE_HELD}:${lane}:${before?.id ?? 0}`, payload, legacy: false })
+    launches.append({ ts: stamp.ts, type: LANE_HELD, actor: stamp.actor, cardId: head?.cardId ?? null, pr: null, head: null, dedupeKey: `${LANE_HELD}:${lane}:${before?.id ?? 0}`, payload, legacy: false })
   }
 }
 
@@ -659,18 +641,18 @@ export interface QuestionReleasedOverlap {
   waits: string[]
 }
 
-function openWaitsOf(bus: LaunchReads, db: DatabaseSync, cardId: number): string[] {
-  return cardReadsOf(db, bus.cardReads(db)).openOwnerWaits().filter(wait => wait.card === cardId).map(wait => wait.id)
+function openWaitsOf(launches: LaunchRepository, cardId: number): string[] {
+  return launches.cards().openOwnerWaits().filter(wait => wait.card === cardId).map(wait => wait.id)
 }
 
-export function questionReleasedOverlaps(bus: LaunchReads, db: DatabaseSync, nowMs: number, shared: readonly string[] = sharedAppendFiles()): QuestionReleasedOverlap[] {
-  const lives = cardLives(bus, db)
-  const beating = cardsBeatingLive(bus, db, nowMs)
-  const settled = settledCards(bus, db, cardSet(bus, db, MERGED_CARDS))
-  const released = [...cardSet(bus, db, OPEN_LAUNCHES)].filter(cardId => launchHeldByItsQuestion(bus, db, cardId, beating)).flatMap(cardId => lives.get(cardId) ?? [])
+export function questionReleasedOverlaps(launches: LaunchRepository, nowMs: number, shared: readonly string[] = sharedAppendFiles()): QuestionReleasedOverlap[] {
+  const lives = cardLives(launches)
+  const beating = cardsBeatingLive(launches, nowMs)
+  const settled = settledCards(launches, cardSet(launches, MERGED_CARDS))
+  const released = [...cardSet(launches, OPEN_LAUNCHES)].filter(cardId => launchHeldByItsQuestion(launches, cardId, beating)).flatMap(cardId => lives.get(cardId) ?? [])
   return released.flatMap(stopped => [...lives.values()]
     .filter(life => life.cardId !== stopped.cardId && isQueued(life, settled))
-    .flatMap(life => [overlapPath(life.task, stopped.task, shared, withoutDerived)].filter(path => path !== null).map(path => ({ cardId: life.cardId, stopped: stopped.cardId, path, waits: openWaitsOf(bus, db, stopped.cardId) }))))
+    .flatMap(life => [overlapPath(life.task, stopped.task, shared, withoutDerived)].filter(path => path !== null).map(path => ({ cardId: life.cardId, stopped: stopped.cardId, path, waits: openWaitsOf(launches, stopped.cardId) }))))
 }
 
 export function questionReleasedLine(overlap: QuestionReleasedOverlap): string {
@@ -685,55 +667,55 @@ export interface PlannedStall extends StartableCard {
 const minutesSince = (ts: string, nowMs: number): number => Math.floor((nowMs - Date.parse(ts)) / MINUTE_MS)
 const showsAtOnce = (hold: StartableHold): boolean => hold.kind === 'machine' || hold.kind === 'lane-outside'
 
-function startableStalls(bus: LaunchReads, db: DatabaseSync, nowMs: number, treeLive: TreeReader, shared: readonly string[], lanes: () => number, machine: MachineReader): PlannedStall[] {
-  return startableCards(bus, db, treeLive, () => nowMs, shared, lanes, machine)
+function startableStalls(launches: LaunchRepository, nowMs: number, treeLive: TreeReader, shared: readonly string[], lanes: () => number, machine: MachineReader): PlannedStall[] {
+  return startableCards(launches, treeLive, () => nowMs, shared, lanes, machine)
     .map(card => ({ ...card, minutes: minutesSince(card.admittedTs, nowMs) }))
     .filter(card => card.minutes >= PLANNED_STALL_MINUTES || showsAtOnce(card.hold))
 }
 
-function heldSessions(db: DatabaseSync, nowMs: number, machine: MachineReader): PlannedStall[] {
-  return machine.waiting(busNameOfDb(db)).flatMap((waiter) => {
+function heldSessions(launches: LaunchRepository, nowMs: number, machine: MachineReader): PlannedStall[] {
+  return machine.waiting(launches.busName()).flatMap((waiter) => {
     const hold = machineHoldOf(machine, waiter)
     return hold === null ? [] : [{ cardId: waiter.cardId, admittedTs: waiter.since, hold, minutes: minutesSince(waiter.since, nowMs) }]
   })
 }
 
-export function plannedStalls(bus: LaunchReads, db: DatabaseSync, nowMs: number, treeLive: TreeReader = existsSync, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): PlannedStall[] {
-  return [...startableStalls(bus, db, nowMs, treeLive, shared, lanes, machine), ...heldSessions(db, nowMs, machine)]
+export function plannedStalls(launches: LaunchRepository, nowMs: number, treeLive: TreeReader = existsSync, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): PlannedStall[] {
+  return [...startableStalls(launches, nowMs, treeLive, shared, lanes, machine), ...heldSessions(launches, nowMs, machine)]
 }
 
-function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: OverlapVerdict<CardHolder>, lives: ReadonlyMap<number, CardLife>, launching: ReadonlySet<number>, stalls: readonly StartableCard[], heldThisTick: ReadonlyMap<number, StartableHold>): void {
+function logSkips(launches: LaunchRepository, onSkip: LaunchCatch['skipped'], verdict: OverlapVerdict<CardHolder>, lives: ReadonlyMap<number, CardLife>, launching: ReadonlySet<number>, stalls: readonly StartableCard[], heldThisTick: ReadonlyMap<number, StartableHold>): void {
   for (const card of stalls) {
     const overlap = card.hold.kind === 'window' || card.hold.kind === 'unclear' ? null : verdict.on(lives.get(card.cardId)!)
-    const hold = overlap === null ? heldThisTick.get(card.cardId) ?? card.hold : overlapHold(overlap, openPrNumbers(db))
+    const hold = overlap === null ? heldThisTick.get(card.cardId) ?? card.hold : overlapHold(overlap, openPrNumbers(launches))
     if (hold.kind !== 'slots' || launching.has(card.cardId))
       onSkip(card.cardId, holdReason(hold))
   }
 }
 
-export function launchCandidates(bus: LaunchReads, db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
-  const lives = withAssignedLanes(bus, db, cardLives(bus, db))
-  const inScope = releaseScopeOf(db, lives)
+export function launchCandidates(launches: LaunchRepository, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
+  const lives = withAssignedLanes(launches, cardLives(launches))
+  const inScope = releaseScopeOf(launches, lives)
   const laneLimit = lanes()
   let free = thermalFree(machine.free(), thermal.level())
-  const merged = cardSet(bus, db, MERGED_CARDS)
-  const settled = settledCards(bus, db, merged)
-  const unsatisfied = unsatisfiedDependencies(bus, db, dependencyReadings(bus, db))
-  const launching = cardSet(bus, db, OPEN_LAUNCHES)
-  const openPrs = cardSet(bus, db, OPEN_PR_CARDS)
-  const trees = standingTrees(bus, db, treeLive)
-  const beating = cardsBeatingLive(bus, db, now())
-  const noLongerCandidates = cardSet(bus, db, NO_LONGER_CANDIDATES)
-  const falls = fallCounts(bus, db)
-  const { verdict, busy: busyCards, heldByStalls } = holdsOf(bus, db, lives, merged, openPrs, beating, shared)
+  const merged = cardSet(launches, MERGED_CARDS)
+  const settled = settledCards(launches, merged)
+  const unsatisfied = launches.unsatisfiedDependencies()
+  const launching = cardSet(launches, OPEN_LAUNCHES)
+  const openPrs = cardSet(launches, OPEN_PR_CARDS)
+  const trees = standingTrees(launches, treeLive)
+  const beating = cardsBeatingLive(launches, now())
+  const noLongerCandidates = cardSet(launches, NO_LONGER_CANDIDATES)
+  const falls = fallCounts(launches)
+  const { verdict, busy: busyCards, heldByStalls } = holdsOf(launches, lives, merged, openPrs, beating, shared)
   const busy = [...busyCards]
   const chosen: LaunchCandidate[] = []
   const heldThisTick = new Map<number, StartableHold>()
   const open = [...lives.values()].filter(life => !noLongerCandidates.has(life.cardId))
   if ('stamp' in onOverlap)
-    waitOnNeverMergingDependencies(bus, db, open.filter(life => isQueued(life, settled)), { dropped: droppedCards(bus, db), unsatisfied }, onOverlap.stamp)
+    waitOnNeverMergingDependencies(launches, open.filter(life => isQueued(life, settled)), { dropped: droppedCards(launches), unsatisfied }, onOverlap.stamp)
   for (const life of START_PICK.firstToStart(open.sort(startOrder(open)))) {
-    if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOn(holdsOfTheLaunch(bus, db), life.cardId) !== null)
+    if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOn(launches.holds(), life.cardId) !== null)
       continue
     if (reviewDue(life, settled)) {
       if (!launching.has(life.cardId) && free > 0) {
@@ -749,12 +731,12 @@ export function launchCandidates(bus: LaunchReads, db: DatabaseSync, treeLive: T
     }
     if (!inScope(life) || !isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
-    const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(bus, db, life.cardId)
+    const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(launches, life.cardId)
     if (held !== null) {
       heldThisTick.set(life.cardId, held)
       continue
     }
-    if (bodyNotFoldedYet(bus, db, life.cardId))
+    if (launches.bodyNotFoldedYet(life.cardId))
       continue
     const started = holderOf(life, life.task, false)
     if (verdict.claim(life, free > 0 ? started : null) !== null) {
@@ -767,23 +749,23 @@ export function launchCandidates(bus: LaunchReads, db: DatabaseSync, treeLive: T
     }
     free -= 1
     busy.push(started)
-    chosen.push({ cardId: life.cardId, generation: generationQueuedBy(bus, db, life.generation, settled, life.cardId), ...continuedTree(life, trees) })
+    chosen.push({ cardId: life.cardId, generation: launches.generationQueuedBy(life.generation, settled, life.cardId), ...continuedTree(life, trees) })
   }
   if ('skipped' in onOverlap)
-    logSkips(db, onOverlap.skipped, verdict, lives, launching, startableStalls(bus, db, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)
+    logSkips(launches, onOverlap.skipped, verdict, lives, launching, startableStalls(launches, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)
   if ('stamp' in onOverlap) {
     const starting = new Set(chosen.map(candidate => candidate.cardId))
-    recordLaneHolds(bus, db, laneHeadHolds(bus, db, treeLive, now, shared, lanes, machine).filter(head => !starting.has(head.cardId)), onOverlap.stamp)
+    recordLaneHolds(launches, laneHeadHolds(launches, treeLive, now, shared, lanes, machine).filter(head => !starting.has(head.cardId)), onOverlap.stamp)
   }
   return chosen
 }
 
-export function launchTasks(bus: LaunchReads, db: DatabaseSync, onOverlap?: OverlapCatch, host?: LaunchHost): QueuedLaunch[] {
-  return launchCandidates(bus, db, undefined, undefined, onOverlap, undefined, host?.lanes, host?.machine, host?.thermal).map(({ cardId, generation }) => ({ queue: 'launch', cardId, generation }))
+export function launchTasks(launches: LaunchRepository, onOverlap?: OverlapCatch, host?: LaunchHost): QueuedLaunch[] {
+  return launchCandidates(launches, undefined, undefined, onOverlap, undefined, host?.lanes, host?.machine, host?.thermal).map(({ cardId, generation }) => ({ queue: 'launch', cardId, generation }))
 }
 
-export const launchLeaseOrder = (bus: LaunchReads, db: DatabaseSync, lives = cardLives(bus, db)): { onePerCard: boolean, firstCards: number[] } => ({ onePerCard: false, firstCards: START_PICK.firstLeases([...cardSet(bus, db, OPEN_LAUNCHES)], cardId => lives.get(cardId)?.priority ?? null) })
+export const launchLeaseOrder = (launches: LaunchRepository, lives = cardLives(launches)): { onePerCard: boolean, firstCards: number[] } => ({ onePerCard: false, firstCards: START_PICK.firstLeases([...cardSet(launches, OPEN_LAUNCHES)], cardId => lives.get(cardId)?.priority ?? null) })
 
-export function launchSource(bus: LaunchReads): { queue: 'launch', enqueue: (db: DatabaseSync) => QueuedLaunch[] } {
-  return { queue: 'launch', enqueue: db => launchTasks(bus, db) }
+export function launchSource<Bus>(launchesOf: (bus: Bus) => LaunchRepository): { queue: 'launch', enqueue: (bus: Bus) => QueuedLaunch[] } {
+  return { queue: 'launch', enqueue: bus => launchTasks(launchesOf(bus)) }
 }

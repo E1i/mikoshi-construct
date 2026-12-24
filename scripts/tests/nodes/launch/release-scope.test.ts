@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { launchReads, releaseScopeOf, scopeAround } from '../../../nodes/launch/release-scope.js'
+import { LAUNCH_BUS } from '../../bus/merge-bench.js'
 
 const RELEASE = 'factory-scope'
 const OTHER = 'factory-later'
@@ -31,7 +32,7 @@ function planBus(plans: ReadonlyArray<{ id: string, state: string, cards: readon
 }
 
 function inScopeOf(db: DatabaseSync): number[] {
-  const inScope = releaseScopeOf(db, LIVES)
+  const inScope = releaseScopeOf(LAUNCH_BUS.launches(db), LIVES)
   return [...LIVES.keys()].filter(cardId => inScope({ cardId }))
 }
 

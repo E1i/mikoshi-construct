@@ -86,7 +86,7 @@ class Factory {
 
   move(id: number, lane: string): this {
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: FIRST_TICK, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
-    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
+    assignMovedLane(LAUNCH_BUS.launches(this.db), id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -121,7 +121,7 @@ class Factory {
   }
 
   lay(ts: string, free: number, amended: number | null = null, shared: readonly string[] = []): this {
-    layLanes(LAUNCH_BUS, this.db, LANES, ts, LAUNCH_ACTOR, amended, shared, () => free)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, ts, LAUNCH_ACTOR, amended, shared, () => free)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -143,7 +143,7 @@ class Factory {
   }
 
   launchable(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(NEXT_TICK), undefined, [], () => LANES, machine(FREE_SLOTS)).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(NEXT_TICK), undefined, [], () => LANES, machine(FREE_SLOTS)).map(candidate => candidate.cardId)
   }
 
   idleAlarms(): (number | null)[] {

@@ -9,9 +9,9 @@ import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { FakeArchiveStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { launchBusWithArchive } from '../bus/launch-detection.js'
 import { BUS_CONTRACT, LAUNCH_BUS } from '../bus/merge-bench.js'
 import { journalInBus } from '../ghosts/card-started-bus.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
@@ -19,7 +19,7 @@ import { admitCards } from '../shift/fixtures/admitted.js'
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
 const archivedInState = ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds, archivedInState })
-const ARCHIVING_LAUNCH_BUS = { ...LAUNCH_BUS, archivedInState }
+const ARCHIVING_LAUNCH_BUS = launchBusWithArchive(archivedInState)
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#101 task-card [implement/ghosts/M/cheap/owner] · depends #86 #87 · blocks —'
 const DONE_86 = { event: 'path', task: '86', path: 'cheap', pr: 530, verification: 'run' }
@@ -44,7 +44,7 @@ function archiveInBus(bus: string, cards: readonly [number, string][]): void {
 function launchJudges(bus: string, depends: readonly number[]): number[] {
   const db = LAUNCH_BUS.openExisting(bus)
   try {
-    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(ARCHIVING_LAUNCH_BUS, db))(depends)
+    return unsatisfiedDependencies(BUS_CONTRACT, db, ARCHIVING_LAUNCH_BUS.launches(db).dependencyReadings())(depends)
   }
   finally {
     db.close()

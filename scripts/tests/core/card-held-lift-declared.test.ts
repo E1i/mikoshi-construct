@@ -18,7 +18,7 @@ import { benchOrderTick, BUS_CONTRACT, projectionsOnTheFake as busProjections, c
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOfTheBus, launch: LAUNCH_BUS })
-const LIFTS = { cardsOf: cardBusOfTheBus, holdsOf: cardBusOfTheBus, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db: DatabaseSync, card: number) => launchGenerationOf(LAUNCH_BUS, db, card) }
+const LIFTS = { cardsOf: cardBusOfTheBus, holdsOf: cardBusOfTheBus, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db: DatabaseSync, card: number) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
 const WALL_CLOCK = { now: () => new Date() } as Clock
 
 function supervisorTicks(db: DatabaseSync): FakeTick {
