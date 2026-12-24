@@ -285,6 +285,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'rules': [
     `${FACTORY_ROOT}/policy/policy.ts`,
     `${FACTORY_ROOT}/policy/morse/**`,
+    `${FACTORY_ROOT}/policy/port-starts.ts`,
     `${FACTORY_ROOT}/policy/repeat-finding.ts`,
     `${FACTORY_ROOT}/policy/role-contract.ts`,
     `${FACTORY_ROOT}/policy/round-limit-decision.ts`,
@@ -402,6 +403,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'node-merge': [
     `${FACTORY_ROOT}/nodes/merge/merge-worker.ts`,
     `${FACTORY_ROOT}/nodes/merge/merge-candidates.ts`,
+    `${FACTORY_ROOT}/nodes/merge/mutation-survivors.ts`,
     `${FACTORY_ROOT}/nodes/merge/weights-drift.ts`,
   ],
   'node-restart': [
@@ -502,8 +504,10 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ci/gate-runs.ts`,
     `${FACTORY_ROOT}/ci/layers.ts`,
     `${FACTORY_ROOT}/ci/mutants/child.ts`,
+    `${FACTORY_ROOT}/ci/mutants/ci-run.ts`,
     `${FACTORY_ROOT}/ci/mutants/generate.ts`,
     `${FACTORY_ROOT}/ci/mutants/run.ts`,
+    `${FACTORY_ROOT}/ci/mutants/survivors.ts`,
     `${FACTORY_ROOT}/ci/no-match-reporter.ts`,
     `${FACTORY_ROOT}/ci/prepush.ts`,
     `${FACTORY_ROOT}/ci/sandbox-failing.jsonl`,

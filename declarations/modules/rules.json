@@ -4,6 +4,7 @@
   "paths": [
     "scripts/policy/policy.ts",
     "scripts/policy/morse/",
+    "scripts/policy/port-starts.ts",
     "scripts/policy/repeat-finding.ts",
     "scripts/policy/role-contract.ts",
     "scripts/policy/round-limit-decision.ts",

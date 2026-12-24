@@ -163,13 +163,14 @@ describe('a review ended at its ceiling goes to the window', () => {
     expect([alive(root!), alive(background!)]).toEqual([false, false])
   })
 
-  it('the review prompt names the card witnesses and mutations and forbids directory runs and polling loops', () => {
+  it('the review prompt names the card witnesses, no mutation, and forbids directory runs and polling loops', () => {
     const lease = { taskKey: `review:${CARD}:${PR}:${HEAD}`, queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
     const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText())
 
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain(VERDICT_ENDS_LINE)
-    expect(WITNESS_RUNS_LINE).toMatch(/the card's witnesses and its mutations/)
+    expect(WITNESS_RUNS_LINE).toMatch(/^Run the card's witnesses, each by the command the card names/)
+    expect(WITNESS_RUNS_LINE).not.toContain('mutation')
     expect(WITNESS_RUNS_LINE).toMatch(/never run vitest over a whole test directory/)
     expect(WITNESS_RUNS_LINE).toMatch(/never move a run to the background/)
     expect(WITNESS_RUNS_LINE).toMatch(/never wait on a run in a polling loop/)

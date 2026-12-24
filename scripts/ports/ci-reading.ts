@@ -1,5 +1,5 @@
 import type { ArtifactRequest, CheckRun, CommitCi, FailedJobLog, PrDetails, PullRequestView, RollupCheck, RunIdentity } from '../../src/commands/ci/state.js'
-import type { GhPort, GhRead, PullRequest } from './gh.js'
+import type { GhFailureCause, GhPort, GhRead, PullRequest } from './gh.js'
 import type { Meter } from './meter.js'
 import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/commands/ci/state.js'
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
@@ -46,11 +46,18 @@ export interface RunJob {
 export type CiRead<T> = GhRead<T>
 
 export const RELEASE_WORKFLOW = 'Release'
+export const CI_WORKFLOW = 'CI'
+export const COMPLETED_RUN = 'completed'
 
 export interface ReleaseRun {
   databaseId: number
   status: string
   conclusion: string | null
+}
+
+export interface PullRequestRuns {
+  pullRequestRunOn: (head: string) => CiRead<ReleaseRun | null>
+  jobsOfRun: (runId: number) => CiRead<{ jobs: RunJob[] }>
 }
 
 export interface ReleaseRuns {
@@ -67,14 +74,19 @@ interface WorkflowRunOfHead {
 }
 
 const PUSH_EVENT = 'push'
+const PULL_REQUEST_EVENT = 'pull_request'
 const GH_API = 'api'
 
-export function releaseRunOf(runs: readonly WorkflowRunOfHead[]): ReleaseRun | null {
-  const run = runs.find(each => each.name === RELEASE_WORKFLOW && each.event === PUSH_EVENT)
+function runOf(runs: readonly WorkflowRunOfHead[], workflow: string, event: string): ReleaseRun | null {
+  const run = runs.find(each => each.name === workflow && each.event === event)
   return run === undefined ? null : { databaseId: run.id, status: run.status ?? '', conclusion: run.conclusion ?? null }
 }
 
-export type CiAct = { done: true } | { done: false, reason: string }
+export function releaseRunOf(runs: readonly WorkflowRunOfHead[]): ReleaseRun | null {
+  return runOf(runs, RELEASE_WORKFLOW, PUSH_EVENT)
+}
+
+export type CiAct = { done: true } | { done: false, reason: string, cause?: GhFailureCause }
 
 export interface CiOfCommits {
   onCommit: (sha: string, requiredCheck?: string) => CommitCi
@@ -103,7 +115,7 @@ export class GitHubCommitCi implements CiOfCommits {
   }
 }
 
-export class GhCiRuns implements CiRuns, ReleaseRuns {
+export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns {
   constructor(private readonly gh: GhPort = PROCESS_GH_PORT) {}
 
   private read<T>(args: string[]): CiRead<T> {
@@ -129,9 +141,17 @@ export class GhCiRuns implements CiRuns, ReleaseRuns {
     return this.read<{ jobs: RunJob[] }>(jobsOfRunArgs(runId))
   }
 
-  releaseRunOn(sha: string): CiRead<ReleaseRun | null> {
+  private runOnHead(sha: string, pick: (runs: readonly WorkflowRunOfHead[]) => ReleaseRun | null): CiRead<ReleaseRun | null> {
     const runs = this.read<{ workflow_runs?: WorkflowRunOfHead[] }>([GH_API, runsOnHeadEndpoint(sha)])
-    return runs.kind === 'failed' ? runs : { kind: 'read', value: releaseRunOf(runs.value.workflow_runs ?? []) }
+    return runs.kind === 'failed' ? runs : { kind: 'read', value: pick(runs.value.workflow_runs ?? []) }
+  }
+
+  releaseRunOn(sha: string): CiRead<ReleaseRun | null> {
+    return this.runOnHead(sha, releaseRunOf)
+  }
+
+  pullRequestRunOn(head: string): CiRead<ReleaseRun | null> {
+    return this.runOnHead(head, runs => runOf(runs, CI_WORKFLOW, PULL_REQUEST_EVENT))
   }
 
   artifactsNamed(run: RunIdentity, name: string): CiRead<number> {
@@ -141,7 +161,7 @@ export class GhCiRuns implements CiRuns, ReleaseRuns {
 
   downloadArtifact(runId: string | number, artifact: ArtifactRequest): CiAct {
     const downloaded = this.gh.call(artifactDownloadArgs(runId, artifact))
-    return downloaded.kind === 'ran' ? { done: true } : { done: false, reason: downloaded.reason }
+    return downloaded.kind === 'ran' ? { done: true } : { done: false, reason: downloaded.reason, cause: downloaded.cause }
   }
 
   cancel(run: RunIdentity): boolean {
@@ -157,10 +177,11 @@ export interface CiWorld {
   runsOnMain?: RunOnMain[]
   jobs?: Record<number, RunJob[]>
   releaseRuns?: Record<string, ReleaseRun>
+  pullRequestRuns?: Record<string, ReleaseRun>
   artifacts?: Record<string, string[]>
 }
 
-export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns {
+export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns, PullRequestRuns {
   readonly cancelled: RunIdentity[] = []
   readonly downloaded: ArtifactRequest[] = []
 
@@ -192,6 +213,10 @@ export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns {
 
   releaseRunOn(sha: string): CiRead<ReleaseRun | null> {
     return { kind: 'read', value: this.world.releaseRuns?.[sha] ?? null }
+  }
+
+  pullRequestRunOn(head: string): CiRead<ReleaseRun | null> {
+    return { kind: 'read', value: this.world.pullRequestRuns?.[head] ?? null }
   }
 
   artifactsNamed(run: RunIdentity, name: string): CiRead<number> {

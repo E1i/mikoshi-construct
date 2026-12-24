@@ -58,7 +58,7 @@ describe('reviewer', () => {
 
   it('the prompt of the first full review asks for every finding of the pass in one verdict, not in portions', () => {
     const prompt = reviewPrompt(lease, full, '/tmp/t', '/tmp/v.json')
-    expect(prompt).toContain('Walk every mutation over the changed lines and report every finding of this pass in one verdict, not in portions.')
+    expect(prompt).toContain('Read every changed line and report every finding of this pass in one verdict, not in portions.')
   })
 
   it('the prompt of a first diff review reads only since..head against the card, its witnesses and touches, and makes each touch finding a finding', () => {

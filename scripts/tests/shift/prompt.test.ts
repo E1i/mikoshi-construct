@@ -62,8 +62,8 @@ describe('renderPrompt', () => {
     expect(prompt).not.toContain('pnpm run quality')
   })
 
-  it('tells the session that a surviving mutation on a file it changed is a red pre-push run it fixes with a test', () => {
-    expect(promptOf('implement', 'Do it.')).toContain('`survived:` line, a mutation on a file you changed that no test killed: make a test kill it')
+  it('speaks of no surviving mutation, because CI runs the mutations and not the session', () => {
+    expect(promptOf('implement', 'Do it.')).not.toMatch(/survived:|surviving mutation|a mutation on a file/)
   })
 
   it('keeps the code matrix and handoff:write lines in this repository, which declares both', () => {

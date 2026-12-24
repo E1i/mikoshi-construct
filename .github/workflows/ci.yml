@@ -28,6 +28,12 @@
 # contract-bump — the release bump the change requires: the semantic diff of contract/surface.json
 #              against the latest release tag reachable from HEAD, compared with the strongest
 #              changeset (decision 0030). It needs tags and history, so it checks out in full.
+# mutations  — on a pull request in the full lane that is not changeset-release/*, scripts/ci/mutants/ci-run.ts
+#              mutates the lines the merge commit changes against its first parent and runs the test files that
+#              import each changed file. It is the one job required does not wait on, so no merge waits for it.
+#              A survivor or a mutant that did not fit the time limit is printed and leaves the job green. It
+#              uploads the mutation-survivors artifact, also when nothing survived, and after the merge the
+#              merge node of the bus records each survivor from it (scripts/nodes/merge/mutation-survivors.ts).
 # required   — red when any job failed or was cancelled, or was skipped other than acceptance on
 #              the fast path. The job runs scripts/ci/verdict.ts, which applies the
 #              rule blockingJobs in scripts/ci/required.ts to the needs of this job; once every need
@@ -712,6 +718,54 @@ jobs:
         working-directory: ${{ runner.temp }}/acceptance
         run: |
           "$CONSTRUCT_BIN" doctor --plain
+
+  mutations:
+    needs: changes
+    if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/') && needs.changes.outputs.lane == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+      - run: pnpm exec tsx scripts/ci/mutants/ci-run.ts "$RUNNER_TEMP/mutations"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mutation-survivors
+          path: ${{ runner.temp }}/mutations/mutation-survivors.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
 
   required:
     needs: [changes, checks, lint, typecheck, vitest, sandbox-list, browser, docs, package, contract-bump, acceptance]

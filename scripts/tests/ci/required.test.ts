@@ -13,6 +13,7 @@ const manifest = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), '
 
 const GITHUB_TOKEN_EXPRESSION = ['$', '{{ github.token }}'].join('')
 
+const JOB_NO_MERGE_WAITS_FOR = 'mutations'
 const OTHER_JOBS = ['checks', 'lint', 'typecheck', 'vitest', 'docs', 'package', 'contract-bump', 'acceptance']
 
 const SKIPPED = Object.fromEntries(SKIPPED_ON_FAST_PATH.map(job => [job, 'skipped'])) as Record<string, JobResult>
@@ -127,8 +128,9 @@ describe('an abandoned need', () => {
 })
 
 describe('ci.yml wiring', () => {
-  it('makes required wait on every other job, whatever their results', () => {
-    const others = Object.keys(workflow.jobs).filter(job => job !== 'required')
+  it('makes required wait on every other job but mutations, whatever their results', () => {
+    const others = Object.keys(workflow.jobs).filter(job => job !== 'required' && job !== JOB_NO_MERGE_WAITS_FOR)
+    expect(workflow.jobs).toHaveProperty(JOB_NO_MERGE_WAITS_FOR)
     expect(others.length).toBeGreaterThan(1)
     expect([workflow.jobs.required!.needs].flat().sort()).toEqual(others.sort())
     expect(workflow.jobs.required!.if).toBe('always()')

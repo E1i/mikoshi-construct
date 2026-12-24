@@ -319,11 +319,11 @@ describe('the round-limit rule and the verdict mark', () => {
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"survivingMutations":[1]}', 's')).toThrow(/survivingMutations/)
   })
 
-  it('the review prompt asks for the mark and says a finding outside it is a defect', () => {
+  it('the review prompt still names the mark, which the bus reads, and asks to leave it out', () => {
     const lease = { taskKey: 'k', queue: 'review', cardId: CARD, pr: PR, head: HEADS[0], leaseGen: 1, actor: 'a' } as Parameters<typeof reviewPrompt>[0]
     const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tree', '/verdict.json')
 
     expect(prompt).toContain('"survivingMutations"')
-    expect(prompt).toContain('A finding outside it counts as a defect.')
+    expect(prompt).toContain('survivingMutations is optional: leave it out')
   })
 })

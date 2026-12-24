@@ -9,6 +9,7 @@
   "contract": [
     "scripts/nodes/merge/merge-worker.ts",
     "scripts/nodes/merge/merge-candidates.ts",
+    "scripts/nodes/merge/mutation-survivors.ts",
     "scripts/nodes/merge/weights-drift.ts"
   ]
 }

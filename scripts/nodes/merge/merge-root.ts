@@ -6,6 +6,7 @@ import type { GitHub } from '../../ports/github.js'
 import type { QueuedMerge } from './merge-candidates.js'
 import type { MergeRepositories } from './merge-executor.js'
 import type { CatalogRebuild, MergeBusConnection, MergeNodeParts, MergeRun, MergeScope, MergeStep } from './merge-worker.js'
+import type { SurvivorsWatch } from './mutation-survivors.js'
 import type { DriftWatch } from './weights-drift.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -28,12 +29,13 @@ import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
-import { busContract, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, mergeParts, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { busContract, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, mergeParts, mutationSurvivorsWatch, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { MERGE_NODE } from '../node-rows.js'
 import { mergeCandidates, raiseReadyUnmerged } from './merge-candidates.js'
 import { MergeExecutor } from './merge-executor.js'
 import { CATALOG_REBUILD_FAILED, inMergeScope, mergeScopeOf } from './merge-worker.js'
+import { survivorsLine } from './mutation-survivors.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
 
@@ -93,6 +95,7 @@ export class MergeNode extends Node<MergeStep> {
   private readonly gitHub: GitHub
   private readonly rebuildCatalog: CatalogRebuild | undefined
   private readonly weights: DriftWatch | undefined
+  private readonly survivors: SurvivorsWatch | undefined
   private readonly versionHeads: VersionHeadWatch | undefined
 
   constructor(parts: MergeNodeParts) {
@@ -100,6 +103,7 @@ export class MergeNode extends Node<MergeStep> {
     this.gitHub = parts.gitHub
     this.rebuildCatalog = parts.rebuildCatalog
     this.weights = parts.weights
+    this.survivors = parts.survivors
     this.versionHeads = parts.versionSmoke === undefined ? undefined : new VersionHeadWatch(parts.versionSmoke, parts.gitHub, () => parts.clock().getTime())
     const repositories = mergeRepositoriesOf(parts.db, { cards: { ...this.suppliedCards, busOf: cardBusOfTheBus }, run: parts.run, silentMs: parts.silentMs })
     this.merges = repositories.merges
@@ -121,6 +125,7 @@ export class MergeNode extends Node<MergeStep> {
 
   protected override derivedCandidates(ts: string): QueuedMerge[] {
     this.smokeVersionHeads(ts)
+    this.recordSurvivors()
     raiseReadyUnmerged(this.merges, ts, { actor: this.actor, append: event => appendEvent(this.db, event as Parameters<typeof appendEvent>[1]), log: line => this.log(line) })
     return mergeCandidates(this.merges, ts)
   }
@@ -134,6 +139,16 @@ export class MergeNode extends Node<MergeStep> {
     }
     catch (error) {
       this.log(`version heads: not read: ${messageOf(error)}`)
+    }
+  }
+
+  private recordSurvivors(): void {
+    try {
+      for (const line of (this.survivors?.watch() ?? []).map(survivorsLine).filter(said => said !== null))
+        this.log(line)
+    }
+    catch (error) {
+      this.log(`mutations: no survivor read: ${messageOf(error)}`)
     }
   }
 
@@ -195,12 +210,12 @@ export class MergeNode extends Node<MergeStep> {
 }
 
 export async function runMergeWorker(argv: string[], run: MergeRun): Promise<number> {
-  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), versionSmoke: run.versionSmoke, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), survivors: run.survivors?.(db), versionSmoke: run.versionSmoke, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {
   const gitHub = ghApi(cwd)
-  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), versionSmoke: versionSmokeOnTheMachine(cwd, process.env) }
+  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), survivors: mutationSurvivorsWatch(cwd), versionSmoke: versionSmokeOnTheMachine(cwd, process.env) }
 }
 
 async function main(): Promise<number> {

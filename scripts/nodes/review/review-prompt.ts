@@ -5,7 +5,7 @@ import { verdictFileLine } from './review-record.js'
 
 export const PREPARED_TREE_LINE = 'The worker prepared this tree before the session: its dependencies are in place, so run the harness there as it is. Read and run; leave the tree as the worker left it, because the worker compares it before and after the review and a moved HEAD or a changed or new file git does not ignore makes the verdict changes.'
 
-const ONE_PASS = 'Walk every mutation over the changed lines and report every finding of this pass in one verdict, not in portions.'
+const ONE_PASS = 'Read every changed line and report every finding of this pass in one verdict, not in portions.'
 
 const UNCHANGED_HEAD = 'The head is the one the earlier verdict read: the code has not changed since. Report no new finding against the code; check each earlier finding, and judge only what a changed card body or pull request description names.'
 
@@ -55,19 +55,19 @@ function depthLines(lease: Lease, plan: ReviewPlan): string[] {
   return [depth, `Review the whole pull request and walk every module it touches.`, ...ladder, ONE_PASS]
 }
 
-const SURVIVING_MUTATIONS_LINE = 'survivingMutations is optional: list only the findings that are a surviving mutation with no behaviour defect. A finding outside it counts as a defect.'
+const SURVIVING_MUTATIONS_LINE = 'survivingMutations is optional: leave it out, because this review runs no mutation and reports none. A finding outside it counts as a defect.'
 
-export const ESCAPED_MUTATIONS_LINE = 'Before the push the card session ran the mutations its gate generated on the lines it changed. A survivor there never holds the push; the body of the pull request lists the survived: lines of that gate. Repeat each of those lines word for word in findings and in survivingMutations: they go to the tail card and are no reason for changes. Report another surviving mutation only when it escaped that run, because the gate has no operator for it or printed it under mutations unchecked; do not re-run or re-report a mutation the session already killed.'
+export const ESCAPED_MUTATIONS_LINE = 'CI runs the mutations on the changed lines in its mutations job, and no merge waits for it; the bus records each one that survives. Do not look for mutations, run none over the change and wait for none: a surviving mutation is no finding of this review.'
 
 export const PR_BODY_NOTES_LINE = 'prBodyNotes is optional: list only the findings about the body of the pull request itself, such as a missing measurement or count line, repeated exactly. When every finding is in survivingMutations, prBodyNotes or outsideTouches, the bus records the verdict as pass and files the surviving mutations as one tail card at p1; a behaviour defect keeps changes and files nothing.'
 
 export const ADVICE_LINE = 'Only a defect of code, tests or the contract makes the verdict changes. A finding only on the description of the pull request, the changeset or the prose of the card is advice: keep it in findings and repeat it exactly in advice; when every finding is advice the bus records the verdict as pass with the findings kept.'
 
-export const REVIEW_BAR_LINE = 'A file outside the touches that nothing reserves, a test and a generated file among them, is a note, not a finding, and no reason for changes: the review node adds it to the card itself. On a .claude, owner-merges, security or other R1 path, and on a registered derived file that does not follow the touches, it stays a finding. A finding whose only complaint is that such an unreserved file lies outside the touches goes into outsideTouches with its path: a mark the bus accepts never makes the verdict changes, alone or beside other findings, and files nothing. A surviving mutation with no behaviour defect is a finding listed in survivingMutations: when every finding is listed there or in outsideTouches, the bus records the verdict as pass on a card of any risk, with the findings kept, and files the mutations word for word as one tail card at p1; a finding outside both lists keeps changes and files nothing.'
+export const REVIEW_BAR_LINE = 'A file outside the touches that nothing reserves, a test and a generated file among them, is a note, not a finding, and no reason for changes: the review node adds it to the card itself. On a .claude, owner-merges, security or other R1 path, and on a registered derived file that does not follow the touches, it stays a finding. A finding whose only complaint is that such an unreserved file lies outside the touches goes into outsideTouches with its path: a mark the bus accepts never makes the verdict changes, alone or beside other findings, and files nothing. A surviving mutation is no finding: CI runs the mutations on the changed lines and the bus records what survives. When every finding is listed in outsideTouches, the bus records the verdict as pass on a card of any risk, with the findings kept; a finding outside it keeps changes.'
 
 const HANDS_OFF = 'Change nothing, commit nothing, push nothing, and post nothing to GitHub.'
 
-export const WITNESS_RUNS_LINE = 'Run the card\'s witnesses and its mutations, each by the command the card names, and nothing wider: never run vitest over a whole test directory, never move a run to the background, and never wait on a run in a polling loop (until or while with sleep); run each command in the foreground and read its result in the same step.'
+export const WITNESS_RUNS_LINE = 'Run the card\'s witnesses, each by the command the card names, and nothing wider: never run vitest over a whole test directory, never move a run to the background, and never wait on a run in a polling loop (until or while with sleep); run each command in the foreground and read its result in the same step.'
 
 export const ISOLATION_GAP = 'isolation gap proven by the witness node'
 

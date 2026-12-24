@@ -4,21 +4,32 @@ import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { WeightsRecomputeParts } from '../intake/intake.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
+import type { ModuleRegistry } from '../nodes/merge/mutation-survivors.js'
 import type { GitHub } from '../ports/github.js'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
+import path from 'node:path'
+import { survivorsOfRun } from '../ci/mutants/survivors.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { appendEvent, defaultBusPath } from '../core/db.js'
+import { MODULE_FILES } from '../core/declarations.js'
 import { byId, events, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { BOARD_ALARM } from '../core/events.js'
+import { mutationRowsOf } from '../core/mutation-rows.js'
 import { Node, runNode, UNDERSTOOD_NOW } from '../core/node.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
+import { releases } from '../core/plan-readings.js'
+import { all as pullRequests } from '../core/pr-readings.js'
 import { decidedPastRoundLimit, holdsTheTurn, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, openCandidates, QUESTION_OPEN, recordedOrder, WITHDRAWN } from '../core/queue.js'
 import { mergeRepositoryOf } from '../core/repositories/merge-repository.js'
+import { mutationRepositoryOf } from '../core/repositories/mutation-repository.js'
 import * as tasks from '../core/tasks-query.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
+import { MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
 import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { launchDirOf } from '../ports/tree-publish.js'
@@ -43,6 +54,30 @@ export function mergeCardsSelected(rules: MergeRules): CardsSelected {
 
 export function mainOverlapAt(root: string): (pr: readonly string[], main: readonly string[]) => boolean {
   return (pr, main) => overlaps(pr, main, orderDeclarationsAt(root))
+}
+
+function modulesAt(root: string): ModuleRegistry {
+  const file = path.join(root, MODULE_FILES)
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as ModuleRegistry : {}
+}
+
+export function mutationSurvivorsWatch(root: string): Required<MergeRun>['survivors'] {
+  const ci = new GhCiRuns()
+  const clock = (): Date => new Date()
+  return db => new MutationSurvivorsWatch({
+    merged: () => pullRequests(db).flatMap(({ pr, card_id: card, head, state }) => state === 'merged' && card !== null && head !== null ? [{ pr, card, head }] : []),
+    runOn: head => mutationsRunOn(ci, head),
+    artifactOf: (run, head) => survivorsOfRun((id, artifact) => ci.downloadArtifact(id, artifact), run, head),
+    mutations: mutationRepositoryOf(db, { appendEvent, rows: mutationRowsOf }),
+    together: work => BUS_CONTRACT.inTransaction(db, work),
+    releaseOf: card => releases.ofCard(db, card),
+    modules: () => modulesAt(root),
+    alarms: {
+      told: () => new Set(BUS_CONTRACT.slicesOf(db).where({ actor: MUTATION_SURVIVORS_ACTOR }).slice(BOARD_ALARM, ['reason', 'ref']).filter(({ fields }) => fields.reason === MUTATIONS_UNREAD).map(({ fields }) => String(fields.ref))),
+      tell: (merged, why) => void appendEvent(db, unreadAlarm(merged, why, clock().toISOString()) as Parameters<typeof appendEvent>[1]),
+    },
+    clock,
+  })
 }
 
 export function weightsDriftWatch(gitHub: GitHub, busPath: string, cardStatesOfTheBus: WeightsRecomputeParts['cardStates']): Required<MergeRun>['weights'] {
