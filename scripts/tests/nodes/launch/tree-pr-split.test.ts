@@ -2,6 +2,8 @@ import type { CardConcept } from '../../../nodes/launch/tree-pr-widening.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { riskReading } from '../../../../src/card/risk.js'
+import { FACTORY_FORMER_FOLDERS } from '../../../core/factory-paths.js'
 import { matrixCountLineOf, unselectedGap } from '../../../nodes/launch/tree-pr-format.js'
 import { CONCEPT_RULES, conceptWidening, widenedPaths } from '../../../nodes/launch/tree-pr-widening.js'
 
@@ -28,6 +30,13 @@ describe('the making of a pull request from a tree is split by duty', () => {
 
   it('the tree pull request re-exports nothing of its parts', () => {
     expect(sourceOf('tree-pr.ts')).not.toMatch(RE_EXPORT)
+  })
+
+  it('every part is rated as the factory mechanism, as the tree pull request is', () => {
+    for (const file of PARTS.map(part => `${LAUNCH}/${part}`)) {
+      expect(riskReading([file], false).level, file).toBe('R2')
+      expect(FACTORY_FORMER_FOLDERS.shift, file).toContain(file)
+    }
   })
 
   it('the widened paths of a card are found without making a pull request', () => {
