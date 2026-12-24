@@ -1,3 +1,4 @@
+import type { ReviewPlan } from '../../nodes/review/review-depth.js'
 import type { Review } from '../../nodes/review/reviewer.js'
 import type { Tail } from '../../nodes/review/tail-card.js'
 import type { MergeBench } from './merge-bench.js'
@@ -9,7 +10,6 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { UNCHECKED } from '../../ci/gate-mutations.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -241,7 +241,8 @@ describe('one bar', () => {
     const template = readFileSync('templates/ai/claude/_claude/agents/review.md', 'utf8')
     expect(template).toContain(REVIEW_BAR_LINE)
     expect(REVIEW_BAR_LINE).toContain('on a card of any risk')
-    expect(REVIEW_BAR_LINE).toContain('one tail card at p1')
+    expect(REVIEW_BAR_LINE).toContain('A surviving mutation is no finding')
+    expect(REVIEW_BAR_LINE).not.toContain('tail card')
     expect(REVIEW_BAR_LINE).not.toContain('R3 or R4')
     expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
     expect(reviewPrompt(LEASE, { depth: 'full', why: 'a fixed plan', prediction: null }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
@@ -249,15 +250,17 @@ describe('one bar', () => {
   })
 })
 
-describe('mutation findings after the session gate', () => {
-  it('every review depth keeps a surviving mutation only for what escaped the card session\'s pre-push mutation run', () => {
-    expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
-    expect(ESCAPED_MUTATIONS_LINE).toContain('only when it escaped that run')
-    expect(ESCAPED_MUTATIONS_LINE).toContain('the mutations its gate generated on the lines it changed')
-    expect(ESCAPED_MUTATIONS_LINE).toContain(`the gate has no operator for it or printed it under ${UNCHECKED}`)
-    expect(ESCAPED_MUTATIONS_LINE).toContain('do not re-run or re-report a mutation the session already killed')
-    expect(ESCAPED_MUTATIONS_LINE).toContain('Repeat each of those lines word for word in findings and in survivingMutations')
+describe('the mutations belong to CI', () => {
+  it('every review depth leaves the mutations to CI', () => {
+    const plans: ReviewPlan[] = [firstPlan(SOURCE), fullReview('a fixed plan'), { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }]
+    for (const plan of plans) {
+      const prompt = reviewPrompt(LEASE, plan, '/tmp/t', '/tmp/v.json')
+      expect(prompt).toContain(ESCAPED_MUTATIONS_LINE)
+      expect(prompt).toContain('survivingMutations is optional: leave it out')
+      expect(prompt).not.toMatch(/walk every mutation|witnesses and its mutations|survived: lines/i)
+    }
+    expect(ESCAPED_MUTATIONS_LINE).toContain('CI runs the mutations on the changed lines')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('Do not look for mutations')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('a surviving mutation is no finding of this review')
   })
 })

@@ -4,6 +4,7 @@ import type { BusContract, BusStoredEvent } from '../../core/bus-contract.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MainOverlap, MergeOutcome } from './merge-executor.js'
+import type { SurvivorsWatch } from './mutation-survivors.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
 import { DECISION_RECORDED, MERGE_DONE, PR_GROUPS, REDUCED } from '../../core/events.js'
@@ -35,6 +36,7 @@ export interface MergeWorkerParts {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: DriftWatch
+  survivors?: SurvivorsWatch
   versionSmoke?: VersionSmoke
 }
 
@@ -64,6 +66,7 @@ export interface MergeRun {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: (db: MergeBusConnection) => DriftWatch
+  survivors?: (db: MergeBusConnection) => SurvivorsWatch
   versionSmoke?: VersionSmoke
   pause: (ms: number) => Promise<unknown>
 }

@@ -130,9 +130,9 @@ const STALE_HEAD = 'stale_head'
 export { REVIEW_ROUNDS_SPENT }
 export const ROUND_LIMIT_REACHED = 'round_limit_reached'
 export const SPAWNS_NO_SESSION = 'spawns-no-session'
-export const REVIEW_RULES_VERSION = 4
+export const REVIEW_RULES_VERSION = 5
 export const REVIEW_RULES_FILE = '.claude/agents/review.md'
-export const REVIEW_RULES_SHA = 'fab37b72c5888cdf0c900b0ac3ff3b968fa0b8487f849ce022ababc6903bdfde'
+export const REVIEW_RULES_SHA = '3f98fcbfa472d0c6f729fc90e223597f245b79441fd46338985a3d7f27573c1c'
 
 export function reviewRulesSha(rulesFileText: string): string {
   return createHash('sha256').update(`${rulesFileText}\n${REVIEW_BAR_LINE}`).digest('hex')
