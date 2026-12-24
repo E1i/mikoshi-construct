@@ -16,15 +16,19 @@ export const QUESTION_KINDS = {
 } as const satisfies Readonly<Record<string, 'owner' | 'window'>>
 
 const QUESTION_CONTRACT = 1
-const ANSWER_CONTRACT = 1
+export const ANSWER_CONTRACT = 1
 const MIN_OPTIONS = 2
+export const OPTION_ACTIONS = ['merge', 'review', 'answer', 'launch', 'widen', 'allow-downgrade', 'keep-open', 'window-takes'] as const
+const ACTIONS_ONLY_THE_BUS_OFFERS: readonly unknown[] = ['merge', 'allow-downgrade'] satisfies OptionAction[]
 
+export type OptionAction = typeof OPTION_ACTIONS[number]
 export type QuestionKind = keyof typeof QUESTION_KINDS
 export type QuestionDecider = typeof QUESTION_KINDS[QuestionKind]
 
 export interface QuestionOption {
   label: string
   effect: string
+  action?: OptionAction
 }
 
 export interface Question {
@@ -95,36 +99,16 @@ function versionIs(version: number): Check {
 const isFilledText = refusedUnless(value => typeof value === 'string' && value !== '', 'text that is not empty')
 const isWholeNumber = refusedUnless(Number.isInteger, 'a whole number')
 const isDecider = refusedUnless(value => value === 'owner' || value === 'window', 'owner or window')
-const isKind = refusedUnless(
-  value => typeof value === 'string' && Object.hasOwn(QUESTION_KINDS, value),
-  `a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`,
-)
+const isKind = refusedUnless(value => typeof value === 'string' && Object.hasOwn(QUESTION_KINDS, value), `a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`)
+const isAction = refusedUnless(value => (OPTION_ACTIONS as readonly unknown[]).includes(value), `a known action, one of ${OPTION_ACTIONS.join(', ')}`)
 const isDecision = refusedUnless(value => typeof value === 'string' && /^D-\d+$/.test(value), 'a decision in force, D-<N>')
-const areOptions = listOf(fieldsOf({ label: isFilledText, effect: isFilledText }))
-
-function enoughOptions(value: unknown, at: string): string[] {
-  return Array.isArray(value) && value.length < MIN_OPTIONS ? [`${at}: fewer than ${MIN_OPTIONS} options`] : []
-}
-
-const questionFaults = fieldsOf({
-  contract: versionIs(QUESTION_CONTRACT),
-  id: isFilledText,
-  kind: isKind,
-  card: orNull(isWholeNumber),
-  text: isFilledText,
-  paths: listOf(isFilledText),
-  options: (value, at) => [...areOptions(value, at), ...enoughOptions(value, at)],
-  recommended: isWholeNumber,
-  why: isFilledText,
-}, { decision: orNull(isDecision), rows: listOf(isFilledText) })
-
-const answerFaults = fieldsOf({
-  contract: versionIs(ANSWER_CONTRACT),
-  question: isFilledText,
-  option: isWholeNumber,
-  by: isDecider,
-  comment: orNull(refusedUnless(value => typeof value === 'string', 'text')),
-})
+const areOptions = listOf(fieldsOf({ label: isFilledText, effect: isFilledText }, { action: isAction }))
+const areEnough: Check = (value, at) => Array.isArray(value) && value.length < MIN_OPTIONS ? [`${at}: fewer than ${MIN_OPTIONS} options`] : []
+const questionFaults = fieldsOf(
+  { contract: versionIs(QUESTION_CONTRACT), id: isFilledText, kind: isKind, card: orNull(isWholeNumber), text: isFilledText, paths: listOf(isFilledText), options: (value, at) => [...areOptions(value, at), ...areEnough(value, at)], recommended: isWholeNumber, why: isFilledText },
+  { decision: orNull(isDecision), rows: listOf(isFilledText) },
+)
+const answerFaults = fieldsOf({ contract: versionIs(ANSWER_CONTRACT), question: isFilledText, option: isWholeNumber, by: isDecider, comment: orNull(refusedUnless(value => typeof value === 'string', 'text')) })
 
 function noSuchOption(at: string, option: number, count: number): string[] {
   return option >= 1 && option <= count ? [] : [`${at}: ${option} is not one of the ${count} options`]
@@ -136,9 +120,21 @@ function recommendationFaults(value: unknown): string[] {
   return noSuchOption('question.recommended', Number(value.recommended), value.options.length)
 }
 
+function actionFaults(value: unknown, isRefused: (action: unknown) => boolean, why: string): string[] {
+  const options: unknown[] = isRecord(value) && Array.isArray(value.options) ? value.options : []
+  return options.flatMap((option, index) => isRecord(option) && isRefused(option.action) ? [`question.options[${index}].action: ${why}`] : [])
+}
+
 export function parseQuestion(value: unknown): Parsed<Question> {
-  const refused = [...questionFaults(value, 'question'), ...recommendationFaults(value)]
+  const namesNoPath = isRecord(value) && Array.isArray(value.paths) && value.paths.length === 0
+  const refused = [...questionFaults(value, 'question'), ...recommendationFaults(value), ...actionFaults(value, action => namesNoPath && action === 'widen', 'widen needs a path in question.paths')]
   return refused.length > 0 ? { refused } : { record: value as Question }
+}
+
+export function parseSessionQuestion(value: unknown): Parsed<Question> {
+  const refused = actionFaults(value, action => ACTIONS_ONLY_THE_BUS_OFFERS.includes(action), 'only the bus offers this action, never a session')
+  const parsed = parseQuestion(value)
+  return refused.length === 0 ? parsed : { refused: [...('refused' in parsed ? parsed.refused : []), ...refused] }
 }
 
 export function parseAnswer(value: unknown): Parsed<Answer> {

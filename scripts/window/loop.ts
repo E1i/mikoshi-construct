@@ -2,11 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft, BusInTransaction } from '../core/bus-contract.js'
 import type { Status } from '../core/handoff-status.js'
 import type { WindowSigns } from '../core/window-live.js'
+import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, Refusal, Role, RoleStamp, WindowCommand } from '../ports/client/contract.js'
 import type { ClientConfig } from '../ports/client/index.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
-import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -18,6 +18,7 @@ import { isOwnerCheckout } from '../core/bus-path.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { roleStampOf } from '../policy/role-contract.js'
+import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
@@ -83,7 +84,7 @@ const SHELL_COULD_NOT_RUN_THE_COMMAND = new Set([126, 127])
 
 export interface SessionEnd {
   code: number | null
-  signal: NodeJS.Signals | null
+  signal: string | null
 }
 
 export type PauseEnd = 'elapsed' | 'ctrl-c' | 'double-ctrl-c'
@@ -371,33 +372,37 @@ function windowRoleStamp(): RoleStamp {
   return roleStampOf('window')
 }
 
-export function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp): Promise<SessionEnd> {
-  return new Promise((resolve) => {
-    rmSync(request, { force: true })
-    const child = spawn('sh', claudeArgv(command, prompt), { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } })
-    const watcher = setInterval(() => {
-      const requester = requesterOf(request)
-      if (!takeExitRequest(request))
-        return
-      if (requestEndsSession(readTable(), requester, child.pid))
-        child.kill('SIGTERM')
-      else
-        console.error(`${PREFIX}an exit request from pid ${requester} does not come from the session this loop started: ignored`)
-    }, pollMs)
-    child.on('error', () => {
-      clearInterval(watcher)
-      resolve({ code: null, signal: null })
-    })
-    child.on('close', (code, signal) => {
-      clearInterval(watcher)
-      resolve({ code, signal })
-    })
-  })
+function askToEnd(pid: number | null): void {
+  if (pid === null)
+    return
+  try {
+    process.kill(pid, 'SIGTERM')
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH')
+      throw error
+  }
 }
 
-export function runTabSession(command: string, args: readonly string[], env: NodeJS.ProcessEnv): number {
-  const run = spawnSync('sh', ['-c', sessionScript(command), 'miko', ...args], { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [LOADED_ROLE_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } })
-  return run.status ?? 1
+export async function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp, programs: Programs = processPrograms): Promise<SessionEnd> {
+  rmSync(request, { force: true })
+  const client = unlessRefused(programs.start('sh', claudeArgv(command, prompt), { input: 'terminal', output: 'terminal', errors: 'terminal', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } }))
+  const watcher = setInterval(() => {
+    const requester = requesterOf(request)
+    if (!takeExitRequest(request))
+      return
+    if (requestEndsSession(readTable(), requester, client.pid ?? undefined))
+      askToEnd(client.pid)
+    else
+      console.error(`${PREFIX}an exit request from pid ${requester} does not come from the session this loop started: ignored`)
+  }, pollMs)
+  const { exitCode, signal } = await client.ended
+  clearInterval(watcher)
+  return { code: exitCode, signal }
+}
+
+export function runTabSession(command: string, args: readonly string[], env: NodeJS.ProcessEnv, programs: Programs = processPrograms): number {
+  return programs.runInTerminal('sh', ['-c', sessionScript(command), 'miko', ...args], { env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [LOADED_ROLE_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } }).exitCode ?? 1
 }
 
 export const HANGUPS = ['SIGHUP', 'SIGTERM'] as const

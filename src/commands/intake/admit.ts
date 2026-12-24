@@ -28,7 +28,7 @@ import { readMilestones } from '../../manifest.js'
 import { findsNoTest, namedAbsentOutside, namedPaths, narrowsTheFilter, sameTestMoved, withinScope } from '../test-runner.js'
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
-import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
+import { allowancesRecorded, CHOICE_BESIDE, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { largeCardRefusal, withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, closedPathRefusals, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
@@ -38,7 +38,7 @@ import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouc
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX, WHOLE_PREFIX } from './slice.js'
 
-export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
+export { ASKED_SEPARATOR, CHOICE_BESIDE, ownerAnswerOnADowngrade } from './downgrade-answer.js'
 
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
@@ -317,7 +317,7 @@ function waitCycle(cardId: number, depends: readonly number[], cardWaits: CardWa
 }
 
 function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
-  return decisions.inForce().filter(decision => decision.written)
+  return decisions.inForce().filter(decision => decision.written).map(decision => ({ ...decision, words: decision.words.split(CHOICE_BESIDE)[0]! }))
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {

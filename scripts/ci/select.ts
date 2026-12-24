@@ -1,13 +1,14 @@
 import type { LayerMap } from '../core/layer-map.js'
+import type { Programs } from '../ports/child-process.js'
 import type { CiRuns } from '../ports/ci-reading.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { TestWeights } from './shard.js'
-import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
 import { isSeal, narrowRun, sealsIn, selectRun, windowGate } from './layers.js'
@@ -26,11 +27,15 @@ export function graphOf(modules: readonly CruiseModule[]): Graph {
   return new Map(modules.map(module => [module.source, module.dependencies.map(dependency => dependency.resolved)]))
 }
 
-export function cruise(): Graph {
-  const run = spawnSync(process.execPath, [DEPCRUISE, '--config', '.dependency-cruiser.mjs', '--output-type', 'json', ...CRUISED], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: CRUISE_BUFFER })
-  if (run.stdout === '')
-    throw new Error(`depcruise printed no result: ${run.stderr}`)
-  return graphOf((JSON.parse(run.stdout) as { modules: CruiseModule[] }).modules)
+export function cruise(programs: Programs = processPrograms): Graph {
+  const { startError, runError, output, errors } = programs.run(process.execPath, [DEPCRUISE, '--config', '.dependency-cruiser.mjs', '--output-type', 'json', ...CRUISED], { cwd: REPO_ROOT, outputLimit: CRUISE_BUFFER })
+  if (startError !== null)
+    throw new Error(`depcruise did not start: ${startError.message}`)
+  if (runError !== null)
+    throw new Error(`depcruise did not finish: ${runError.message}`)
+  if (output === '')
+    throw new Error(`depcruise printed no result: ${errors}`)
+  return graphOf((JSON.parse(output) as { modules: CruiseModule[] }).modules)
 }
 
 export function runSummary(run: Run): string {

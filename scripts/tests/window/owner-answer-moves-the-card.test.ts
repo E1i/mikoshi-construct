@@ -1,15 +1,18 @@
 import type { RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_CLOSED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
+import { runAdmit } from '../../../src/commands/intake/admit.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, QUESTION_OWNER, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -19,7 +22,7 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
 
@@ -28,6 +31,7 @@ const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejecti
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const openBusWait = openBusWaitOnFakeStore(Rejection)
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const PR = 1800
 const CARD = PR + 100
@@ -50,6 +54,7 @@ interface TaskRow {
 const rooms: Room[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const { bench, root } of rooms.splice(0)) {
     bench.close()
     rmSync(root, { recursive: true, force: true })
@@ -144,10 +149,10 @@ function lastRequest(at: Room): number {
   return Number((at.bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(WINDOW_REQUEST) as { id: number }).id)
 }
 
-function ownerAnswers(at: Room, wait: string, answer: string): { kind: string, detail: string } {
+function ownerAnswers(at: Room, wait: string, answer: string, repo = process.cwd()): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
   expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, repo, at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
@@ -350,6 +355,49 @@ describe('an owner answer naming no node action raises no dead end where the car
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(eventIds(at, OWNER_WAIT_CLOSED)).toHaveLength(1)
     expect(eventIds(at, BOARD_ALARM), outcome.detail).toEqual([])
+  })
+})
+
+describe('an owner answer in words widens by the paths of the stop it names', () => {
+  const ROOT_FILE = 'eslint.config.mjs'
+  const NESTED = 'src/board/tail.ts'
+  const OTHER = 'src/board/other.ts'
+  const TOUCH = 'src/board/run.ts'
+
+  function widenedBy(answer: string, stopped: readonly string[]): string[] {
+    const at = emptyRoom()
+    const repo = path.join(at.root, 'repo')
+    mkdirSync(path.join(repo, 'src', 'board'), { recursive: true })
+    for (const file of [ROOT_FILE, NESTED, OTHER, TOUCH])
+      writeFileSync(path.join(repo, file), '')
+    vi.stubEnv(BUS_DB_VARIABLE, at.bench.busPath)
+    vi.stubEnv('HOME', at.root)
+    const { db, clock } = at.bench
+    const body = `card: ${CARD_LINE}\nbranch: feat/card-${CARD}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+    expect(runAdmit({ file: path.join(at.root, `${CARD}.md`), body, dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db) }, clock.now).status).toBe('admitted')
+    reduce(db, 'pending', projectionsOnTheFake())
+    appendEvent(db, { ts: clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:widen`, payload: { reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [...stopped], detail: 'may the card edit them?' }, legacy: false })
+    reduce(db, 'pending', projectionsOnTheFake())
+    const wait = openBusWait(db, [], clock.now().toISOString(), 'worker:launch:node-1', { need: 'decision', text: 'may the card edit them?', card: CARD, request: 1 })
+    reduce(db, 'pending', projectionsOnTheFake())
+
+    const outcome = ownerAnswers(at, wait, answer, repo)
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect(cardBusOnTheFake(db).ownerWaitOf(wait)?.state).toBe('closed')
+    const touches = /^touches: (.*)$/m.exec(String(eventIds(at, CARD_ADMITTED).at(-1)!.payload.text))![1]!
+    return touches.split(',').map(each => each.trim()).filter(each => each !== TOUCH).sort()
+  }
+
+  it.each([
+    ['a root file of the stop named in words', `widen ${ROOT_FILE}`, [ROOT_FILE, OTHER], [ROOT_FILE]],
+    ['a root file that ends the sentence', `widen it, take "${ROOT_FILE}".`, [ROOT_FILE, OTHER], [ROOT_FILE]],
+    ['a root file beside a path in a folder', `widen ${NESTED} and ${ROOT_FILE}`, [ROOT_FILE, OTHER], [ROOT_FILE, NESTED]],
+    ['a path only the stop names, while the answer names another', `widen ${NESTED}`, [ROOT_FILE], [NESTED]],
+    ['a longer name that only holds the root file', `widen ${NESTED}, not my-${ROOT_FILE}`, [ROOT_FILE], [NESTED]],
+    ['an answer that names no path', 'widen, as asked', [ROOT_FILE, OTHER], [ROOT_FILE, OTHER]],
+  ])('%s', (_, answer, stopped, widened) => {
+    expect(widenedBy(answer, stopped)).toEqual([...widened].sort())
   })
 })
 

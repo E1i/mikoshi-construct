@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardEventReads, CardOfWho, CardReads } from '../core/card-reads.js'
+import type { Programs } from '../ports/child-process.js'
 import type { WindowMode } from '../ports/session.js'
 import type { Status } from './loop.js'
 import type { SessionOwner } from './window-heartbeat.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,6 +15,7 @@ import { RUNNING_CARD } from '../core/card-automaton.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
+import { processPrograms } from '../ports/child-process.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
@@ -163,5 +164,9 @@ export function realTurnWatchDeps<Projection extends string>(busPort: TurnWatchB
   }
 }
 
+export function runTurnWatchRoot(args: readonly string[], programs: Programs = processPrograms): number {
+  return programs.runInTerminal(process.execPath, [...process.execArgv, TURN_WATCH_ROOT, ...args]).exitCode ?? 1
+}
+
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = spawnSync(process.execPath, [...process.execArgv, TURN_WATCH_ROOT, ...process.argv.slice(2)], { stdio: 'inherit' }).status ?? 1
+  process.exitCode = runTurnWatchRoot(process.argv.slice(2))
