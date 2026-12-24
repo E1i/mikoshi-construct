@@ -40,12 +40,12 @@ function withoutSchema(name: string): RoleRecord {
 const QUESTION: RoleRecord = { name: 'question', schema: 'question' }
 const ANSWER: RoleRecord = { name: 'answer', schema: 'answer' }
 const LADDER_VERDICT: RoleRecord = { name: 'ladder-verdict', schema: 'review-verdict' }
+export const BUS_VERDICT: RoleRecord = { name: 'bus-verdict', schema: 'bus-review' }
 const LEDGER_ROW: RoleRecord = { name: 'ledger-row', schema: 'ledger-row' }
 const CARD = withoutSchema('card')
 const HANDOFF = withoutSchema('handoff')
 const REPORT = withoutSchema('report')
 const BRIEF = withoutSchema('brief')
-const BUS_VERDICT = withoutSchema('bus-verdict')
 const PROOFS = withoutSchema('proofs')
 
 function factoryFile(file: string): string {
@@ -105,7 +105,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [CARD],
     returns: [BUS_VERDICT],
     decides: [],
-    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
+    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
   },
   ladder: {
     contract: ROLE_CONTRACT,
