@@ -8,6 +8,7 @@ import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { capabilitySandbox, SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
@@ -25,8 +26,8 @@ const PROMPT = 'the prompt'
 const SIX_TOOLS = 'Read,Edit,Write,Bash,Grep,Glob'
 const USER_INSTRUCTIONS = path.join(os.homedir(), '.claude', 'CLAUDE.md')
 const CARD_ROLES = ['launch', 'answer', 'review'] as const
-const SANDBOXED: SessionPolicy = { profile: 'sandboxed', gateCommands: ['pnpm run gate'], writePaths: [], mcpOff: true }
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+const SANDBOXED: Partial<SessionPolicy> = { profile: 'sandboxed', gateCommands: ['pnpm run gate'], writePaths: [], mcpOff: true }
+const CLIENT_DEFAULT: Partial<SessionPolicy> = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 
 const roots: string[] = []
 
@@ -42,8 +43,8 @@ function aRoot(): string {
   return root
 }
 
-function specOf(fields: Partial<SessionSpec>): SessionSpec {
-  return { kind: 'start', role: 'launch', session: SESSION, cwd: '/tree', prompt: PROMPT, addDirs: [], pick: { model: null }, policy: SANDBOXED, ...fields }
+function specOf({ role = 'launch', policy = SANDBOXED, ...fields }: Partial<Omit<SessionSpec, 'policy'>> & { policy?: Partial<SessionPolicy> }): SessionSpec {
+  return { kind: 'start', role, session: SESSION, cwd: '/tree', prompt: PROMPT, addDirs: [], pick: { model: null }, policy: { ...policyOf(role), ...policy }, ...fields }
 }
 
 function settingsOf(invocation: Invocation): Record<string, unknown> {

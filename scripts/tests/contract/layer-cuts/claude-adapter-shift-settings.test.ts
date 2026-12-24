@@ -1,6 +1,7 @@
 import type { SessionSpec } from '../../../ports/client/contract.js'
 import { describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
+import { policyOf } from '../../../policy/role-contract.js'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../../ports/shift-settings.js'
@@ -13,7 +14,7 @@ const GATE = 'pnpm run gate'
 const WRITABLE = '/tree/.construct/report.md'
 
 function sandboxedLaunch(): SessionSpec {
-  return { kind: 'start', role: 'launch', session: 'sess-2111', cwd: '/tree', prompt: 'the card', addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [GATE], writePaths: [WRITABLE], mcpOff: true } }
+  return { kind: 'start', role: 'launch', session: 'sess-2111', cwd: '/tree', prompt: 'the card', addDirs: [], pick: { model: null }, policy: { ...policyOf('launch', { gateCommands: [GATE] }), writePaths: [WRITABLE] } }
 }
 
 describe('the claude adapter takes the shift settings from the one who builds it', () => {
@@ -31,6 +32,6 @@ describe('the claude adapter takes the shift settings from the one who builds it
   it('the adapter writes whatever settings its source hands it', () => {
     const adapter = claudeAdapterWith({ shiftSettings: (tree, gate, writable) => ({ tree, prepush: gate.prepush, writable }), settingsFlag: settings => ['--settings', JSON.stringify(settings)] })
     const invocation = adapter.invocation(sandboxedLaunch())
-    expect('args' in invocation && invocation.args).toEqual(expect.arrayContaining(['--settings', expect.stringContaining(`"prepush":${JSON.stringify([GATE, ...roleCommandsOf('launch', '/tree')])}`)]))
+    expect('args' in invocation && invocation.args).toEqual(expect.arrayContaining(['--settings', expect.stringContaining(`"prepush":${JSON.stringify([GATE, ...roleCommandsOf({ secondClientProbe: true }, '/tree')])}`)]))
   })
 })

@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { CARD_PERMISSION_MODE } from '../../nodes/launch/launch-starter.js'
 import { busCardStopped, busPrOpened, claudeResume, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
@@ -416,7 +415,7 @@ describe('the session a refusal returns the card to', () => {
     const { ran, seen } = resumed(`printf '%s\\n' "$PWD" "$${CARD_VARIABLE}" "$NO_COLOR" "$@" > SEEN`, 10_000)
 
     const [cwd, card, noColor, ...argv] = readFileSync(seen, 'utf8').trim().split('\n')
-    expect({ ran, cwd: cwd?.endsWith(path.basename(path.dirname(seen))), card, noColor, argv: argv.filter((_, at) => argv[at - 1] !== '--settings') }).toEqual({ ran: true, cwd: true, card: '951', noColor: '1', argv: ['--permission-mode', CARD_PERMISSION_MODE, '--setting-sources', 'project,local', '--settings', '--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands', '--strict-mcp-config', '-p', '--resume', SESSION, 'merge a fresh origin/main'] })
+    expect({ ran, cwd: cwd?.endsWith(path.basename(path.dirname(seen))), card, noColor, argv: argv.filter((_, at) => argv[at - 1] !== '--settings') }).toEqual({ ran: true, cwd: true, card: '951', noColor: '1', argv: ['--permission-mode', 'dontAsk', '--setting-sources', 'project,local', '--settings', '--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands', '--strict-mcp-config', '-p', '--resume', SESSION, 'merge a fresh origin/main'] })
   })
 
   it('resumes the card session with settings that allow only the tree\'s own gate commands and edits inside the tree', () => {
@@ -426,7 +425,7 @@ describe('the session a refusal returns the card to', () => {
     const argv = readFileSync(seen, 'utf8').trim().split('\n')
     expect(JSON.parse(argv[argv.indexOf('--settings') + 1]!)).toEqual({
       sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
-      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf('launch', tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
+      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf({ secondClientProbe: true }, tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

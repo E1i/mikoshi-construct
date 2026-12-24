@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, expect, it } from 'vitest'
 import { capabilitySandbox } from '../../../src/client-record.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { CLIENT_SANDBOX_DIRECTORY, findTranscript, measuredSession, measuredSpent, ownerMessagesOf, stoppedTasksOf, transcriptContext, transcriptCounters, transcriptModel, WINDOW_COMMAND_VARIABLE, WINDOW_KEPT_TOOLS, WINDOW_MCP_CONFIG, WINDOW_UNUSED_TOOLS, windowCommand } from '../../ports/client/claude/adapter.js'
 import { TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { queueDir } from '../../quality/lock.js'
@@ -35,7 +36,7 @@ function scratch(): string {
 }
 
 function windowSpec(prompt: string): SessionSpec {
-  return { kind: 'start', role: 'window', session: SESSION, cwd: '/tree', prompt, addDirs: [], pick: { model: null }, policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false } }
+  return { kind: 'start', role: 'window', session: SESSION, cwd: '/tree', prompt, addDirs: [], pick: { model: null }, policy: policyOf('window') }
 }
 
 function windowInvocation(prompt: string): Invocation {
@@ -103,7 +104,7 @@ it('the window command never disallows a tool the window keeps', () => {
 })
 
 it('the card session command is unchanged by the window diet', () => {
-  const card = claudeClient.invocation({ ...windowSpec(PROMPT), role: 'launch' })
+  const card = claudeClient.invocation({ ...windowSpec(PROMPT), role: 'launch', policy: { ...policyOf('launch'), profile: 'client-default', mcpOff: false } })
   if ('kind' in card)
     throw new Error(card.reason)
   expect(card.args).toEqual(['--permission-mode', 'dontAsk', '--settings', JSON.stringify({ autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')], sandbox: capabilitySandbox() }), '--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands', '-p', '--session-id', SESSION])

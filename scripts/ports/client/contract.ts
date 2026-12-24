@@ -34,11 +34,21 @@ export interface ClientAdapter {
   ownSession: (env: NodeJS.ProcessEnv) => string | null
 }
 
-export interface SessionPolicy {
+export type SessionForm = 'card' | 'headless' | 'window'
+
+export interface SessionRights {
+  form: SessionForm
   profile: 'sandboxed' | 'client-default'
+  mcpOff: boolean
+  narrowedTools: boolean
+  userInstructions: boolean
+  resumable: boolean
+  secondClientProbe: boolean
+}
+
+export interface SessionPolicy extends SessionRights {
   gateCommands: string[]
   writePaths: string[]
-  mcpOff: boolean
   tools?: readonly SessionTool[]
 }
 

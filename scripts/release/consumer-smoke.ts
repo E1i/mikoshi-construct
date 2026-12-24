@@ -486,7 +486,7 @@ export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRol
   return (role) => {
     if (role === 'window')
       return [CODEX_READ_ONLY_COMMAND, ...[treeOf(role), SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord)].join(' ')
-    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
+    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { form: 'headless', profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false } })
     if ('kind' in invocation)
       throw new Error(`the second client refused its first step: ${invocation.reason}`)
     return [invocation.command, ...invocation.args].map(commandLineWord).join(' ')

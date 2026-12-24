@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
 import { clientHome } from '../../ports/client/claude/adapter.js'
 import { OsProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from './claude-client.js'
@@ -47,7 +48,7 @@ function failedWith(status: number, stdout: string): () => never {
 }
 
 function specWith(pick: SessionSpec['pick']): SessionSpec {
-  return { kind: 'start', role: 'review', session: SESSION, cwd: '/tree', prompt: 'the prompt', addDirs: [], pick, policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true } }
+  return { kind: 'start', role: 'review', session: SESSION, cwd: '/tree', prompt: 'the prompt', addDirs: [], pick, policy: policyOf('review') }
 }
 
 function argvOf(pick: SessionSpec['pick']): string[] {

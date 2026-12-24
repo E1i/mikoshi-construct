@@ -1,4 +1,4 @@
-import type { Role } from './contract.js'
+import type { SessionRights } from './contract.js'
 
 export const SECOND_CLIENT_PROBE_PROMPT = 'Reply with the single word ok.'
 
@@ -10,10 +10,6 @@ export function commandLineWord(word: string): string {
   return BARE_WORD.test(word) ? word : `'${word.replaceAll('\'', `'\\''`)}'`
 }
 
-const ROLE_COMMANDS: Readonly<Partial<Record<Role, (tree: string) => readonly string[]>>> = {
-  launch: tree => [[...SECOND_CLIENT_READ_ONLY_IN, tree, SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord).join(' ')],
-}
-
-export function roleCommandsOf(role: Role, tree: string): readonly string[] {
-  return ROLE_COMMANDS[role]?.(tree) ?? []
+export function roleCommandsOf({ secondClientProbe }: Pick<SessionRights, 'secondClientProbe'>, tree: string): readonly string[] {
+  return secondClientProbe ? [[...SECOND_CLIENT_READ_ONLY_IN, tree, SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord).join(' ')] : []
 }
