@@ -154,6 +154,20 @@ CREATE TABLE IF NOT EXISTS plan_items (
   event_id INTEGER NOT NULL REFERENCES events(id),
   PRIMARY KEY (plan_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS mutation_records (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  operator TEXT NOT NULL,
+  source TEXT NOT NULL,
+  replacement TEXT NOT NULL,
+  card_id INTEGER NOT NULL,
+  pr INTEGER NOT NULL,
+  release TEXT,
+  module TEXT,
+  state TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
 CREATE TABLE IF NOT EXISTS projection_watermarks (
   projection TEXT PRIMARY KEY,
   through_event_id INTEGER NOT NULL
@@ -171,7 +185,7 @@ CREATE TABLE IF NOT EXISTS heartbeats (
 );
 `
 
-export const PROJECTION_ORDER: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS_TABLE]: 'id' }
+export const PROJECTION_ORDER: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS_TABLE]: 'id', mutation_records: 'id' }
 export const IN_ORDER_MARK = 'snapshot'
 const REDUCED_IN_ORDER_MARKS = [IN_ORDER_MARK, 'decisions', OWNER_WAITS_TABLE]
 
