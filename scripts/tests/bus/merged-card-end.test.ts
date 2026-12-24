@@ -11,6 +11,7 @@ import { cardChain } from '../../cli/card-chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
 import { closeBusFileOf } from '../../core/repositories/close-repository.js'
+import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../../nodes/close/task-close.js'
@@ -122,7 +123,7 @@ function verificationLine(bench: Bench): string {
     commits: () => new Set([COMMIT]),
     busMerges: () => busMerges(CLOSE_BUS, bench.busPath),
     verified: () => cardVerifiedClosings(closeBusFileOf(CLOSE_BUS, bench.busPath)),
-    witnessed: () => greenWitnesses(BUS_CONTRACT, bench.busPath),
+    witnessed: () => greenWitnesses(evidenceBusFileOf(CLOSE_BUS, bench.busPath)),
     admissions: () => intake.busIntakeAdmissions(INTAKE.bus, bench.busPath),
   }
   return runEvidence(['from', 'to'], deps).stdout.find(line => line.startsWith('  result.verification: '))!

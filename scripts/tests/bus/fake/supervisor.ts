@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { measureLines, Measures, measures, MeasuresBus, MeasureWindow } from '../../../conveyor/measures.js'
+import type { measureLines, Measures, measures, MeasureWindow } from '../../../conveyor/measures.js'
 import type { BusContract, BusLeaseHolders, BusProjection, BusReadOnlyPort, BusSupervisorDb } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../../core/events.js'
 import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
+import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
 import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
@@ -571,8 +572,8 @@ export interface MeasuresOnFakeStore {
 }
 
 export function measuresOnFakeStore(rejection: RejectionClass, product: FakeMeasuresProduct): MeasuresOnFakeStore {
-  const bus = { slicesOf: slicesOnFakeStore(rejection), restartCut: RESTART_CUT } as unknown as MeasuresBus
-  const taken = (db: DatabaseSync, window: MeasureWindow): Measures => product.measures(bus, db, window)
+  const slicesOf = slicesOnFakeStore(rejection)
+  const taken = (db: DatabaseSync, window: MeasureWindow): Measures => product.measures({ slices: slicesOf(db) as unknown as MeasureRepository['slices'], restartCut: RESTART_CUT }, window)
   return {
     measures: taken,
     runMeasures: (args, busPath, write) => {
