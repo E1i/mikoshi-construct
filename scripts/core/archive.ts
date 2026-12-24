@@ -6,7 +6,7 @@ import { archivePathOf } from './bus-path.js'
 import { DIRTY_ROWS, IN_ORDER_MARK } from './bus-readings.js'
 import { BUSY_TIMEOUT_MS, inTransaction } from './db.js'
 import { EITHER_JOURNAL, events, latestTs } from './events-query.js'
-import { CARD_ADMITTED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REVIVE_SOURCE } from './events.js'
+import { CARD_ADMITTED, DECISION_RECORDED, MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REVIVE_SOURCE } from './events.js'
 import { openDatabase } from './sqlite.js'
 import { ofCard as tasksOfCard } from './tasks-query.js'
 
@@ -15,7 +15,7 @@ export const ARCHIVE_GRACE_MS = 24 * 60 * 60_000
 export const ARCHIVE_EVERY_MS = 10 * 60_000
 export const ARCHIVED_STATES = ['merged', 'closed', 'dropped'] as const
 export const CARD_TABLES = ['cards', 'card_bodies', 'card_releases', 'tasks', 'prs'] as const
-export const KEPT_LIVE_TYPES: readonly string[] = [OWNER_WAIT_OPENED, OWNER_WAIT_CLOSED, DECISION_RECORDED]
+export const KEPT_LIVE_TYPES: readonly string[] = [OWNER_WAIT_OPENED, OWNER_WAIT_CLOSED, DECISION_RECORDED, MUTATION_SURVIVED, MUTATION_KILLED, MUTATION_GONE]
 export const CARD_ROW_KEYS: Readonly<Record<typeof CARD_TABLES[number], string>> = { cards: 'card_id', card_bodies: 'card_id', card_releases: 'card_id', tasks: 'task_key', prs: 'pr' }
 
 const LIVE_TASK_STATES = ['queued', 'leased']

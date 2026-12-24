@@ -31,7 +31,7 @@ and never from `text`. `recommended` is the number of an option, counted from 1.
 - the window decides: `witness-moved`, `outside-touches`, `agent-question`
 
 Where a decision in force for this card already settles the question and leaves applying it to the window, put
-its number, `D-<N>`, into `decision`.
+its number, `D-<N>`, into `decision`. The kind `ratchet-growth` also names every ratchet row it asks to grow in `rows`, a list.
 
 - Your tree is `{{worktree}}`, already cut on branch `{{branch}}` from `origin/main`. Work only there.
   Do not run `git pull`, do not cut another branch or worktree.

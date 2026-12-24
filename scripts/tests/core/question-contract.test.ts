@@ -2,7 +2,7 @@ import type { Answer, Question } from '../../core/question.js'
 import { describe, expect, it } from 'vitest'
 import { readContourSchema, violations } from '../../contract/contours.js'
 import { chosenOption, parseAnswer, parseQuestion, QUESTION_KINDS } from '../../core/question.js'
-import { CARD_RECUT, OWNER_DECIDES, OWNER_KEPT_DECISION, OWNER_PATH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS } from '../../policy/shards.js'
+import { OWNER_DECIDES, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS } from '../../policy/shards.js'
 
 const QUESTION: Question = {
   contract: 1,
@@ -40,6 +40,9 @@ const SAMPLES: Sample[] = [
   { of: 'question', name: 'a decision in force', value: question({ decision: 'D-441' }), refused: [] },
   { of: 'question', name: 'no decision in force', value: question({ decision: null }), refused: [] },
   ...['', '441', 'D-', 'D-441 and more', 'under D-441', 441].map((decision): Sample => ({ of: 'question', name: `the decision ${JSON.stringify(decision)}`, value: question({ decision }), refused: ['question.decision: expected a decision in force, D-<N>'] })),
+  { of: 'question', name: 'the ratchet rows it asks to grow', value: question({ kind: 'ratchet-growth', rows: ['debt:db:scripts/a', 'gate:bus'] }), refused: [] },
+  { of: 'question', name: 'rows in text', value: question({ rows: 'gate:bus' }), refused: ['question.rows: expected a list'] },
+  { of: 'question', name: 'an empty row', value: question({ rows: ['gate:bus', ''] }), refused: ['question.rows[1]: expected text that is not empty'] },
   { of: 'question', name: 'text in place of a record', value: 'Q1', refused: ['question: expected an object'] },
   { of: 'question', name: 'null in place of a record', value: null, refused: ['question: expected an object'] },
   { of: 'question', name: 'a list in place of a record', value: [], refused: ['question: expected an object'] },
@@ -90,7 +93,7 @@ describe('the kinds of a question', () => {
   it('every stop kind of the policy is a question kind with the same decider', () => {
     expect(Object.keys(STOP_KINDS).length).toBeGreaterThan(0)
     expect(Object.keys(STOP_DECIDERS_UNDER_A_SHARD)).toEqual(Object.keys(STOP_KINDS))
-    const besideTheStops = Object.fromEntries([CARD_RECUT, OWNER_KEPT_DECISION, OWNER_PATH].map(kind => [kind, OWNER_DECIDES]))
+    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path'].map(kind => [kind, OWNER_DECIDES]))
     expect(QUESTION_KINDS).toEqual({ ...STOP_DECIDERS_UNDER_A_SHARD, ...besideTheStops })
   })
 

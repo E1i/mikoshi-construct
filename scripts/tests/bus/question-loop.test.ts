@@ -12,6 +12,7 @@ import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.j
 import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
@@ -65,7 +66,7 @@ function startedCard(): Card {
       available: () => true,
       remoteHead: () => sha('a'),
       spawn: async () => {
-        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), `${question}\n`)
+        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), writtenQuestion(question))
         return 0
       },
       newSession: () => CARD_SESSION,
@@ -84,7 +85,7 @@ describe('a question the answer session repeats', () => {
     const card = startedCard()
     card.stopOnTheAgent(QUESTION)
 
-    expect(await card.asks(`  ${QUESTION}  `)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: QUESTION })
+    expect(await card.asks(QUESTION)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: QUESTION })
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ text: questionAskedTwiceLine(CARD, QUESTION) })])
     expect(eventsOf(card.made.db, CARD_STOPPED).map(stop => stop.reason)).toEqual([QUESTION_AGENT, QUESTION_OWNER])
     expect(leaseNext(card.made.db, pullRequests(card.made.db), card.made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')).toBeNull()

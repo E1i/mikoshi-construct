@@ -22,7 +22,7 @@ import { gateLines } from '../bus/gate-stream.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
-import { questionBlock } from './question-report.js'
+import { questionBlock, writtenQuestion } from './question-report.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
@@ -153,7 +153,7 @@ async function answerEndingOn({ gate, question }: Red): Promise<Ended> {
     remoteHead: () => sha('a'),
     spawn: async (run) => {
       gateLines([GATE], false, gate).forEach(line => run.onLine?.(line))
-      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), question)
+      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), writtenQuestion(question))
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },

@@ -28,6 +28,7 @@ import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { asking } from '../nodes/question-report.js'
 import { answerCandidatesOf, answerExecutorOf } from './answer-detection.js'
 import { busOnFakeStore, decisionRequestsOnFakeStore, registerFakeQueueFunctions, ReviewWorkerOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
@@ -365,7 +366,7 @@ describe('the review loop', () => {
     const requests: AnswerRequest[] = []
     const asked = questionUnderShard(made, async (request) => {
       requests.push(request)
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: requests.length === 1 ? OWNER_QUESTION : null }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: requests.length === 1 ? asking(OWNER_QUESTION, { kind: 'claude-config' }) : null }
     }, () => false)
 
     expect(await asked()).toMatchObject({ kind: 'decided' })
@@ -379,7 +380,7 @@ describe('the review loop', () => {
   it('a question asked again after a shard decision holds for the window', async () => {
     const made = mergeBench()
     const again = 'may the card also touch .claude/agents/review.md?'
-    const asked = questionUnderShard(made, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: again }), () => false)
+    const asked = questionUnderShard(made, async () => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(again, { kind: 'claude-config' }) }), () => false)
 
     expect(await asked()).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(again) as unknown })
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toHaveLength(1)
@@ -391,7 +392,7 @@ describe('the review loop', () => {
     let calls = 0
     const asked = questionUnderShard(made, async () => {
       calls += 1
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: calls === 1 ? sha('a') : sha('b'), owner: calls === 1 ? OWNER_QUESTION : null }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: calls === 1 ? sha('a') : sha('b'), owner: calls === 1 ? asking(OWNER_QUESTION, { kind: 'claude-config' }) : null }
     }, () => false, ['scripts/core/lease.ts'])
 
     const outcome = await asked()

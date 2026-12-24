@@ -53,6 +53,9 @@
 {"key":"machine.limit","value":{"complete":true,"keys":["became","key","was","who"]}}
 {"key":"main.advanced","value":{"complete":true,"keys":["ci","paths","pathsTruncated","sha","touches_mechanics"]}}
 {"key":"merge.done","value":{"complete":true,"keys":["commit","lease_gen","rule","task_key","witnessBase"]}}
+{"key":"mutation.gone","value":{"complete":true,"keys":["id"]}}
+{"key":"mutation.killed","value":{"complete":true,"keys":["id"]}}
+{"key":"mutation.survived","value":{"complete":true,"keys":["contract","file","line","module","operator","release","replacement","source"]}}
 {"key":"netwatch.skipped","value":{"complete":true,"keys":["calls","cause","detail","reason","until"]}}
 {"key":"netwatch.tick","value":{"complete":true,"keys":["calls","gap_s","rate_remaining","reason","unsettled","written"]}}
 {"key":"node.detected","value":{"complete":true,"keys":["event_id","key","outcome","via"]}}

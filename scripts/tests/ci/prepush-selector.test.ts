@@ -149,13 +149,14 @@ describe('the session pre-push runs the CI selector over the session diff', () =
     ])
   })
 
-  it('a broken test command is a block with a finding and a question', () => {
+  it('a broken test command is a block with a finding, and sends the session to a question record', () => {
     for (const broken of [{ status: null, report: null, error: 'spawn node ENOENT' }, { status: 1, report: null, error: null }, { status: 1, report: { testResults: [] }, error: null }, vitestRun(1, [{ file: 'scripts/tests/notes/print.test.ts', name: 'prints', status: 'skipped' }])] satisfies VitestRun[]) {
       const gate = prepushGate(['scripts/notes/print.ts'], () => testsVerdict(broken), () => [])
       expect(gate.code).toBe(2)
       expect(gate.lines[0]).toBe('prepush: broken — the push does not happen.')
       expect(gate.lines[1]).toMatch(/^finding: the pre-push test command is broken: /)
-      expect(gate.lines[2]).toMatch(/^question: .*the card does not repair product code to get past it\.$/)
+      expect(gate.lines[2]).toMatch(/question record of kind agent-question.*the card does not repair product code to get past it\.$/)
+      expect(gate.lines.filter(line => line.startsWith('question:'))).toEqual([])
     }
   })
 

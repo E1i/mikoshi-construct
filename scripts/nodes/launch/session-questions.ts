@@ -1,18 +1,12 @@
 import type { Question } from '../../core/question.js'
+import type { RefusedQuestion, RuledPaths, SessionQuestion } from '../../policy/session-question.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
-import { riskOf } from '../../../src/card/risk.js'
 import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
-import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
+import { isTheOwners, readSessionQuestion, refusedLine, settledByWidening, WIDENED_KIND } from '../../policy/session-question.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { inRepositorySpelling, NOT_A_REPOSITORY_PATH } from './asked-paths.js'
+import { NOT_A_REPOSITORY_PATH } from './asked-paths.js'
 import { sessionWrittenPart } from './continuation.js'
-
-export interface RefusedQuestion {
-  raw: string
-  reasons: string[]
-  owners: boolean
-}
 
 export interface AskedQuestions {
   records: Question[]
@@ -25,18 +19,11 @@ export interface AskedBy {
   worktree: string
 }
 
-export interface RuledPaths {
-  widened: string[]
-  outside: string[]
-  dropped: string[]
-}
-
 interface QuestionBlock {
   body: string
   closed: boolean
 }
 
-const WIDENED_KIND = 'outside-touches'
 const QUESTION_INFO = /^\s*question(?![\w-])/i
 const FENCE = /^\s*(`{3,}(?!.*`)|~{3,})((?:[^~].*)?)$/
 const OLD_QUESTION_LINE = /^(?:window-)?question:[ \t]*\S.*(?:\n(?!(?:window-)?question:)[ \t]*\S.*)*/gm
@@ -66,33 +53,8 @@ function questionBlocks(report: string): QuestionBlock[] {
   return blocks
 }
 
-function jsonOf(text: string): { value: unknown } | null {
-  try {
-    return { value: JSON.parse(text) as unknown }
-  }
-  catch {
-    return null
-  }
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function namesAnOwnerKind(value: unknown): boolean {
-  return isObject(value) && Object.entries(QUESTION_KINDS).some(([kind, decider]) => kind === value.kind && decider === 'owner')
-}
-
-function inOneSpelling(paths: readonly string[], worktree: string): string[] {
-  return [...new Set(paths.map(file => inRepositorySpelling(worktree, file)))]
-}
-
-function readBlock({ body, closed }: QuestionBlock, id: string, { card, worktree }: AskedBy): { record: Question } | { refused: RefusedQuestion } {
-  const json = closed ? jsonOf(body) : null
-  if (json === null)
-    return { refused: { raw: body, reasons: [closed ? NOT_JSON : NO_CLOSING_FENCE], owners: false } }
-  const parsed = parseQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
-  return 'record' in parsed ? { record: { ...parsed.record, paths: inOneSpelling(parsed.record.paths, worktree) } } : { refused: { raw: body, reasons: parsed.refused, owners: namesAnOwnerKind(json.value) } }
+function readBlock({ body, closed }: QuestionBlock, id: string, { card, worktree }: AskedBy): SessionQuestion {
+  return closed ? readSessionQuestion(body, { id, card, worktree, notJson: NOT_JSON }) : { refused: { raw: body, reasons: [NO_CLOSING_FENCE], owners: false } }
 }
 
 export function sessionQuestions(report: string | null, by: AskedBy): AskedQuestions {
@@ -107,19 +69,8 @@ export function asksNothing({ records, refused }: AskedQuestions): boolean {
   return records.length === 0 && refused.length === 0
 }
 
-export function isTheOwners(question: Question): boolean {
-  return QUESTION_KINDS[question.kind] === 'owner' || question.paths.some(file => riskOf(file).level === 'R1')
-}
-
 export function askedPathsOf({ records }: AskedQuestions): string[] {
   return [...new Set(records.flatMap(record => record.paths))]
-}
-
-function settledByWidening(question: Question, ruled: (paths: readonly string[]) => RuledPaths): boolean {
-  if (question.kind !== WIDENED_KIND || isTheOwners(question))
-    return false
-  const { widened, outside, dropped } = ruled(question.paths)
-  return widened.length > 0 && outside.length === 0 && dropped.length === 0
 }
 
 export function leftAfterTheWidening(asked: AskedQuestions, ruled: (paths: readonly string[]) => RuledPaths): AskedQuestions {
@@ -129,8 +80,6 @@ export function leftAfterTheWidening(asked: AskedQuestions, ruled: (paths: reado
 function decisionForTheWindow(question: Question): string | null {
   return isTheOwners(question) ? null : question.decision ?? null
 }
-
-const refusedLine = ({ raw, reasons }: RefusedQuestion): string => `${raw}; the question record is refused: ${reasons.join('; ')}`
 
 export interface QuestionStop {
   ended: string

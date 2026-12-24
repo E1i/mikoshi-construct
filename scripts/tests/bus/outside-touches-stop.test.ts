@@ -4,7 +4,7 @@ import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../node
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -19,7 +19,7 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { questionBlock } from '../nodes/question-report.js'
+import { questionBlock, widening } from '../nodes/question-report.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { busCardEvents } from './intake-on-fake.js'
@@ -252,14 +252,14 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     let sessions = 0
     const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
       sessions += 1
-      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OWNER_PATH_QUESTION }
-    }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, OWNERS_FILE] })
+      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: widening(KEPT_PATH_QUESTION, KEPT_FILE) }
+    }, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, KEPT_FILE] })
 
     const outcome = await executor.answer(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)
 
     expect(sessions).toBe(1)
     expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT })
-    expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ code: OUTSIDE_TOUCHES, blocker: OWNER_PATH_QUESTION, paths: [OWNERS_FILE] }))
+    expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ code: OUTSIDE_TOUCHES, blocker: KEPT_PATH_QUESTION, paths: [KEPT_FILE] }))
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 })

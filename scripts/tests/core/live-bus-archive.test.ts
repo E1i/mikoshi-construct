@@ -13,8 +13,11 @@ import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openBusWait } from '../../core/db.js'
 import { events, lastEventId } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
+import { mutationIdOf } from '../../core/mutation-record.js'
+import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
+import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
@@ -510,6 +513,26 @@ describe('what the archive keeps live and what still reads it', () => {
       if (count(live.db, `SELECT count(*) AS n FROM sqlite_master WHERE name = '${snapshot}'`) > 0)
         expect(count(live.db, `SELECT count(*) AS n FROM ${snapshot} WHERE card_id = 1`)).toBe(0)
     }
+  })
+
+  it('an open mutation record outlives the archive of its card and a full rebuild', () => {
+    const live = bench(2)
+    const mutations = mutationRepositoryOf(live.db, { appendEvent, rows: mutationRowsOf })
+    const survivor = { file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', card: 1, pr: 100_001, release: null, module: null }
+    const back = { ...survivor, file: 'src/b.ts' }
+    for (const each of [survivor, back])
+      mutations.survived(ENDED_AT, 'policy', hexSha(1), each)
+    mutations.killed(ENDED_AT, 'policy', hexSha(2), mutationIdOf(back))
+    mutations.survived(ENDED_AT, 'policy', hexSha(3), back)
+    mutations.gone(ENDED_AT, 'policy', hexSha(4), mutationIdOf(back))
+    reduce(live.db, 'pending', busProjections())
+    const before = [survivor, back].map(each => mutations.record(mutationIdOf(each)))
+
+    expect(archived(live).cards).toBe(2)
+    expect(reduce(live.db, 'rebuild', busProjections()).rejected).toBe(0)
+    expect(before).toMatchObject([{ state: 'open' }, { state: 'gone' }])
+    expect([survivor, back].map(each => mutations.record(mutationIdOf(each)))).toEqual(before)
+    expect(mutations.openRecords()).toEqual([{ contract: 1, ...survivor, state: 'open' }])
   })
 
   it('the step waits a whole period before it archives a card that ended since the last step', () => {

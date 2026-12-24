@@ -26,6 +26,7 @@ import { CHAINS_PROJECTION } from '../../core/chain.js'
 import { readDeclarations } from '../../core/declarations.js'
 import { CARD_PLANNED, CARD_UNPLANNED, CARD_VERIFIED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED, SHARD_USED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
+import { MUTATION_FOLDS } from '../../core/mutation-rows.js'
 import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
 import { ownerWaitCommand } from '../../core/owner-commands.js'
@@ -202,7 +203,7 @@ export function projectionsOnTheFake(): FakeStoreProjections {
   const waits = foldsOver(OWNER_WAIT_FOLDS, ownerWaitParts)
   const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
   return {
-    folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, foldsOver(CARD_WAIT_FOLDS, waitParts)],
+    folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, foldsOver(CARD_WAIT_FOLDS, waitParts), MUTATION_FOLDS],
     incremental: [roles, tasks, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
 }

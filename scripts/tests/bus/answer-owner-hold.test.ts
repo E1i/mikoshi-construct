@@ -25,6 +25,7 @@ import { liveSessionIn } from '../../ports/session-liveness.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { asking } from '../nodes/question-report.js'
 import { answerPartsOnFakeStore, busOnFakeStore, DOWNGRADE_WAIT_OPEN, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
@@ -256,7 +257,7 @@ async function askedDuringTheSession(card: Card, duringTheSession: () => void = 
   const cardTrees: CardTreeTools = { home: card.trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
   const answerer = async () => {
     duringTheSession()
-    return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: A_PLAIN_QUESTION }
+    return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('a'), owner: asking(A_PLAIN_QUESTION) }
   }
   const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => '', clock: card.made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
   return executor.answer(card.lease())
