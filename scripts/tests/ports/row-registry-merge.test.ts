@@ -163,6 +163,26 @@ describe('a registry of rows at the merge of main', () => {
     expect(existsSync(path.join(tree, PORTS))).toBe(true)
   })
 
+  it('a registry both sides add is merged by row from an empty base, and stays a conflict when its fields differ', () => {
+    const { tree, card } = bench({
+      'scripts/own.ts': { base: 'base\n', card: 'card\n', main: 'base\n' },
+      [UI_EDGES]: { base: null, card: declared({ may_use: ['a'] }), main: declared({ may_use: ['b'] }) },
+    })
+    expect(mainMergeInCardTree(git, () => tree, noRebuild)(card)).toMatchObject({ kind: 'merged', tookMain: [] })
+    expect(git(tree, ['show', `HEAD:${UI_EDGES}`])).toBe(declared({ may_use: ['a', 'b'] }).trim())
+    const differing = bench({
+      'scripts/own.ts': { base: 'base\n', card: 'card\n', main: 'base\n' },
+      [PORTS]: { base: null, card: declared({ layer: 'core' }), main: declared({ layer: 'nodes' }) },
+    })
+    expect(mainMergeInCardTree(git, () => differing.tree, noRebuild)(differing.card)).toEqual({ kind: 'inside', files: [PORTS] })
+  })
+
+  it('a conflicted list of rows outside the two folders is not merged by row', () => {
+    const outside = 'declarations/generated/rows.json'
+    const { tree, card } = bench({ [outside]: ADDED_ON_BOTH_SIDES, [PORTS]: ADDED_ON_BOTH_SIDES })
+    expect(mainMergeInCardTree(git, () => tree, noRebuild)(card)).toEqual({ kind: 'inside', files: [outside] })
+  })
+
   it('the generated files are rebuilt after the rows are merged', () => {
     const { tree, card } = bench({
       [PORTS]: ADDED_ON_BOTH_SIDES,
@@ -213,6 +233,11 @@ describe('the fields of one registry file', () => {
     const within = (lists: Record<string, string[]>): string => declared({ within: lists })
     expect(mergedByRow(within({ doctor: ['x'] }), within({ doctor: ['x', 'y'], board: ['b'] }), within({ doctor: ['x', 'z'] }))).toBe(within({ doctor: ['x', 'y', 'z'], board: ['b'] }))
     expect(mergedByRow(declared({}), within({ a: ['1'] }), within({ b: ['2'] }))).toBe(within({ a: ['1'], b: ['2'] }))
+  })
+
+  it('drops a row and a list that one side removed inside a field of lists', () => {
+    const within = (lists: Record<string, string[]>): string => declared({ within: lists })
+    expect(mergedByRow(within({ doctor: ['x', 'gone'], board: ['b'] }), within({ doctor: ['x', 'card'], board: ['b'] }), within({ doctor: ['x', 'gone', 'main'] }))).toBe(within({ doctor: ['x', 'card', 'main'] }))
   })
 
   it.each([

@@ -131,14 +131,23 @@ function mergedByRow(baseText: string, cardText: string, mainText: string): stri
 
 const INDEX_STAGES = { base: 1, card: 2, main: 3 } as const
 
-function registryMergedByRow(git: TreeGit, tree: string, file: string): string | null {
-  const side = (stage: number): string => git(tree, ['show', `:${stage}:${file}`])
+const ADDED_ON_BOTH_SIDES = '{}'
+
+function textAtStage(git: TreeGit, tree: string, stage: number, file: string): string | null {
   try {
-    return mergedByRow(side(INDEX_STAGES.base), side(INDEX_STAGES.card), side(INDEX_STAGES.main))
+    return git(tree, ['show', `:${stage}:${file}`])
   }
   catch {
     return null
   }
+}
+
+function registryMergedByRow(git: TreeGit, tree: string, file: string): string | null {
+  const card = textAtStage(git, tree, INDEX_STAGES.card, file)
+  const main = textAtStage(git, tree, INDEX_STAGES.main, file)
+  if (card === null || main === null)
+    return null
+  return mergedByRow(textAtStage(git, tree, INDEX_STAGES.base, file) ?? ADDED_ON_BOTH_SIDES, card, main)
 }
 
 function registriesMergedByRow(git: TreeGit, tree: string, files: readonly string[]): Map<string, string> {
