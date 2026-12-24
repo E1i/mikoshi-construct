@@ -1,5 +1,5 @@
 import type { QuestionKind } from '../core/question.js'
-import type { Role, SessionPolicy } from '../ports/client/contract.js'
+import type { Role, SessionPolicy, SessionTool } from '../ports/client/contract.js'
 import { createHash } from 'node:crypto'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { QUESTION_KINDS } from '../core/question.js'
@@ -12,6 +12,12 @@ export interface RoleRights {
   profile: SessionPolicy['profile']
   mcpOff: boolean
   writes: readonly RoleWrite[]
+}
+
+export interface SessionWorkplace {
+  gateCommands?: string[]
+  files?: Partial<Record<Exclude<RoleWrite, 'tree'>, string>>
+  tools?: readonly SessionTool[]
 }
 
 export interface RoleRecord {
@@ -130,6 +136,17 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     decides: WINDOW_DECIDES,
     instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts')],
   },
+}
+
+export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolicy {
+  const { profile, mcpOff, writes } = ROLE_CONTRACTS[role].rights
+  return {
+    profile,
+    gateCommands: profile === 'sandboxed' ? place.gateCommands ?? [] : [],
+    writePaths: writes.flatMap(write => write === 'tree' ? [] : place.files?.[write] ?? []),
+    mcpOff,
+    tools: place.tools,
+  }
 }
 
 export function instructionShaOf(role: Role, read: (file: string) => string | null): string {

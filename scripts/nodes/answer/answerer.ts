@@ -29,9 +29,9 @@ import { TOUCHES_FOLLOWED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { clientTranscript, hasClientTranscript, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
-import { answerPolicy } from '../../ports/client/role-policy.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
@@ -583,7 +583,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     if (start.kind === 'over')
       return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size), gate: gate.prepush }
     const prompt = start.prompt
-    const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: answerPolicy(gate.prepush, prove.length === 0 ? [ownerQuestion] : [ownerQuestion, proofs], tools.cardTools?.(request.lease.cardId, cardBody)) })
+    const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: tools.cardTools?.(request.lease.cardId, cardBody) }) })
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })
     rmSync(proofs, { force: true })

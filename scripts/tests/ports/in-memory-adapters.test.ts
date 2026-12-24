@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
 import { InMemoryGh, listPrs, readGhJson } from '../../ports/gh.js'
 import { InMemoryGit } from '../../ports/git.js'
 import { InMemorySessions } from '../../ports/session.js'
@@ -51,12 +52,12 @@ describe('every port has an in-memory adapter that runs without git ps or gh', (
   it('the session port writes the scripted output to the session files and returns its code', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'in-memory-session-'))
     const sessions = new InMemorySessions(params => params.role === 'review' ? { code: 0, stdout: 'verdict: pass\n' } : new Error('no client'))
-    const params = { cwd: dir, sessionId: 's-1', prompt: 'review it', stdoutPath: path.join(dir, 'out'), stderrPath: path.join(dir, 'err') }
-    await expect(sessions.spawnReview(params)).resolves.toBe(0)
+    const params = { role: 'review' as const, policy: policyOf('review'), cwd: dir, sessionId: 's-1', prompt: 'review it', stdoutPath: path.join(dir, 'out'), stderrPath: path.join(dir, 'err') }
+    await expect(sessions.spawn(params)).resolves.toBe(0)
     expect(readFileSync(params.stdoutPath, 'utf8')).toBe('verdict: pass\n')
     expect(readFileSync(params.stderrPath, 'utf8')).toBe('')
-    await expect(sessions.spawn(params)).rejects.toThrow('no client')
-    expect(sessions.started.map(each => each.role)).toEqual(['review', undefined])
+    await expect(sessions.spawn({ ...params, role: 'ghost', policy: policyOf('ghost') })).rejects.toThrow('no client')
+    expect(sessions.started.map(each => each.role)).toEqual(['review', 'ghost'])
   })
 
   it('the snapshot port reads a closed pull, an unsettled one and main from its endpoints', () => {

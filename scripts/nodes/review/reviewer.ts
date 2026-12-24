@@ -17,6 +17,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_ALARM, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
@@ -429,6 +430,8 @@ export function reviewSession(repo: string, dir: string, session: string, lease:
   const tree = path.join(dir, session)
   const verdictPath = path.join(dir, `${session}.verdict.json`)
   return {
+    role: 'review',
+    policy: policyOf('review'),
     cwd: repo,
     addDirs: [dir, ...shotsOf(plan)],
     sessionId: session,

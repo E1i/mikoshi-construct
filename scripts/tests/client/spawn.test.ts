@@ -17,9 +17,10 @@ import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
 import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
-import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
+import { clientInvocation, sessionEnv, sessionSpawner } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { answererBusOnFakeStore, busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
@@ -145,7 +146,7 @@ function starterPorts(spot: Spot, spawned: DetachedSpawn[]): StarterPorts {
 }
 
 async function review(spot: Spot): Promise<Spawned> {
-  const code = await reviewSessionSpawner(claudeClient)({ cwd: spot.root, sessionId: SESSION, prompt: PROMPT, stdoutPath: path.join(spot.root, 'out'), stderrPath: path.join(spot.root, 'err'), addDirs: [ADD_DIR], model: MODEL })
+  const code = await sessionSpawner(claudeClient)({ role: 'review', policy: policyOf('review'), cwd: spot.root, sessionId: SESSION, prompt: PROMPT, stdoutPath: path.join(spot.root, 'out'), stderrPath: path.join(spot.root, 'err'), addDirs: [ADD_DIR], model: MODEL })
   expect(code).toBe(0)
   return { specs: startedSpecs(), args: ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS), '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }
 }

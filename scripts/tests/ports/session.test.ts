@@ -1,3 +1,4 @@
+import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
 import type { GhAccountToken } from '../../ports/gh-account.js'
 import { chmodSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,13 +7,17 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { GH_ACCOUNT_VARIABLE } from '../../core/bus-path.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
-import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
+import { policyOf } from '../../policy/role-contract.js'
+import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { clientCommand, clientInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
 
+const GHOST = { role: 'ghost' as const, policy: policyOf('ghost') }
+
 function headlessArgv(session: string, prompt: string, addDirs: string[] = [], model: string | undefined = undefined): string[] {
-  return headlessInvocation(claudeClient, { session, prompt, addDirs, pick: { model: model ?? null } }).args
+  return clientInvocation(claudeClient, { kind: 'start', ...GHOST, session, cwd: '', prompt, addDirs, pick: { model: model ?? null } }).args
 }
 
 function stubBinDir(script: string): string {
@@ -90,6 +95,7 @@ describe('sessionEnv', () => {
     const bin = stubBinDir('test -z "$OTHER" && test -n "$CONSTRUCT_MARK"')
     const work = mkdtempSync(path.join(tmpdir(), 'ghosts-session-list-'))
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-list',
       prompt: 'review it',
@@ -128,6 +134,7 @@ describe('spawnSession', () => {
     const argvFile = path.join(work, 'argv')
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-1',
       prompt: 'review it',
@@ -151,6 +158,7 @@ describe('spawnSession', () => {
     const stderrFile = path.join(work, 'out.stderr')
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-1',
       prompt: '/implement do it',
@@ -171,6 +179,7 @@ describe('spawnSession', () => {
     const work = mkdtempSync(path.join(tmpdir(), 'ghosts-session-work-'))
 
     const code = await spawnSession(claudeClient, {
+      ...GHOST,
       cwd: work,
       sessionId: 'sess-2',
       prompt: '/implement do it',
@@ -180,6 +189,48 @@ describe('spawnSession', () => {
     })
 
     expect(code).toBe(3)
+  })
+})
+
+describe('a session takes its role and its policy from its caller', () => {
+  it('the spec the adapter gets holds the role and the policy of the params', () => {
+    const specs: SessionSpec[] = []
+    const refusing: ClientAdapter = {
+      ...claudeClient,
+      invocation: (spec) => {
+        specs.push(spec)
+        return { kind: 'refused', reason: 'recorded' }
+      },
+    }
+    const policy = { ...policyOf('review'), mcpOff: false }
+    const params = { sessionId: 's', cwd: '/tree', prompt: 'p', stdoutPath: '/out', stderrPath: '/err' }
+
+    expect(() => spawnSession(refusing, { ...params, role: 'review', policy })).toThrow('recorded')
+    expect(() => spawnSession(refusing, { ...params, ...GHOST })).toThrow('recorded')
+
+    expect(specs.map(({ role, policy }) => ({ role, policy }))).toEqual([{ role: 'review', policy }, GHOST])
+  })
+
+  it('the command and the environment of a client are read with no session and ask for no right', () => {
+    const asked: SessionSpec[] = []
+    const reading: ClientAdapter = {
+      ...claudeClient,
+      invocation: (spec) => {
+        asked.push(spec)
+        return claudeClient.invocation(spec)
+      },
+    }
+
+    expect(clientCommand(reading)).toBe('claude')
+    expect(sessionEnv(reading, {})).toHaveProperty('CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS', '0')
+
+    expect(asked.map(spec => spec.session)).toEqual(['', ''])
+    for (const spec of asked)
+      expect(spec.policy).toEqual({ profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false })
+  })
+
+  it('a client that runs only a read-only review names its command too', () => {
+    expect(clientCommand(codexAdapter)).toBe('codex')
   })
 })
 

@@ -4,20 +4,26 @@ import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { RoleRights, RoleWrite } from '../../policy/role-contract.js'
 import type { ClientAdapter, Role, SessionPolicy, SessionSpec } from '../../ports/client/contract.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { contourSchemaNames, readContourSchema, violations } from '../../contract/contours.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { QUESTION_KINDS } from '../../core/question.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
+import { claudeAnswerer, ownerQuestionPath, proofsPath } from '../../nodes/answer/answerer.js'
+import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/reviewer.js'
-import { instructionShaOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
-import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
-import { reviewSessionSpawner, sessionSpawner } from '../../ports/session.js'
+import { instructionShaOf, policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
+import { sessionSpawner } from '../../ports/session.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -27,7 +33,13 @@ const REFUSED = 'the spec is recorded, nothing is started'
 const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
 const ROLE_SCHEMA = readContourSchema('role')
 const PLAIN_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
-const WRITE_OF_PATH: Readonly<Record<string, RoleWrite>> = { '/answer/question.md': 'question-file', '/answer/proofs.json': 'proofs-file' }
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const temporaries: string[] = []
+
+afterEach(() => {
+  for (const dir of temporaries.splice(0))
+    rmSync(dir, { recursive: true, force: true })
+})
 
 const SHIFT_FILES = [FACTORY_RUNTIME.shiftHeader, ...inTheFactory('nodes/launch/prompt.ts', 'core/handoff-fields.ts', 'core/card-decisions.ts')]
 
@@ -105,40 +117,106 @@ function recordingClient(): { client: ClientAdapter, specs: SessionSpec[] } {
   return { client: { ...claudeClient, invocation }, specs }
 }
 
-function specOfThe(role: Role, start: (client: ClientAdapter) => void): SessionSpec {
+async function specOfThe(role: Role, start: (client: ClientAdapter) => void | Promise<void>): Promise<SessionSpec> {
   const { client, specs } = recordingClient()
-  start(client)
+  await start(client)
   expect(specs.map(spec => spec.role)).toEqual([role])
   return specs[0]!
 }
 
-function rightsOf(policy: SessionPolicy, cwd: string, ownTree: string): RoleRights {
-  const files = policy.writePaths.map(file => WRITE_OF_PATH[file]!)
+interface SeenStart {
+  spec: SessionSpec
+  ownTree: string
+  writeOfPath?: Readonly<Record<string, RoleWrite>>
+}
+
+function rightsOf({ spec: { policy, cwd }, ownTree, writeOfPath = {} }: SeenStart): RoleRights {
+  const files = policy.writePaths.map(file => writeOfPath[file]!)
   return { profile: policy.profile, mcpOff: policy.mcpOff, writes: cwd === ownTree ? ['tree', ...files] : files }
 }
 
-function reviewRights(): RoleRights {
+function temporary(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'role-contract-'))
+  temporaries.push(dir)
+  return dir
+}
+
+async function reviewStart(): Promise<SeenStart> {
   const lease = { taskKey: 'review:1', queue: 'review' as const, cardId: CARD, pr: 1, head: 'a'.repeat(40), leaseGen: 1, actor: 'worker:review:w' }
   const { tree, verdictPath: _verdict, ...params } = reviewSession('/repo', '/reviews', 'review-session', lease, fullReview('a fixed plan'), {})
-  const spec = specOfThe('review', client => expect(() => reviewSessionSpawner(client)(params)).toThrow(REFUSED))
-  return rightsOf(spec.policy, spec.cwd, tree)
+  return { spec: await specOfThe('review', client => expect(() => sessionSpawner(client)(params)).toThrow(REFUSED)), ownTree: tree }
 }
 
-function ghostRights(): RoleRights {
+async function ghostStart(): Promise<SeenStart> {
   const task = { worktree: TREE, sessionId: 'ghost-session', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: CARD } } as PreparedTask
-  const spec = specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task))).toThrow(REFUSED))
-  return rightsOf(spec.policy, spec.cwd, TREE)
+  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task))).toThrow(REFUSED)), ownTree: TREE }
 }
 
-function ladderRights(): RoleRights {
-  const body = parkingFileText({ card: `#${CARD} a-card [implement/netwatch/M/ladder/auto] · depends — · blocks —`, branch: `feat/card-${CARD}`, touches: ['scripts/bus/**'], continue: 'stop', who: 'shift', body: 'Do the card.' })
+function starterPorts(client: ClientAdapter, contour: string): StarterPorts {
+  const body = parkingFileText({ card: `#${CARD} a-card [implement/netwatch/M/${contour}/auto] · depends — · blocks —`, branch: `feat/card-${CARD}`, touches: ['scripts/x.ts'], continue: 'stop', who: 'shift', body: 'Do the card.' })
+  return { client, read: () => body.replace(/^who: /m, 'tools: web\nwho: '), cut: () => TREE, base: () => 'b'.repeat(40), uuid: () => 'card-session', prompt: () => 'p' } as unknown as StarterPorts
+}
+
+const REFUSED_START = { kind: 'refused', denial: { detail: REFUSED } }
+
+async function ladderStart(): Promise<SeenStart> {
   const steps: LadderSteps = { stepOf: () => ({ kind: 'review' }), tree: () => TREE, brief: () => '/brief.md', tasksFile: () => '/tasks.json', body: () => 'the step' }
-  const spec = specOfThe('ladder', (client) => {
-    const ports = { client, read: () => body, base: () => 'b'.repeat(40), uuid: () => 'ladder-session', prompt: () => 'p' } as unknown as StarterPorts
-    const start = new LadderCardStarter({ launchDir: '/launch', claude: 'client', treePr: 'tree-pr', repo: '/repo' }, ports, steps).start({ cardId: CARD, lane: 'lane-x' })
-    expect(start).toMatchObject({ kind: 'refused', denial: { detail: REFUSED } })
+  const spec = await specOfThe('ladder', (client) => {
+    expect(new LadderCardStarter({ launchDir: '/launch', claude: 'client', treePr: 'tree-pr', repo: '/repo' }, starterPorts(client, 'ladder'), steps).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
   })
-  return rightsOf(spec.policy, spec.cwd, TREE)
+  return { spec, ownTree: TREE }
+}
+
+async function launchStart(): Promise<SeenStart> {
+  const spec = await specOfThe('launch', (client) => {
+    expect(new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, starterPorts(client, 'cheap')).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
+  })
+  return { spec, ownTree: TREE }
+}
+
+async function resumedLaunchStart(): Promise<SeenStart> {
+  const busPath = path.join(temporary(), 'bus.db')
+  const db = openBus(busPath)
+  appendEvent(db, { ts: '2026-12-24T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: 'card-session', worktree: TREE, branch: 'feat/a-card' }, legacy: false })
+  db.close()
+  const spec = await specOfThe('launch', client => expect(() => claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), client, busPath)(CARD, TREE, 'p')).toThrow(REFUSED))
+  expect(spec.kind).toBe('resume')
+  return { spec, ownTree: TREE }
+}
+
+async function answerStart(findingsToProve: string[]): Promise<SeenStart> {
+  const [dir, worktree] = [temporary(), temporary()]
+  const lease = { taskKey: `answer:${CARD}:1`, queue: 'answer' as const, cardId: CARD, pr: 1, head: 'a'.repeat(40), leaseGen: 1, actor: 'worker:answer:1' }
+  const spec = await specOfThe('answer', async (client) => {
+    const answerer = claudeAnswerer(dir, { client, cardText: () => 'the card', available: () => false, remoteHead: () => null, newSession: () => 'answer-session', publish: () => {}, spawn: async () => 0 })
+    await expect(answerer({ lease, source: { kind: 'changes', findings: findingsToProve, events: [], decisions: [] }, widened: null, card: { session: 'answer-session', worktree, branch: 'feat/a-card' }, findingsToProve })).rejects.toThrow(REFUSED)
+  })
+  return { spec, ownTree: worktree, writeOfPath: { [ownerQuestionPath(dir, 'answer-session', 1)]: 'question-file', [proofsPath(dir, 'answer-session', 1)]: 'proofs-file' } }
+}
+
+const STARTS: readonly { name: string, role: Role, see: () => Promise<SeenStart> }[] = [
+  { name: 'launch', role: 'launch', see: launchStart },
+  { name: 'resumed launch', role: 'launch', see: resumedLaunchStart },
+  { name: 'answer', role: 'answer', see: () => answerStart(['a finding']) },
+  { name: 'review', role: 'review', see: reviewStart },
+  { name: 'ladder', role: 'ladder', see: ladderStart },
+  { name: 'ghost', role: 'ghost', see: ghostStart },
+]
+
+async function withRights<T>(role: Role, rights: RoleRights, run: () => T | Promise<T>): Promise<T> {
+  const contract = ROLE_CONTRACTS[role]
+  const kept = contract.rights
+  contract.rights = rights
+  try {
+    return await run()
+  }
+  finally {
+    contract.rights = kept
+  }
+}
+
+function otherRights({ profile, mcpOff, writes }: RoleRights): RoleRights {
+  return { profile: profile === 'sandboxed' ? 'client-default' : 'sandboxed', mcpOff: !mcpOff, writes }
 }
 
 function argsOf(role: Role, policy: Partial<SessionPolicy>): string[] {
@@ -193,16 +271,39 @@ describe('the role contract', () => {
     expect(violations({ ...ROLE_CONTRACTS.launch, contract: 2 }, ROLE_SCHEMA)).toEqual(['contract: expected 1'])
   })
 
-  it('the rights in the contract are the rights the code gives the role', () => {
-    const given: Record<Exclude<Role, 'window'>, RoleRights> = {
-      launch: rightsOf(launchPolicy([]), TREE, TREE),
-      answer: rightsOf(answerPolicy([], Object.keys(WRITE_OF_PATH)), TREE, TREE),
-      review: reviewRights(),
-      ladder: ladderRights(),
-      ghost: ghostRights(),
+  it('the policy of a session is built from the rights of its contract and the place it runs in', async () => {
+    const files = { 'question-file': '/answer/question.md', 'proofs-file': '/answer/proofs.json' }
+    const place = { gateCommands: ['pnpm run gate'], files, tools: ['skills' as const] }
+    expect(policyOf('launch', place)).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [], mcpOff: true, tools: ['skills'] })
+    expect(policyOf('answer', place)).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, tools: ['skills'] })
+    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ profile: 'sandboxed', gateCommands: [], writePaths: [files['question-file']], mcpOff: true })
+    for (const role of ROLES)
+      expect(policyOf(role), role).toEqual({ profile: ROLE_CONTRACTS[role].rights.profile, gateCommands: [], writePaths: [], mcpOff: ROLE_CONTRACTS[role].rights.mcpOff })
+    expect(policyOf('review', place)).toEqual({ profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true, tools: ['skills'] })
+
+    const changed = await withRights('review', { profile: 'sandboxed', mcpOff: false, writes: ['tree', 'proofs-file'] }, () => policyOf('review', place))
+    expect(changed).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [files['proofs-file']], mcpOff: false, tools: ['skills'] })
+  })
+
+  it('every start of a role takes the rights of its contract, and other rights in the contract reach the session', async () => {
+    expect([...new Set(STARTS.map(start => start.role))].sort()).toEqual(ROLES.filter(role => role !== 'window').sort())
+    for (const { name, role, see } of STARTS) {
+      const { rights } = ROLE_CONTRACTS[role]
+      expect(rightsOf(await see()), name).toEqual(rights)
+      const other = otherRights(rights)
+      expect(rightsOf(await withRights(role, other, see)), name).toEqual(other)
     }
-    for (const [role, rights] of Object.entries(given))
-      expect(ROLE_CONTRACTS[role as Role].rights, role).toEqual(rights)
+  })
+
+  it('a launch takes the tools its card names', async () => {
+    expect((await launchStart()).spec.policy.tools).toEqual(['web'])
+  })
+
+  it('an answer with no finding to prove is given the question file and no proofs file', async () => {
+    expect(rightsOf(await answerStart([])).writes).toEqual(['tree', 'question-file'])
+  })
+
+  it('the window is opened with the rights of its contract', () => {
     expect(mcpOffWords()).toHaveLength(1)
     expect(sandboxWords()).not.toEqual([])
     expect(ROLE_CONTRACTS.window.rights).toEqual({ ...windowStart(), writes: ['tree'] })

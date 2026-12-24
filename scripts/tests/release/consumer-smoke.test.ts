@@ -9,8 +9,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { CAPABILITY_SANDBOX_RULES } from '../../../src/client-record.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
+import { policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
 import { claudeAdapterWith, CONFIG_DIR_VARIABLE, transcriptFile } from '../../ports/client/claude/adapter.js'
-import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import {
@@ -244,6 +244,21 @@ function specsOfRoles(treeOf: (role: SmokeRole) => string): Map<SmokeRole, Sessi
 }
 
 describe('the smoke starts each card role with the policy the product builds', () => {
+  it('the smoke starts every role with the policy of its contract', () => {
+    const tree = REPOSITORY_ROOT
+    const place = { gateCommands: readShiftGate(tree).prepush, files: { 'question-file': answerOwnerQuestionOf(tree) } }
+
+    const specs = specsOfRoles(() => tree)
+
+    for (const role of SMOKE_ROLES) {
+      const { policy } = specs.get(role)!
+      const { profile, mcpOff } = ROLE_CONTRACTS[role].rights
+      expect(policy, role).toEqual(policyOf(role, place))
+      expect({ profile: policy.profile, mcpOff: policy.mcpOff }, role).toEqual({ profile, mcpOff })
+      expect(policy.writePaths, role).toEqual(role === 'answer' ? [answerOwnerQuestionOf(tree)] : [])
+    }
+  })
+
   it('the smoke starts the launch and answer sessions with the sandboxed policy the product launch paths build', () => {
     const tree = REPOSITORY_ROOT
     const gate = readShiftGate(tree)
@@ -251,8 +266,6 @@ describe('the smoke starts each card role with the policy the product builds', (
     const specs = specsOfRoles(() => tree)
 
     expect(gate.prepush.length).toBeGreaterThan(0)
-    expect(specs.get('launch')!.policy).toEqual(launchPolicy(gate.prepush))
-    expect(specs.get('answer')!.policy).toEqual(answerPolicy(gate.prepush, [answerOwnerQuestionOf(tree)]))
     for (const role of ['launch', 'answer'] as const) {
       expect(specs.get(role)!.policy.profile, role).toBe('sandboxed')
       expect(specs.get(role)!.policy.gateCommands, role).toEqual(gate.prepush)
@@ -539,7 +552,7 @@ describe('the window session runs codex-exec and gh-read under the same sandbox 
     const argsOf = new Map<SmokeRole, string[]>()
     const session = new AdapterRoleSession(treeOf, {
       sessionId: () => 'session-1',
-      policyOf: role => role === 'launch' ? launchPolicy(['pnpm run quality']) : role === 'answer' ? answerPolicy(['pnpm run quality'], []) : { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true },
+      policyOf: role => policyOf(role, { gateCommands: ['pnpm run quality'] }),
       invocationOf: spec => claude.invocation(spec),
       spawn: (_, args, cwd) => {
         argsOf.set(path.basename(cwd) as SmokeRole, args)

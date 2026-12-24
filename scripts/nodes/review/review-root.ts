@@ -28,7 +28,7 @@ import { ghApi, ghApiPatch, ghApiPost } from '../../ports/github.js'
 import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifier-shapes.js'
 import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
-import { reviewSessionSpawner } from '../../ports/session.js'
+import { sessionSpawner } from '../../ports/session.js'
 import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
@@ -288,7 +288,7 @@ async function main(): Promise<number> {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(REVIEW_BUS, busPath, client), reviewSessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    reviewer: claudeReviewer(client, trees, realReviewStart(REVIEW_BUS, busPath, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
     plan: busReviewPlanner(REVIEW_BUS, cardBodiesAt(busPath), cwd, busPath),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
