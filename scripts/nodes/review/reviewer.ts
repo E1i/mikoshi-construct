@@ -97,7 +97,7 @@ export const REVIEW_CEILING_MS = REVIEW_CEILING_MINUTES * 60_000
 
 export const REVIEW_BEAT_MS = 60_000
 
-export type SessionPulse = (lease: Lease, session: string) => void
+export type SessionPulse = (lease: Lease, session: string, stamp: RoleStamp) => void
 
 export const HEAD_MOVED = 'HEAD'
 
@@ -723,7 +723,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
       if (before.status.length > 0)
         throw new Error(`the review tree ${tree} is not clean before the review: ${before.status.join('; ')}`)
       announceBegan(start, lease, session, stamp)
-      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session), beatMs, error => console.error(missedBeatLine(session, error)))
+      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session, stamp), beatMs, error => console.error(missedBeatLine(session, error)))
       const after = trees.state(tree)
       const mutated = mutatedPaths(before, after)
       const reading = streamReading(client, params.stdoutPath)

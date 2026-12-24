@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
-import { ROLE_CONTRACTS, roleStampOf } from '../policy/role-contract.js'
+import { ROLE_CONTRACTS } from '../policy/role-contract.js'
 import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
@@ -277,28 +277,14 @@ export function beatsOfLeaseOn(bus: Pick<HeartbeatBus, 'events'>, db: DatabaseSy
   return heartbeatsOfLeaseOn(bus, db, lease).map(row => ({ ts: row.ts, session: (row.data?.session ?? null) as string | null, context: (row.data?.context ?? null) as number | null }))
 }
 
-const PULSED_ROLES: Readonly<Record<string, Role>> = { answer: 'answer', review: 'review' }
+export type SessionPulse = (lease: BusLease, session: string, stamp: RoleStamp) => string
 
-function firstStampOfEachSession(stampOf: (role: Role) => RoleStamp): (lease: BusLease, session: string) => { stamp?: RoleStamp } {
-  const taken = new Map<string, RoleStamp>()
-  return (lease, session) => {
-    const role = PULSED_ROLES[lease.queue]
-    if (role === undefined)
-      return {}
-    const life = JSON.stringify([lease.taskKey, lease.leaseGen, session])
-    const stamp = taken.get(life) ?? stampOf(role)
-    taken.set(life, stamp)
-    return { stamp }
-  }
-}
-
-export function busSessionPulseOn(bus: RecordingBus & Pick<HeartbeatBus, 'openBus'>, busPath: string, clock: () => Date, measure: SessionMeasure, stampOf: (role: Role) => RoleStamp = roleStampOf): (lease: BusLease, session: string) => string {
-  const stampedBy = firstStampOfEachSession(stampOf)
-  return (lease, session) => {
+export function busSessionPulseOn(bus: RecordingBus & Pick<HeartbeatBus, 'openBus'>, busPath: string, clock: () => Date, measure: SessionMeasure): SessionPulse {
+  return (lease, session, stamp) => {
     const ts = clock().toISOString()
     const db = bus.openBus(busPath)
     try {
-      recordHeartbeatOn(bus, db, ts, { ...leaseHeartbeat(lease, session), ...stampedBy(lease, session) }, measure)
+      recordHeartbeatOn(bus, db, ts, { ...leaseHeartbeat(lease, session), stamp }, measure)
     }
     finally {
       db.close()
