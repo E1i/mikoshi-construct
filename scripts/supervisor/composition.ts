@@ -49,9 +49,9 @@ import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
-import { ANSWER_BUS_PARTS, appendedAndFolded, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
+import { ANSWER_BUS_PARTS, appendedAndFolded, ARCHIVE_READINGS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
-import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, readCurrent, readLastReduced, readOnlyBusAt, waitClosedBefore } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -111,7 +111,7 @@ import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
 import { fastLaneOnTheBus } from '../window/window-prs.js'
 import { PREFIX } from './bg.js'
-import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, OWNER_WAIT_FOLDS } from './card-waits.js'
+import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, closeWaitsOpenedBeforeTheEndOn, OWNER_WAIT_FOLDS } from './card-waits.js'
 import { ANSWER_BUS as ANSWER_NODE_BUS, answerParts as answerPartsWith, answerQueueRow, downgradeParkedRow, noCardTreeRow, stopNoLongerHoldsRow } from './composition-answer.js'
 import { closeCardsSelected, closesDue } from './composition-close.js'
 import { LAUNCH_BUS as LAUNCH_NODE_BUS, launchQueueRow } from './composition-launch.js'
@@ -264,8 +264,12 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
   }
 }
 
+function statesWithTheArchive(db: DatabaseSync, cardIds: readonly number[]): Map<number, string | null> {
+  return ARCHIVE_READINGS.withArchivedStates(db, cardIds, cardReadsOfTheBus(db).cardStatesAmong(cardIds))
+}
+
 function endedCardBusOf(db: DatabaseSync): EndedCardBus {
-  return { cardStatesAmong: cardIds => cardReadsOfTheBus(db).cardStatesAmong(cardIds), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
+  return { cardStatesAmong: cardIds => statesWithTheArchive(db, cardIds), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
@@ -366,7 +370,7 @@ export const DECISION_EVENT_READS: DecisionEventReads = {
   waitIdsAmong: (db, ids) => [...cardReadsOfTheBus(db).waitStatesAmong(ids).keys()],
   appendEvent,
   netwatch: NETWATCH,
-  cardStates: db => new Map(cardReadsOfTheBus(db).cardsWithTheirLines().map(card => [card.id, card.state] as const)),
+  cardStates: statesWithTheArchive,
   reducePending: (db, projections) => void reduce(db, 'pending', projections),
   openBus,
 }
@@ -468,6 +472,8 @@ function ownerWaitParts(): OnAConnection<OwnerWaitParts> {
     closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId),
     eventsOf: query => events(db, query),
     latestIdOf: type => latestOfEachType(db, [type as EventType])[0]?.latest ?? null,
+    endAfterTheWaitOpened: wait => ARCHIVE_READINGS.endAfterTheWaitOpened(db, wait),
+    waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
   })
 }
 
@@ -481,9 +487,14 @@ function reportBusOf(projections: Projections): ReportBus {
 
 export function busProjections(): Projections & { report: ReportBus } {
   const roles = rolesProjection(LEASE_MS)
+  const ownerWaits = ownerWaitParts()
   const projections: Projections = {
     folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), foldsOver(CARD_WAIT_FOLDS, cardWaitParts()), MUTATION_FOLDS],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
+    settle: (db) => {
+      closeWaitsOpenedBeforeTheEndOn(ownerWaits(db))
+      archiveSpentDecisions(db, DECISION_EVENT_READS)
+    },
   }
   return { ...projections, report: reportBusOf(projections) }
 }
