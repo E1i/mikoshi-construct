@@ -3,7 +3,7 @@ import type { Lore } from '../../../src/ui/lore/index.js'
 import { waitTarget } from '../../../src/commands/board/screens.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { parseQuestion } from '../../core/question.js'
-import { isTheOwners } from '../../policy/session-question.js'
+import { isTheOwners } from '../../policy/question-decider.js'
 
 export function questionLines(wait: OwnerWait, lore: Lore): string[] | null {
   if (wait.question === undefined)

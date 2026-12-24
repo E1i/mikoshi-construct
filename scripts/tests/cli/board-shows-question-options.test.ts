@@ -5,14 +5,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { runCommand } from 'citty'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { busDownText, renderBusDown } from '../../cli/board-page/bus-panel.js'
 import { questionLines } from '../../cli/board-page/question-options.js'
 import { escaped } from '../../cli/board-page/session-card.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { BOARD_BUS, printBoardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore, openBusWaitOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
@@ -44,10 +47,12 @@ const LINES = [
 const closers: (() => void)[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.restoreAllMocks()
   closers.splice(0).forEach(close => close())
 })
 
-function boardWith(question?: Question): (format: BoardFormat) => string {
+function busWith(question?: Question): { busPath: string, handoff: string } {
   const root = mkdtempSync(path.join(tmpdir(), 'board-question-'))
   closers.push(() => rmSync(root, { recursive: true, force: true }))
   const handoff = path.join(root, 'handoff.md')
@@ -56,11 +61,29 @@ function boardWith(question?: Question): (format: BoardFormat) => string {
   closers.push(() => bench.close())
   openBusWait(bench.db, [], NOW.toISOString(), 'policy', { need: 'decision', text: WAIT_TEXT, card: CARD, command: cardDecisionCommand(CARD), lift: { on: ['decision', 'amend'] }, ...(question === undefined ? {} : { question }) })
   reduce(bench.db, 'pending', projectionsOnTheFake())
+  return { busPath: bench.busPath, handoff }
+}
+
+function boardWith(question?: Question): (format: BoardFormat) => string {
+  const { busPath, handoff } = busWith(question)
   return (format) => {
     const printed: string[] = []
-    expect(printBoardOnTheFake(bench.busPath, NOW, text => printed.push(text), handoff, format)).toBe(0)
+    expect(printBoardOnTheFake(busPath, NOW, text => printed.push(text), handoff, format)).toBe(0)
     return printed.join('')
   }
+}
+
+async function constructBoard(question?: Question): Promise<string> {
+  const { busPath, handoff } = busWith(question)
+  vi.stubEnv(BUS_DB_VARIABLE, busPath)
+  const printed: string[] = []
+  vi.spyOn(process.stdout, 'write').mockImplementation((text) => {
+    printed.push(String(text))
+    return true
+  })
+  await runCommand(createMain(() => BOARD_BUS, { questionLines }), { rawArgs: ['board', '--all', '--plain', '--dir', path.dirname(handoff)] })
+  vi.mocked(process.stdout.write).mockRestore()
+  return printed.join('')
 }
 
 function waitWith(question?: unknown): OwnerWait {
@@ -84,6 +107,18 @@ describe('the board shows the options of a question', () => {
     const page = board('html')
     expect(page).toContain(LINES.map(escaped).join('<br>'))
     expect(page).not.toContain('<the tail>')
+  })
+
+  it('construct board prints the same options as pnpm board', async () => {
+    const printed = await constructBoard(QUESTION)
+    expect(printed).toContain(LINES.join('\n'))
+    expect(printed).not.toContain('construct-answer Q1 "…"')
+  })
+
+  it('construct board shows a wait without a question with its text and the words command', async () => {
+    const printed = await constructBoard()
+    expect(printed).toContain(`Q1 decision #${CARD} (${WAIT_TEXT} · owner runs: construct-answer Q1 "…")`)
+    expect(printed).not.toContain('who decides')
   })
 
   it('the json carries the question as it is stored, beside the fields it had', () => {

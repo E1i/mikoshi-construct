@@ -10,7 +10,7 @@ import { CARD_ADMITTED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, SHARD_DEC
 import { CLOSED_WAIT } from '../../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../../policy/decisions/read.js'
 import { reservationOf } from '../../../policy/policy.js'
-import { isTheOwners, r1PathOf } from '../../../policy/session-question.js'
+import { isTheOwners, r1PathOf } from '../../../policy/question-decider.js'
 import { DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD } from '../../../policy/shards.js'
 import { matchGlob } from '../../../policy/shredder/glob.js'
 import { ownerGlobs } from '../../../policy/widening.js'
