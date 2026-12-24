@@ -50,7 +50,7 @@ const liftOfAWaitOpenedBeforeLifts: WaitLiftParts['liftOfAnUnliftedWait'] = ({ a
   return isFaultedAnswerWaitText(text) ? faultedAnswerLift(null) : null
 }
 
-const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS, db, card), liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts }
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card), liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts }
 
 function supervisorTicks(db: DatabaseSync): FakeTick {
   return orderAndShardTermTicksOnFakeStore(Rejection, db, { order: benchOrderTick(db, WALL_CLOCK), sweep: WaitLifts, product: LIFTS })

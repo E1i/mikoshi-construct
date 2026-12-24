@@ -159,7 +159,7 @@ function amendEvents(context: RequestContext, bus: WindowRequestBus, request: nu
       return
     }
     appendCardEvent(bus, context.db, actor, laid(context.db, event))
-    layLanes(bus.launch, context.db, repositoryLanes(context.repository)(), event.ts, actor, event.cardId)
+    layLanes(bus.launch.launches(context.db), repositoryLanes(context.repository)(), event.ts, actor, event.cardId)
   })
 }
 
@@ -193,7 +193,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
   const flags = amendFlagsOf(payload)
   const paths = amendedPaths(context, cardId, flags)
-  const result = runAmend({ card: `#${cardId}`, flags: withAmendedPaths(flags, paths), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request, paths.narrowed.length > 0), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db), baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: withAmendedPaths(flags, paths), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request, paths.narrowed.length > 0), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db), baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch.launches(db), context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }, context.clock)
   const answered = withCarriedNamed(amendAnswer(cardId, result, lane), paths)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

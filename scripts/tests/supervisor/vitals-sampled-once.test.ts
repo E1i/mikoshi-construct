@@ -92,7 +92,7 @@ function bus(): Bus {
 }
 
 function launchGate(made: Bus): HostGate {
-  return new HostGate(LAUNCH_BUS, made.db, made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
+  return new HostGate(LAUNCH_BUS.launches(made.db), made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
 }
 
 function spawnsOf(program: string): number[] {

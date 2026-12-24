@@ -18,8 +18,8 @@ const SERVICE_EVENTS: ReadonlySet<string> = new Set([SESSION_HEARTBEAT, CARD_PUL
 export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
   binding: boardBusBindingOf,
   launch: {
-    planned: (db, nowMs) => plannedStalls(LAUNCH_BUS, db, nowMs),
-    released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS, db, nowMs),
+    planned: (db, nowMs) => plannedStalls(LAUNCH_BUS.launches(db), nowMs),
+    released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS.launches(db), nowMs),
   },
   contract,
   openReadOnly: contract.openReadOnly,

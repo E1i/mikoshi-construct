@@ -95,7 +95,7 @@ function dependent(cardId: number, parent: number): BusEvent {
 
 function launchPass(db: ReturnType<typeof openBus>): void {
   reduce(db, 'pending', busProjections())
-  launchCandidates(LAUNCH_BUS, db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, db, '2026-10-09T12:00:00.000Z', 'worker:launch:s1'))
+  launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS.launches(db), '2026-10-09T12:00:00.000Z', 'worker:launch:s1'))
 }
 
 function dependencyAlarms(db: ReturnType<typeof openBus>): { card: unknown, reason: string, detail: string }[] {

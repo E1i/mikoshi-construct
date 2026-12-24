@@ -20,7 +20,8 @@ import { CLIENT_DIR, pathsClosedToSessions } from '../../nodes/launch/sandbox-co
 import { recordDecision } from '../../policy/decisions/index.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { launchBusWithArchive } from './launch-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
 import { cardStandingsOnTheFake } from './run-on-fake.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -30,7 +31,7 @@ const composeBus = composeBusOnFakeStore({
 })
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
-const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: { ...LAUNCH_BUS, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) }, archivedCardOf: ARCHIVE_STORE.archivedCardOf(existsSync, archivePathOf) })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: launchBusWithArchive(ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)), archivedCardOf: ARCHIVE_STORE.archivedCardOf(existsSync, archivePathOf) })
 
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

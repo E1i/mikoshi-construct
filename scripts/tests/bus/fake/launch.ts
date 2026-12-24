@@ -43,7 +43,7 @@ export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: Rejecti
 }
 const MACHINE_OVERLOADED = 'machine-overloaded'
 
-export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchReads, openExisting: LaunchBus['openExisting']): Omit<LaunchBus, 'ChildLog'> & { ChildLog: ReturnType<typeof childLogOn> } {
+export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchReads, openExisting: LaunchBus['openExisting']): Omit<LaunchBus, 'ChildLog' | 'launches'> & { ChildLog: ReturnType<typeof childLogOn> } {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const tasks = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   return {

@@ -191,14 +191,14 @@ describe('intake --move', () => {
       writeFileSync(path.join(repo, 'src', 'a.ts'), '')
       expect(runAdmit({ file, dir: repo, dryRun: false, autoConfirm: true, parkingRoot: w.parking, events }, () => AFTER_THE_CUTOFF).status).toBe('admitted')
       reduce(db, 'pending', projectionsOnTheFake())
-      expect(launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)).toEqual([1425])
+      expect(launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)).toEqual([1425])
       const result = runMove({ move: '#1425', to, draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)
       expect(result).toMatchObject({ status: to === '.' ? 'recordedInPlace' : 'moved', event: CARD_DROPPED })
       expect(reduce(db, 'pending', projectionsOnTheFake()).rejected).toBe(0)
       const types = db.prepare('SELECT type FROM events WHERE card_id = 1425 ORDER BY id').all() as { type: string }[]
       expect(types.map(row => row.type).filter(type => type.startsWith('card.'))).toEqual([CARD_ADMITTED, CARD_DROPPED])
       expect(db.prepare('SELECT state FROM cards WHERE card_id = 1425').get()).toEqual({ state: 'dropped' })
-      expect(launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)).toEqual([])
+      expect(launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)).toEqual([])
     }
     finally {
       db.close()

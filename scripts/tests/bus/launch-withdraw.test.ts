@@ -19,7 +19,7 @@ import { queuePassOnTheFake } from './merge-detection.js'
 
 const { replacingAdmission } = LAUNCH_BUS
 const { appendEvent, appendedAndReduced, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
-const runWithdrawLegacy = runWithdrawLegacyOnFakeStore({ open: openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(LAUNCH_BUS, db, ts), reason: LEGACY_REASON })
+const runWithdrawLegacy = runWithdrawLegacyOnFakeStore({ open: openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), ts), reason: LEGACY_REASON })
 
 type QueueSource = QueuePass['sources'][number]
 type RequeueRow = ReturnType<NonNullable<QueueSource['requeue']>>[number]
@@ -83,9 +83,9 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     queueTask(db, TS, launchTask(80))
     stopped(db, launchTask(83))
-    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toHaveLength(2)
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), TS)).toHaveLength(2)
     const events = eventCount(db)
-    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toEqual([])
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), TS)).toEqual([])
     expect(eventCount(db)).toBe(events)
     db.close()
   })
@@ -94,7 +94,7 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     const task = launchTask(80)
     queueTask(db, TS, task)
-    withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)
+    withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), TS)
     expect(queueTaskWithin(db, TS, task)).toBe(false)
     expect(taskState(db, keyOf(task)).state).toBe(WITHDRAWN)
     db.close()

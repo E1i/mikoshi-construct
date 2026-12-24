@@ -45,7 +45,7 @@ class Bench {
   admit(id: number, touches: readonly string[], priority: string): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -71,11 +71,11 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
   }
 
   reasons(): string[] {
-    return startableCards(LAUNCH_BUS, this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
+    return startableCards(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
   }
 
   private machine(): MachineSessions {
