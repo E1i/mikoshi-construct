@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { DecisionEventReads } from '../policy/decisions/index.js'
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { StartedProgram } from '../ports/child-process.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { KeepAliveParts } from './launchd/install-process.js'
 import type { BusWorker, FactoryMode } from './workers.js'
@@ -18,6 +19,7 @@ import { DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { instancesOf, printBg, provenOnBus } from './bg.js'
 import { failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf } from './launchd/install-process.js'
+import { signal } from './signal-sent.js'
 import { SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
@@ -214,6 +216,28 @@ export interface ServerChild {
 }
 
 export type ServerSpawner = (program: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv, stdio: typeof BOARD_SERVER_STDIO }) => ServerChild
+
+export function serverChildOf({ pid, ended }: StartedProgram): ServerChild {
+  let running = pid
+  const settled = (async () => {
+    const end = await ended
+    running = null
+    return end
+  })()
+  return {
+    once: (event, listener) => {
+      void (async () => {
+        const { startError, exitCode } = await settled
+        if (event === (startError === null ? 'exit' : 'error'))
+          listener(exitCode)
+      })()
+    },
+    kill: () => {
+      if (running !== null)
+        signal(running, 'SIGTERM')
+    },
+  }
+}
 
 export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv, keptVariable: string, spawnServer: ServerSpawner): KeptProcess {
   const [program, ...args] = BOARD_SERVER_PROGRAM

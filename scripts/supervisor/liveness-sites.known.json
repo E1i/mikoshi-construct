@@ -17,7 +17,6 @@
   { "file": "scripts/supervisor/recorded-worker.ts", "kind": "imported-judge" },
   { "file": "scripts/supervisor/run.ts", "kind": "imported-judge" },
   { "file": "scripts/supervisor/signal-sent.ts", "kind": "kill" },
-  { "file": "scripts/supervisor/start.ts", "kind": "kill" },
   { "file": "scripts/supervisor/worker-keeper.ts", "kind": "pid-file" },
   { "file": "scripts/window/exit.ts", "kind": "kill" },
   { "file": "scripts/window/loop.ts", "kind": "kill" },
