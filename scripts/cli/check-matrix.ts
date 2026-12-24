@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusReader, BusWriter, QualityBus } from '../ci/card-runs.js'
 import type { Graph } from '../ci/layers.js'
-import type { StepEnd } from '../ports/tree-publish.js'
-import { spawn } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,6 +12,7 @@ import { cruise } from '../ci/select.js'
 import { repositoryRoot } from '../core/built-entry.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CHECKS_MATRIX_EVENT } from '../core/events.js'
+import { processPrograms } from '../ports/child-process.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { MATRIX_CHECK, missingMutationColumns, startBoundCheck } from './check-catalog.js'
@@ -98,18 +98,12 @@ export function busMatrix(changed: readonly string[], graph: Graph, testText: (t
   }
 }
 
-interface VitestEnd extends StepEnd { started: boolean }
-
-export async function vitestRun(root: string, test: string, signal: AbortSignal): Promise<TestRun> {
+export async function vitestRun(root: string, test: string, signal: AbortSignal, programs: Programs = processPrograms): Promise<TestRun> {
   const args = ['--dir', root, 'exec', 'vitest', 'run', test]
-  const { end, killedAgain } = await repairedRun(launchLine(['pnpm', ...args]), root, () => new Promise<VitestEnd>((resolve) => {
-    const child = spawn('pnpm', args, { stdio: 'ignore', signal })
-    child.once('error', () => {
-      if (child.pid === undefined)
-        resolve({ status: null, signal: null, started: false })
-    })
-    child.once('close', (status, killedBy) => resolve({ status, signal: killedBy, started: true }))
-  }), () => signal.aborted)
+  const { end, killedAgain } = await repairedRun(launchLine(['pnpm', ...args]), root, async () => {
+    const { exitCode, signal: killedBy, startError } = await programs.start('pnpm', args, { output: 'dropped', errors: 'dropped', stopOn: signal }).ended
+    return { status: exitCode, signal: killedBy, started: startError === null }
+  }, () => signal.aborted)
   if (signal.aborted || end.signal !== null)
     return 'interrupted'
   if (killedAgain !== null)

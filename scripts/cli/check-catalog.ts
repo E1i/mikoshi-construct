@@ -3,8 +3,8 @@ import type { QualityBus } from '../ci/card-runs.js'
 import type { Graph } from '../ci/layers.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { CardBody } from '../intake/parking-reads.js'
+import type { Programs } from '../ports/child-process.js'
 import type { Meter } from '../ports/meter.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -19,6 +19,7 @@ import { BUS_DB_VARIABLE, defaultBusPath } from '../core/bus-path.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
 import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/layer-map.js'
 import { cardBodiesOf } from '../intake/parking-reads.js'
+import { outputOf } from '../ports/child-process.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { gitIn, withWorktree } from '../ports/worktree.js'
 
@@ -382,7 +383,7 @@ function checkoutOf(repo: string): string | null {
   }
 }
 
-export function rebuildCatalogAt(ref: string, busPath: string, repo: string): CatalogRebuilt {
+export function rebuildCatalogAt(ref: string, busPath: string, repo: string, programs?: Programs): CatalogRebuilt {
   const checkout = checkoutOf(repo)
   if (checkout === null)
     return { kind: 'skipped', reason: `${repo} is not a git checkout, so there is no tree at ${ref} to catalog` }
@@ -391,7 +392,7 @@ export function rebuildCatalogAt(ref: string, busPath: string, repo: string): Ca
   gitIn(checkout, ['fetch', 'origin', MAIN_BRANCH])
   withWorktree(checkout, ref, (tree) => {
     symlinkSync(path.join(checkout, 'node_modules'), path.join(tree, 'node_modules'))
-    execFileSync(process.execPath, ['--import', 'tsx', CATALOG_SCRIPT], { cwd: tree, env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, timeout: REBUILD_MS, stdio: ['ignore', 'pipe', 'pipe'] })
+    outputOf(process.execPath, ['--import', 'tsx', CATALOG_SCRIPT], { cwd: tree, env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, timeoutMs: REBUILD_MS }, programs)
   })
   return { kind: 'rebuilt' }
 }
