@@ -40,6 +40,7 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/contract/bump.ts#install': { reason: NO_LAUNCHER, commands: INSTALL },
   'scripts/ports/worktree.ts#linkedInstall': { reason: NO_LAUNCHER, commands: INSTALL },
   'scripts/ports/native-files.ts#loadsInAChild': { reason: 'starts the esbuild binary itself to prove that it loads, and the repair of native-files.ts replaces it' },
+  'scripts/ports/native-files.ts#startsInAChild': { reason: 'starts a launcher to prove that it starts, after native-files.ts made a fresh copy of it, and a refused one sends the tree to the forced install' },
   'scripts/ports/prepare-tree.ts#runInstall': { reason: NO_LAUNCHER, commands: INSTALL },
   'scripts/ci/prepush.ts#contractBump': { reason: NO_LAUNCHER, commands: ['pnpm --silent contract:bump --recorded-base'] },
   'scripts/ci/test-command.ts#runVitest': { reason: 'runs the test script under node, and scratch/run.ts repairs the vitest it starts', commands: ['pnpm test'] },

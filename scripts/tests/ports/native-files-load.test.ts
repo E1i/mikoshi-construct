@@ -1,8 +1,8 @@
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
-import type { NativeLoader } from '../../ports/native-files.js'
+import type { LauncherStarter, NativeLoader } from '../../ports/native-files.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -13,7 +13,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED } from '..
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { loadsInAChild, nativeFiles, ownNativeFiles, refusedNativeFiles, refusedNativesLine } from '../../ports/native-files.js'
+import { loadsInAChild, nativeFiles, ownNativeFiles, refusedNativeFiles, refusedNativesLine, startsInAChild, treeRefusesLine } from '../../ports/native-files.js'
 import { PREPARE_TREE, prepareTree, readyForSession, sessionReadiness, TreePackagesBroken } from '../../ports/prepare-tree.js'
 import { pnpmInstall } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -131,6 +131,27 @@ function refusing(inodes: readonly number[], asked: string[] = []): NativeLoader
 }
 
 const REFUSES_ALWAYS: NativeLoader = file => file.endsWith('fsevents.node') ? REFUSED : null
+
+const GATE = ['vitest', 'tsc', 'eslint']
+const LAUNCHER_TEXT = '#!/bin/sh\nexit 0\n'
+const KILLED = 'exit 137'
+
+function launcher(tree: string, name: string): string {
+  return path.join(tree, 'node_modules', '.bin', name)
+}
+
+function placeLaunchers(tree: string, names: readonly string[]): void {
+  mkdirSync(path.join(tree, 'node_modules', '.bin'), { recursive: true })
+  for (const name of names)
+    writeFileSync(launcher(tree, name), LAUNCHER_TEXT, { mode: 0o755 })
+}
+
+function startingAll(asked: string[]): LauncherStarter {
+  return (file) => {
+    asked.push(file)
+    return null
+  }
+}
 
 function fakePnpm(root: string, script: string): void {
   const bin = path.join(root, 'bin')
@@ -341,6 +362,143 @@ describe('a tree proves that its native files load before a session starts', () 
   })
 })
 
+describe('a tree proves that its launchers start before a session starts', () => {
+  it('every launcher of a tree is a fresh copy before the session starts', () => {
+    const root = scratch()
+    const tree = lockedTree(root)
+    const names = [...GATE, 'tsx']
+    placeLaunchers(tree, names)
+    chmodSync(launcher(tree, 'tsx'), 0o744)
+    const outside = path.join(root, 'playwright-core')
+    writeFileSync(outside, LAUNCHER_TEXT, { mode: 0o755 })
+    symlinkSync(outside, launcher(tree, 'playwright-core'))
+    const before = names.map(name => statSync(launcher(tree, name)).ino)
+    const outsideInode = statSync(outside).ino
+    const asked: string[] = []
+
+    expect(readyForSession(tree, () => {}, () => {}, () => null, startingAll(asked))).toBeNull()
+
+    names.forEach((name, at) => expect(statSync(launcher(tree, name)).ino, name).not.toBe(before[at]))
+    expect(names.map(name => readFileSync(launcher(tree, name), 'utf8'))).toEqual(names.map(() => LAUNCHER_TEXT))
+    expect(names.map(name => statSync(launcher(tree, name)).mode & 0o777)).toEqual([0o755, 0o755, 0o755, 0o744])
+    expect(readlinkSync(launcher(tree, 'playwright-core'))).toBe(outside)
+    expect(statSync(outside).ino).toBe(outsideInode)
+    expect(readdirSync(path.dirname(launcher(tree, 'tsx'))).sort()).toEqual([...names, 'playwright-core'].sort())
+    expect(asked).toEqual(GATE.map(name => launcher(tree, name)))
+  })
+
+  it('a node_modules or a .bin the tree links from elsewhere is not written', () => {
+    for (const linked of ['node_modules', path.join('node_modules', '.bin')]) {
+      const root = scratch()
+      const neighbour = path.join(root, 'neighbour')
+      const tree = path.join(root, 'tree')
+      placeLaunchers(neighbour, GATE)
+      const before = GATE.map(name => statSync(launcher(neighbour, name)).ino)
+      mkdirSync(path.dirname(path.join(tree, linked)), { recursive: true })
+      symlinkSync(path.join(neighbour, linked), path.join(tree, linked))
+      expect(treeRefusesLine(tree, () => null, () => null), linked).toBeNull()
+      expect(GATE.map(name => statSync(launcher(neighbour, name)).ino), linked).toEqual(before)
+    }
+  })
+
+  it('a tree whose vitest, tsc or eslint does not start gets no session', () => {
+    for (const dead of GATE) {
+      const root = scratch()
+      const tree = lockedTree(root)
+      placeLaunchers(tree, GATE)
+      const runs: (readonly string[])[] = []
+      const install = installing(root, runs)
+      const start: LauncherStarter = file => path.basename(file) === dead ? KILLED : null
+      const prepare = (at: string): void => prepareTree(at, (into, args) => {
+        install(into, args)
+        placeLaunchers(into, GATE)
+      }, () => null, start)
+
+      const refused = (): unknown => readyForSession(tree, prepare, () => {}, () => null, start)
+
+      expect(refused, dead).toThrow(TreePackagesBroken)
+      expect(runs, dead).toEqual([PLAIN, FORCE, FORCE])
+      expect(refused, dead).toThrow(`${path.join('node_modules', '.bin', dead)}: ${KILLED}`)
+      expect(sessionReadiness(tree, prepare, () => null, start), dead).toEqual({ said: null, broken: expect.stringContaining(KILLED) as string })
+    }
+  })
+
+  it('a tree whose launchers start again after the forced install is ready with no rebuild', () => {
+    const root = scratch()
+    const tree = lockedTree(root)
+    placeLaunchers(tree, GATE)
+    const runs: (readonly string[])[] = []
+    const install = installing(root, runs)
+    const start: LauncherStarter = () => runs.length > 1 ? null : KILLED
+    const prepare = (at: string): void => prepareTree(at, (into, args) => {
+      install(into, args)
+      placeLaunchers(into, GATE)
+    }, () => null, start)
+    expect(readyForSession(tree, prepare, () => {}, () => null, start)).toBeNull()
+    expect(runs).toEqual([PLAIN, FORCE])
+  })
+
+  it('a launcher the tree does not have is not asked, and one that is a link is asked', () => {
+    const root = scratch()
+    const tree = lockedTree(root)
+    placeLaunchers(tree, ['tsc', 'tsx'])
+    symlinkSync(path.join(root, 'missing'), launcher(tree, 'eslint'))
+    const asked: string[] = []
+    expect(treeRefusesLine(tree, () => null, startingAll(asked))).toBeNull()
+    expect(asked).toEqual([launcher(tree, 'tsc'), launcher(tree, 'eslint')])
+  })
+
+  it('a refused native file and a refused launcher are named together', () => {
+    const tree = lockedTree(scratch())
+    placeLaunchers(tree, GATE)
+    const line = treeRefusesLine(tree, REFUSES_ALWAYS, () => KILLED)!
+    expect(line).toContain(`${path.join('node_modules', '.pnpm', UNNAMED)}: ${REFUSED}`)
+    for (const name of GATE)
+      expect(line).toContain(`${path.join('node_modules', '.bin', name)}: ${KILLED}`)
+  })
+
+  it('with no starter given the launcher itself is started', () => {
+    const tree = lockedTree(scratch())
+    placeLaunchers(tree, GATE)
+    expect(treeRefusesLine(tree, () => null)).toBeNull()
+    writeFileSync(launcher(tree, 'tsc'), '#!/bin/sh\nexit 137\n')
+    expect(treeRefusesLine(tree, () => null)).toContain(`${path.join('node_modules', '.bin', 'tsc')}: exit 137`)
+  })
+})
+
+describe('the starter asks a child process', () => {
+  function launcherThat(script: string): string {
+    const file = path.join(scratch(), 'vitest')
+    writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+    return file
+  }
+
+  it('a launcher that finds no node has not started', () => {
+    const file = launcherThat('exec node "$@"')
+    expect(startsInAChild(file)).toBeNull()
+    vi.stubEnv('PATH', scratch())
+    expect(startsInAChild(file)).toMatch(/^exit 127: .*node/)
+  })
+
+  it('only exit code 0 of --version is a start', () => {
+    expect(startsInAChild(launcherThat('[ "$1" = --version ]'))).toBeNull()
+    expect(startsInAChild(launcherThat('exit 3'))).toBe('exit 3')
+    expect(startsInAChild(launcherThat('kill -9 $$'))).toBe('killed by SIGKILL')
+    const unstartable = launcherThat('exit 0')
+    chmodSync(unstartable, 0o644)
+    expect(startsInAChild(unstartable)).toContain('EACCES')
+  })
+
+  it('a launcher that does not end within its limit has not started', () => {
+    expect(startsInAChild(launcherThat('exec /bin/sleep 20'), 200)).toContain('ETIMEDOUT')
+  })
+
+  it('the launcher gets PATH and no other variable of the process that asks', () => {
+    vi.stubEnv('CONSTRUCT_ASKING_PROCESS', 'the bus')
+    expect(startsInAChild(launcherThat(`[ "$PATH" = '${process.env.PATH}' ] && [ -z "$CONSTRUCT_ASKING_PROCESS$HOME" ]`))).toBeNull()
+  })
+})
+
 describe('the loader asks a child process', () => {
   function esbuildOf(script: string): string {
     const file = path.join(scratch(), 'esbuild')
@@ -388,7 +546,7 @@ describe('the loader asks a child process', () => {
   })
 })
 
-function answeringCard(load: NativeLoader): { made: MergeBench, executor: AnswerExecutor, sessions: string[] } {
+function answeringCard(load: NativeLoader, start: LauncherStarter = () => null): { made: MergeBench, executor: AnswerExecutor, sessions: string[] } {
   const made = mergeBench()
   benches.push(made)
   const dir = scratch()
@@ -408,7 +566,10 @@ function answeringCard(load: NativeLoader): { made: MergeBench, executor: Answer
     sessions.push('session')
     return { session: 'answer-session-1', resumed: true, before: sha('a'), after: sha('b'), owner: null }
   }
-  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: at => installedFrom(sharedStore(dir), at), ready: (at, prepare) => sessionReadiness(at, prepare, load) })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: (at) => {
+    installedFrom(sharedStore(dir), at)
+    placeLaunchers(at, GATE)
+  }, ready: (at, prepare) => sessionReadiness(at, prepare, load, start) })
   return { made, executor, sessions }
 }
 
@@ -420,6 +581,17 @@ describe('an answer round starts only on a tree whose native files load', () => 
     const outcome = await card.executor.answer(lease)
 
     expect(outcome).toMatchObject({ kind: 'denied', next: 'queued', denial: { kind: 'technical', reason: 'answer_failed', detail: expect.stringContaining(`${UNNAMED}: ${REFUSED}`) } })
+    expect(card.sessions).toEqual([])
+    expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('an answer round on a tree whose launcher stays refused starts no session and opens no owner wait', async () => {
+    const card = answeringCard(() => null, file => path.basename(file) === 'vitest' ? KILLED : null)
+    const lease = leaseNext(card.made.db, pullRequests(card.made.db), card.made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!
+
+    const outcome = await card.executor.answer(lease)
+
+    expect(outcome).toMatchObject({ kind: 'denied', next: 'queued', denial: { kind: 'technical', reason: 'answer_failed', detail: expect.stringContaining(`${path.join('node_modules', '.bin', 'vitest')}: ${KILLED}`) } })
     expect(card.sessions).toEqual([])
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
   })
