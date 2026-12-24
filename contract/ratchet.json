@@ -23,7 +23,6 @@
   "debt:spawn:scripts/nodes/merge": 1,
   "debt:spawn:scripts/nodes/witness": 1,
   "debt:spawn:scripts/quality": 1,
-  "debt:spawn:scripts/release": 3,
   "debt:spawn:scripts/scratch": 1,
   "debt:spawn:scripts/window": 5,
   "debt:spawn:src/commands": 2,

@@ -101,7 +101,7 @@ describe('the factory certifies the package pnpm pack makes, installed into its 
 
   it('a prepack that fails by itself is run once and keeps its exit code', () => {
     const { checkout, root, runs } = checkoutWithKilledLauncher(0, 'bundler && exit 3')
-    expect(() => installFromTarball(checkout, root)).toThrow(/\(exit 1\): [\s\S]*exit status: 3/)
+    expect(() => installFromTarball(checkout, root)).toThrow(/\(exit 1\): [\s\S]*exit\s+status:\s+3/)
     expect(runs()).toBe(1)
   })
 
