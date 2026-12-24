@@ -9,7 +9,7 @@ export interface FileSymbols {
 
 export interface SqlSite { table: string, op: 'read' | 'write', file: string, line: number }
 
-const SQL_TABLES = ['events', 'cards', 'prs', 'tasks', 'mains', 'chains', 'roles', 'decisions', 'owner_waits', 'card_bodies', 'plans', 'card_releases', 'plan_items', 'projection_watermarks', 'node_cursors', 'heartbeats', 'check_tests', 'check_mutations', 'check_modules', 'check_document_reads', 'projection_dirty', 'cursor', 'sqlite_sequence']
+const SQL_TABLES = ['events', 'cards', 'prs', 'tasks', 'mains', 'chains', 'roles', 'decisions', 'owner_waits', 'card_bodies', 'plans', 'card_releases', 'plan_items', 'projection_watermarks', 'node_cursors', 'heartbeats', 'check_tests', 'check_mutations', 'check_modules', 'check_document_reads', 'mutation_records', 'projection_dirty', 'cursor', 'sqlite_sequence']
 const UNKNOWN_EXPRESSION = '?expression'
 const SQL_SCANNED_FILE = /^(?:src|scripts)\/.*\.(?:ts|mts)$/
 const SQL_STATEMENT = /\b(?:SELECT|INSERT|UPDATE|DELETE|REPLACE)\b/

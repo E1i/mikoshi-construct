@@ -1,3 +1,4 @@
+import type { Question } from '../../core/question.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { ShardDeps } from '../../policy/shard.js'
@@ -23,6 +24,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_BOUNDARIES } from '../../window/handoff-write.js'
 import { busOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, runShardCliOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+import { asking } from '../nodes/question-report.js'
 
 const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)
@@ -67,7 +69,7 @@ interface Asked {
   waits: unknown[]
 }
 
-async function askedUnderADecisionsShard(question: string): Promise<Asked> {
+async function askedUnderADecisionsShard(question: { record: Question }): Promise<Asked> {
   const world = initWorld()
   const db = openBus(path.join(world.handoff, 'bus.db'))
   expect(runShardCli(['--window', '--hours', '2', '--scope', DECISIONS_SCOPE, '--by', 'Eli'], shardDeps(world, captured(), event => appendEvent(db, event)))).toBe(0)
@@ -230,12 +232,12 @@ describe('a shard delegates one owner merge', () => {
   it('a question in the owner boundary opens an owner wait instead of a shard decision', async () => {
     const r1 = 'may the owner push 03c463cd, which changes .github/workflows/ci.yml?'
     const r1Detail = `${r1} (.github/workflows/ci.yml is R1 and stays the owner's under any shard)`
-    const owner = await askedUnderADecisionsShard(r1)
+    const owner = await askedUnderADecisionsShard(asking(r1, { paths: ['.github/workflows/ci.yml'] }))
     expect(owner.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: r1Detail })
     expect(owner.decided).toBe(0)
     expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'construct-answer Q1 "…"', card_id: 905, state: OPEN_WAIT }])
     const windowOwn = 'may the card also touch .claude/settings.json?'
-    const decided = await askedUnderADecisionsShard(windowOwn)
+    const decided = await askedUnderADecisionsShard(asking(windowOwn, { kind: 'claude-config' }))
     expect(decided.outcome).toMatchObject({ kind: 'decided', shard: SHARD, question: windowOwn })
     expect(decided.decided).toBe(1)
     expect(decided.waits).toEqual([])

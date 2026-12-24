@@ -15,6 +15,22 @@ export function questionRecord(text: string, change: Partial<Question> = {}): Qu
   }
 }
 
+export function asking(text: string, change: Partial<Question> = {}): { record: Question } {
+  return { record: questionRecord(text, change) }
+}
+
+export function growthOf(rows: string[]): Partial<Question> {
+  return rows.length === 0 ? {} : { kind: 'ratchet-growth', rows }
+}
+
+export function widening(text: string, ...paths: string[]): { record: Question } {
+  return asking(text, { kind: 'outside-touches', paths })
+}
+
+export function writtenQuestion(text: string, change: Partial<Question> = {}): string {
+  return JSON.stringify(questionRecord(text, change))
+}
+
 export function questionBlock(text: string, change: Partial<Question> = {}): string {
   return blockOf(JSON.stringify(questionRecord(text, change), null, 2))
 }

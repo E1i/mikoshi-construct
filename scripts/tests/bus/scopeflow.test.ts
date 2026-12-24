@@ -1,3 +1,4 @@
+import type { QuestionKind } from '../../core/question.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
+import { wideningAsked } from '../../nodes/answer/answer-questions.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { roundsOf } from '../../policy/round-limit-decision.js'
@@ -19,7 +20,7 @@ import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { questionBlock } from '../nodes/question-report.js'
+import { questionBlock, questionRecord } from '../nodes/question-report.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox } from './merge-bench.js'
 
@@ -130,30 +131,30 @@ describe('scope questions settle on the bus', () => {
     expect(roundsOf(reviews, new Set())).toBe(2)
   })
 
-  it('under a shard a window amend widening touches to the stopped paths clears the scope stop', () => {
+  it('a window amend widening touches to the stopped paths clears the scope stop, and no stop of another kind', () => {
     const detailOf = (cardId: number): string => `scripts/tests/morse/cli.test.ts is outside the touches of #${cardId}`
-    const stopOf = (made: MergeBench, cardId: number, underAShard: boolean): void => {
-      const widen = scopeWideningAsked(detailOf(cardId), { admission: 1, touches: ['src/a.ts'], creates: [] }, underAShard)
+    const stopOf = (made: MergeBench, cardId: number, kind: QuestionKind): void => {
+      const widen = wideningAsked(questionRecord(detailOf(cardId), { kind, paths: ['scripts/tests/morse/cli.test.ts'] }), { touches: ['src/a.ts'], creates: [] }, () => [])
       appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:answer:s1', cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${cardId}`, payload: { reason: QUESTION_OWNER, detail: detailOf(cardId), ...(widen.length === 0 ? {} : { widen }) }, legacy: false })
     }
     const question = (cardId: number): string => `[bus:inbox] card.stopped question.owner · card #${cardId} · ${detailOf(cardId)}`
 
     const widened = bench()
     admitWith(widened, 1502, ['src/a.ts'], 'body-1')
-    stopOf(widened, 1502, true)
+    stopOf(widened, 1502, 'outside-touches')
     expect(inboxOf(widened)).toEqual([question(1502)])
     admitWith(widened, 1502, ['src/a.ts', 'scripts/tests/morse/cli.test.ts'], 'body-2')
     expect(inboxOf(widened)).toEqual(['[bus:inbox] the owner inbox is empty'])
 
-    const noShard = bench()
-    admitWith(noShard, 1503, ['src/a.ts'], 'body-1')
-    stopOf(noShard, 1503, false)
-    admitWith(noShard, 1503, ['src/a.ts', 'scripts/tests/morse/cli.test.ts'], 'body-2')
-    expect(inboxOf(noShard)).toEqual([question(1503)])
+    const ofAnotherKind = bench()
+    admitWith(ofAnotherKind, 1503, ['src/a.ts'], 'body-1')
+    stopOf(ofAnotherKind, 1503, 'agent-question')
+    admitWith(ofAnotherKind, 1503, ['src/a.ts', 'scripts/tests/morse/cli.test.ts'], 'body-2')
+    expect(inboxOf(ofAnotherKind)).toEqual([question(1503)])
 
     const elsewhere = bench()
     admitWith(elsewhere, 1504, ['src/a.ts'], 'body-1')
-    stopOf(elsewhere, 1504, true)
+    stopOf(elsewhere, 1504, 'outside-touches')
     admitWith(elsewhere, 1504, ['src/a.ts', 'src/b.ts'], 'body-2')
     expect(inboxOf(elsewhere)).toEqual([question(1504)])
   })
@@ -177,12 +178,11 @@ describe('scope questions settle on the bus', () => {
     }
   })
 
-  it('an owner question carries a widening only when it asks about the scope under a shard', () => {
+  it('a question carries a widening only by its kind and its paths', () => {
     const scope = { admission: 1, touches: ['src/a.ts'], creates: [] }
-    expect(scopeWideningAsked('may I change the retry policy the way src/b.ts does?', scope, true)).toEqual([])
-    expect(scopeWideningAsked('the fix needs src/b.ts, outside the touches', scope, true)).toEqual(['src/b.ts'])
-    expect(scopeWideningAsked('the fix needs src/b.ts, outside the touches', scope, false)).toEqual([])
-    expect(scopeWideningAsked('the fix needs src/b.ts, outside the touches', null, true)).toEqual([])
+    const words = 'the fix needs src/b.ts, outside the touches'
+    expect(wideningAsked(questionRecord(words, { paths: ['src/b.ts'] }), scope, () => [])).toEqual([])
+    expect(wideningAsked(questionRecord(words, { kind: 'outside-touches', paths: ['src/a.ts', 'src/c.ts'] }), scope, () => [])).toEqual(['src/c.ts'])
   })
 
   it('under a shard the window answer lifts a question.owner stop and the board shows it as a shard decision', () => {

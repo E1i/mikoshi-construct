@@ -53,6 +53,9 @@
 {"key":"machine.limit","value":{"complete":true,"keys":["became","key","was","who"]}}
 {"key":"main.advanced","value":{"complete":true,"keys":["ci","paths","pathsTruncated","sha","touches_mechanics"]}}
 {"key":"merge.done","value":{"complete":true,"keys":["commit","lease_gen","rule","task_key","witnessBase"]}}
+{"key":"mutation.gone","value":{"complete":true,"keys":["id"]}}
+{"key":"mutation.killed","value":{"complete":true,"keys":["id"]}}
+{"key":"mutation.survived","value":{"complete":true,"keys":["contract","file","line","module","operator","release","replacement","source"]}}
 {"key":"netwatch.skipped","value":{"complete":true,"keys":["calls","cause","detail","reason","until"]}}
 {"key":"netwatch.tick","value":{"complete":true,"keys":["calls","gap_s","rate_remaining","reason","unsettled","written"]}}
 {"key":"node.detected","value":{"complete":true,"keys":["event_id","key","outcome","via"]}}
@@ -123,7 +126,7 @@
 {"key":"window.request","value":{"complete":true,"keys":["add_witness","answer","area","auto_confirm","before","card","cards","clear_unclear","command","depends","dry_run","file","from","gate","goal","head","id","ids","keep_tree","kind","mode","need","op","owner_words","plan","pr","priority","reason","remove_witness","revive","supersedes","task_key","text","title","touches","until","untilMerged"]}}
 {"key":"window.request.done","value":{"complete":true,"keys":["detail","kind","request"]}}
 {"key":"window.request.refused","value":{"complete":true,"keys":["detail","kind","owner","request"]}}
-{"key":"window.subagent","value":{"complete":true,"keys":["phase","role","session","step","task","tree"]}}
+{"key":"window.subagent","value":{"complete":true,"keys":["instruction_sha","instruction_unread","phase","role","role_version","session","step","task","tree"]}}
 {"key":"window.woken","value":{"complete":true,"keys":["lines","quiet","through"]}}
 {"key":"witness.fields.backfilled","value":{"complete":true,"keys":["cards","unparsed"]}}
 {"key":"witness.phase","value":{"complete":true,"keys":["phase","task_key","witness"]}}

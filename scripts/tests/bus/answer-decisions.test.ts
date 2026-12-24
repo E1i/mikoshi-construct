@@ -18,6 +18,7 @@ import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
@@ -80,7 +81,7 @@ function startedCard(): Bench {
       spawn: async (run) => {
         prompt = run.argv.at(-1)!
         if (question !== null)
-          writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), `${question}\n`)
+          writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), writtenQuestion(question, { paths: ['architecture/owner-merges.md'] }))
         return 0
       },
       newSession: () => CARD_SESSION,
