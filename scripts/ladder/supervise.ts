@@ -16,10 +16,11 @@ import process from 'node:process'
 import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
 import { recordGhostLine, taskLine } from '../core/journal.js'
-import { policyOf } from '../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../policy/role-contract.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
+import { roleStampEnv } from '../supervisor/heartbeat.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
@@ -75,7 +76,7 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
     prompt: task.approvedText,
     stdoutPath: task.reportPath,
     stderrPath: task.stderrPath,
-    env: sessionEnv(client, process.env, task.card.id),
+    env: { ...sessionEnv(client, process.env, task.card.id), ...roleStampEnv(roleStampOf('ghost')) },
   }
 }
 

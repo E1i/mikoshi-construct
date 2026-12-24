@@ -359,7 +359,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
     pgidOf: psPgid,
     kill: killQuietly,
     uuid,
-    envOf: cardId => ({ ...sessionEnv(client, env, cardId, cardSessionOverlay(repo, env, cardSizeIn(bodyOf(cardId)))), ...launchSessionEnv(cardId), ...HTTPS_ORIGIN_ENV }),
+    envOf: (cardId, stamp) => ({ ...sessionEnv(client, env, cardId, cardSessionOverlay(repo, env, cardSizeIn(bodyOf(cardId)))), ...launchSessionEnv(cardId, stamp), ...HTTPS_ORIGIN_ENV }),
     prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places),
     changedPaths: gitChangedPaths,
     readReport: file => existsSync(file) ? sessionWrittenPart(readFileSync(file, 'utf8')) : null,

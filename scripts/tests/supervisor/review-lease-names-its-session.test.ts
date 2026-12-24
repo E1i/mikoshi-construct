@@ -13,6 +13,7 @@ import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
@@ -82,7 +83,7 @@ function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
 describe('a review lease names its reviewer session from its start', () => {
   it('a started and live reviewer is never reported as having no live process, and its over_time alarm reads its transcript', () => {
     const { db, lease } = busWithReview()
-    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(0), lease, REVIEWER, { ...UNREAD_GAUGES })).toBe(true)
+    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review'))).toBe(true)
 
     sweep(db, 'live')
 
@@ -137,6 +138,28 @@ describe('the reviewer as production wires it', () => {
     const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
 
     expect(named).toEqual([{ session: review.session, onLease: [review.session] }])
+  })
+
+  it('the record that a review session began names its role contract', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'review-began-stamp-'))
+    roots.push(root)
+    const busPath = path.join(root, 'bus.db')
+    const db = openBus(busPath)
+    opened.push(db)
+    queueTask(db, at(0), REVIEW)
+    const lease = leaseQueued(db, at(0), keyOf(REVIEW), 'worker:review:worker-1')!
+    const dir = path.join(root, 'trees')
+    const tools: TreeTools = { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: lease.head!, status: [] }) }
+    const spawn = async (params: SpawnSessionParams): Promise<number> => {
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }
+    const start: ReviewStart = { ...realReviewStart(REVIEW_BUS, busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+
+    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
+
+    const began = db.prepare('SELECT payload FROM events WHERE type = ?').all(SESSION_HEARTBEAT) as { payload: string }[]
+    expect(began.map(row => JSON.parse(row.payload) as unknown)).toEqual([expect.objectContaining({ session: review.session, ...roleStampOf('review') })])
   })
 })
 
