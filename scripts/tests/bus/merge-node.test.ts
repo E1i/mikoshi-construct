@@ -1161,9 +1161,9 @@ describe('the merge node starts the consumer smoke on the head of the version pu
 
   it('the live merge run wires the duty that starts the smoke on this machine', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'version-smoke-live-'))
-    expect(versionSmokeOnTheMachine(root)).toBeInstanceOf(VersionSmoke)
+    expect(versionSmokeOnTheMachine(root, {})).toBeInstanceOf(VersionSmoke)
     const liveRun = /export function liveMergeRun\(.*?\n\}/s.exec(readFileSync(path.join(ROOT, 'scripts/nodes/merge/merge-root.ts'), 'utf8'))?.[0]
-    expect(liveRun).toContain('versionSmoke: versionSmokeOnTheMachine(cwd)')
+    expect(liveRun).toContain('versionSmoke: versionSmokeOnTheMachine(cwd, process.env)')
   })
 
   it('a started smoke raises no alarm, and only a head that was not started does', () => {

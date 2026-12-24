@@ -151,6 +151,7 @@ export interface WitnessBindings {
 }
 
 export interface WitnessParts extends WitnessBindings {
+  env: NodeJS.ProcessEnv
   clock: () => Date
   trees: WitnessTrees
   shell: TimedShell
@@ -514,7 +515,7 @@ export class WitnessExecutor {
   private childStarted(lease: Lease, pid: number, tree: string): boolean {
     try {
       const identity = this.parts.identity?.(pid) ?? null
-      return identity !== null && this.tasks.recordChildStarted(this.ts(), lease.actor, { mode: 'child', ...this.tasks.instanceOf(process.env), ...identity, kind: WITNESS_KIND, taskKey: lease.taskKey, tree })
+      return identity !== null && this.tasks.recordChildStarted(this.ts(), lease.actor, { mode: 'child', ...this.tasks.instanceOf(this.parts.env), ...identity, kind: WITNESS_KIND, taskKey: lease.taskKey, tree })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the start of witness child ${pid} was not recorded: ${error instanceof Error ? error.message : String(error)}`)
@@ -533,7 +534,7 @@ export class WitnessExecutor {
 
   private childEnded(lease: Lease, pid: number, result: TimedShellResult): void {
     try {
-      this.tasks.recordChildEnded(this.ts(), lease.actor, { instance: this.tasks.instanceOf(process.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.signal ?? null })
+      this.tasks.recordChildEnded(this.ts(), lease.actor, { instance: this.tasks.instanceOf(this.parts.env).instance, pid, taskKey: lease.taskKey, exit: result.status, signal: result.signal ?? null })
     }
     catch (error) {
       this.parts.log(`${lease.taskKey}: the end of witness child ${pid} was not recorded: ${error instanceof Error ? error.message : String(error)}`)

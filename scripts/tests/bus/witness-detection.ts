@@ -39,12 +39,12 @@ export const WITNESS_NODE_WIRING = {
   executor: WitnessExecutor,
 }
 
-export interface WitnessExecutorBench extends Omit<WitnessParts, keyof WitnessBindings> {
+export interface WitnessExecutorBench extends Omit<WitnessParts, keyof WitnessBindings | 'env'> {
   db: DatabaseSync
   cards: BusCardTransitions
   silentMs: number
 }
 
 export function witnessExecutorOf({ db, cards, silentMs, ...parts }: WitnessExecutorBench): WitnessExecutor {
-  return new WitnessExecutor({ ...bindingsOf(db, cards, silentMs), ...parts })
+  return new WitnessExecutor({ ...bindingsOf(db, cards, silentMs), env: {}, ...parts })
 }
