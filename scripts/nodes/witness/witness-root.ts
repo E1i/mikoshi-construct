@@ -1,12 +1,15 @@
 import type { Scope } from '../../supervisor/composition.js'
 import type { QueuedWitness } from './witness-candidates.js'
-import type { Lease, WitnessOutcome } from './witness-executor.js'
+import type { Lease, WitnessBindings, WitnessOutcome } from './witness-executor.js'
 import type { WitnessNodeParts, WitnessRun } from './witness-worker.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { closedWaitIds } from '../../core/card-reads.js'
+import { ofCard as pullRequestsOfCard } from '../../core/pr-readings.js'
+import { witnessSubjectOf } from '../../policy/policy.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { nodeLiveness, nodeSupply, WITNESS_BUS, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
@@ -17,23 +20,56 @@ import { inCiEnvironment, inWitnessScope, witnessScopeOf } from './witness-worke
 
 const { Node, runNode, defaultPath: defaultBusPath } = WITNESS_BUS
 
+type BusConnection = ReturnType<typeof WITNESS_BUS.openReadOnly>
+type SuppliedCards = Parameters<typeof WITNESS_BUS.completeTask>[1]
+
 export { WITNESS_NODE }
+
+export function witnessBindingsOf(db: BusConnection, transitions: SuppliedCards, silentMs: number): WitnessBindings {
+  return {
+    cards: {
+      subjectOf: cardId => witnessSubjectOf(db, WITNESS_BUS, cardId),
+      eventsOf: (cardId, query) => WITNESS_BUS.ofCard(db, cardId, query),
+      latestEvent: query => WITNESS_BUS.latest(db, query),
+      pullRequestsOf: cardId => pullRequestsOfCard(db, cardId),
+      closedWaitIds: () => closedWaitIds(db),
+    },
+    tasks: {
+      assertHeld: lease => WITNESS_BUS.assertHeld(db, lease),
+      complete: (ts, lease, outcome) => WITNESS_BUS.completeTask(db, transitions, ts, lease, outcome),
+      fail: (ts, lease, failure) => WITNESS_BUS.failTask(db, transitions, ts, lease, failure, silentMs),
+      appendEvent: event => WITNESS_BUS.appendEvent(db, event),
+      openOwnerWait: (closedWaits, ts, actor, ask) => WITNESS_BUS.openOwnerWait(db, closedWaits, ts, actor, { ...ask, lift: ask.lift }),
+      recordChildStarted: (ts, actor, child) => WITNESS_BUS.recordChildStarted(db, ts, actor, child),
+      recordChildEnded: (ts, actor, ended) => WITNESS_BUS.recordChildEnded(db, ts, actor, ended),
+      isStaleLease: WITNESS_BUS.isStaleLease,
+      baseOfKey: WITNESS_BUS.baseOfKey,
+      instanceOf: WITNESS_BUS.instanceOf,
+      budgetMs: WITNESS_BUS.witnessBudgetMs,
+    },
+  }
+}
 
 export class WitnessNode extends Node<WitnessOutcome> {
   private readonly executor: WitnessExecutor
 
-  constructor(parts: WitnessNodeParts) {
+  constructor(parts: WitnessNodeParts<BusConnection>) {
     super('witness', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
-    this.executor = new WitnessExecutor({ bus: WITNESS_BUS, db: parts.db, cards: this.suppliedCards, clock: parts.clock, silentMs: parts.silentMs, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
+    this.executor = new WitnessExecutor({ ...witnessBindingsOf(parts.db, this.suppliedCards, parts.silentMs), clock: parts.clock, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
     this.declare(WITNESS_NODE, witnessScopeOf)
   }
 
   protected candidates(scope: Scope = {}): QueuedWitness[] {
-    return witnessCandidates(this.db, this.ts(), witnessParts()).filter(task => inWitnessScope(task, scope))
+    return this.candidatesAt(this.ts()).filter(task => inWitnessScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): QueuedWitness[] {
-    return witnessCandidates(this.db, ts, witnessParts())
+    return this.candidatesAt(ts)
+  }
+
+  private candidatesAt(ts: string): QueuedWitness[] {
+    const { repositoryOf, namesWitnesses } = witnessParts()
+    return witnessCandidates(repositoryOf(this.db), ts, namesWitnesses)
   }
 
   protected handle(lease: Lease): Promise<WitnessOutcome> {

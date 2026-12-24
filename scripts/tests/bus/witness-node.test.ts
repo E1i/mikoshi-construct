@@ -10,33 +10,24 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { witnessesOf, witnessFieldsLine } from '../../../src/card/witness-fields.js'
+import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { CARD_ADMITTED, PR_OBSERVED, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { WITNESS_NODE } from '../../nodes/node-rows.js'
-import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
-import { gitWitnessTrees, realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
-import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
+import { gitWitnessTrees, realTimedShell } from '../../nodes/witness/witness-executor.js'
 import { GREEN, RED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
 import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
-import { busOnFakeStore, keyOf, LEASE_MS, nodeSupplyOnFakeStore, registerFakeQueueFunctions, RENEW_MS, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, keyOf, LEASE_MS, nodeSupplyOnFakeStore, registerFakeQueueFunctions, RENEW_MS, WitnessNodeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
-import { contract, RULES } from './merge-detection.js'
+import { WITNESS_NODE_WIRING, witnessExecutorOf } from './witness-detection.js'
 
 const RULE_READS = BUS_CONTRACT
-const WITNESS_BUS = witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
-const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 const WITNESS = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
-  declared: WITNESS_NODE,
-  scopeOf: witnessScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
-  bus: WITNESS_BUS,
-  executor: WitnessExecutor,
+  ...WITNESS_NODE_WIRING,
 }
 
 const { appendEvent, expireLeases, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -321,7 +312,7 @@ describe('the witness node', () => {
     expect(expireLeases(w.db, cardTransitionsOnTheFake(), expiredAt, SILENT_MS)).toEqual([keyOf(task)])
     const shell = vi.fn(realTimedShell)
 
-    expect(await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(expiredAt), shell, log: () => {}, trees: treesOver(w) }).run(old)).toEqual({ kind: 'fenced', taskKey: keyOf(task) })
+    expect(await witnessExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(expiredAt), shell, log: () => {}, trees: treesOver(w) }).run(old)).toEqual({ kind: 'fenced', taskKey: keyOf(task) })
     expect(shell).not.toHaveBeenCalled()
     expect(recorded(w)).toEqual([])
   })
@@ -465,7 +456,7 @@ describe('the steps the witness node records', () => {
     queueTask(w.db, '2026-10-21T10:02:00.000Z', task)
     const lease = leaseQueued(w.db, '2026-10-21T10:02:00.000Z', keyOf(task), 'worker:witness:on-main')!
     const turns = new SetupTurns()
-    const outcome = await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.head, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+    const outcome = await witnessExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.head, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
 
     expect(outcome).toEqual(expect.objectContaining({ kind: 'recorded', verdict: GREEN, base: w.head }))
     expect(phasesOf(w)).toEqual(['W1 head', 'W2 head'])
