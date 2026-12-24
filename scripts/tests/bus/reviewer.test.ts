@@ -13,7 +13,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewOf } from '../../nodes/review/review-record.js'
 import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
-import { policyOf } from '../../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientInvocation } from '../../ports/session.js'
@@ -253,7 +253,7 @@ describe('reviewer', () => {
       const review = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), passing)(lease, full)
       expect(review).toMatchObject({ verdict: 'pass', findings: [] })
       expect(given).toContain(`[review:${lease.taskKey}]`)
-      expect(review.input).toEqual({ prompt: given })
+      expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review') })
       expect(review.tree!.path.startsWith(`${dir}/`)).toBe(true)
       expect(review.tree!.release()).toBe('fatal: the tree is locked')
       const failed = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async () => 1)(lease, full).catch((error: unknown) => error)
