@@ -3,12 +3,15 @@ import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { ShardDeps } from '../../policy/shard.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { CARD_STARTED, CARD_STOPPED, QUESTION_OWNER, SHARD_DECIDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, QUESTION_OWNER, SHARD_DECIDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
@@ -26,6 +29,7 @@ const RULE_READS = shardReadsOnFakeStore(Rejection)
 const runShardCli = runShardCliOnFakeStore(runShard)
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
+const SHARD_ROOT = path.join(REPO, 'scripts/cli/shard-root.ts')
 const WINDOW_DOC = 'architecture/window.md'
 const SHARD_RULE_OPENING = 'Under an active shard'
 const SHARD = '5a4d0000-0000-4000-8000-000000000650'
@@ -185,6 +189,42 @@ describe('a shard delegates one owner merge', () => {
       appendEvent(db, event)
     expect(expiredWindowShards(db, RULE_READS, late, 'worker:merge:1')).toEqual([])
     db.close()
+  })
+
+  it('the shard script records on the bus it is given, issues only under a decision in force there, and revokes only the window shards still active', () => {
+    const { handoff } = initWorld()
+    const file = path.join(handoff, 'bus.db')
+    const script = (...argv: string[]): { status: number | null, stdout: string, stderr: string } =>
+      spawnSync(process.execPath, ['--import', 'tsx', SHARD_ROOT, ...argv], { cwd: REPO, encoding: 'utf8', env: { ...process.env, [BUS_DB_VARIABLE]: file } })
+    try {
+      const seeded = openBus(file)
+      expect(runShardCli(['--window', '--by', 'Eli'], shardDeps({ handoff, shift: handoff }, captured(), event => appendEvent(seeded, event)))).toBe(0)
+      appendEvent(seeded, { ts: '2026-10-08T09:00:00.000Z', type: DECISION_RECORDED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${DECISION_RECORDED}:82`, payload: { decision_id: 82, text: '[owner] merge it', scope: [], source: 'owner' }, legacy: false })
+      reduce(seeded, 'pending', busProjections())
+      const before = busEvents(seeded).length
+      seeded.close()
+
+      const refused = script('--pr', '626', '--under', 'D-80', '--by', 'Eli')
+      expect(refused.stderr).toContain('D-80 is not in force')
+      expect(refused.status).toBe(1)
+      expect(script('--pr', '626', '--under', 'D-82', '--by', 'Eli')).toMatchObject({ status: 0, stderr: '' })
+      expect(script('--window', '--hours', '1', '--by', 'Eli')).toMatchObject({ status: 0, stderr: '' })
+      expect(script('--stop')).toMatchObject({ status: 0, stderr: '' })
+
+      const db = openBus(file)
+      const recorded = busEvents(db).slice(before)
+      db.close()
+      const live = (recorded[1]!.payload as { id: string }).id
+      expect(recorded).toMatchObject([
+        { type: SHARD_ISSUED, pr: 626, payload: { by: 'Eli', under: 82 } },
+        { type: SHARD_ISSUED, pr: null, payload: { by: 'Eli', window: true } },
+        { type: SHARD_REVOKED, payload: { id: live } },
+      ])
+      expect(live).not.toBe(SHARD)
+    }
+    finally {
+      rmSync(handoff, { recursive: true, force: true })
+    }
   })
 
   it('a question in the owner boundary opens an owner wait instead of a shard decision', async () => {
