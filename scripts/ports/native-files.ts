@@ -6,9 +6,13 @@ import process from 'node:process'
 
 export type NativeLoader = (file: string) => string | null
 
+export type LauncherStarter = (file: string) => string | null
+
 export interface RefusedNative { file: string, why: string }
 
 const STORE = ['node_modules', '.pnpm'] as const
+const LAUNCHERS = ['node_modules', '.bin'] as const
+const GATE_LAUNCHERS = ['vitest', 'tsc', 'eslint']
 const ADDON = '.node'
 const ESBUILD = path.join('bin', 'esbuild')
 const SCRIPT_START = '#!'
@@ -36,9 +40,9 @@ function isNative(file: string): boolean {
   return file.endsWith(ADDON) || (file.endsWith(`${path.sep}${ESBUILD}`) && !isScript(file))
 }
 
-function storeOf(tree: string): string | null {
+function ownDirectory(tree: string, names: readonly string[]): string | null {
   let at = tree
-  for (const name of STORE) {
+  for (const name of names) {
     at = path.join(at, name)
     if (lstatSync(at, { throwIfNoEntry: false })?.isDirectory() !== true)
       return null
@@ -56,12 +60,19 @@ function filesFollowingNoLink(dir: string): string[] {
 }
 
 export function nativeFiles(tree: string): string[] {
-  const store = storeOf(tree)
+  const store = ownDirectory(tree, STORE)
   if (store === null)
     return []
   return filesFollowingNoLink(store)
     .filter(file => isNative(file) && isForThisHost(path.relative(store, file)))
     .sort()
+}
+
+function ownLauncherFiles(tree: string): string[] {
+  const bin = ownDirectory(tree, LAUNCHERS)
+  if (bin === null)
+    return []
+  return readdirSync(bin, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => path.join(bin, entry.name))
 }
 
 function replaceByFreshCopy(file: string): void {
@@ -114,4 +125,31 @@ export function refusedNativeFiles(tree: string, load: NativeLoader = loadsInACh
 export function refusedNativesLine(tree: string, load?: NativeLoader): string | null {
   const refused = refusedNativeFiles(tree, load)
   return refused.length === 0 ? null : `native files of ${tree} do not load, a fresh copy of each included: ${refused.map(({ file, why }) => `${path.relative(tree, file)}: ${why}`).join('; ')}`
+}
+
+export function startsInAChild(file: string, limitMs: number = LOAD_MS): string | null {
+  const ran = spawnSync(file, ['--version'], { ...CHILD, env: { PATH: process.env.PATH }, timeout: limitMs })
+  if (ran.error !== undefined)
+    return ran.error.message
+  if (ran.signal !== null)
+    return `killed by ${ran.signal}`
+  if (ran.status === 0)
+    return null
+  const said = errorLineOf(ran.stderr)
+  return said === undefined ? `exit ${ran.status}` : `exit ${ran.status}: ${said}`
+}
+
+function refusedLaunchersLine(tree: string, start: LauncherStarter = startsInAChild): string | null {
+  ownLauncherFiles(tree).forEach(replaceByFreshCopy)
+  const present = GATE_LAUNCHERS.map(name => path.join(tree, ...LAUNCHERS, name)).filter(file => lstatSync(file, { throwIfNoEntry: false }) !== undefined)
+  const refused = present.flatMap((file) => {
+    const why = start(file)
+    return why === null ? [] : [`${path.relative(tree, file)}: ${why}`]
+  })
+  return refused.length === 0 ? null : `launchers of ${tree} do not start after a fresh copy of each: ${refused.join('; ')}`
+}
+
+export function treeRefusesLine(tree: string, load?: NativeLoader, start?: LauncherStarter): string | null {
+  const lines = [refusedNativesLine(tree, load), refusedLaunchersLine(tree, start)].filter(line => line !== null)
+  return lines.length === 0 ? null : lines.join('; ')
 }
