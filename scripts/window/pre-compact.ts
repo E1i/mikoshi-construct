@@ -1,5 +1,5 @@
+import type { Programs } from '../ports/child-process.js'
 import type { SessionOwner, WindowSession } from './window-heartbeat.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
 import { HANDOFF_WRITE_COMMAND } from '../core/owner-commands.js'
+import { processPrograms } from '../ports/child-process.js'
 import { FRESH_MS, windowTreeHomes } from './exit.js'
 import { PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { sessionHandoffOf } from './handoff-write.js'
@@ -96,14 +97,14 @@ function mtimeOf(file: string): number | undefined {
   }
 }
 
-function handoffWriteOf(env: NodeJS.ProcessEnv): (handoff: string, draft: string) => HandoffWriteRun {
+function handoffWriteOf(env: NodeJS.ProcessEnv, programs: Programs): (handoff: string, draft: string) => HandoffWriteRun {
   return (handoff, draft) => {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'pre-compact-'))
     try {
       const file = path.join(dir, 'draft.md')
       writeFileSync(file, draft)
-      const run = spawnSync(process.execPath, ['--import', 'tsx', HANDOFF_WRITE_SCRIPT, handoff, file], { cwd: REPO_ROOT, env, encoding: 'utf8', timeout: HANDOFF_WRITE_TIMEOUT_MS })
-      return { status: run.status, stderr: run.error === undefined ? run.stderr ?? '' : run.error.message }
+      const run = programs.run(process.execPath, ['--import', 'tsx', HANDOFF_WRITE_SCRIPT, handoff, file], { cwd: REPO_ROOT, env, timeoutMs: HANDOFF_WRITE_TIMEOUT_MS })
+      return { status: run.exitCode, stderr: (run.startError ?? run.runError)?.message ?? run.errors }
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
@@ -111,7 +112,7 @@ function handoffWriteOf(env: NodeJS.ProcessEnv): (handoff: string, draft: string
   }
 }
 
-export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): PreCompactDeps {
+export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd(), programs: Programs = processPrograms): PreCompactDeps {
   return {
     window: tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busWorktreeHome)),
     handoff: sessionHandoffOf(env, os.homedir(), dir),
@@ -119,7 +120,7 @@ export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv,
     now: () => Date.now(),
     read: file => readFileSync(file, 'utf8'),
     stateFromBus: existsSync(defaultBusPath()),
-    handoffWrite: handoffWriteOf(env),
+    handoffWrite: handoffWriteOf(env, programs),
     err: line => console.error(`${PREFIX}${line}`),
   }
 }
