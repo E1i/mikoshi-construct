@@ -12,7 +12,7 @@ const NODE_FILE = /^composition-[a-z]+\.ts$/
 const DECLARED_BY_NODE: Readonly<Record<string, readonly string[]>> = {
   update: ['UPDATE_BUS', 'updateBusUnder', 'updateParts', 'updateQueueRow', 'updatesDue', 'ratchetThresholdSets', 'derivedHolds'],
   witness: ['WITNESS_BUS', 'witnessBusUnder', 'witnessParts', 'witnessChildIdentity', 'witnessQueueRow'],
-  merge: ['MERGE_BUS', 'mergeReadsUnder', 'mergeParts', 'mergeQueueRow', 'mergesDue', 'mergeCardsSelected', 'mainOverlapAt', 'weightsDriftWatch'],
+  merge: ['MERGE_BUS', 'mergeReadsUnder', 'mergeParts', 'mergeQueueRow', 'mergesDue', 'mergeCardsSelected', 'mainOverlapAt', 'mutationSurvivorsWatch', 'weightsDriftWatch'],
   close: ['CLOSE_BUS', 'closesDue', 'closeCardsSelected'],
   review: ['REVIEW_BUS', 'cardSessionMeasure', 'reviewsDue', 'reviewCardsSelected', 'reviewQueueRow'],
   launch: ['LAUNCH_BUS', 'launchSessionEnv', 'launchQueueRow'],

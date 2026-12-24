@@ -136,7 +136,7 @@ export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.
 export { CONTINUATION_READS } from './composition-answer.js'
 export { CLOSE_BUS } from './composition-close.js'
 export { launchSessionEnv } from './composition-launch.js'
-export { mainOverlapAt } from './composition-merge.js'
+export { mainOverlapAt, mutationSurvivorsWatch } from './composition-merge.js'
 export { cardSessionMeasure } from './composition-review.js'
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
 export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
