@@ -8,6 +8,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MANIFEST_FILE, MANIFEST_VERSION } from '../../../src/manifest.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { WINDOW_COMMAND_VARIABLE, windowCommand } from '../../ports/client/claude/adapter.js'
 import { codexAdapter, WINDOW_CENSUS_GAPS } from '../../ports/client/codex/adapter.js'
 import { clientConfigIn, windowCommandIn } from '../../window/loop.js'
@@ -53,7 +54,7 @@ function opened(window: WindowCommand | Refusal): WindowCommand {
 }
 
 function windowSpec(): SessionSpec {
-  return { kind: 'start', role: 'window', session: 'window-2155', cwd: '/tree', prompt: '', addDirs: [], pick: { model: null }, policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false } }
+  return { kind: 'start', role: 'window', session: 'window-2155', cwd: '/tree', prompt: '', addDirs: [], pick: { model: null }, policy: policyOf('window') }
 }
 
 function windowInvocation(): Invocation {

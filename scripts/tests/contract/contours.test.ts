@@ -5,8 +5,8 @@ import { contourSchemaNames, readContourSchema, schemaId, violations } from '../
 const DIALECT = 'https://json-schema.org/draft/2020-12/schema'
 
 describe('the contour schemas', () => {
-  it('lists the five schemas, each with the dialect, a versioned $id ending in its name and a description', () => {
-    expect(contourSchemaNames()).toEqual(['answer', 'ledger-row', 'question', 'review-verdict', 'role'])
+  it('lists the six schemas, each with the dialect, a versioned $id ending in its name and a description', () => {
+    expect(contourSchemaNames()).toEqual(['answer', 'bus-review', 'ledger-row', 'question', 'review-verdict', 'role'])
     for (const name of contourSchemaNames()) {
       const schema = readContourSchema(name) as ContourSchema & { $schema: string, description: string }
       expect(schema.$schema).toBe(DIALECT)

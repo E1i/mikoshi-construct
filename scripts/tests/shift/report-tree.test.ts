@@ -87,7 +87,7 @@ function cardTree(): CardTree {
 function session(tree: CardTree, script: string): { code: number | null, treePrRan: boolean, exit: string } {
   const marker = path.join(tree.root, 'tree-pr-ran')
   writeFileSync(path.join(tree.root, 'fixture-report.md'), REPORT_TEXT)
-  const args = launchArgv({ command: `sh -c '${script}' claude`, treePr: `sh -c 'touch "$0"' ${marker}`, cardId: CARD, worktree: tree.worktree, report: reportPath(tree.launchDir, String(CARD)), exit: exitCodePath(tree.launchDir, String(CARD)), id: 's-951' })
+  const args = launchArgv({ command: `sh -c '${script}' claude`, treePr: `sh -c 'touch "$0"' ${marker}`, cardId: CARD, worktree: tree.worktree, report: reportPath(tree.launchDir, String(CARD)), exit: exitCodePath(tree.launchDir, String(CARD)) }, [])
   const run = spawnSync('sh', args, { cwd: tree.worktree, encoding: 'utf8' })
   return { code: run.status, treePrRan: existsSync(marker), exit: readFileSync(exitCodePath(tree.launchDir, String(CARD)), 'utf8').trim() }
 }

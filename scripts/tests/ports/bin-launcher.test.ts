@@ -65,7 +65,7 @@ function published(made: Checkout, waits: (ask: LauncherAsk) => void): void {
 
 function sessionEnd(made: Checkout, treePr: string = made.command): { status: number | null, asks: LauncherAsk[] } {
   const launchDir = path.dirname(made.tree)
-  const run = spawnSync('sh', launchArgv({ command: 'true', treePr, cardId: CARD, worktree: made.tree, report: path.join(launchDir, 'report.md'), exit: path.join(launchDir, 'exit.txt'), id: 's-1' }), { cwd: made.tree, encoding: 'utf8' })
+  const run = spawnSync('sh', launchArgv({ command: 'true', treePr, cardId: CARD, worktree: made.tree, report: path.join(launchDir, 'report.md'), exit: path.join(launchDir, 'exit.txt') }, []), { cwd: made.tree, encoding: 'utf8' })
   const asks: LauncherAsk[] = []
   openNotedLauncherWait(launchDir, CARD, ask => void asks.push(ask))
   expect(existsSync(killedLauncherPath(launchDir, CARD))).toBe(false)

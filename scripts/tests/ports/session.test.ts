@@ -226,7 +226,7 @@ describe('a session takes its role and its policy from its caller', () => {
 
     expect(asked.map(spec => spec.session)).toEqual(['', ''])
     for (const spec of asked)
-      expect(spec.policy).toEqual({ profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false })
+      expect(spec.policy).toEqual({ form: 'headless', profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false })
   })
 
   it('a client that runs only a read-only review names its command too', () => {

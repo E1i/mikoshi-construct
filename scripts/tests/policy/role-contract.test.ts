@@ -2,7 +2,7 @@ import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { PreparedTask } from '../../ladder/supervise.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { RoleRights, RoleWrite } from '../../policy/role-contract.js'
-import type { ClientAdapter, Role, SessionPolicy, SessionSpec } from '../../ports/client/contract.js'
+import type { ClientAdapter, Role, SessionPolicy, SessionRights, SessionSpec } from '../../ports/client/contract.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,6 +22,7 @@ import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/reviewer.js'
 import { instructionShaOf, policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
+import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -32,7 +33,6 @@ const CARD = 9401
 const REFUSED = 'the spec is recorded, nothing is started'
 const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
 const ROLE_SCHEMA = readContourSchema('role')
-const PLAIN_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const temporaries: string[] = []
 
@@ -52,7 +52,7 @@ const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
   'handoff': null,
   'report': null,
   'brief': null,
-  'bus-verdict': null,
+  'bus-verdict': 'bus-review',
   'proofs': null,
 }
 
@@ -83,7 +83,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   review: {
     accepts: ['card'],
     returns: ['bus-verdict'],
-    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
+    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
   },
   ladder: {
     accepts: ['card', 'brief'],
@@ -131,8 +131,14 @@ interface SeenStart {
 }
 
 function rightsOf({ spec: { policy, cwd }, ownTree, writeOfPath = {} }: SeenStart): RoleRights {
-  const files = policy.writePaths.map(file => writeOfPath[file]!)
-  return { profile: policy.profile, mcpOff: policy.mcpOff, writes: cwd === ownTree ? ['tree', ...files] : files }
+  const { gateCommands: _gate, writePaths, tools: _tools, ...rights } = policy
+  const files = writePaths.map(file => writeOfPath[file]!)
+  return { ...rights, writes: cwd === ownTree ? ['tree', ...files] : files }
+}
+
+function sessionRightsOf(role: Role): SessionRights {
+  const { writes: _writes, ...rights } = ROLE_CONTRACTS[role].rights
+  return rights
 }
 
 function temporary(): string {
@@ -215,20 +221,20 @@ async function withRights<T>(role: Role, rights: RoleRights, run: () => T | Prom
   }
 }
 
-function otherRights({ profile, mcpOff, writes }: RoleRights): RoleRights {
-  return { profile: profile === 'sandboxed' ? 'client-default' : 'sandboxed', mcpOff: !mcpOff, writes }
+function otherRights({ form, profile, mcpOff, narrowedTools, userInstructions, resumable, secondClientProbe, writes }: RoleRights): RoleRights {
+  return { form: form === 'card' ? 'headless' : 'card', profile: profile === 'sandboxed' ? 'client-default' : 'sandboxed', mcpOff: !mcpOff, narrowedTools: !narrowedTools, userInstructions: !userInstructions, resumable: !resumable, secondClientProbe: !secondClientProbe, writes }
 }
 
-function argsOf(role: Role, policy: Partial<SessionPolicy>): string[] {
-  const invocation = claudeClient.invocation({ kind: 'start', role, session: 's', cwd: TREE, prompt: 'p', addDirs: [], pick: { model: null }, policy: { ...PLAIN_POLICY, ...policy } })
+function ghostArgs(policy: Partial<SessionPolicy>): string[] {
+  const invocation = claudeClient.invocation({ kind: 'start', role: 'ghost', session: 's', cwd: TREE, prompt: 'p', addDirs: [], pick: { model: null }, policy: { ...policyOf('ghost'), ...policy } })
   if ('kind' in invocation)
     throw new Error(invocation.reason)
   return invocation.args
 }
 
 function wordsAddedBy(policy: Partial<SessionPolicy>, plain: Partial<SessionPolicy>): string[] {
-  const without = argsOf('ghost', plain)
-  return argsOf('ghost', policy).filter(word => !without.includes(word))
+  const without = ghostArgs(plain)
+  return ghostArgs(policy).filter(word => !without.includes(word))
 }
 
 function mcpOffWords(): string[] {
@@ -240,7 +246,7 @@ function sandboxWords(): string[] {
 }
 
 function windowStart(): Pick<RoleRights, 'profile' | 'mcpOff'> {
-  const args = argsOf('window', { profile: 'sandboxed', mcpOff: false })
+  const args = windowCommand({}).split(' ')
   const carries = (words: string[]): boolean => words.every(word => args.includes(word))
   return { profile: carries(sandboxWords()) ? 'sandboxed' : 'client-default', mcpOff: carries(mcpOffWords()) }
 }
@@ -274,15 +280,17 @@ describe('the role contract', () => {
   it('the policy of a session is built from the rights of its contract and the place it runs in', async () => {
     const files = { 'question-file': '/answer/question.md', 'proofs-file': '/answer/proofs.json' }
     const place = { gateCommands: ['pnpm run gate'], files, tools: ['skills' as const] }
-    expect(policyOf('launch', place)).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [], mcpOff: true, tools: ['skills'] })
-    expect(policyOf('answer', place)).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, tools: ['skills'] })
-    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ profile: 'sandboxed', gateCommands: [], writePaths: [files['question-file']], mcpOff: true })
+    expect(policyOf('launch', place)).toEqual({ form: 'card', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [], mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, tools: ['skills'] })
+    expect(policyOf('answer', place)).toEqual({ form: 'headless', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, tools: ['skills'] })
+    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ ...sessionRightsOf('answer'), gateCommands: [], writePaths: [files['question-file']] })
     for (const role of ROLES)
-      expect(policyOf(role), role).toEqual({ profile: ROLE_CONTRACTS[role].rights.profile, gateCommands: [], writePaths: [], mcpOff: ROLE_CONTRACTS[role].rights.mcpOff })
-    expect(policyOf('review', place)).toEqual({ profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true, tools: ['skills'] })
+      expect(policyOf(role), role).toEqual({ ...sessionRightsOf(role), gateCommands: [], writePaths: [] })
+    expect(policyOf('review', place)).toEqual({ ...sessionRightsOf('review'), gateCommands: [], writePaths: [], tools: ['skills'] })
 
-    const changed = await withRights('review', { profile: 'sandboxed', mcpOff: false, writes: ['tree', 'proofs-file'] }, () => policyOf('review', place))
-    expect(changed).toEqual({ profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [files['proofs-file']], mcpOff: false, tools: ['skills'] })
+    const other: RoleRights = { ...otherRights(ROLE_CONTRACTS.review.rights), writes: ['tree', 'proofs-file'] }
+    const { writes: _writes, ...otherSession } = other
+    const changed = await withRights('review', other, () => policyOf('review', place))
+    expect(changed).toEqual({ ...otherSession, gateCommands: place.gateCommands, writePaths: [files['proofs-file']], tools: ['skills'] })
   })
 
   it('every start of a role takes the rights of its contract, and other rights in the contract reach the session', async () => {
@@ -306,7 +314,7 @@ describe('the role contract', () => {
   it('the window is opened with the rights of its contract', () => {
     expect(mcpOffWords()).toHaveLength(1)
     expect(sandboxWords()).not.toEqual([])
-    expect(ROLE_CONTRACTS.window.rights).toEqual({ ...windowStart(), writes: ['tree'] })
+    expect(ROLE_CONTRACTS.window.rights).toEqual({ ...sessionRightsOf('window'), ...windowStart(), writes: ['tree'] })
   })
 
   it('every record names a schema that exists or none, and an invented name is refused', () => {

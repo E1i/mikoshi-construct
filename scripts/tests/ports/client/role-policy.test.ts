@@ -203,10 +203,10 @@ describe('the role session policy has one source', () => {
   })
 
   it('only the launch role carries commands of its own, and only the exact read-only second client call in its own tree', () => {
-    expect(roleCommandsOf('launch', '/tree')).toEqual([`${SECOND_CLIENT_EXEC} --json -s read-only -C /tree '${SECOND_CLIENT_PROBE_PROMPT}'`])
-    expect(roleCommandsOf('launch', '/tree').every(command => !command.includes('*'))).toBe(true)
+    expect(roleCommandsOf(policyOf('launch'), '/tree')).toEqual([`${SECOND_CLIENT_EXEC} --json -s read-only -C /tree '${SECOND_CLIENT_PROBE_PROMPT}'`])
+    expect(roleCommandsOf(policyOf('launch'), '/tree').every(command => !command.includes('*'))).toBe(true)
     for (const role of ['answer', 'review', 'ladder', 'ghost', 'window'] as const)
-      expect(roleCommandsOf(role, '/tree'), role).toEqual([])
+      expect(roleCommandsOf(policyOf(role), '/tree'), role).toEqual([])
   })
 
   it(`a launch session with no card does not allow ${SECOND_CLIENT_EXEC} with a wider sandbox before or after the tree, in another tree, with another prompt or by its bare pattern`, () => {

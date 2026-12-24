@@ -65,16 +65,8 @@ export interface StarterPlaces {
   treePr: string
 }
 
-export const CARD_PERMISSION_MODE = 'dontAsk'
-
-const CARD_MCP_FLAGS = ['--strict-mcp-config'] as const
-
 export { pathsClosedToSessions } from './sandbox-contract.js'
 export { shellWord }
-
-export function cardCommand(claude: string): string {
-  return `${claude} --permission-mode ${CARD_PERMISSION_MODE}`
-}
 
 export interface ChainedClient {
   command: string
@@ -95,7 +87,7 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
   return { command: [binary ?? invocation.command, ...unquoted, ...quoted].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
 }
 
-export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string, id: string }, positional: readonly string[] = [...CARD_MCP_FLAGS, '-p', '--session-id', session.id]): string[] {
+export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string }, positional: readonly string[]): string[] {
   const treePr = `${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`
   return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
@@ -302,7 +294,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
-        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
+        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
         env: { ...launchEnv(this.ports.envOf(card.cardId)), ...client.env },
         input: client.input,

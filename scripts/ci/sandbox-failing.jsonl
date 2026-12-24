@@ -376,3 +376,4 @@
 {"file":"tests/hijack-deploy-beside.test.ts","test":"","refused":"npm registry 403"}
 {"file":"tests/intake-from-package.test.ts","test":"","refused":"npm registry 403"}
 {"file":"tests/package-factory.test.ts","test":"","refused":"npm registry 403"}
+{"file":"scripts/tests/bus/reviewer.test.ts","test":"reviewer > after ReviewTrees.add prepares the tree node_modules/.bin/vitest exists in it and no worktree entry is left","refused":"git worktree add refused"}

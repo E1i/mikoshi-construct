@@ -20,8 +20,9 @@ import { cardContract } from '../../intake/card-contract.js'
 import { widenedByTheReview, widenedOnTheLatestAdmission } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { reviewOf } from '../../nodes/review/review-record.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
+import { REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { acceptedMarks, findingsThatCount, mutationOnlyFindings, notesNeverMakeChanges } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
@@ -317,7 +318,7 @@ describe('the marks of a verdict', () => {
     expect(reviewOf(file([{ ...markOf(FREE), extra: 1 }]), 's').outsideTouches).toEqual([markOf(FREE)])
     expect(reviewOf(JSON.stringify({ verdict: 'changes', findings: [FINDING] }), 's')).not.toHaveProperty('outsideTouches')
     for (const refused of ['a', [FINDING], [null], [{ finding: FINDING }], [{ path: FREE }]])
-      expect(() => reviewOf(file(refused), 's')).toThrow(/the review of session s has an outsideTouches/)
+      expect(() => reviewOf(file(refused), 's')).toThrow(/the review of session s does not fit its schema: outsideTouches/)
   })
 })
 

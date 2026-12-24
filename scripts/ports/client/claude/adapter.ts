@@ -1,4 +1,4 @@
-import type { BudgetPlace, ClientAdapter, Denial, Effort, Invocation, JournalChange, ModelChoice, ModelOffer, ModelPick, ReadBudget, Refusal, Role, SessionJournal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, SessionTool, ToolUse, Usage } from '../contract.js'
+import type { BudgetPlace, ClientAdapter, Denial, Effort, Invocation, JournalChange, ModelChoice, ModelOffer, ModelPick, ReadBudget, Refusal, Role, SessionForm, SessionJournal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, SessionTool, ToolUse, Usage } from '../contract.js'
 import { Buffer } from 'node:buffer'
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -23,7 +23,6 @@ export const SESSION_VARIABLE = 'CLAUDE_CODE_SESSION_ID'
 export const USER_SETTINGS = '~/.claude/settings.json'
 const SESSION_ENV: NodeJS.ProcessEnv = { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' }
 const WINDOW_ENV: NodeJS.ProcessEnv = {}
-const CARD_SESSION_ROLES: ReadonlySet<Role> = new Set(['launch', 'answer', 'review'])
 const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
@@ -47,12 +46,13 @@ const TASK_STOP = 'TaskStop'
 export const WINDOW_MCP_CONFIG = path.join(REPO_ROOT, FACTORY_RUNTIME.windowMcpConfig)
 export const WINDOW_UNUSED_TOOLS = ['Artifact', 'Workflow', 'AskUserQuestion', 'ScheduleWakeup', 'ReportFindings'] as const
 export const WINDOW_KEPT_TOOLS = ['Bash', 'Read', 'Edit', 'Write', 'CronCreate', 'CronDelete', 'CronList', 'Monitor', 'Agent', 'ListAgents', 'Skill', 'ToolSearch', 'SendMessage', TASK_STOP] as const
-const WINDOW_DIET = ['--setting-sources', 'project,local', MCP_OFF_FLAG, '--mcp-config', WINDOW_MCP_CONFIG, '--disallowedTools', WINDOW_UNUSED_TOOLS.join(',')] as const
-const WINDOW_FLAGS = [...WINDOW_DIET, ...CARD_PERMISSION] as const
+const WINDOW_SOURCES = ['--setting-sources', 'project,local'] as const
+const WINDOW_DIET = ['--mcp-config', WINDOW_MCP_CONFIG, '--disallowedTools', WINDOW_UNUSED_TOOLS.join(','), ...CARD_PERMISSION] as const
 
 export const WINDOW_COMMAND_VARIABLE = 'MIKO_CLAUDE'
 export const CLIENT_SANDBOX_DIRECTORY = path.join('/tmp', `claude-${process.getuid?.() ?? -1}`)
 export const WINDOW_RESUME_REFUSAL = 'a window session is never resumed: the miko loop starts a fresh session from the handoff'
+const RESUME_REFUSAL = 'the policy of this session allows no resume'
 
 const OFFERED_MODELS = ['fable', 'opus', 'sonnet', 'haiku', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5'] as const
 const OFFERED_EFFORTS: readonly Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
@@ -177,16 +177,15 @@ function userInstructionsOff(): { autoMemoryEnabled: false, claudeMdExcludes: st
   return { autoMemoryEnabled: false, claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md')] }
 }
 
-function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { role, cwd, policy }: SessionSpec): string[] {
-  const narrowed = CARD_SESSION_ROLES.has(role)
+function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { cwd, policy }: SessionSpec): string[] {
   if (policy.profile !== 'sandboxed')
-    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: capabilitySandbox() })] : []
-  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
-  return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
+    return policy.userInstructions ? [] : ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: capabilitySandbox() })]
+  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(policy, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
+  return settingsFlag(policy.userInstructions ? settings : { ...settings, ...userInstructionsOff() })
 }
 
-function toolsOf({ role, policy }: SessionSpec): string[] {
-  if (!CARD_SESSION_ROLES.has(role))
+function toolsOf({ policy }: SessionSpec): string[] {
+  if (!policy.narrowedTools)
     return []
   const words = policy.tools ?? []
   const names = [...CARD_SESSION_TOOLS, ...words.flatMap(word => TOOLS_OF_WORD[word])]
@@ -220,19 +219,18 @@ function cardSession(settings: SessionFlags, spec: SessionSpec): Invocation {
   return spec.kind === 'start' ? invocationOf(flags, spec.prompt) : invocationOf([...flags, spec.prompt])
 }
 
-function windowSession(_settings: SessionFlags, spec: SessionSpec): Invocation | Refusal {
-  if (spec.kind === 'resume')
-    return { kind: 'refused', reason: WINDOW_RESUME_REFUSAL }
-  return invocationOf([...WINDOW_FLAGS, ...selectionOf(spec), ...(spec.prompt === '' ? [] : [spec.prompt])], null, WINDOW_ENV)
+function windowSession(settings: SessionFlags, spec: SessionSpec): Invocation {
+  const resumed = spec.kind === 'resume' ? identityOf(spec) : []
+  return invocationOf([...WINDOW_SOURCES, ...mcpOf(spec.policy), ...WINDOW_DIET, ...settings(spec), ...selectionOf(spec), ...toolsOf(spec), ...resumed, ...(spec.prompt === '' ? [] : [spec.prompt])], null, WINDOW_ENV)
 }
 
-const SESSION_OF_ROLE: Record<Role, (settings: SessionFlags, spec: SessionSpec) => Invocation | Refusal> = {
-  review: headlessSession,
-  answer: headlessSession,
-  ghost: headlessSession,
-  launch: cardSession,
-  ladder: cardSession,
-  window: windowSession,
+const SESSION_OF_FORM: Record<SessionForm, (settings: SessionFlags, spec: SessionSpec) => Invocation> = { card: cardSession, headless: headlessSession, window: windowSession }
+
+function sessionOf(settings: SessionFlags, spec: SessionSpec): Invocation | Refusal {
+  const { form, resumable } = spec.policy
+  if (spec.kind === 'resume' && !resumable)
+    return { kind: 'refused', reason: form === 'window' ? WINDOW_RESUME_REFUSAL : RESUME_REFUSAL }
+  return SESSION_OF_FORM[form](settings, spec)
 }
 
 function reportedContextOf(usage: Record<string, unknown>): number | null {
@@ -291,7 +289,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
       reports: { cost: true, turns: true, model: true, denials: true, journal: true },
       guarantees: { allowlist: true, writeConfinement: true, mcpOff: true, toolNarrowing: true, guardFailsClosed: true },
     },
-    invocation: spec => SESSION_OF_ROLE[spec.role](settings, spec),
+    invocation: spec => sessionOf(settings, spec),
     window: () => ({ variable: WINDOW_COMMAND_VARIABLE, command: windowCommand }),
     reading: place => readingOf(place),
     readBudget,
@@ -308,7 +306,7 @@ export function claudeAdapterWith<Settings extends object>(source: ShiftSettings
 }
 
 export function windowCommand(env: NodeJS.ProcessEnv): string {
-  return env[WINDOW_COMMAND_VARIABLE] ?? [CLAUDE_COMMAND, ...WINDOW_FLAGS].join(' ')
+  return env[WINDOW_COMMAND_VARIABLE] ?? [CLAUDE_COMMAND, ...WINDOW_SOURCES, MCP_OFF_FLAG, ...WINDOW_DIET].join(' ')
 }
 
 interface HookTokens {
