@@ -216,7 +216,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     spawn: (command: string, args: string[], ...rest: unknown[]) => {
       if (command === FAKE_WORKER) {
         calls.spawned.push([command, ...args])
-        return { pid: SPAWNED_PID, on: () => undefined, unref: () => undefined }
+        return { pid: SPAWNED_PID, on: () => undefined, once: () => undefined, unref: () => undefined }
       }
       return (actual.spawn as (...args: unknown[]) => unknown)(command, args, ...rest)
     },
