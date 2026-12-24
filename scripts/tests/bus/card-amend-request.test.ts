@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -24,7 +25,7 @@ import { cardStandingsOnTheFake } from './run-on-fake.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

@@ -42,6 +42,7 @@ db.close()
 const roots: string[] = []
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const SQLITE_LOADER = 'scripts/core/sqlite.ts'
+const PRODUCT_OPENER = 'scripts/core/read-only-bus.ts'
 const OPENED_BEFORE_THE_CONTOURS = ['scripts/window/eddies-measure.ts', 'scripts/window/watch-store.ts']
 
 afterEach(() => {
@@ -253,7 +254,7 @@ describe('bus.db', () => {
     db.close()
   })
 
-  it('every bus database open under the factory contours passes the busy timeout', () => {
+  it('every bus database open under the factory contours passes the busy timeout, and the product opener alone goes past the loader, for reading', () => {
     const lines = FACTORY_FOLDERS.sharedCode
       .flatMap(folder => readdirSync(path.join(REPO_ROOT, folder), { recursive: true, encoding: 'utf8' }).map(file => path.posix.join(folder, file)))
       .filter(file => file.endsWith('.ts') && !OPENED_BEFORE_THE_CONTOURS.includes(file))
@@ -261,7 +262,9 @@ describe('bus.db', () => {
     const opens = lines.filter(({ line }) => line.includes('openDatabase(') && !line.includes('function openDatabase('))
     expect(opens.length).toBeGreaterThan(0)
     expect(opens.filter(({ line }) => !line.includes('timeout: BUSY_TIMEOUT_MS'))).toEqual([])
-    expect(lines.filter(({ file, line }) => line.includes('DatabaseSync(') && file !== SQLITE_LOADER)).toEqual([])
+    const pastTheLoader = lines.filter(({ file, line }) => line.includes('DatabaseSync(') && file !== SQLITE_LOADER)
+    expect(pastTheLoader.map(({ file }) => file)).toEqual([PRODUCT_OPENER])
+    expect(pastTheLoader.filter(({ line }) => !line.includes('{ readOnly: true }'))).toEqual([])
   })
 })
 

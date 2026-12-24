@@ -209,10 +209,10 @@ export interface BoardReads extends CardPorts {
 
 const NO_EVENTS_TABLE = /no such table: events/
 
-function newestAtOf(core: BoardBusCore): (db: BusDb, type: EventType) => string | null {
-  return (db, type) => {
+function newestAtOf(core: BoardBusCore): LivenessBus['newestAt'] {
+  return (busPath, type) => {
     try {
-      return core.newestOfType(db, type)
+      return readOnlyBus(busPath, db => core.newestOfType(db, type))
     }
     catch (error) {
       if (NO_EVENTS_TABLE.test(String(error)))
@@ -222,7 +222,7 @@ function newestAtOf(core: BoardBusCore): (db: BusDb, type: EventType) => string 
   }
 }
 
-export function livenessBusOf(core: BoardBusCore): LivenessBus {
+export function livenessBusOf(core: BoardBusCore): ReadOnlyBus & LivenessBus {
   return Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt: newestAtOf(core) })
 }
 

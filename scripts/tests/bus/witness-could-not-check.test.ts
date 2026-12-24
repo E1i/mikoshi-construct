@@ -5,10 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -35,7 +36,7 @@ const WITNESS_WIRING = {
 }
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

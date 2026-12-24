@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_BLOCKS, ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -18,7 +19,7 @@ const { openOwnerStopOf } = windowRequestBusOnFakeStore(Rejection, { contract: B
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id) }
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOfTheBus(db), stop, cardId => INBOX_PR_READINGS.mergedAt(db, cardId)),
 })
 

@@ -262,19 +262,20 @@ describe('the liveness port reads the newest event of a type', () => {
   const LOCKED = 'database is locked'
 
   it('a bus with no events table reads as no event', () => {
-    const db = new DatabaseSync(':memory:')
-    try {
-      expect(BOARD_BUS.readOnly.newestAt(db, WINDOW_HEARTBEAT)).toBeNull()
-    }
-    finally {
-      db.close()
-    }
+    const bus = path.join(root(), 'bus.db')
+    writeFileSync(bus, '')
+    expect(BOARD_BUS.readOnly.newestAt(bus, WINDOW_HEARTBEAT)).toBeNull()
   })
 
   it('a bus whose read fails for any other reason throws, not reads as offline', () => {
-    const locked = { prepare: () => {
-      throw new Error(LOCKED)
-    } } as unknown as DatabaseSync
-    expect(() => BOARD_BUS.readOnly.newestAt(locked, WINDOW_HEARTBEAT)).toThrow(LOCKED)
+    const bus = path.join(root(), 'bus.db')
+    const holder = new DatabaseSync(bus)
+    try {
+      holder.exec('CREATE TABLE events (id INTEGER); BEGIN EXCLUSIVE')
+      expect(() => BOARD_BUS.readOnly.newestAt(bus, WINDOW_HEARTBEAT)).toThrow(LOCKED)
+    }
+    finally {
+      holder.close()
+    }
   })
 })

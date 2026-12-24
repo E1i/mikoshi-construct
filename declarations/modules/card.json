@@ -22,6 +22,7 @@
     "scripts/intake/lane-json.ts",
     "scripts/intake/parking-reads.ts",
     "scripts/core/card-automaton.ts",
+    "scripts/core/card-functions.ts",
     "scripts/core/card-hold.ts",
     "scripts/supervisor/card-waits.ts",
     "scripts/core/card-reads.ts",

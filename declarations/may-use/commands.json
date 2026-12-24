@@ -13,6 +13,7 @@
     "core/layer-map.js",
     "core/merge-event.js",
     "core/owner-commands.js",
+    "core/read-only-bus.js",
     "core/verification.js"
   ],
   "may_use_factory_within": {
