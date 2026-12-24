@@ -23,6 +23,7 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
+import { CONCEPT_WIDENING_REASON } from '../launch/tree-pr.js'
 import { gitVisualSources, planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
@@ -115,6 +116,13 @@ export function widenedOnTheLatestAdmission(bus: SliceBus, db: DatabaseSync, car
   if (admission === null)
     return []
   return read.slice(SCOPE_WIDENED, ['paths', 'admission']).filter(event => event.fields.admission === admission).flatMap(event => pathsOf(event.fields.paths))
+}
+
+export function widenedByTheReview(bus: SliceBus, db: DatabaseSync, ts: string, { cardId, pr, head, actor }: ReviewedTask, paths: readonly string[]): BusEventDraft[] {
+  const admission = latestAdmissionWithBody(bus.slicesOf(db).where({ card: cardId }))
+  if (admission === null || paths.length === 0)
+    return []
+  return [{ ts, type: SCOPE_WIDENED, actor, cardId, pr, head, dedupeKey: `${SCOPE_WIDENED}:review:${pr}:${head}:${admission}`, payload: { paths: [...paths], admission, detail: CONCEPT_WIDENING_REASON }, legacy: false }]
 }
 
 const [, PROCESS_TABLE] = CAPABILITIES

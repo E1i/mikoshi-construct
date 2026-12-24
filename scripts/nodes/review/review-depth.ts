@@ -8,9 +8,12 @@ import process from 'node:process'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { visualOnly, visualPaths } from '../../../src/card/visual-only.js'
 import { loadCompositionModels } from '../../composition/files.js'
-import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, removesEntriesOnly, runsCover, withinTouches } from '../../policy/touch-scope.js'
+import { matchGlob } from '../../policy/shredder/glob.js'
+import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, OWNER_MERGES, removesEntriesOnly, runsCover, withinTouches } from '../../policy/touch-scope.js'
+import { ownerGlobs } from '../../policy/widening.js'
 import { visualRecordAtBase } from '../../ports/serve-record.js'
 import { gitIn } from '../../ports/worktree.js'
+import { CONCEPT_RULES, conceptWidening } from '../launch/tree-pr.js'
 
 export const REVIEW_DEPTHS = ['full', 'diff'] as const
 
@@ -33,10 +36,16 @@ export interface VisualReading {
   shots: string
 }
 
+export interface OutsideTheTouches {
+  markable: string[]
+  held: string[]
+  reserved: string[]
+}
+
 export type ReviewPlan
-  = | { depth: 'full', why: string, prediction: Prediction | null }
-    | { depth: 'diff', round: 'first', why: string, since: string, touchFindings: string[], touchNotes: string[], visual?: VisualReading }
-    | { depth: 'diff', round: 'again', why: string, since: string, reviewed: string, findings: string[], visual?: VisualReading }
+  = | { depth: 'full', why: string, prediction: Prediction | null, outside?: OutsideTheTouches }
+    | { depth: 'diff', round: 'first', why: string, since: string, touchFindings: string[], touchNotes: string[], outside?: OutsideTheTouches, visual?: VisualReading }
+    | { depth: 'diff', round: 'again', why: string, since: string, reviewed: string, findings: string[], outside?: OutsideTheTouches, visual?: VisualReading }
 
 export interface EarlierVerdict {
   head: string
@@ -86,15 +95,16 @@ function namedByFindings(file: string, findings: readonly string[]): boolean {
   return findings.some(finding => finding.includes(file))
 }
 
-function reReview(head: string, earlier: EarlierVerdict, sources: DepthSources): ReviewPlan {
+function reReview(cardId: number, head: string, earlier: EarlierVerdict, sources: DepthSources): ReviewPlan {
   const base = sources.base(head)
   const range = `${earlier.head}..${head}`
-  const ofTheCard = new Set(sources.changed(base, head))
+  const files = sources.changed(base, head)
+  const ofTheCard = new Set(files)
   const outside = sources.changed(earlier.head, head).filter(file => ofTheCard.has(file) && !namedByFindings(file, earlier.findings))
   const why = outside.length > 0
     ? `${range} also changes ${outside.join(', ')}, which no finding of the earlier ${earlier.verdict} verdict names`
     : `${range} changes only files the earlier ${earlier.verdict} verdict's findings name`
-  return { depth: 'diff', round: 'again', why, since: base, reviewed: earlier.head, findings: earlier.findings }
+  return { depth: 'diff', round: 'again', why, since: base, reviewed: earlier.head, findings: earlier.findings, ...outsideOfThePlan(cardId, base, head, { files, added: files }, sources) }
 }
 
 function compositionRecords(): CompositionRecord[] {
@@ -137,19 +147,47 @@ function stillOutside(files: readonly string[], reach: FollowingReach, coverage:
   return files.filter(file => neverFollows(file, reach) || !(covering.has(file) || followsTouches(file, reach)))
 }
 
-type TouchReading = Pick<Extract<ReviewPlan, { round: 'first' }>, 'touchFindings' | 'touchNotes'>
+function ownerPathHere(): (file: string) => boolean {
+  const globs = orNull(() => ownerGlobs(readFileSync(path.join(process.cwd(), OWNER_MERGES), 'utf8')))
+  return file => globs === null || globs.some(glob => matchGlob(glob, file))
+}
 
-function touchReading(cardId: number, base: string, head: string, { files, added }: Predicted, sources: DepthSources): TouchReading {
+type ChangedByTheCard = Pick<Predicted, 'files' | 'added'>
+
+interface ReadOutside {
+  named: string[]
+  outside: OutsideTheTouches
+}
+
+function outsideTheTouches({ touches, creates, runs }: CardScope, base: string, head: string, { files, added }: ChangedByTheCard): ReadOutside {
+  const reach = { touches, added: new Set(added), compositionRecords: compositionRecords(), entriesOnlyRemoved: entriesOnlyRemovedBetween(base, head) }
+  const named = files.filter(file => !withinTouches(file, touches) && !creates.includes(file) && !runsCover(file, runs))
+  const stopping = stillOutside(named, reach, coverageAt(head, files))
+  const { widened } = conceptWidening(named, { touches, creates, ownerPath: ownerPathHere() }, CONCEPT_RULES)
+  const free = new Set(widened)
+  return { named, outside: { markable: widened, held: stopping.filter(file => free.has(file)), reserved: stopping.filter(file => !free.has(file)) } }
+}
+
+function outsideOfThePlan(cardId: number, base: string, head: string, changed: ChangedByTheCard, sources: DepthSources): Pick<ReviewPlan, 'outside'> {
+  const read = orNull(() => {
+    const scope = sources.scope(cardId)
+    return scope === null ? null : outsideTheTouches(scope, base, head, changed)
+  })
+  return read === null || read.named.length === 0 ? {} : { outside: read.outside }
+}
+
+type TouchReading = Pick<Extract<ReviewPlan, { round: 'first' }>, 'touchFindings' | 'touchNotes' | 'outside'>
+
+function touchReading(cardId: number, base: string, head: string, changed: ChangedByTheCard, sources: DepthSources): TouchReading {
   const scope = sources.scope(cardId)
   if (scope === null)
     return { touchFindings: [`the touches of card #${cardId} could not be read, so no changed file is shown inside them`], touchNotes: [] }
-  const { touches, creates, runs, fullReading } = scope
-  const reach = { touches, added: new Set(added), compositionRecords: compositionRecords(), entriesOnlyRemoved: entriesOnlyRemovedBetween(base, head) }
+  const { touches, fullReading } = scope
   const readingNote = fullReading === undefined ? '' : `; ${fullReadingLine(fullReading)}`
-  const named = files.filter(file => !withinTouches(file, touches) && !creates.includes(file) && !runsCover(file, runs))
-  const outside = stillOutside(named, reach, coverageAt(head, files))
+  const { named, outside } = outsideTheTouches(scope, base, head, changed)
   const line = (file: string): string => `${file} is outside the touches of card #${cardId} (${touches.join(', ')})${readingNote}`
-  return { touchFindings: outside.map(line), touchNotes: named.filter(file => !outside.includes(file) && isTestOrGenerated(file)).map(line) }
+  const isNote = (file: string): boolean => outside.held.includes(file) || (isTestOrGenerated(file) && !outside.reserved.includes(file))
+  return { touchFindings: outside.reserved.map(line), touchNotes: named.filter(isNote).map(line), ...(named.length === 0 ? {} : { outside }) }
 }
 
 function firstReview(lease: ReviewedTask, head: string, sources: DepthSources): ReviewPlan {
@@ -158,7 +196,7 @@ function firstReview(lease: ReviewedTask, head: string, sources: DepthSources): 
   const { prediction } = predicted
   const rule = `MORSE predicts ${prediction.verdict} by rule ${prediction.rule}`
   if (prediction.rule === FULL_DEPTH_RULE)
-    return fullReview(rule, prediction)
+    return { ...fullReview(rule, prediction), ...outsideOfThePlan(lease.cardId, base, head, predicted, sources) }
   return { depth: 'diff', round: 'first', why: `${rule}, and only the ${FULL_DEPTH_RULE} rule takes the full review`, since: base, ...touchReading(lease.cardId, base, head, predicted, sources) }
 }
 
@@ -234,6 +272,6 @@ function withVisualReading(plan: ReviewPlan, lease: ReviewedTask, head: string, 
 export function planReview(lease: ReviewedTask, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
   if (lease.head === null)
     return fullReview('the lease names no head')
-  const plan = earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.head, earlier, sources)
+  const plan = earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.cardId, lease.head, earlier, sources)
   return withVisualReading(plan, lease, lease.head, sources)
 }

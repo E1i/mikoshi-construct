@@ -10,14 +10,14 @@ import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_VERIFIED, REVIVE_SOURCE, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
-import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { realTimedShell } from '../../nodes/witness/witness-executor.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, witnessExecutorBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { witnessExecutorOf } from './witness-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const WITNESS_BUS = witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const CARD = 1501
 const PROBE = 1502
 const TS = '2026-10-29T10:00:00.000Z'
@@ -55,7 +55,7 @@ function world(onMain: string): World {
   return { repo, db, main: git(repo, 'rev-parse', 'HEAD') }
 }
 
-function leasedWitness(w: World): Parameters<WitnessExecutor['run']>[0] {
+function leasedWitness(w: World): Parameters<ReturnType<typeof witnessExecutorOf>['run']>[0] {
   const task = { queue: 'witness', cardId: CARD, head: w.main } as const
   const taskKey = BUS_CONTRACT.keyOf(task)
   appendEvent(w.db, { ts: TS, type: TASK_ENQUEUED, actor: 'policy', cardId: CARD, pr: null, head: w.main, dedupeKey: `${TASK_ENQUEUED}:${taskKey}`, payload: { task_key: taskKey, queue: task.queue }, legacy: false })
@@ -67,7 +67,7 @@ function leasedWitness(w: World): Parameters<WitnessExecutor['run']>[0] {
 async function witnessOnMain(w: World): Promise<void> {
   const lease = leasedWitness(w)
   const turns = new SetupTurns()
-  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+  await witnessExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
   reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
