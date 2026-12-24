@@ -1,5 +1,5 @@
 import type { ClientAdapter } from './client/contract.js'
-import { rawUsageIn } from './client/claude/adapter.js'
+import { rawUsageIn } from './client/claude/session-journal.js'
 import { streamReading } from './session.js'
 
 export interface ResultFields {
