@@ -1,36 +1,17 @@
-import type * as ChildProcesses from 'node:child_process'
 import type { VersionHeadReads, VersionSmokeAlarm, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { SmokeState } from '../../release/version-pr-guard.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
 import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghFailedJobsRerun, ghSmokeStatusPost, OPEN_PULLS_PATH, PACKED_CHECKOUT_FLAG, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, SMOKE_ERRORS_PER_HEAD, smokeArgs, smokeCommand, smokeSettingOf, statusesPath, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
+import { InMemoryPrograms } from '../../ports/child-process.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { sha } from '../bus/github-fake.js'
-
-interface Spawned {
-  file: string
-  args: readonly string[]
-  options: ChildProcesses.SpawnOptions
-}
-
-const spawns = vi.hoisted(() => ({ recording: false, seen: [] as Spawned[] }))
-
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof ChildProcesses>()
-  const spawn = (file: string, args: readonly string[], options: ChildProcesses.SpawnOptions): ChildProcesses.ChildProcess => {
-    if (!spawns.recording)
-      return actual.spawn(file, args, options)
-    spawns.seen.push({ file, args, options })
-    return { pid: 4242, on: () => undefined, unref: () => undefined } as unknown as ChildProcesses.ChildProcess
-  }
-  return { ...actual, spawn }
-})
 
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
@@ -44,11 +25,6 @@ function machineDirWith(setting: unknown): string {
     writeFileSync(path.join(dir, MACHINE_SMOKE_FILE), typeof setting === 'string' ? setting : JSON.stringify(setting))
   return dir
 }
-
-afterEach(() => {
-  spawns.recording = false
-  spawns.seen.splice(0)
-})
 
 const REBUILT_HEAD = sha('e')
 const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
@@ -171,13 +147,13 @@ describe('the duty and the smoke speak of one status and one script', () => {
   })
 
   it('the smoke is handed the checkout to pack, never its dist/cli.js nor construct on PATH', () => {
-    spawns.recording = true
+    const programs = new InMemoryPrograms()
     const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-build-'))
     const env = { [MACHINE_DIR_VARIABLE]: machineDirWith({ scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }) }
 
-    versionSmokeOnTheMachine(cwd, env, new InMemoryGh(() => '{}').port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`).onHead(sha('c'), () => [])
+    versionSmokeOnTheMachine(cwd, env, new InMemoryGh(() => '{}').port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(sha('c'), () => [])
 
-    const args = spawns.seen.at(-1)!.args
+    const args = programs.calls.at(-1)!.args
     expect(args[args.indexOf(PACKED_CHECKOUT_FLAG) + 1]).toBe(path.resolve(cwd))
     expect(args).not.toContain('--construct')
     expect(args.join(' ')).not.toContain(path.join('dist', 'cli.js'))
@@ -204,18 +180,18 @@ describe('the duty and the smoke speak of one status and one script', () => {
   }, 150_000)
 
   it('the duty on this machine spawns the smoke command, detached in the checkout, for the head it starts', () => {
-    spawns.recording = true
+    const programs = new InMemoryPrograms()
     const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-spawn-'))
     const env = { [MACHINE_DIR_VARIABLE]: machineDirWith({ scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }) }
     const gh = new InMemoryGh(() => '{}')
     const head = sha('d')
 
-    const outcome = versionSmokeOnTheMachine(cwd, env, gh.port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`).onHead(head, () => [])
+    const outcome = versionSmokeOnTheMachine(cwd, env, gh.port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`, programs).onHead(head, () => [])
 
     expect(outcome).toEqual({ kind: 'started', head })
     const command = smokeCommand(head, SETTING, CHECKOUT_REPOSITORY, cwd)
-    expect(spawns.seen.map(({ file, args }) => ({ file, args }))).toEqual([{ file: command.file, args: command.args }])
-    expect(spawns.seen[0]!.options).toMatchObject({ cwd, env, detached: true })
+    const log = expect.any(Number) as unknown
+    expect(programs.calls).toEqual([{ form: 'start', program: command.file, args: command.args, options: { cwd, env, detached: true, output: log, errors: log } }])
     expect(gh.calls.map(call => call.args.find(arg => arg.startsWith('state=')))).toEqual(['state=pending'])
   })
 
