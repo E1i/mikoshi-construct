@@ -117,7 +117,7 @@ function leaseOf(): Lease {
 }
 
 function promptOf(bench: Bench): string {
-  const source = answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())!
+  const source = answerSourceOf(ANSWER_BUS.answers(bench.made.db), leaseOf(), bench.made.clock.now())!
   const card = { session: CARD_SESSION, worktree: bench.worktree, branch: `feat/card-${CARD}` }
   return answerPrompt({ lease: leaseOf(), source, widened: null, card }, null, windowGateRule(card, GATE, 'owner.txt'))
 }
@@ -151,7 +151,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     decided(bench, 901, BOUND_TEXT, [CARD])
     decided(bench, 902, LAPSED_TEXT, [CARD])
     decided(bench, 903, SUPERSEDED_TEXT, [CARD])
-    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.made.db), leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
 
     appendEvent(bench.made.db, {
       ts: bench.ts(),
@@ -169,7 +169,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     })
     bench.made.tick()
 
-    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.made.db), leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
   })
 
   it('repeated stop under a decision opens no wait', async () => {

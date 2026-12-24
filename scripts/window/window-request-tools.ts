@@ -12,6 +12,7 @@ import os from 'node:os'
 import { busDirOf } from '../core/bus-path.js'
 import { reportPath } from '../core/places.js'
 import { pushPolicyOf } from '../core/push-policy.js'
+import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardSessionOf } from '../nodes/answer/answer-source.js'
 import { launchDirOf } from '../nodes/launch/launch-worker.js'
 import { matrixCountLineOf } from '../nodes/launch/tree-pr-format.js'
@@ -43,7 +44,7 @@ export function worktreesHolding(porcelain: string, branch: string): string[] {
 }
 
 function standingTreeOf(bus: RequestToolsBus, db: DatabaseSync, cardId: number, treeOf: (cardId: number) => string): { worktree: string, branch: string } | null {
-  const recorded = cardSessionOf(bus, db, cardId)
+  const recorded = cardSessionOf(answerCardReadsOf(db, bus), cardId)
   if (recorded !== null)
     return recorded
   const worktree = treeOf(cardId)

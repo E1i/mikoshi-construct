@@ -495,7 +495,7 @@ function abandonedRunIsRerun(): void {
   const { db, gitHub, clock } = bench
   try {
     const ts = clock.now().toISOString()
-    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === ABANDONED_PR))
+    if (answerCandidates(answerParts().answers(db), ts, answerParts()).some(task => task.pr === ABANDONED_PR))
       throw new Error('a required red only from abandoned jobs queued an answer')
     for (const task of updateCandidates(updateRepositoriesOf(db, cardTransitions(), SILENT_MS).repository, ts).filter(each => each.pr === ABANDONED_PR))
       queueTaskWithin(db, ts, task)
@@ -1867,7 +1867,7 @@ async function answerReturnsTheDirtyTreeToTheNextAnswer(): Promise<void> {
     } }
     await runAnswerNode(parts)
     const failed = eventsOf(made.db, TASK_FAILED)
-    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(ANSWER_BUS, made.db, DIRTY_CARD)) !== JSON.stringify(left))
+    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(ANSWER_BUS.answers(made.db), DIRTY_CARD)) !== JSON.stringify(left))
       throw new Error(`an answer session that died with a dirty tree did not return the tree with its task: ${JSON.stringify(failed)}`)
     made.clock.advance(HOLD_RECHECK_MS)
     made.tick()
@@ -2100,7 +2100,7 @@ async function updateGivesAConflictInsideTheTouchesToTheAnswer(): Promise<void> 
       throw new Error('the update left the card tree off its head or dirty after a conflict inside the touches')
     if (readFileSync(path.join(tree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
       throw new Error('the update lost the card\'s own side of the conflict')
-    if (!answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).some(task => task.cardId === DIRTY_CARD) || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0)
+    if (!answerCandidates(answerParts().answers(made.db), made.clock.now().toISOString(), answerParts()).some(task => task.cardId === DIRTY_CARD) || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0)
       throw new Error('a conflict inside the touches of the card did not go to its answer')
   }
   finally {

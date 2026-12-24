@@ -8,11 +8,10 @@ import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
-import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
+import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
@@ -21,7 +20,6 @@ import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { answerSource } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { launchGenerationOf, launchSource } from '../../nodes/launch/launch-candidates.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
@@ -31,10 +29,11 @@ import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.j
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { MERGES_ASKED_PER_STEP, UnrecordedMerges, WaitLifts } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
-import { candidatesOnTheFake, RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 
 const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -48,7 +47,7 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const SOURCES: Readonly<Record<string, BusQueueSource>> = {
-  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })),
+  answer: ANSWER_QUEUE_SOURCE,
   launch: launchSource(LAUNCH_BUS.launches),
 }
 const CANDIDATES: readonly NodeCandidates[] = [

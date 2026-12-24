@@ -9,6 +9,7 @@ import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { headOf } from '../../core/pr-readings.js'
+import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -28,7 +29,7 @@ export function closeRepositoriesOnTheFake(bus: CloseBus, db: DatabaseSync): Clo
     closes: closeRepositoryOf(db, bus),
     cards: {
       contractOf: cardId => cardContract(db, reads, cardId),
-      sessionOf: cardId => cardSessionOf(bus, db, cardId),
+      sessionOf: cardId => cardSessionOf(answerCardReadsOf(db, bus), cardId),
       witnessDenial: (cardId, pr, head) => closeWitnessDenial(db, bus, cardId, pr, head),
     },
   }
