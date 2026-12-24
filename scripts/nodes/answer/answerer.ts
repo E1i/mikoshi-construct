@@ -6,7 +6,7 @@ import type { MachineGate } from '../../core/machine-sessions.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
-import type { ClientAdapter, Denial, Invocation, SessionTool, Usage } from '../../ports/client/contract.js'
+import type { ClientAdapter, Denial, Invocation, RoleStamp, SessionTool, Usage } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
 import type { WidenedPath } from '../launch/tree-pr-widening.js'
@@ -42,7 +42,7 @@ import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clie
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
-import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
+import { busSessionPulseOn, measureCardSession, roleStampEnv } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
 import { answerFollowed, followedLine, listWidenedOnPr, worktreeCoverage, worktreeImporters } from '../launch/tree-pr-widening.js'
 import { commitAndPush, freshBaseProblem, freshBaseTask } from '../launch/tree-pr.js'
@@ -143,7 +143,7 @@ export interface AnswererTools {
   probeTree?: (card: CardSession) => ProbeTree
 }
 
-export type AnswerPulse = (lease: Lease, session: string) => void
+export type AnswerPulse = (lease: Lease, session: string, stamp: RoleStamp) => void
 
 export function missedAnswerBeatLine(session: string, error: unknown): string {
   return `${PREFIX}the heartbeat of answer session ${session} was not recorded, the answer goes on: ${error instanceof Error ? error.message : String(error)}`
@@ -613,7 +613,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           withdrawn.abort()
           return
         }
-        tools.pulse?.(request.lease, session)
+        tools.pulse?.(request.lease, session, stamp)
       }
       catch (error) {
         console.error(missedAnswerBeatLine(session, error))
@@ -630,7 +630,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           argv: invocation.args,
           stdoutPath: stdoutOf(step),
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
-          env: { ...withAccountToken(sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size))), ...invocation.env },
+          env: { ...withAccountToken(sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size))), ...roleStampEnv(stamp), ...invocation.env },
           signal: withdrawn.signal,
           onLine: (line) => {
             timer.line(line)

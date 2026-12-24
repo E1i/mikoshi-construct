@@ -24,6 +24,7 @@ import { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../../nodes/answer/answer-worker.js'
 import { ANSWER_NODE } from '../../../nodes/node-rows.js'
 import { BusDecisions } from '../../../policy/decisions/index.js'
+import { roleStampOf } from '../../../policy/role-contract.js'
 import { cardAllowancesIn } from '../../../policy/touch-scope.js'
 import { promptsDirOf } from '../../../ports/prompt-store.js'
 import { windowDecisionOfTheCard } from '../../../supervisor/card-waits.js'
@@ -134,10 +135,11 @@ export function answerCases(): void {
         const lease = leaseModule.leaseQueued(db, at(1), keyOf(answer), 'worker:answer:w1')!
         const leases = (): unknown => db.prepare('SELECT lease_gen, lease_until FROM tasks').get()
         const pulse = busSessionPulseOn(bus.heartbeats, file, () => new Date(at(5)), () => ({}))
+        const stamp = roleStampOf('answer')
         const before = leases()
-        const beats = [pulse(lease, 's1')]
+        const beats = [pulse(lease, 's1', stamp)]
         const after = leases()
-        beats.push(pulse(lease, 's1'), pulse({ ...lease, leaseGen: 2 }, 's2'))
+        beats.push(pulse(lease, 's1', stamp), pulse({ ...lease, leaseGen: 2 }, 's2', stamp))
         const children = bus.childLog(file, identityOf, HANDED)
         const run = { actor: 'worker:answer:w1', taskKey: lease.taskKey, kind: 'answer', tree: null }
         const logged = [children.started(run, 21), children.started(run, UNKNOWN_PID)]

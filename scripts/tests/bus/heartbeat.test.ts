@@ -1,35 +1,51 @@
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
-import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { ReviewStart, TreeTools } from '../../nodes/review/reviewer.js'
+import type { ClientAdapter, RoleStamp } from '../../ports/client/contract.js'
+import type { SpawnSessionParams } from '../../ports/session.js'
 import type { Heartbeat, HeldLease, LastHeartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { SessionGauges } from '../../window/eddies-measure.js'
 import type { Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_EXPIRED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardFields } from '../../intake/card-contract.js'
+import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
-import { recordReviewSessionBegan, reviewSession, reviewSessionGauges } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, reviewSession, reviewSessionGauges, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { measuredSpent } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { busSessionPulseOn, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeatOn, lastProcessBeatsOn, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, STEP_VARIABLE, stillSilent } from '../../supervisor/heartbeat.js'
+import { busSessionPulseOn, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeatOn, lastProcessBeatsOn, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeatOn, recordProcessHeartbeatOn, ROLE_STAMP_VARIABLE, runHeartbeatOn, STEP_VARIABLE, stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
-import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
+import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
+
+const changing = vi.hoisted(() => ({ eachRead: false, reads: 0 }))
+
+vi.mock('../../policy/role-contract.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../policy/role-contract.js')>()
+  const stampOf: typeof real.roleStampOf = (role, read) => changing.eachRead ? { role, role_version: real.ROLE_CONTRACTS[role].version, instruction_sha: `read-${++changing.reads}` } : real.roleStampOf(role, read)
+  return { ...real, roleStampOf: stampOf }
+})
 
 const { expireLeases, leaseWhileFree, openBus, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_STAMP: RoleStamp = { role: 'review', role_version: 3, instruction_sha: 'c'.repeat(64) }
+const REVIEW_START_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(HEARTBEAT_BUS, db) })
 const busReviewPulse = reviewPulseOnFakeStore(HEARTBEAT_BUS, { pulseOn: busSessionPulseOn, lineOf: reviewBeatLine })
@@ -72,6 +88,7 @@ const LONG_TRANSCRIPT_TURNS = 50_000
 const roots: string[] = []
 
 afterEach(() => {
+  changing.eachRead = false
   vi.unstubAllEnvs()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
@@ -222,7 +239,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     expect(session.env).not.toHaveProperty(CARD_VARIABLE)
 
     const lines: string[] = []
-    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), measureCardSession(claudeClient))(lease, 'reviewer-1')
+    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), measureCardSession(claudeClient))(lease, 'reviewer-1', REVIEW_STAMP)
     expect(lines).toEqual([reviewBeatLine(lease, 'reviewer-1', at(RENEW_MS))])
     expect(lastHeartbeat(db, 1110)).toEqual({ ts: at(RENEW_MS), pr: 940, head: HEAD, step: 'review', session: 'reviewer-1' })
     expect(expireLeases(db, cardTransitions(), at(LEASE_MS + 1), SILENT_MS)).toEqual([])
@@ -414,8 +431,8 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
     db.close()
     const { home, root } = sessionTree('session-1', [usageLine('r1', { input: 2_000, cacheWrite: 30_000 }), usageLine('r2', { input: 300, cacheRead: 32_000 })])
     const measure = (session: string): SessionGauges => sessionGauges(home, root, session)
-    busReviewPulse(file, () => new Date(at(RENEW_MS)), () => {}, measure)(review, 'session-1')
-    busSessionPulse(file, () => new Date(at(RENEW_MS)), measure)(answer, 'session-1')
+    busReviewPulse(file, () => new Date(at(RENEW_MS)), () => {}, measure)(review, 'session-1', REVIEW_STAMP)
+    busSessionPulse(file, () => new Date(at(RENEW_MS)), measure)(answer, 'session-1', { ...REVIEW_STAMP, role: 'answer' })
     const gauges = sessionGauges(home, root, 'session-1')
     expect(gauges).toEqual({ context: 32_300, spent: expect.any(Number) as unknown })
     expect(heartbeatPayloads(file).map(({ step, context, spent }) => ({ step, context, spent }))).toEqual([{ step: 'review', ...gauges }, { step: 'answer', ...gauges }])
@@ -428,13 +445,115 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
     const empty = mkdtempSync(path.join(tmpdir(), 'heartbeat-home-'))
     roots.push(empty)
     const lines: string[] = []
-    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), session => sessionGauges(empty, empty, session))(review, 'reviewer-1')
-    busSessionPulse(file, () => new Date(at(RENEW_MS + 1)), session => sessionGauges(empty, empty, session))(review, 'reviewer-1')
+    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), session => sessionGauges(empty, empty, session))(review, 'reviewer-1', REVIEW_STAMP)
+    busSessionPulse(file, () => new Date(at(RENEW_MS + 1)), session => sessionGauges(empty, empty, session))(review, 'reviewer-1', REVIEW_STAMP)
     expect(lines).toEqual([reviewBeatLine(review, 'reviewer-1', at(RENEW_MS))])
     expect(heartbeatPayloads(file).map(({ step, session, context, spent, reason }) => ({ step, session, context, spent, reason }))).toEqual([
       { step: 'review', session: 'reviewer-1', context: undefined, spent: GAUGES_UNREAD, reason: NO_TRANSCRIPT },
       { step: 'review', session: 'reviewer-1', context: undefined, spent: GAUGES_UNREAD, reason: NO_TRANSCRIPT },
     ])
+  })
+})
+
+const STAMP_KEYS = ['role', 'role_version', 'instruction_sha', 'instruction_unread']
+
+function stampIn(payload: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => STAMP_KEYS.includes(key)))
+}
+
+function stampsBeaten(file: string): Record<string, unknown>[] {
+  return heartbeatPayloads(file).map(stampIn)
+}
+
+describe('a session beat names its role contract', () => {
+  const LAUNCH = { cardId: 1110, pr: null, head: null, queue: 'launch' } as const
+
+  function beatOf(env: NodeJS.ProcessEnv): Record<string, unknown> {
+    const { db, file } = bus()
+    db.close()
+    const { home, root } = emptyClientHome()
+    expect(runHeartbeat(claudeClient, env, 'session-1', file, () => new Date(START), home, root)).toBe(0)
+    return stampsBeaten(file)[0]!
+  }
+
+  it('a beat of a card session carries the role stamp the session was started with', () => {
+    const read: RoleStamp = { role: 'launch', role_version: 900, instruction_sha: 'd'.repeat(64) }
+    const unread: RoleStamp = { role: 'ladder', role_version: 901, instruction_unread: 'the file is missing' }
+    expect(beatOf(heartbeatEnv(LAUNCH, read))).toEqual(read)
+    expect(beatOf(heartbeatEnv(LAUNCH, unread))).toEqual(unread)
+  })
+
+  it('an environment with no stamp, or one that is no stamp, gives a beat with no stamp', () => {
+    expect(heartbeatEnv(LAUNCH)).not.toHaveProperty(ROLE_STAMP_VARIABLE)
+    expect(beatOf(heartbeatEnv(LAUNCH))).toEqual({})
+    const broken = ['', '{', 'null', '7', '{"role_version":1,"instruction_sha":"d"}', '{"role":"nobody","role_version":1,"instruction_sha":"d"}', '{"role":"toString","role_version":1,"instruction_sha":"d"}', '{"role":"launch","role_version":"1","instruction_sha":"d"}', '{"role":"launch","role_version":1}', '{"role":"launch","role_version":1,"instruction_sha":2}', '{"role":"launch","role_version":1,"instruction_unread":2}']
+    for (const text of broken)
+      expect(heartbeatOf({ ...heartbeatEnv(LAUNCH), [ROLE_STAMP_VARIABLE]: text }, 'session-1'), text).not.toHaveProperty('stamp')
+  })
+
+  it('every beat of an answer or a review session carries one role stamp', async () => {
+    changing.eachRead = true
+    const { db, file } = bus()
+    const root = path.dirname(file)
+    const review = reviewLease(db)
+    const answer = leaseWhileFree(db, at(0), { queue: 'answer', cardId: 1111 }, 'worker:answer:node-1', 1)!
+    const measure: SessionMeasure = () => ({})
+    let ticks = 0
+    const clock = (): Date => new Date(at(++ticks))
+    const { home, root: tree } = emptyClientHome()
+    const beatsIn = (session: string): Record<string, unknown>[] => heartbeatPayloads(file).filter(payload => payload.session === session)
+
+    const dir = path.join(root, 'reviews')
+    const tools: TreeTools = { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: review.head!, status: [] }) }
+    const start: ReviewStart = { ...realReviewStart(REVIEW_START_BUS, file), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+    const reviewing = async (params: SpawnSessionParams): Promise<number> => {
+      for (const beats of [2, 3]) {
+        appendFileSync(params.stdoutPath, '{}\n')
+        await waitFor(() => beatsIn(params.sessionId!).length >= beats, () => `beat ${beats} of the review session`, 10_000)
+      }
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }
+    const reviewed = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, reviewing, busReviewPulse(file, clock, () => {}, measure), 5)(review, fullReview('plan'))
+
+    const answerer = claudeAnswerer(path.join(root, 'answers'), {
+      client: claudeClient,
+      cardText: () => null,
+      available: () => true,
+      remoteHead: () => HEAD,
+      spawn: async (run) => {
+        for (let hook = 0; hook < 2; hook++)
+          runHeartbeat(claudeClient, run.env!, 'answer-1', file, clock, home, tree)
+        writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
+        return 0
+      },
+      newSession: () => 'unused',
+      publish: () => {},
+      pulse: busSessionPulse(file, clock, measure),
+    })
+    const answered = await answerer({ lease: answer, source: { kind: 'question', detail: 'which file?', widen: null, events: [], decisions: [] }, widened: null, card: { session: 'answer-1', worktree: tree, branch: 'feat/card-1111' } })
+    db.close()
+
+    const stampsOf = (session: string): unknown[] => beatsIn(session).map(stampIn)
+    expect(reviewed.input?.stamp).toMatchObject({ role: 'review', instruction_sha: 'read-1' })
+    expect(stampsOf(reviewed.session).length).toBeGreaterThanOrEqual(3)
+    expect(new Set(stampsOf(reviewed.session).map(stamp => JSON.stringify(stamp)))).toEqual(new Set([JSON.stringify(reviewed.input?.stamp)]))
+    expect(answered.input?.stamp).toMatchObject({ role: 'answer', instruction_sha: 'read-2' })
+    expect(stampsOf('answer-1')).toEqual([answered.input?.stamp, answered.input?.stamp, answered.input?.stamp])
+  })
+
+  it('one session id beaten under two tasks carries the stamp of each', () => {
+    const { db, file } = bus()
+    const review = reviewLease(db)
+    const answer = leaseWhileFree(db, at(0), { queue: 'answer', cardId: 1111 }, 'worker:answer:node-1', 1)!
+    db.close()
+    const answerStamp: RoleStamp = { role: 'answer', role_version: 4, instruction_unread: 'the file is missing' }
+    let ticks = 0
+    const pulse = busSessionPulse(file, () => new Date(at(++ticks)), () => ({}))
+    pulse(review, 'session-1', REVIEW_STAMP)
+    pulse(answer, 'session-1', answerStamp)
+    pulse(review, 'session-1', REVIEW_STAMP)
+    expect(stampsBeaten(file)).toEqual([REVIEW_STAMP, answerStamp, REVIEW_STAMP])
   })
 })
 
@@ -473,8 +592,8 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root, transcript } = sessionTree('reviewer-1', [replyLine('r1', 2_000, 30_000)])
     const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1')
     expect(gauges).toEqual({ model: REPLY_MODEL, spent: measuredSpent(root, transcript) })
-    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges)).toBe(true)
-    expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, model: REPLY_MODEL, spent: gauges.spent })
+    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges, REVIEW_STAMP)).toBe(true)
+    expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, ...REVIEW_STAMP, model: REPLY_MODEL, spent: gauges.spent })
     db.close()
   })
 
@@ -504,7 +623,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root } = emptyClientHome()
     for (const client of [null, codexAdapter, claudeClient])
       expect(reviewSessionGauges(client, root, 'reviewer-none')).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
-    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'))
+    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'), REVIEW_STAMP)
     expect(reviewBeganPayload(db)).toMatchObject({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
     db.close()
   })

@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventRow, BusLease } from '../core/bus-contract.js'
+import type { BusEventRow } from '../core/bus-contract.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
-import type { Heartbeat, HeldLease, Judged, LastHeartbeat, LeaseBeat, ProcessBeat, QueueCapacity, SessionMeasure, VitalsReading } from './heartbeat.js'
+import type { Heartbeat, HeldLease, Judged, LastHeartbeat, LeaseBeat, ProcessBeat, QueueCapacity, SessionMeasure, SessionPulse, VitalsReading } from './heartbeat.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -41,7 +41,7 @@ export function beatsOfLease(db: DatabaseSync, lease: HeldLease): LeaseBeat[] {
   return beatsOfLeaseOn(SESSION_BUS, db, lease)
 }
 
-export function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: BusLease, session: string) => string {
+export function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): SessionPulse {
   return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
 }
 

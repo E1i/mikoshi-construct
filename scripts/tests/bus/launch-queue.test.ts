@@ -43,7 +43,7 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
-import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { heartbeatEnv, heartbeatOf, measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -193,7 +193,7 @@ function realStarter(root: string, shiftClaude: string | undefined, cardId: numb
     pgidOf: psPgid,
     kill: killQuietly,
     uuid: () => `session-${cardId}`,
-    envOf: id => sessionEnv(claudeClient, env, id),
+    envOf: (cardId, stamp) => ({ ...sessionEnv(claudeClient, env, cardId), ...heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp) }),
     prompt: (task, at) => renderPrompt('card {{card}} in {{worktree}}, report {{report}}\n\n', task, at),
     changedPaths: () => [],
     readReport: () => null,
@@ -208,8 +208,10 @@ function realStarter(root: string, shiftClaude: string | undefined, cardId: numb
 describe('the launch queue', () => {
   it('the shift starter returns as its input the prompt it pipes to the card session', () => {
     let piped: string | undefined
+    let env: NodeJS.ProcessEnv = {}
     const starter = realStarter(tempRoot(), undefined, 905, { spawnDetached: (run) => {
       piped = run.input
+      env = run.env
       return 4242
     }, pgidOf: () => 4242 })
 
@@ -217,6 +219,7 @@ describe('the launch queue', () => {
     expect(start.kind).toBe('started')
     expect(piped).toContain('card #905')
     expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch') })
+    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(roleStampOf('launch'))
   })
 
   it('card.started names the version of the launch contract and the hash of its instruction', () => {

@@ -1,5 +1,6 @@
 import type { BoardFiles } from '../../cli/board-page.js'
 import type { CardText } from '../../nodes/answer/answerer.js'
+import type { RoleStamp } from '../../ports/client/contract.js'
 import type { Poll } from '../../ports/netwatch.js'
 import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { Board, LeaseOrders, Watched } from '../../window/board.js'
@@ -28,6 +29,7 @@ import { payloadOf, Rejection } from '../../core/stored-event.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
 import { answerLeaseOrderAmong } from '../../nodes/answer/answer-worker.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { pollLine } from '../../ports/netwatch.js'
@@ -107,9 +109,9 @@ function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMea
   return busSessionPulseOn(HEARTBEAT_BUS, busPath, clock, measure)
 }
 
-function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: SessionMeasure): (lease: Lease, session: string) => void {
+function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: SessionMeasure): (lease: Lease, session: string, stamp: RoleStamp) => void {
   const pulse = busSessionPulse(busPath, clock, measure)
-  return (lease, session) => say(reviewBeatLine(lease, session, pulse(lease, session)))
+  return (lease, session, stamp) => say(reviewBeatLine(lease, session, pulse(lease, session, stamp)))
 }
 
 const SNAPSHOT = 'snapshot'
@@ -556,8 +558,8 @@ describe('the factory board', () => {
     const measured = { context: 80_000, spent: 400_000 }
     const review = leaseWhileFree(bench.db, bench.ts(), { queue: 'review', cardId: 880, pr: 980, head: sha('8') }, 'worker:review:node-1', 1)!
     const answer = leaseWhileFree(bench.db, bench.ts(), { queue: 'answer', cardId: 881 }, 'worker:answer:node-1', 1)!
-    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880')
-    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881')
+    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880', roleStampOf('review'))
+    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881', roleStampOf('answer'))
     const written: string[] = []
     expect(printBoard(busPath, bench.clock.now(), text => written.push(text), undefined, 'html')).toBe(0)
     const tiles = written.join('').split('<div class="svc bevel" ').slice(1)
