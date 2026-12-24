@@ -69,8 +69,8 @@ describe('the publish step', () => {
   it('the publish step starts one program through the port it is given and returns its exit code', async () => {
     const { startPublish, stageVersion } = await publishStep()
     const programs = new InMemoryPrograms(() => ({ exitCode: 7 }))
-    expect(startPublish(programs).exitCode).toBe(7)
-    expect(programs.calls).toEqual([{ form: 'run', program: 'npm', args: PUBLISH, options: { errors: 'shown' } }])
+    expect((await startPublish(programs)).exitCode).toBe(7)
+    expect(programs.calls).toEqual([{ form: 'start', program: 'npm', args: PUBLISH, options: { output: 'piped', errors: 'terminal' } }])
 
     const root = scratch(manifest)
     await expect(stageVersion({ root, fetchers: registryAnswering(404), programs })).rejects.toThrow(`Command failed: npm ${PUBLISH.join(' ')}`)
@@ -103,6 +103,25 @@ describe('the publish step', () => {
     expect(await stageVersion({ root, fetchers: served, programs })).toBe('pkg@1.2.3 is already on the registry; nothing to stage.')
     await expect(stageVersion({ root, fetchers: registryAnswering(500), programs })).rejects.toThrow('whether to stage it is undetermined')
     expect(programs.calls).toEqual([])
+  })
+
+  it('the script started as the program runs the step and prints its line', async () => {
+    const root = scratch(manifest)
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const argv = process.argv
+    vi.spyOn(process, 'cwd').mockReturnValue(root)
+    vi.stubGlobal('fetch', async () => Response.json({ version: '1.2.3', dist: { tarball: 'https://registry.npmjs.org/pkg.tgz' } }))
+    vi.resetModules()
+    try {
+      process.argv = [argv[0]!, path.join(ROOT, 'scripts/release/stage-publish.ts')]
+      await publishStep()
+      expect(said.mock.calls).toEqual([['pkg@1.2.3 is already on the registry; nothing to stage.']])
+    }
+    finally {
+      process.argv = argv
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 })
 
