@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
+import { InMemoryPrograms } from '../../ports/child-process.js'
 import { InMemoryGh, listPrs, readGhJson } from '../../ports/gh.js'
 import { InMemoryGit } from '../../ports/git.js'
 import { InMemorySessions } from '../../ports/session.js'
@@ -91,6 +92,13 @@ describe('every port has an in-memory adapter that runs without git ps or gh', (
     expect(trees.holds('/trees/9')).toBe(true)
     const refused = cutTree({ ...new InMemoryTrees('/repo', git, { installRefusal: 'registry refused' }), worktreeHome: '/trees' }, '1672', 'feat/x')
     expect(refused).toMatchObject({ refused: expect.stringContaining('registry refused') })
+  })
+
+  it('the port of any other program answers all three forms from its script', async () => {
+    const programs = new InMemoryPrograms(() => ({ exitCode: 5 }))
+    expect(programs.run('tar', ['-x']).exitCode).toBe(5)
+    expect(programs.runInTerminal('tar', ['-x']).exitCode).toBe(5)
+    await expect(programs.start('tar', ['-x']).ended).resolves.toMatchObject({ exitCode: 5 })
   })
 
   it('the shell of the worktree port answers from its script', () => {

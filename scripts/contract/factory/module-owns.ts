@@ -433,6 +433,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/bus-process-flags.ts`,
     `${FACTORY_ROOT}/ports/bus-shapes.ts`,
     `${FACTORY_ROOT}/ports/card-grants.ts`,
+    `${FACTORY_ROOT}/ports/child-process.ts`,
     `${FACTORY_ROOT}/ports/ci-reading.ts`,
     `${FACTORY_ROOT}/ports/client/claude/adapter.ts`,
     `${FACTORY_ROOT}/ports/client/claude/session-journal.ts`,
