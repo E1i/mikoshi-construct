@@ -70,7 +70,7 @@ describe('continue-fixes past the review round limit', () => {
     bench.tick()
 
     expect(queued(bench)).toEqual([{ queue: 'answer', head: HEAD }])
-    expect(answerSourceOf(ANSWER_BUS, bench.db, leaseOf(bench))).toMatchObject({ kind: 'changes', findings: [FINDING] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), leaseOf(bench))).toMatchObject({ kind: 'changes', findings: [FINDING] })
     expect(closedByRounds(bench.db, RULE_READS, bench.clock.now().toISOString(), 'merge', PR, HEAD)).toBe(true)
   })
 
@@ -131,7 +131,7 @@ describe('continue-fixes past the review round limit', () => {
 
     const decided = `${taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: HEAD })}:decision-${DECISION}`
     expect(bench.db.prepare(`SELECT task_key, state FROM tasks WHERE pr = ? AND queue IN ('answer', 'review', 'witness') ORDER BY task_key`).all(PR)).toEqual([{ task_key: decided, state: 'queued' }])
-    expect(answerSourceOf(ANSWER_BUS, bench.db, leaseOf(bench))).toMatchObject({ kind: 'decision', decisionId: DECISION })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), leaseOf(bench))).toMatchObject({ kind: 'decision', decisionId: DECISION })
     expect(admissions()).toEqual(before)
   })
 

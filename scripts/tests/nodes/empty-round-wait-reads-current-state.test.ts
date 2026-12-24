@@ -64,7 +64,7 @@ function aCard(review?: 'success'): Card {
   bench.tick()
   return {
     bench,
-    sources: new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now }),
+    sources: new AnswerSources({ answers: ANSWER_BUS.answers(bench.db), clock: bench.clock.now }),
     waits: () => cardBusOnTheFake(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
     lease: (head, decision) => ({ taskKey: `answer:${CARD}:${head}${decision === undefined ? '' : `:decision-${decision}`}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
     at,
@@ -401,7 +401,7 @@ function heldAfterAnEmptyRound(): HeldCard {
   appendEvent(bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: HELD_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${HELD_CARD}`, payload: { session: 'card-session-1', worktree: `/trees/mc-${HELD_CARD}`, branch: `feat/card-${HELD_CARD}`, base: sha('1') }, legacy: false })
   appendEvent(bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: HELD_CARD, pr: HELD_PR, head: OLD_HEAD, dedupeKey: `${CARD_STOPPED}:${HELD_CARD}`, payload: { reason: QUESTION_AGENT, detail: `card #${HELD_CARD} asks a question` }, legacy: false })
   appendEvent(bench.db, { ts, type: POLICY_DENIED, actor: 'worker:answer:worker-1', cardId: HELD_CARD, pr: HELD_PR, head: OLD_HEAD, dedupeKey: `${POLICY_DENIED}:empty-round:${HELD_CARD}`, payload: { command: 'answer', kind: 'technical', reason: 'left_nothing', detail: 'an empty round' }, legacy: false })
-  const sources = new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now })
+  const sources = new AnswerSources({ answers: ANSWER_BUS.answers(bench.db), clock: bench.clock.now })
   const answerLease = (head: string): Lease => ({ taskKey: `answer:${HELD_CARD}:${head}`, queue: 'answer', cardId: HELD_CARD, pr: HELD_PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' })
   expect(sources.sourceOf(answerLease(OLD_HEAD))).toBeNull()
   bench.tick()

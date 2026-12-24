@@ -20,6 +20,7 @@ import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
+import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
@@ -194,7 +195,7 @@ export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: str
     let session: string | undefined
     let cardText: string | null = null
     try {
-      session = cardSessionOf(bus, db, cardId)?.session
+      session = cardSessionOf(answerCardReadsOf(db, bus), cardId)?.session
       cardText = cardTextOf(bus, db, cardId)
     }
     finally {

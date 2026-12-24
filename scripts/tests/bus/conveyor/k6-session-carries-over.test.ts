@@ -118,13 +118,13 @@ describe('scenario 08: the session carries over between rounds', () => {
     const card = startedCard()
     const branch = `feat/card-${CARD}`
 
-    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: LAUNCH_SESSION, worktree: card.worktree, branch })
+    expect(cardSessionOf(ANSWER_BUS.answers(card.made.db), CARD)).toEqual({ session: LAUNCH_SESSION, worktree: card.worktree, branch })
     card.record(CARD_CONTINUED, { session: CONTINUED_SESSION })
-    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)?.session).toBe(CONTINUED_SESSION)
+    expect(cardSessionOf(ANSWER_BUS.answers(card.made.db), CARD)?.session).toBe(CONTINUED_SESSION)
     card.record(CARD_ANSWERED, { session: ANSWER_SESSION, worktree: card.worktree })
-    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: ANSWER_SESSION, worktree: card.worktree, branch })
+    expect(cardSessionOf(ANSWER_BUS.answers(card.made.db), CARD)).toEqual({ session: ANSWER_SESSION, worktree: card.worktree, branch })
     card.record(CARD_ANSWERED, { resumed: false })
-    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)?.session).toBe(ANSWER_SESSION)
+    expect(cardSessionOf(ANSWER_BUS.answers(card.made.db), CARD)?.session).toBe(ANSWER_SESSION)
   })
 
   it('a later card.started takes the card back to its own session and tree', () => {
@@ -133,19 +133,22 @@ describe('scenario 08: the session carries over between rounds', () => {
     const relaunched = path.join(card.trees, 'relaunched')
     card.record(CARD_STARTED, { session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched', base: sha('2') })
 
-    expect(cardSessionOf(ANSWER_BUS, card.made.db, CARD)).toEqual({ session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched' })
+    expect(cardSessionOf(ANSWER_BUS.answers(card.made.db), CARD)).toEqual({ session: 'relaunch-session', worktree: relaunched, branch: 'feat/relaunched' })
   })
 
   it('answer-source.ts and launch-root.ts read the card session from card-record and name no session event type of their own', () => {
     const source = readFileSync('scripts/nodes/answer/answer-source.ts', 'utf8')
+    const repository = readFileSync('scripts/core/repositories/answer-repository.ts', 'utf8')
     const launchRoot = readFileSync('scripts/nodes/launch/launch-root.ts', 'utf8')
-    const sharedReading = /import \{[^}]*\bcardSessionsIn\b[^}]*\} from '\.\.\/\.\.\/core\/card-bodies\.js'/
+    const sharedReading = /import \{[^}]*\bcardSessionsIn\b[^}]*\} from '(?:\.\.\/\.\.\/core|\.\.)\/card-bodies\.js'/
 
-    expect(source).toMatch(sharedReading)
+    expect(source).toContain('answers.sessionsOf(cardId)')
+    expect(repository).toMatch(sharedReading)
     expect(launchRoot).toMatch(sharedReading)
     expect(source).not.toContain('launch/')
     for (const named of ['CARD_CONTINUED', 'CARD_ANSWERED', 'card.continued', 'card.answered']) {
       expect(source).not.toContain(named)
+      expect(repository).not.toContain(named)
       expect(launchRoot).not.toContain(named)
     }
   })

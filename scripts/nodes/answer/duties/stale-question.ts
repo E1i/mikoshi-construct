@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { Isolation, IsolationReader } from '../../../ports/isolation.js'
-import type { AnswerBus, AnswerCards, AnswerSource, CardSession, Lease } from '../answer-source.js'
+import type { AnswerBus, AnswerCards } from '../answer-bus.js'
+import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { Answered } from '../answerer.js'
 import type { AnswerDenial, AnswerOutcome, AnswerOutcomes, CardPaths, Widened } from './outcomes.js'
 import type { AnswerPublishing } from './publishing.js'
@@ -101,7 +102,7 @@ export class OwnerQuestions {
 
   async asked(lease: Lease, asked: SessionQuestion, widened: Widened | null, card: CardSession, round: DecidedRound): Promise<AnswerOutcome> {
     const question = askedText(asked)
-    const answeredBy = decisionAnsweringRepeat(this.bus, this.parts.db, lease.cardId, question, this.parts.clock())
+    const answeredBy = decisionAnsweringRepeat(this.bus.answers(this.parts.db), lease.cardId, question, this.parts.clock())
     if (answeredBy !== null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'repeated_stop', detail: `the answer session asked again what card #${lease.cardId} already stopped on, and D-${answeredBy} was recorded for the card after that stop; no new owner wait, the answer goes again with the decision in its prompt. The question was: ${question}` })
     const scope = widened === null ? [] : [widened.event]

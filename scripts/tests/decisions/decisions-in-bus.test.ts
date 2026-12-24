@@ -4,7 +4,6 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
-import { boundDecisionLines } from '../../nodes/answer/answer-source.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { expireDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
@@ -14,7 +13,7 @@ import * as writer from '../../policy/decisions/writer.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
 import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
-import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
+import { cardDecisionLines, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
 import { BusFakeStore, decisionDoorOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
@@ -171,7 +170,7 @@ describe('owner decisions live in the bus', () => {
     record(made, 2, 'mine.', [CARD])
     record(made, 3, 'not mine.', [OTHER_CARD])
     made.settle()
-    expect(boundDecisionLines(made.db, CARD, NOW)).toEqual(['D-1: general.', 'D-2: mine.'])
+    expect(cardDecisionLines(made.db, CARD, NOW)).toEqual(['D-1: general.', 'D-2: mine.'])
 
     const read = sessionRead(made.file, CARD)
     expect(read.some(line => line.includes('general.'))).toBe(true)

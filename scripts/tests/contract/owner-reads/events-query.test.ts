@@ -11,6 +11,7 @@ import { NETWATCH } from '../../../core/observations.js'
 import { plans } from '../../../core/plan-readings.js'
 import * as prs from '../../../core/pr-readings.js'
 import { reduce } from '../../../core/reducer.js'
+import { answerPullReadsOf } from '../../../core/repositories/answer-repository.js'
 import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
@@ -288,8 +289,8 @@ describe('the answer source reads the newest of what stands on the card and its 
     const event = written(db, { type: CARD_STARTED, payload: { session: 's', worktree: '/trees/a', branch: 'feat/a' } })
     for (const pr of [PR, NEWER_PR])
       db.prepare(`INSERT INTO prs (pr, card_id, base, head, state, ci, draft, event_id) VALUES (?, ?, 'main', ?, 'open', 'green', 1, ?)`).run(pr, CARD, LEASE_HEAD, event)
-    expect(openPrOfCard(db, CARD)).toBe(NEWER_PR)
-    expect(ownerHoldOf(db, cardBusOfTheBus(db), CARD)).toContain(`#${NEWER_PR},`)
+    expect(openPrOfCard(answerPullReadsOf(db), CARD)).toBe(NEWER_PR)
+    expect(ownerHoldOf(answerPullReadsOf(db), cardBusOfTheBus(db), CARD)).toContain(`#${NEWER_PR},`)
   })
 
   it('takes the findings of the newest changes review at the lease head, past a later pass and a review of another head', () => {
@@ -300,7 +301,7 @@ describe('the answer source reads the newest of what stands on the card and its 
     reviewed(db, LEASE_HEAD, 'changes', ['the newer finding'])
     reviewed(db, LEASE_HEAD, 'pass', ['a pass is no finding'])
     reviewed(db, OTHER_HEAD, 'changes', ['a finding of another head'])
-    expect(answerSourceOf(ANSWER_BUS, db, leaseAt(LEASE_HEAD), NOW)).toMatchObject({ kind: 'changes', findings: ['the newer finding'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(db), leaseAt(LEASE_HEAD), NOW)).toMatchObject({ kind: 'changes', findings: ['the newer finding'] })
   })
 
   it('takes the failed checks of the newest red observation at the lease head', () => {
@@ -308,21 +309,21 @@ describe('the answer source reads the newest of what stands on the card and its 
     observed(db, PR, { ci: 'red', failed_checks: ['the older check'] })
     observed(db, PR, { ci: 'red', failed_checks: ['the newer check'] })
     projected(db)
-    expect(failedChecksOn(ANSWER_BUS, db, leaseAt(LEASE_HEAD))).toEqual(['the newer check'])
+    expect(failedChecksOn(ANSWER_BUS.answers(db), leaseAt(LEASE_HEAD))).toEqual(['the newer check'])
   })
 
   it('reads nothing for a lease whose head is not the head the pull request stands at', () => {
     const db = bus()
     observed(db, PR, { ci: 'red', verdict_on_head: 'changes', failed_checks: ['a check'] })
     projected(db)
-    expect(answerSourceOf(ANSWER_BUS, db, leaseAt(UNOBSERVED_HEAD), NOW)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(db), leaseAt(UNOBSERVED_HEAD), NOW)).toBeNull()
   })
 
   it('hands the latest events of the card oldest first', () => {
     const db = bus()
     written(db, { type: CARD_STARTED, payload: { session: 's', worktree: '/trees/a', branch: 'feat/a' } })
     written(db, { type: CARD_STOPPED, payload: { reason: QUESTION_AGENT, detail: 'which?' } })
-    const ids = answerSourceOf(ANSWER_BUS, db, cardLease(), NOW)!.events.map(event => event.id)
+    const ids = answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)!.events.map(event => event.id)
     expect(ids).toHaveLength(2)
     expect(ids).toEqual([...ids].sort((a, b) => a - b))
   })
@@ -330,9 +331,9 @@ describe('the answer source reads the newest of what stands on the card and its 
   it('an answered stop is no longer the standing question', () => {
     const db = bus()
     written(db, { type: CARD_STOPPED, payload: { reason: QUESTION_AGENT, detail: 'which?' } })
-    expect(answerSourceOf(ANSWER_BUS, db, cardLease(), NOW)).toMatchObject({ kind: 'question' })
+    expect(answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)).toMatchObject({ kind: 'question' })
     written(db, { type: CARD_ANSWERED, actor: 'worker:answer:worker-1', payload: { session: 's' } })
-    expect(answerSourceOf(ANSWER_BUS, db, cardLease(), NOW)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(db), cardLease(), NOW)).toBeNull()
   })
 
   it('a release that carries no tree does not hide the tree an older end carried', () => {
@@ -340,14 +341,14 @@ describe('the answer source reads the newest of what stands on the card and its 
     const tree = { path: '/trees/a', head: LEASE_HEAD, localCommits: [], dirty: false }
     written(db, { type: TASK_COMPLETED, actor: 'worker:answer:worker-1', payload: { queue: TREE_CARRIER_QUEUE, task_key: `answer:${CARD}`, lease_gen: 1, tree } })
     written(db, { type: TASK_RELEASED, actor: 'worker:answer:worker-1', payload: { queue: TREE_CARRIER_QUEUE, task_key: `answer:${CARD}`, lease_gen: 2, reason: 'released' } })
-    expect(carriedTreeOf(ANSWER_BUS, db, CARD)).toEqual(tree)
+    expect(carriedTreeOf(ANSWER_BUS.answers(db), CARD)).toEqual(tree)
   })
 
   it('a legacy path line naming no tree does not hide an older one that names it', () => {
     const db = bus()
     written(db, { type: 'path', actor: null, legacy: true, payload: { worktree: '/trees/a', branch: 'feat/a' } })
     written(db, { type: 'path', actor: null, legacy: true, payload: { path: 'cheap' } })
-    expect(cardSessionOf(ANSWER_BUS, db, CARD)).toMatchObject({ worktree: '/trees/a', branch: 'feat/a' })
+    expect(cardSessionOf(ANSWER_BUS.answers(db), CARD)).toMatchObject({ worktree: '/trees/a', branch: 'feat/a' })
   })
 })
 
