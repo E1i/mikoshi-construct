@@ -9,31 +9,22 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { witnessesOf } from '../../../../src/card/witness-fields.js'
 import { CARD_ADMITTED, CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, WITNESS_RECORDED } from '../../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
-import { WITNESS_NODE } from '../../../nodes/node-rows.js'
-import { witnessCandidates } from '../../../nodes/witness/witness-candidates.js'
-import { realTimedShell, WitnessExecutor } from '../../../nodes/witness/witness-executor.js'
-import { witnessScopeOf } from '../../../nodes/witness/witness-worker.js'
+import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GREEN, RED, UNCHECKED } from '../../../policy/policy.js'
 import { runOnTreeAsync } from '../../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from '../../bus/bus-fake.js'
-import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from '../../bus/merge-bench.js'
-import { contract, RULES } from '../../bus/merge-detection.js'
+import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from '../../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../../bus/merge-bench.js'
+import { WITNESS_NODE_WIRING } from '../../bus/witness-detection.js'
 
-const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
 const WITNESS = {
   rejection: Rejection,
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
-  declared: WITNESS_NODE,
-  scopeOf: witnessScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
-  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
-  executor: WitnessExecutor,
+  ...WITNESS_NODE_WIRING,
   identity: (pid: number) => ({ pid, pgid: pid, lstart: 'Mon Dec 21 10:00:00 2026' }),
 }
 

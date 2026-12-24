@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { QueuedWitness } from './witness-candidates.js'
 import type { TimedShell, WitnessTrees } from './witness-executor.js'
@@ -17,8 +16,8 @@ export interface WitnessScope {
   cardId?: number
 }
 
-export interface WitnessNodeParts {
-  db: DatabaseSync
+export interface WitnessNodeParts<Connection> {
+  db: Connection
   clock: () => Date
   session: string
   mode: 'shadow' | 'live'

@@ -8,7 +8,6 @@
   "debt:db:scripts/nodes/close": 6,
   "debt:db:scripts/nodes/launch": 10,
   "debt:db:scripts/nodes/review": 11,
-  "debt:db:scripts/nodes/witness": 3,
   "debt:db:scripts/owner": 3,
   "debt:db:scripts/policy": 7,
   "debt:db:scripts/ports": 3,
