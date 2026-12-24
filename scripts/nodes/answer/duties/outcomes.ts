@@ -5,6 +5,7 @@ import type { AnswerRounds, DowngradeWaitOpen } from '../../../core/repositories
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { AdmittedScope, Lease } from '../answer-source.js'
+import { stoppedCardQuestion } from '../../../core/bus-questions.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { QUEUED } from '../../../core/stored-event.js'
@@ -88,8 +89,7 @@ export class AnswerOutcomes {
 
   ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen: string[] = [], question: Question | null = null): AnswerOutcome {
     const decision = widen.length === 0 ? null : (this.paths.windowDecision?.({ kind: 'widen', paths: widen }) ?? null)
-    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), ...(question === null ? {} : { question }) }
-    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
+    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, () => void this.answers.openOwnerWait(this.ts(), lease.actor, { need: 'decision', question: question === null ? stoppedCardQuestion(lease.cardId, text, widen, decision) : { ...question, text }, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), lift: OWNER_QUESTION_LIFT }))
   }
 
   ownersQuestion(lease: Lease, asked: SessionQuestion, scope: BusEvent[], detail = askedText(asked), text?: string): AnswerOutcome {

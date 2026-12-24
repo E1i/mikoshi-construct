@@ -98,7 +98,7 @@ describe('the kinds of a question', () => {
   it('every stop kind of the policy is a question kind with the same decider', () => {
     expect(Object.keys(STOP_KINDS).length).toBeGreaterThan(0)
     expect(Object.keys(STOP_DECIDERS_UNDER_A_SHARD)).toEqual(Object.keys(STOP_KINDS))
-    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path'].map(kind => [kind, OWNER_DECIDES]))
+    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path', 'owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question'].map(kind => [kind, OWNER_DECIDES]))
     expect(QUESTION_KINDS).toEqual({ ...STOP_DECIDERS_UNDER_A_SHARD, ...besideTheStops })
   })
 

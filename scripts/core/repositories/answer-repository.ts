@@ -5,7 +5,6 @@ import type { CardBus, CardBusTask, CardReads, EitherJournal, EventsWhere } from
 import type { NobodyHoldsBus } from '../cards-nobody-holds.js'
 import type { EventType, PayloadKey } from '../events.js'
 import type { PrRow } from '../pr-readings.js'
-import type { Question } from '../question.js'
 import type { WaitLift, WaitLiftKind } from '../stored-event.js'
 import { cardBodyText, cardSessionsIn, pathsOutsideTheBody } from '../card-bodies.js'
 import { notACardOf } from '../card-reads.js'
@@ -40,7 +39,6 @@ export interface AnswerSlices {
 export interface AnswerWaitAsk extends Omit<BusOwnerAsk, 'need'> {
   need: 'decision'
   lift: WaitLift
-  question?: Question
 }
 
 export interface AnswerSourceBus extends BusContract {

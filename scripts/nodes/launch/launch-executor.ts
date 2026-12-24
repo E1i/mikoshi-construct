@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusFailure, BusLease } from '../../core/bus-contract.js'
+import type { Question } from '../../core/question.js'
 import type { LaunchBinding, LaunchReads, LaunchTaskWrites } from '../../core/repositories/launch-repository.js'
 import type { OwnerWaitNeed, WaitLift } from '../../core/stored-event.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
@@ -68,12 +69,11 @@ interface HandedInstance {
 
 export interface LaunchWaitAsk {
   need: OwnerWaitNeed
-  text: string
+  question: Question
   lift?: WaitLift
   command?: string
   card?: number
   decision?: string
-  question?: object
 }
 
 export interface LaunchBus extends LaunchReads, LaunchTaskWrites, LaunchBinding {

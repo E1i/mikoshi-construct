@@ -4,6 +4,7 @@ import type { OpenedWaitRow, WaitRows } from '../../core/card-wait-rows.js'
 import type { LiftedWaitAsk, WaitPort, WaitRepository } from '../../core/repositories/wait-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { releaseRunQuestion } from '../../core/bus-questions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { waitRowsOf } from '../../core/card-wait-rows.js'
 import { BOARD_ALARM_CLEARED, CARD_MOVED } from '../../core/events.js'
@@ -94,7 +95,7 @@ describe('the wait repository', () => {
 
   it('every call bound to the connection hands its own arguments to the port', () => {
     const { db, port, waits } = boundRepository()
-    const ask: LiftedWaitAsk = { need: 'decision', text: 'which one', lift: { on: ['decision'] } }
+    const ask: LiftedWaitAsk = { need: 'decision', question: releaseRunQuestion('which one'), lift: { on: ['decision'] } }
     const clearing = draft(BOARD_ALARM_CLEARED, 'cleared:1')
     const task = { queue: 'answer', cardId: CARD, pr: PR, head: 'h' } as unknown as BusQueuedTask
     db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, ?)').run(CARD, 'running', PR, 1)

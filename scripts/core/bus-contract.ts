@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { Question } from './question.js'
 
 export interface BusStoredEvent {
   id: number
@@ -187,14 +188,13 @@ export interface BusWaitLift {
 
 export interface BusWaitAsk {
   need: 'decision' | 'merge' | 'command'
-  text: string
+  question: Question
   lift?: BusWaitLift
   command?: string
   card?: number
   pr?: number
   request?: number
   decision?: string
-  question?: object
 }
 
 export type BusOpenOwnerWait = (db: DatabaseSync, ts: string, actor: string, ask: BusWaitAsk) => string
@@ -259,7 +259,7 @@ export type BusQuestionOpen = 'owner_question_open'
 
 export interface BusOwnerAsk {
   need: 'command' | 'merge'
-  text: string
+  question: Question
   command?: string
   card?: number
   pr?: number

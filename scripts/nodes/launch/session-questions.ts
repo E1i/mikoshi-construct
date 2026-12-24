@@ -3,6 +3,7 @@ import type { RefusedQuestion, RuledPaths, SessionQuestion } from '../../policy/
 import type { Role } from '../../ports/client/contract.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
 import { isTheOwners, readSessionQuestion, refusedLine, settledByWidening, WIDENED_KIND } from '../../policy/session-question.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
@@ -139,12 +140,10 @@ export function questionStop({ ended, asked, paths: { widen, dropped }, refusal,
 
 export function questionWaits(card: number, session: string, { records, refused }: AskedQuestions): LaunchWaitAsk[] {
   const asks = `card #${card} session ${session} asks`
-  const wait: Omit<LaunchWaitAsk, 'text'> = { need: 'decision', command: cardDecisionCommand(card), card, lift: { on: ['decision', 'amend'] } }
-  return [
-    ...records.map((question): LaunchWaitAsk => {
-      const decision = decisionForTheWindow(question)
-      return decision === null ? { ...wait, text: `${asks}: ${question.text}`, question } : { ...wait, text: `${asks} the window, under ${decision}: ${question.text}`, decision, question }
-    }),
-    ...refused.map((each): LaunchWaitAsk => ({ ...wait, text: `${asks}: ${refusedLine(each)}` })),
-  ]
+  const wait: Omit<LaunchWaitAsk, 'question'> = { need: 'decision', command: cardDecisionCommand(card), card, lift: { on: ['decision', 'amend'] } }
+  const asked = records.map((question): LaunchWaitAsk => {
+    const decision = decisionForTheWindow(question)
+    return decision === null ? { ...wait, question: { ...question, text: `${asks}: ${question.text}` } } : { ...wait, question: { ...question, text: `${asks} the window, under ${decision}: ${question.text}` }, decision }
+  })
+  return [...asked, ...refused.map((each): LaunchWaitAsk => ({ ...wait, question: stoppedCardQuestion(card, `${asks}: ${refusedLine(each)}`) }))]
 }

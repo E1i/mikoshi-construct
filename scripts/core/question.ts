@@ -13,6 +13,12 @@ export const QUESTION_KINDS = {
   'card-recut': 'owner',
   'owner-kept-decision': 'owner',
   'owner-path': 'owner',
+  'owner-command': 'owner',
+  'dead-end': 'owner',
+  'release-run': 'owner',
+  'bus-repair': 'owner',
+  'intake-choice': 'owner',
+  'window-question': 'owner',
 } as const satisfies Readonly<Record<string, 'owner' | 'window'>>
 
 const QUESTION_CONTRACT = 1

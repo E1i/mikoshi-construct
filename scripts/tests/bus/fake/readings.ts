@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusBoundDecision, BusCandidate, BusCandidateRules, BusContract, BusOwnerAsk, BusProcessIdentity, BusQueuedTask, BusQueueName, BusQueueRow, BusReviewInput, BusTaskContract, BusWaitAsk } from '../../../core/bus-contract.js'
+import type { BusBoundDecision, BusCandidate, BusCandidateRules, BusContract, BusProcessIdentity, BusQueuedTask, BusQueueName, BusQueueRow, BusReviewInput, BusTaskContract, BusWaitAsk } from '../../../core/bus-contract.js'
+import type { WordedAsk } from '../../../core/bus-questions.js'
 import type { CardBusTask, CardBusTaskFilter, CardEventReads } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
+import type { Question } from '../../../core/question.js'
 import type { BodyAdmission } from '../../../core/repositories/brief-repository.js'
 import type { CloseBus as CardCloseBus } from '../../../core/repositories/close-repository.js'
 import type { MergeBusReads, MergeOrder, MergePr, MergeRow } from '../../../core/repositories/merge-repository.js'
@@ -13,6 +15,7 @@ import type { WindowRequestBus } from '../../../window/window-requests.js'
 import type { ExecutorStart, HolderStart, Queue, QueuedTask, TaskRow, WorkerStart } from './names.js'
 import type { TaskBusOnFakeStore } from './queue.js'
 import type { BusEvent, EventData, EventRow, EventsQuery, RejectionClass } from './store.js'
+import { wordedAsk } from '../../../core/bus-questions.js'
 import { answerCardBodyOf, BODY_SHA, generationOf, keyOf, segmentsOfKey } from './keys.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CI_RERUN_REQUESTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, LANE_ASSIGNED, LEASED, MERGE_DONE, NODE_DETECTED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, QUEUED, QUEUES_OF_A_CARD_BODY, QUEUES_OF_AN_ACTION, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './names.js'
 import { TaskQueueFake } from './queue.js'
@@ -217,7 +220,14 @@ export interface FileReadsOnFakeStore {
   ghostLinesText: (busPath: string) => string
 }
 
-export function ownerWaitOpenedOn(store: BusFakeStore, closedWaits: readonly string[], ts: string, actor: string, ask: BusOwnerAsk | BusWaitAsk): string {
+export type SeededWaitAsk = BusWaitAsk | (Omit<BusWaitAsk, 'question'> & { text: string, question?: Question })
+
+export function wordedOnFake(ask: SeededWaitAsk): WordedAsk {
+  return 'text' in ask ? ask : wordedAsk(ask)
+}
+
+export function ownerWaitOpenedOn(store: BusFakeStore, closedWaits: readonly string[], ts: string, actor: string, asked: SeededWaitAsk): string {
+  const ask = wordedOnFake(asked)
   const opened = store.events({ types: [OWNER_WAIT_OPENED] })
   const closedByEvent = new Set(store.events({ types: [OWNER_WAIT_CLOSED], legacy: EITHER_JOURNAL }).map(event => event.data?.id))
   const refused = (id: string): boolean => store.byKey(`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`) !== null
@@ -237,8 +247,9 @@ function refuseALiftThatNamesNoCondition(lift: WaitLift | undefined): void {
     throw new Error(`an owner wait names a lift that is not one of ${Object.keys(FAKE_LIFT_KINDS).join(' | ')}: ${JSON.stringify(lift)}; nothing written`)
 }
 
-export function newOwnerWaitOn(store: BusFakeStore, ts: string, actor: string, ask: BusOwnerAsk | BusWaitAsk): string {
-  refuseALiftThatNamesNoCondition('lift' in ask ? ask.lift : undefined)
+export function newOwnerWaitOn(store: BusFakeStore, ts: string, actor: string, asked: SeededWaitAsk): string {
+  const ask = wordedOnFake(asked)
+  refuseALiftThatNamesNoCondition(ask.lift)
   const numbers = store.events({ types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).map(({ data }) => Number(OWNER_WAIT_ID.exec(String(data?.id))?.[1] ?? 0))
   const id = `Q${Math.max(0, ...numbers) + 1}`
   const { need, text, ...named } = ask

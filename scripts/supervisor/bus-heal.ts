@@ -8,6 +8,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmS
 import path from 'node:path'
 import process from 'node:process'
 import { backupsDirOf, BUS_FILE, busDirOf } from '../core/bus-path.js'
+import { busRepairQuestion } from '../core/bus-questions.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../core/events.js'
 import { PREFIX } from './bg.js'
 import { backupInto } from './bus-snapshot.js'
@@ -15,7 +16,6 @@ import { backupInto } from './bus-snapshot.js'
 export type HealBus<P> = Pick<BusSupervisorDb<P>, 'appendEvent' | 'openOwnerWait' | 'ownerAnswerLift' | 'openReadOnly' | 'openExisting' | 'eventRowsUnindexed' | 'duplicateKeyUnindexed' | 'lastEventIdUnindexed' | 'watermarkRows' | 'reduce'>
 
 type EventsReading = Pick<HealBus<unknown>, 'eventRowsUnindexed'>
-
 type WatermarkReading = Pick<HealBus<unknown>, 'lastEventIdUnindexed' | 'watermarkRows'>
 
 export const CORRUPT_SIGNATURE = /SQLITE_CORRUPT|database disk image is malformed|errcode:?\s*11\b/
@@ -352,7 +352,7 @@ export function healQuestion(busPath: string, failure: string, backup: string | 
 }
 
 export function healWaitAsk(question: string, flag: string): BusWaitAsk {
-  return { need: 'decision', text: question, command: `rm ${flag}` }
+  return { need: 'decision', question: busRepairQuestion(question), command: `rm ${flag}` }
 }
 
 function recordHeld(bus: Pick<HealBus<unknown>, 'appendEvent' | 'openExisting' | 'openOwnerWait' | 'ownerAnswerLift'>, busPath: string, at: string, failure: string, backup: string | null, question: string, flag: string): string[] {

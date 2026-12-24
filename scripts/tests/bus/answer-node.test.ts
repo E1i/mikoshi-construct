@@ -260,8 +260,9 @@ function askedOfKind(made: MergeBench, question: string, change: Partial<Questio
   return askedUnderShard(made, question, PARTIAL, LIVE_DECISIONS, () => WINDOW_DECISION, askingAnswerer(question, change))
 }
 
-function ownerWaitOf(detail: string, question = detail): Record<string, unknown> {
-  return { id: expect.stringMatching(/^Q\d+$/) as unknown, need: 'decision', text: `card #905 asks: ${detail}`, command: cardDecisionCommand(905), card: 905, question: expect.objectContaining({ text: question }) as unknown, lift: { on: ['decision', 'amend'] } }
+function ownerWaitOf(detail: string): Record<string, unknown> {
+  const text = `card #905 asks: ${detail}`
+  return { id: expect.stringMatching(/^Q\d+$/) as unknown, need: 'decision', text, command: cardDecisionCommand(905), card: 905, question: expect.objectContaining({ text }) as unknown, lift: { on: ['decision', 'amend'] } }
 }
 
 function admitted(made: MergeBench, cardId: number, who = 'shift'): void {
@@ -868,7 +869,7 @@ describe('the answer node', () => {
       const outcome = await askedUnderShard(made, OWNER_QUESTION, isolation)
       expect(outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: expect.stringContaining(`the ${DECISIONS_SCOPE} shard ws-1 is refused without isolation`) as unknown })
       expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf((outcome as { detail: string }).detail, OWNER_QUESTION)])
+      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf((outcome as { detail: string }).detail)])
     }
   })
 
@@ -897,7 +898,7 @@ describe('the answer node', () => {
       const detail = `${question} (${kind} stays the owner's under any shard)`
       expect(await askedOfKind(made, question, { kind })).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
       expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail, question)])
+      expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail)])
     }
     const made = bench()
     expect(await askedOfKind(made, question, { kind: 'ratchet-growth', rows: ['gate:bus'] })).toMatchObject({ kind: 'stopped', reason: 'question.agent' })
@@ -913,7 +914,7 @@ describe('the answer node', () => {
     expect(await askedOfKind(made, R1_QUESTION, { paths })).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail })
     expect(eventsOf(made.db, CARD_STOPPED).filter(stop => stop.reason === 'question.owner')).toHaveLength(2)
     expect(eventsOf(made.db, SHARD_DECIDED)).toEqual([])
-    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail, R1_QUESTION)])
+    expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([ownerWaitOf(detail)])
   })
 
   it('a decided question opens no owner wait', async () => {

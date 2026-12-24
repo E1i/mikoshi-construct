@@ -10,7 +10,7 @@
     "contract": { "const": 1 },
     "id": { "type": "string", "minLength": 1 },
     "kind": {
-      "enum": ["version-pr", "npm-stage", "security-invariants", "ratchet-growth", "claude-config", "owner-merges", "workflows", "dropped-witness", "witness-moved", "outside-touches", "agent-question", "card-recut", "owner-kept-decision", "owner-path"]
+      "enum": ["version-pr", "npm-stage", "security-invariants", "ratchet-growth", "claude-config", "owner-merges", "workflows", "dropped-witness", "witness-moved", "outside-touches", "agent-question", "card-recut", "owner-kept-decision", "owner-path", "owner-command", "dead-end", "release-run", "bus-repair", "intake-choice", "window-question"]
     },
     "card": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
     "text": { "type": "string", "minLength": 1 },

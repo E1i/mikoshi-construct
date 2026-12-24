@@ -1,5 +1,6 @@
 import type { EventPayload } from '../../core/events.js'
 import type { Role, RoleRepository, RoleRow, RoleStop, SignStamp, WindowEnd } from '../../core/roles.js'
+import { roleStartQuestion } from '../../core/bus-questions.js'
 import { MIKO_START } from '../../core/consumer-commands.js'
 import { OWNER_WAIT_CLOSED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
@@ -100,14 +101,13 @@ export function roleToOwner(roles: RoleRepository, ts: string, actor: string, th
   return roles.inTransaction(() => {
     closeStartWaitsAWindowBeatAnswered(roles, ts, actor)
     const stopped = roles.stoppedAtAThreshold(thresholds)
-    const startable = stopped.some(each => ROLE_STARTS[each.role] !== null)
-    const live = startable && roles.windowLive(Date.parse(ts), lastWindowEnd(roles))
+    const live = stopped.some(each => ROLE_STARTS[each.role] !== null) && roles.windowLive(Date.parse(ts), lastWindowEnd(roles))
     const row = stopped.find(each => !live || ROLE_STARTS[each.role] === null)
     if (row === undefined)
       return null
     const start = ROLE_STARTS[row.role]
     const detail = ownerDetail(row, start)
-    const wait = start === null ? null : roles.openOwnerAnswerWait(ts, actor, { need: 'command', text: detail, command: start })
+    const wait = start === null ? null : roles.openOwnerAnswerWait(ts, actor, { need: 'command', question: roleStartQuestion(detail), command: start })
     roles.record({ ts, type: ROLE_TO_OWNER, actor, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_TO_OWNER}:${row.role}:${row.event_id}`, payload: { role: row.role, handoff: row.handoff, detail, wait } satisfies EventPayload<typeof ROLE_TO_OWNER>, legacy: false })
     return { role: row.role, handoff: row.handoff, detail, wait }
   })

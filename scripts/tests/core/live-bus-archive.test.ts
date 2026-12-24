@@ -10,7 +10,7 @@ import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCardOf, archivedCards, ar
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { appendEvent, openBus, openBusWait } from '../../core/db.js'
+import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { events, lastEventId } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'

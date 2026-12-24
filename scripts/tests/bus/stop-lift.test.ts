@@ -17,11 +17,12 @@ import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { decisionOnAWait, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { requestFromWindow, requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { ownerChooses } from './option-answer.js'
 
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openBusWait = openBusWaitOnFakeStore(Rejection)
@@ -96,11 +97,20 @@ function waitState(room: Room): string {
 }
 
 function closes(room: Room, answer: string, ...flags: string[]): { kind: string, detail: string } {
+  const argv = ['owner.wait.close', '--id', room.wait, '--answer', answer, ...flags]
+  expect(runRequest(WINDOW_REQUEST_BUS, argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
+  return executed(room)
+}
+
+function chooses(room: Room, option: number): { kind: string, detail: string } {
+  requestFromWindow(WINDOW_REQUEST_BUS, room.made.db, room.made.clock.now().toISOString(), 'test', ownerChooses(room.made.db, room.channel, room.wait, option, room.made.clock.now()))
+  return executed(room)
+}
+
+function executed(room: Room): { kind: string, detail: string } {
   const refuse = (): never => {
     throw new Error('not this request')
   }
-  const argv = ['owner.wait.close', '--id', room.wait, '--answer', answer, ...flags]
-  expect(runRequest(WINDOW_REQUEST_BUS, argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
   const [outcome] = new WindowRequests(room.made.db, room.made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, room.channel).run()
   return outcome!
 }
@@ -371,13 +381,15 @@ describe('the outside-touches stop of the answer node', () => {
     expect(run.answered).toHaveLength(2)
   })
 
-  it('the owner\'s word on the wait the node opened with its stop lifts the stop', async () => {
+  it('the owner\'s option on the wait the node opened with its stop lifts the stop, and words do not', async () => {
     const run = await answerRefusedOutsideTouches(['package.json'])
     const wait = String(eventsOf(run.made.db, OWNER_WAIT_OPENED).at(-1)!.id)
     const room: Room = { made: run.made, channel: path.join(run.root, 'owner-answers'), stop: run.stop.id, wait, body: '' }
     sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
 
-    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('words are not a choice') as unknown })
+    expect(openStop(room)).toBe(run.stop.id)
+    expect(chooses(room, 2).kind).toBe('done')
 
     expect(openStop(room)).toBeNull()
   })

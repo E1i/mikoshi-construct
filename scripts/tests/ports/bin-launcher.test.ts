@@ -152,7 +152,7 @@ describe('a launcher the host kills', () => {
     const repaired = repairedLauncher(made.command, made.tree, 137)
     chmodSync(path.dirname(made.launcher), 0o755)
     expect(repaired).toMatchObject({ file: made.launcher, recreated: false })
-    expect(launcherWait(repaired!, 137, CARD)?.text).toContain('the bus could not recreate it')
+    expect(launcherWait(repaired!, 137, CARD)?.question.text).toContain('the bus could not recreate it')
     expect(readdirSync(path.dirname(made.launcher))).toEqual([TOOL])
   })
 })

@@ -3,6 +3,7 @@ import type { BusHolderProcess } from '../../core/bus-contract.js'
 import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { NodeDeclaration } from '../../core/node.js'
+import type { Question } from '../../core/question.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
 import type { RolePort } from '../../core/roles.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
@@ -28,6 +29,7 @@ import { USAGE as MEASURES_USAGE, runMeasures } from '../../cli/measures-root.js
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { measureLines, measures as measuresOn } from '../../conveyor/measures.js'
 import { archivePathOf, busDirOf, busWorktreeHome } from '../../core/bus-path.js'
+import { windowQuestion } from '../../core/bus-questions.js'
 import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
@@ -36,7 +38,7 @@ import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import * as cardHold from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
+import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, openWordedWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
@@ -649,12 +651,14 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
     expect(busPaths.map(busWorktreeHomeOf)).toEqual(busPaths.map(busWorktreeHome))
   })
 
-  it('the fake imports no bus file but the types of its contract', () => {
+  it('the fake imports no bus file but the types of its contract and the pure questions of an owner wait', () => {
+    const questions = readFileSync(new URL('../../core/bus-questions.ts', import.meta.url), 'utf8')
+    expect([...questions.matchAll(/^import (?!type )[^\n]* from '([^']+)'$/gm)].map(([, from]) => from)).toEqual(['./factory-paths.js', './question.js'])
     const folder = new URL('./fake/', import.meta.url)
     const sources = readdirSync(folder).map(file => readFileSync(new URL(file, folder), 'utf8'))
     const imports = sources.flatMap(source => source.split('\n').filter(line => line.startsWith('import ')))
     expect(imports.filter(line => line.startsWith('import type ')).length).toBeGreaterThan(0)
-    expect(imports.filter(line => !line.startsWith('import type ') && !/ from '\.\/[\w-]+\.js'$/.test(line))).toEqual([])
+    expect(imports.filter(line => !line.startsWith('import type ') && !/ from '(?:\.\/[\w-]+|\.\.\/\.\.\/\.\.\/core\/bus-questions)\.js'$/.test(line))).toEqual([])
   })
 })
 
@@ -1495,13 +1499,14 @@ describe('the window buses of the fake answer as the real ones', () => {
     })
   }
 
-  const ASK = { need: 'decision', text: 'may it?', command: 'construct answer #7', card: CARD } as const
+  const asking = (text: string): Question => windowQuestion({ need: 'decision', text, card: CARD, pr: null })
+  const ASK = { need: 'decision', question: asking('may it?'), command: 'construct answer #7', card: CARD } as const
 
   it('a bus wait is opened once for one reason, a launch wait each time', () => {
     const opened = (busWait: typeof openBusWait, launchWait: typeof LAUNCH_BUS.ownerWait) => (db: DatabaseSync): unknown => {
       const asked = (closedWaits: readonly string[], fields: object = {}): string => busWait(db, closedWaits, NOW, 'policy', { ...ASK, ...fields })
       const first = [launchWait(db, NOW, WORKER, ASK), launchWait(db, NOW, WORKER, ASK)]
-      const standing = [asked([]), asked(['Q1']), asked(['Q1', 'Q2']), asked([], { text: 'another?' }), asked([], { pr: 40 }), asked([], { pr: 40, text: 'another?' }), asked([], { command: 'another' }), asked([], { need: 'merge' })]
+      const standing = [asked([]), asked(['Q1']), asked(['Q1', 'Q2']), asked([], { question: asking('another?') }), asked([], { pr: 40 }), asked([], { pr: 40, question: asking('another?') }), asked([], { command: 'another' }), asked([], { need: 'merge' })]
       appendEvent(db, event({ type: REJECTED, dedupeKey: `${REJECTED}:${OWNER_WAIT_OPENED}:Q1`, actor: 'reducer' }))
       appendEvent(db, event({ type: OWNER_WAIT_CLOSED, dedupeKey: 'closed Q2', actor: 'policy', payload: { id: 'Q2' } }))
       return [first, standing, asked([]), launchWait(db, NOW, WORKER, ASK)]
@@ -2374,7 +2379,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       db.close()
       return { opened, rolledBack, events }
     }
-    const real = written({ openOwnerWait: openBusWait, inTransaction: REAL_RECUT.inTransaction })
+    const real = written({ openOwnerWait: openWordedWait, inTransaction: REAL_RECUT.inTransaction })
     expect(written(FAKE_RECUT)).toEqual(real)
     expect(real).toMatchObject({ opened: ['Q1', 'Q1'], events: [{ type: OWNER_WAIT_OPENED }] })
   })

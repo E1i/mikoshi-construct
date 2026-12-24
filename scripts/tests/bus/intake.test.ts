@@ -412,7 +412,7 @@ describe('the owner wait of a draft with open choices', () => {
     try {
       const first = intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', NOW, 's1')
       expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
-      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
+      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', question: expect.objectContaining({ kind: 'intake-choice', text: 'the draft of a, b' }) as unknown, command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
       expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of c', NOW)).not.toBe(first)
       expect(asked(db)).toHaveLength(2)
     }

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
+import { ownerMergeQuestion } from '../../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
 import { Rejection } from '../../../core/stored-event.js'
@@ -167,7 +168,7 @@ class Bench {
 
   waitForOwnerMerge(): this {
     this.append(CARD_STOPPED, null, { reason: 'merge.owner' }, null)
-    BUS_CONTRACT.openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
+    BUS_CONTRACT.openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', question: ownerMergeQuestion(CARD, PR, `PR #${PR} is an owner-merged kind`), card: CARD, pr: PR })
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
