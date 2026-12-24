@@ -288,6 +288,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/repeat-finding.ts`,
     `${FACTORY_ROOT}/policy/role-contract.ts`,
     `${FACTORY_ROOT}/policy/round-limit-decision.ts`,
+    `${FACTORY_ROOT}/policy/session-question.ts`,
     `${FACTORY_ROOT}/policy/shard.ts`,
     `${FACTORY_ROOT}/policy/shards.ts`,
     `${FACTORY_ROOT}/policy/shredder/**`,

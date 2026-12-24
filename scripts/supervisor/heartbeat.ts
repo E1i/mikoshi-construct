@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventRow, BusEventsOf, BusFold, BusInTransaction, BusLease, BusStoredEvent } from '../core/bus-contract.js'
 import type { CardEventReads, LastHeartbeat } from '../core/card-reads.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
-import type { ClientAdapter, ReportedGauges } from '../ports/client/contract.js'
+import type { ClientAdapter, ReportedGauges, Role, RoleStamp } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
 import { spawnSync } from 'node:child_process'
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
+import { ROLE_CONTRACTS } from '../policy/role-contract.js'
 import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
@@ -46,6 +47,7 @@ export const HEAD_VARIABLE = 'CONSTRUCT_HEAD'
 export const STEP_VARIABLE = 'CONSTRUCT_STEP'
 export const LEASE_VARIABLE = 'CONSTRUCT_LEASE'
 export const LEASE_GEN_VARIABLE = 'CONSTRUCT_LEASE_GEN'
+export const ROLE_STAMP_VARIABLE = 'CONSTRUCT_ROLE_STAMP'
 
 export const CARD_PROCESS = 'card:'
 export const WINDOW_PROCESS = 'window:'
@@ -153,6 +155,7 @@ export interface Heartbeat {
   step: string
   session: string
   lease: HeldLease | null
+  stamp?: RoleStamp
 }
 
 export type BeatReading = SessionGauges & { start_context?: number | null, read_before_edit?: number | null }
@@ -186,13 +189,37 @@ export function measureCardSession(client: ClientAdapter): SessionMeasure {
   return session => beatReading(client, os.homedir(), projectRoot(process.env), session)
 }
 
-export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>): Record<string, string> {
+export function roleStampEnv(stamp: RoleStamp): Record<string, string> {
+  return { [ROLE_STAMP_VARIABLE]: JSON.stringify(stamp) }
+}
+
+function parsedObject(text: string): Record<string, unknown> {
+  try {
+    return { ...JSON.parse(text) as Record<string, unknown> | null }
+  }
+  catch {
+    return {}
+  }
+}
+
+function roleStampIn(env: NodeJS.ProcessEnv): RoleStamp | null {
+  const { role, role_version, instruction_sha, instruction_unread } = parsedObject(env[ROLE_STAMP_VARIABLE] ?? '')
+  if (typeof role !== 'string' || !Object.hasOwn(ROLE_CONTRACTS, role) || typeof role_version !== 'number')
+    return null
+  const versioned = { role: role as Role, role_version }
+  if (typeof instruction_sha === 'string')
+    return { ...versioned, instruction_sha }
+  return typeof instruction_unread === 'string' ? { ...versioned, instruction_unread } : null
+}
+
+export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>, stamp?: RoleStamp): Record<string, string> {
   return {
     [CARD_VARIABLE]: String(lease.cardId),
     ...(lease.pr === null ? {} : { [PR_VARIABLE]: String(lease.pr) }),
     ...(lease.head === null ? {} : { [HEAD_VARIABLE]: lease.head }),
     [STEP_VARIABLE]: lease.queue,
     ...(lease.taskKey === undefined || lease.leaseGen === undefined ? {} : { [LEASE_VARIABLE]: lease.taskKey, [LEASE_GEN_VARIABLE]: String(lease.leaseGen) }),
+    ...(stamp === undefined ? {} : roleStampEnv(stamp)),
   }
 }
 
@@ -208,6 +235,7 @@ export function heartbeatOf(env: NodeJS.ProcessEnv, session: string | undefined)
     return null
   const head = env[HEAD_VARIABLE]
   const pr = env[PR_VARIABLE]
+  const stamp = roleStampIn(env)
   return {
     card: Number(card),
     pr: pr !== undefined && POSITIVE_NUMBER.test(pr) ? prOf(Number(pr)) : null,
@@ -215,6 +243,7 @@ export function heartbeatOf(env: NodeJS.ProcessEnv, session: string | undefined)
     step: env[STEP_VARIABLE] || 'session',
     session,
     lease: heldLeaseOf(env),
+    ...(stamp === null ? {} : { stamp }),
   }
 }
 
@@ -227,7 +256,7 @@ export type RecordingBus = Pick<HeartbeatBus, 'inTransaction' | 'appendEvent' | 
 export function recordHeartbeatOn(bus: RecordingBus, db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
   const gauges = measure(beat.session)
   const dedupeKey = `${SESSION_HEARTBEAT}:${beat.card}:${beat.session}:${ts}`
-  const event: BusEvent = { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${beat.session}`, cardId: beat.card, pr: beat.pr, head: beat.head, dedupeKey, payload: JSON.stringify({ step: beat.step, session: beat.session, ...(beat.lease === null ? {} : { task_key: beat.lease.taskKey, lease_gen: beat.lease.leaseGen }), start_context: null, read_before_edit: null, ...beatPayloadGauges(gauges) }), legacy: false }
+  const event: BusEvent = { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${beat.session}`, cardId: beat.card, pr: beat.pr, head: beat.head, dedupeKey, payload: JSON.stringify({ step: beat.step, session: beat.session, ...(beat.lease === null ? {} : { task_key: beat.lease.taskKey, lease_gen: beat.lease.leaseGen }), ...beat.stamp, start_context: null, read_before_edit: null, ...beatPayloadGauges(gauges) }), legacy: false }
   bus.inTransaction(db, () => {
     if (bus.appendEvent(db, event))
       bus.LEASE_FOLDS[SESSION_HEARTBEAT]!(db, bus.storedByKey(db, dedupeKey))
@@ -248,12 +277,14 @@ export function beatsOfLeaseOn(bus: Pick<HeartbeatBus, 'events'>, db: DatabaseSy
   return heartbeatsOfLeaseOn(bus, db, lease).map(row => ({ ts: row.ts, session: (row.data?.session ?? null) as string | null, context: (row.data?.context ?? null) as number | null }))
 }
 
-export function busSessionPulseOn(bus: RecordingBus & Pick<HeartbeatBus, 'openBus'>, busPath: string, clock: () => Date, measure: SessionMeasure): (lease: BusLease, session: string) => string {
-  return (lease, session) => {
+export type SessionPulse = (lease: BusLease, session: string, stamp: RoleStamp) => string
+
+export function busSessionPulseOn(bus: RecordingBus & Pick<HeartbeatBus, 'openBus'>, busPath: string, clock: () => Date, measure: SessionMeasure): SessionPulse {
+  return (lease, session, stamp) => {
     const ts = clock().toISOString()
     const db = bus.openBus(busPath)
     try {
-      recordHeartbeatOn(bus, db, ts, leaseHeartbeat(lease, session), measure)
+      recordHeartbeatOn(bus, db, ts, { ...leaseHeartbeat(lease, session), stamp }, measure)
     }
     finally {
       db.close()

@@ -99,7 +99,7 @@
 {"key":"round.extended","value":{"complete":true,"keys":["findings","pr","previous"]}}
 {"key":"round.mutations.parked","value":{"complete":true,"keys":["card","head","mutations","pr"]}}
 {"key":"scope.widened","value":{"complete":true,"keys":["admission","detail","paths"]}}
-{"key":"session.heartbeat","value":{"complete":true,"keys":["context","error","lease_gen","model","read_before_edit","reason","session","spent","start_context","step","subagents","task_key"]}}
+{"key":"session.heartbeat","value":{"complete":true,"keys":["context","error","instruction_sha","instruction_unread","lease_gen","model","read_before_edit","reason","role","role_version","session","spent","start_context","step","subagents","task_key"]}}
 {"key":"session.stalled","value":{"complete":true,"keys":["lease_gen","life","queue","reason","session","since","task_key"]}}
 {"key":"shard.decided","value":{"complete":true,"keys":["answer","doneBy","ground","options","question","shard","stop","wait"]}}
 {"key":"shard.expired","value":{"complete":true,"keys":["id"]}}

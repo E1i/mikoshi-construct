@@ -176,7 +176,7 @@ export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, r
     uuid: notOnTheFake('the id of a session'),
     envOf: session === undefined
       ? notOnTheFake('the environment of a session')
-      : cardId => ({ ...session.sessionEnv(client, session.env, cardId, session.overlay(session.repo, session.env, session.sizeIn(bodyOf(cardId)))), ...session.heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }), ...session.originEnv }),
+      : (cardId, stamp) => ({ ...session.sessionEnv(client, session.env, cardId, session.overlay(session.repo, session.env, session.sizeIn(bodyOf(cardId)))), ...session.heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp), ...session.originEnv }),
     prompt: header === undefined ? notOnTheFake('the prompt of a session') : (task, places) => header.render(header.text, header.decided?.(task) ?? task, places),
     changedPaths: notOnTheFake('the changed paths of a tree'),
     readReport: report === undefined

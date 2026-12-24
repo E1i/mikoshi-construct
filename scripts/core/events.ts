@@ -276,7 +276,7 @@ export const EVENT_PAYLOADS = {
   [ROUND_EXTENDED]: ['findings', 'pr', 'previous'],
   [ROUND_MUTATIONS_PARKED]: ['card', 'head', 'mutations', 'pr'],
   [SCOPE_WIDENED]: ['admission', 'detail', 'paths'],
-  [SESSION_HEARTBEAT]: ['context', 'error', 'lease_gen', 'model', 'read_before_edit', 'reason', 'session', 'spent', 'start_context', 'step', 'subagents', 'task_key'],
+  [SESSION_HEARTBEAT]: ['context', 'error', 'instruction_sha', 'instruction_unread', 'lease_gen', 'model', 'read_before_edit', 'reason', 'role', 'role_version', 'session', 'spent', 'start_context', 'step', 'subagents', 'task_key'],
   [SESSION_STALLED]: ['lease_gen', 'life', 'queue', 'reason', 'session', 'since', 'task_key'],
   [SHARD_DECIDED]: ['answer', 'doneBy', 'ground', 'options', 'question', 'shard', 'stop', 'wait'],
   [SHARD_EXPIRED]: ['id'],

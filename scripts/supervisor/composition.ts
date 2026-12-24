@@ -319,7 +319,7 @@ export function clientAdapterOfTheBus(): ClientAdapter {
   return claudeAdapterWith({ shiftSettings, settingsFlag })
 }
 
-export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: Lease, session: string) => string {
+export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
   return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
 }
 

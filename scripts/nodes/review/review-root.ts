@@ -274,7 +274,7 @@ export async function runReview(argv: string[], run: ReviewRun): Promise<number>
 
 export function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: CardSessionMeasure): SessionPulse {
   const pulse = cardSessionPulse(busPath, clock, measure)
-  return (lease, session) => say(reviewBeatLine(lease, session, pulse(lease, session)))
+  return (lease, session, stamp) => say(reviewBeatLine(lease, session, pulse(lease, session, stamp)))
 }
 
 async function main(): Promise<number> {

@@ -8,7 +8,7 @@ import { RISK_LEVELS } from '../../../src/card/risk.js'
 import { CARD_STOPPED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
-import { AGENT_QUESTION, cardDecisionCommand, deciderUnderAShard, DECISIONS_SCOPE, DROPPED_WITNESS, OWNER_DECIDES, OWNERS_OF_A_STOP, OWNERS_UNDER_ANY_SHARD, ownersUnderAnyShard, RATCHET_GROWTH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS, stopKindOf, WINDOW_DECIDES, WITNESS_MOVED, witnessMoved } from '../../policy/shards.js'
+import { AGENT_QUESTION, cardDecisionCommand, deciderUnderAShard, DECISIONS_SCOPE, DROPPED_WITNESS, OWNER_DECIDES, OWNERS_OF_A_STOP, OWNERS_UNDER_ANY_SHARD, RATCHET_GROWTH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS, stopKindOf, WINDOW_DECIDES, WITNESS_MOVED, witnessMoved } from '../../policy/shards.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
@@ -126,7 +126,6 @@ describe('autonomy stops under a shard', () => {
       'may this card grow the boundary of node-merge?',
     ]) {
       expect(stopKindOf(growth)).toBe(RATCHET_GROWTH)
-      expect(ownersUnderAnyShard(growth)).toBe(RATCHET_GROWTH)
       expect(deciderUnderAShard(growth)).toBe(OWNER_DECIDES)
     }
     expect(windowClosesTheStopOn(ASKED_BY_KIND[RATCHET_GROWTH]!)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`on ${RATCHET_GROWTH}, which stays the owner's under any shard`) as unknown })
