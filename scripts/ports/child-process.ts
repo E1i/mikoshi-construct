@@ -37,6 +37,8 @@ export interface RunOptions extends ProgramPlace {
 
 export interface TerminalOptions extends ProgramPlace {
   input?: 'terminal' | 'dropped'
+  timeoutMs?: number
+  endSignal?: 'SIGTERM' | 'SIGKILL'
 }
 
 export type StreamTarget = 'piped' | 'dropped' | 'terminal' | number
@@ -54,7 +56,9 @@ export interface StartedProgram {
   input: Writable | null
   output: Readable | null
   errors: Readable | null
+  exited: Promise<ProgramEnd>
   ended: Promise<ProgramEnd>
+  refusedAtOnce?: ProgramFailure
 }
 
 export interface Programs {
@@ -83,7 +87,17 @@ function notStarted(error: unknown): ProgramEnd {
 }
 
 function neverStarted(ended: Promise<ProgramEnd>): StartedProgram {
-  return { pid: null, input: null, output: null, errors: null, ended }
+  return { pid: null, input: null, output: null, errors: null, exited: ended, ended }
+}
+
+function refusedAtOnce(refusal: ProgramFailure): StartedProgram {
+  return { ...neverStarted(Promise.resolve({ exitCode: null, signal: null, startError: refusal, runError: null })), refusedAtOnce: refusal }
+}
+
+export function unlessRefused(started: StartedProgram): StartedProgram {
+  if (started.refusedAtOnce !== undefined)
+    throw new Error(started.refusedAtOnce.message)
+  return started
 }
 
 function streamMode(target: StreamTarget): 'pipe' | 'ignore' | 'inherit' | number {
@@ -112,28 +126,30 @@ export const processPrograms: Programs = {
       process.stderr.write(result.errors)
     return result
   },
-  runInTerminal(program, args, { cwd, env, input = 'terminal' } = {}) {
-    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: [STREAM_MODES[input], 'inherit', 'inherit'] }))
+  runInTerminal(program, args, { cwd, env, input = 'terminal', timeoutMs, endSignal } = {}) {
+    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: [STREAM_MODES[input], 'inherit', 'inherit'], timeout: timeoutMs, killSignal: endSignal }))
   },
   start(program, args, options = {}) {
     const { cwd, env, detached = false, stopOn } = options
     try {
       const child = spawn(program, args, { cwd, env, detached, stdio: streamTargets(options).map(streamMode), signal: stopOn })
-      const ended = new Promise<ProgramEnd>((resolve) => {
+      const endOn = async (event: 'exit' | 'close'): Promise<ProgramEnd> => new Promise((resolve) => {
         child.on('error', (error) => {
           if (child.pid === undefined)
             resolve(notStarted(error))
         })
-        child.once('close', (exitCode, signal) => resolve({ exitCode, signal, startError: null, runError: null }))
+        child.once(event, (exitCode: number | null, signal: string | null) => resolve({ exitCode, signal, startError: null, runError: null }))
       })
+      const exited = endOn('exit')
+      const ended = endOn('close')
       if (child.pid === undefined)
         return neverStarted(ended)
       if (detached)
         child.unref()
-      return { pid: child.pid, input: child.stdin, output: child.stdout, errors: child.stderr, ended }
+      return { pid: child.pid, input: child.stdin, output: child.stdout, errors: child.stderr, exited, ended }
     }
     catch (error) {
-      return neverStarted(Promise.resolve(notStarted(error)))
+      return refusedAtOnce(failureOf(error))
     }
   },
 }
@@ -153,7 +169,7 @@ export type ProgramCall
     | { form: 'runInTerminal', program: string, args: string[], options: TerminalOptions }
     | { form: 'start', program: string, args: string[], options: StartOptions }
 
-export type ProgramAnswer = Partial<ProgramResult>
+export type ProgramAnswer = Partial<ProgramResult> & Pick<StartedProgram, 'refusedAtOnce'>
 
 export class InMemoryPrograms implements Programs {
   readonly calls: ProgramCall[] = []
@@ -170,7 +186,9 @@ export class InMemoryPrograms implements Programs {
   }
 
   start(program: string, args: readonly string[], options: StartOptions = {}): StartedProgram {
-    const { output, errors, ...end } = this.answered({ form: 'start', program, args: [...args], options })
+    const { output, errors, refusedAtOnce: refusal, ...end } = this.answered({ form: 'start', program, args: [...args], options })
+    if (refusal !== undefined)
+      return refusedAtOnce(refusal)
     const ended = Promise.resolve(end)
     if (end.startError !== null)
       return neverStarted(ended)
@@ -180,11 +198,12 @@ export class InMemoryPrograms implements Programs {
       input: inputTarget === 'piped' ? new PassThrough() : null,
       output: outputTarget === 'piped' ? Readable.from([output]) : null,
       errors: errorsTarget === 'piped' ? Readable.from([errors]) : null,
+      exited: ended,
       ended,
     }
   }
 
-  private answered(call: ProgramCall): ProgramResult {
+  private answered(call: ProgramCall): ProgramResult & Pick<StartedProgram, 'refusedAtOnce'> {
     this.calls.push(call)
     const answer = this.answer(call)
     const exitCode = answer.startError != null || answer.signal != null ? null : ENDED_WELL.exitCode

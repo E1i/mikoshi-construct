@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import type { Programs } from '../../../ports/child-process.js'
 import { closeSync, openSync, writeSync } from 'node:fs'
+import { processPrograms } from '../../../ports/child-process.js'
 
 export interface AnswerRun {
   cwd: string
@@ -13,7 +14,7 @@ export interface AnswerRun {
   started?: (pid: number) => ((signal: NodeJS.Signals) => void) | void
 }
 
-export function spawnClient(run: AnswerRun): Promise<number> {
+export function spawnClient(run: AnswerRun, programs: Programs = processPrograms): Promise<number> {
   const outFd = openSync(run.stdoutPath, 'w')
   const errFd = openSync(run.stderrPath, 'w')
   let closed = false
@@ -28,10 +29,15 @@ export function spawnClient(run: AnswerRun): Promise<number> {
     }
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(run.command, run.argv, { cwd: run.cwd, env: run.env, stdio: ['ignore', 'pipe', errFd], signal: run.signal })
-    const signalled = child.pid === undefined ? undefined : run.started?.(child.pid)
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk: string) => {
+    const { pid, output, ended } = programs.start(run.command, run.argv, { cwd: run.cwd, env: run.env, output: 'piped', errors: errFd, stopOn: run.signal })
+    const withdrawn = (): void => {
+      closeOnce()
+      reject(new DOMException('The operation was aborted', 'AbortError'))
+    }
+    run.signal?.addEventListener('abort', withdrawn, { once: true })
+    const signalled = pid === null ? undefined : run.started?.(pid)
+    output?.setEncoding('utf8')
+    output?.on('data', (chunk: string) => {
       if (closed)
         return
       writeSync(outFd, chunk)
@@ -40,15 +46,16 @@ export function spawnClient(run: AnswerRun): Promise<number> {
       for (const line of lines)
         run.onLine?.(line)
     })
-    child.on('error', (error) => {
+    const exitCodeOfTheRun = async (): Promise<number> => {
+      const { exitCode, signal, startError } = await ended
+      run.signal?.removeEventListener('abort', withdrawn)
       closeOnce()
-      reject(error)
-    })
-    child.on('close', (code, signal) => {
-      closeOnce()
+      if (startError !== null)
+        throw new Error(startError.message)
       if (signal !== null && typeof signalled === 'function')
-        signalled(signal)
-      resolve(code ?? 1)
-    })
+        signalled(signal as NodeJS.Signals)
+      return exitCode ?? 1
+    }
+    exitCodeOfTheRun().then(resolve, reject)
   })
 }

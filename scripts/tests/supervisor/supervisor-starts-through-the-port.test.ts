@@ -56,7 +56,7 @@ function heldProgram(): { program: StartedProgram, end: (end: Partial<ProgramEnd
     settle = resolve
   })
   return {
-    program: { pid: PID, input: null, output: null, errors: null, ended },
+    program: { pid: PID, input: null, output: null, errors: null, exited: ended, ended },
     end: async (end) => {
       settle({ exitCode: null, signal: null, startError: null, runError: null, ...end })
       await new Promise(resolve => setImmediate(resolve))
