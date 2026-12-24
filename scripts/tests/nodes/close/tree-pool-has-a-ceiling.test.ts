@@ -12,16 +12,17 @@ import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, SESSION_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
+import { closeRepositoryOf } from '../../../core/repositories/close-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { alarmOverBudget, recordFreedArtifacts, rootSizes, sweepArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../../nodes/close/close-worker.js'
 import { cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_HOLDS_WORK, TREE_POOL_CEILING } from '../../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../../nodes/node-rows.js'
 import { SetupTurns, withWorktree, withWorktreeAsync } from '../../../ports/worktree.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
-import { detectClose } from '../../bus/close-detection.js'
+import { closeRepositoriesOnTheFake, detectClose } from '../../bus/close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
 import { candidatesOnTheFake } from '../../bus/merge-detection.js'
 
@@ -33,10 +34,9 @@ const CLOSE_WIRING = {
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: CLOSE_BUS,
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
   keeping: { recordFreed: recordFreedArtifacts, alarmOver: alarmOverBudget },
 }
 
@@ -128,7 +128,7 @@ function linkedToStore(tree: string, store: string): void {
 }
 
 function closeNode(ceiling: Partial<PoolCeiling>, cwds: () => ProcessCwds = NO_LIVE_SESSION, trees: WorktreeGit = gitWorktrees(repo)): () => Promise<void> {
-  const sweep = cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, trees, bench.clock.now, cwds, { ...ROOMY, ...ceiling })
+  const sweep = cardTreeSweep(closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), {}, bus, repo, trees, bench.clock.now, cwds, { ...ROOMY, ...ceiling })
   return async () => {
     const node = new CloseNodeOnFakeStore(CLOSE_WIRING, { silentMs: 60_000, db: bench.db, reported: () => 'run', clock: bench.clock.now, session: 'node-1', parking: path.join(root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null }, endedTrees: () => sweep.free() })
     await node.run({ pause: async () => {}, signal: AbortSignal.abort() })
@@ -361,7 +361,7 @@ describe('what the ceiling never takes', () => {
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_CLOSED, actor: 'worker:close:earlier', cardId: 23, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:23`, payload: { verification: 'run', report }, legacy: false })
 
     await closeNode({ trees: 0 })()
-    sweepArtifacts(CLOSE_BUS, bench.db, { home, busDir }, gitWorktrees(repo), bench.clock.now())
+    sweepArtifacts(closeRepositoryOf(bench.db, CLOSE_BUS), { home, busDir }, gitWorktrees(repo), bench.clock.now())
 
     expect([treeNamed, around, linked, copy].map(existsSync)).toEqual([true, true, true, true])
     expect(removals()).toEqual([])

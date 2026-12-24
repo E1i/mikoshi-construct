@@ -11,9 +11,10 @@ import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, REVIVE_SOURCE, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { closeScopeOf, closingVerification } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
@@ -23,7 +24,7 @@ import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, LEASE_MS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore, taskKey } from './bus-fake.js'
-import { detectClose } from './close-detection.js'
+import { closeRepositoriesOnTheFake, detectClose, taskCloseBusOnTheFake } from './close-detection.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, cardVerified, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
@@ -37,10 +38,9 @@ const CLOSE_WIRING = {
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: CLOSE_BUS,
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
 }
 const CLOSE_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/close/close-root.ts'), 'utf8')
 
@@ -61,7 +61,7 @@ function closeBench(reported: Record<number, string> = {}) {
   const bench = mergeBench()
   const root = mkdtempSync(path.join(tmpdir(), 'bus-close-cycle-'))
   const parking = path.join(root, 'parking')
-  const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
+  const executor = new CloseExecutor({ ...closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), transitions: cardTransitions(), silentMs: SILENT_MS, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
   return {
     ...bench,
     root,
@@ -115,11 +115,10 @@ function windowStartLine(cardId: number): string {
 
 function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11T18:00:00.000Z')): TaskCloseDeps {
   return {
-    bus: CLOSE_BUS,
+    ...taskCloseBusOnTheFake(CLOSE_BUS, busPath),
     cwd: root,
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => now,
-    busPath,
     constructDir: root,
     realpath: file => file,
     exists: () => false,
@@ -177,14 +176,14 @@ describe('the close queue', () => {
     }
     recorded(CARD_ADMITTED, 'first', { card: '#1095', lane: 'lane-1' })
     recorded(CARD_VERIFIED, 'first', { report: 'first.md', verification: 'measurement' })
-    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
+    expect(closeRepositoryOf(bench.db, CLOSE_BUS).probesToClose()).toEqual([1095])
 
     recorded(CARD_DROPPED, 'first', { lane: 'dropped', reason: 'superseded' })
     recorded(CARD_ADMITTED, 'revive', { card: '#1095', lane: 'lane-1', source: REVIVE_SOURCE })
-    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([])
+    expect(closeRepositoryOf(bench.db, CLOSE_BUS).probesToClose()).toEqual([])
 
     recorded(CARD_VERIFIED, 'second', { report: 'second.md', verification: 'measurement' })
-    expect(probeClosingCardIds(CLOSE_BUS, bench.db)).toEqual([1095])
+    expect(closeRepositoryOf(bench.db, CLOSE_BUS).probesToClose()).toEqual([1095])
     bench.close()
   })
 
@@ -219,7 +218,7 @@ describe('the close queue', () => {
     bench.tick()
     detectClose(bench.db, bench.clock.now)
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath)), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(988), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     bench.close()
@@ -580,7 +579,7 @@ describe('the close queue', () => {
     bench.merged(1014, false)
     reviewed(bench, 1014, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath)), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1014), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     expect(reduce(bench.db, 'pending', busProjections()).rejected).toBe(0)
@@ -601,7 +600,7 @@ describe('the close queue', () => {
     bench.merged(1016, false)
     reviewed(bench, 1016, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath)), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1016), verification: 'code-reading' })
     bench.close()
   })
@@ -609,7 +608,7 @@ describe('the close queue', () => {
   it('gets the closing check of a PR from before the cutoff from the legacy lines of the bus', () => {
     const bench = closeBench()
     bench.journalLine(JSON.stringify({ event: 'path', task: '1117', path: 'cheap', pr: 1017, verification: 'code-reading', ts: '2026-10-11T18:00:00.000Z' }))
-    const reported = closingVerification(CLOSE_BUS, bench.busPath)
+    const reported = closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath))
     expect(reported(1117, 1017)).toBe('code-reading')
     expect(reported(1117, 1099)).toBeNull()
     bench.close()
@@ -622,7 +621,7 @@ describe('the close queue', () => {
     bench.merged(1015, false)
     reviewed(bench, 1015, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath)), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()
@@ -650,7 +649,7 @@ describe('the close queue', () => {
     reviewed(bench, 1012, sha('a'), 'changes')
     reviewed(bench, 1012, sha('b'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'none', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(closeBusFileOf(CLOSE_BUS, bench.busPath)), clock: bench.clock.now, session: 'none', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()

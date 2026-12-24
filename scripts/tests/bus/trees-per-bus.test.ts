@@ -15,6 +15,7 @@ import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
 import { openingItsDirectory } from './bus-fake-dirs.js'
 import { busOnFakeStore, busWorktreeHomeOf as busWorktreeHome, cardTreeOnFakeStore, closeBusOnFakeStore, decisionEventReadsOnFakeStore, ladderTreeOnFakeStore, readOnlyPortOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { closeRepositoriesOnTheFake } from './close-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
@@ -56,7 +57,7 @@ function sweptTrees(bus: string, repo: string, tree: string): string[] {
     park: () => null,
   }
   try {
-    cardTreeSweep(CLOSE_BUS, db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
+    cardTreeSweep(closeRepositoriesOnTheFake(CLOSE_BUS, db), {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
   }
   finally {
     db.close()

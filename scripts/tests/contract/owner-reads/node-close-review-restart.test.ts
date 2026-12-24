@@ -7,10 +7,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
+import { closeBusFileOf, closeRepositoryOf } from '../../../core/repositories/close-repository.js'
 import { roleRepositoryOf, rolesProjection } from '../../../core/roles.js'
 import { Rejection } from '../../../core/stored-event.js'
-import { cardClosed, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
-import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
@@ -121,8 +120,9 @@ describe('the readings the nodes now take from the owners keep their filters', (
   it('a card closed only in the legacy journal is closed', () => {
     const db = openBus(':memory:')
     event(db, CARD_CLOSED, `${CARD_CLOSED}:legacy`, { cardId: CARD, legacy: true })
-    expect(cardClosed(CLOSE_BUS, db, CARD)).toBe(true)
-    expect(cardClosed(CLOSE_BUS, db, CARD + 1)).toBe(false)
+    const closes = closeRepositoryOf(db, CLOSE_BUS)
+    expect(closes.cardClosed(CARD)).toBe(true)
+    expect(closes.cardClosed(CARD + 1)).toBe(false)
     db.close()
   })
 
@@ -130,7 +130,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const db = openBus(':memory:')
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:probe`, { cardId: CARD, payload: { report: 'reports/probe.md', verification: 'run' } })
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:pr`, { cardId: CARD + 1, pr: 77, payload: { report: 'reports/pr.md', verification: 'run' } })
-    expect(probeClosingCardIds(CLOSE_BUS, db)).toEqual([CARD])
+    expect(closeRepositoryOf(db, CLOSE_BUS).probesToClose()).toEqual([CARD])
     db.close()
   })
 
@@ -144,7 +144,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
       db.prepare('INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, \'open\', (SELECT max(id) FROM events))').run(pr, CARD)
     }
     db.close()
-    expect(pullRequestOfCard(CLOSE_BUS, busPath, String(CARD))).toBe(23)
+    expect(pullRequestOfCard(closeBusFileOf(CLOSE_BUS, busPath), String(CARD))).toBe(23)
   })
 
   it('a lease holds a card only until its lease_until', () => {
@@ -152,8 +152,9 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'close' as const, cardId: CARD }
     queueTask(db, TS, task)
     leaseQueued(db, TS, keyOf(task), 'worker:close:1')
-    expect(leasedAt(CLOSE_BUS, db, CARD, TS)).toBe(true)
-    expect(leasedAt(CLOSE_BUS, db, CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
+    const closes = closeRepositoryOf(db, CLOSE_BUS)
+    expect(closes.treeLeasedAt(CARD, TS)).toBe(true)
+    expect(closes.treeLeasedAt(CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
     db.close()
   })
 
