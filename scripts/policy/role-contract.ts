@@ -1,10 +1,15 @@
 import type { QuestionKind } from '../core/question.js'
-import type { Role, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
+import type { Role, RoleStamp, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
 import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { repositoryRoot } from '../core/built-entry.js'
+import { messageOf } from '../core/errors.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { QUESTION_KINDS } from '../core/question.js'
 
 const ROLE_CONTRACT = 1
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 export type RoleWrite = 'tree' | 'question-file' | 'proofs-file'
 
@@ -154,4 +159,19 @@ export function instructionShaOf(role: Role, read: (file: string) => string | nu
     return [file, text]
   })
   return createHash('sha256').update(JSON.stringify(texts)).digest('hex')
+}
+
+function repositoryText(file: string): string | null {
+  const source = path.join(REPO_ROOT, file)
+  return existsSync(source) ? readFileSync(source, 'utf8') : null
+}
+
+export function roleStampOf(role: Role, read: (file: string) => string | null = repositoryText): RoleStamp {
+  const versioned = { role, role_version: ROLE_CONTRACTS[role].version }
+  try {
+    return { ...versioned, instruction_sha: instructionShaOf(role, read) }
+  }
+  catch (error) {
+    return { ...versioned, instruction_unread: messageOf(error) }
+  }
 }

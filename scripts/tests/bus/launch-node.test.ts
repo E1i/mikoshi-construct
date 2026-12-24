@@ -50,6 +50,7 @@ import { collectReport, missingReportDetail, recordedExitCode } from '../../node
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { carryTranscript, clientLastSteps, cardIsolationCommand as launchIsolationCommand, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -446,7 +447,7 @@ describe('the launch node', () => {
     roots.push(root)
     const prompt = 'Shift task 970\n\nthe card body'
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt, stamp: roleStampOf('launch') } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
@@ -471,7 +472,7 @@ describe('the launch node', () => {
     const blocker = path.join(root, 'a-file')
     writeFileSync(blocker, '')
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt' } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt', stamp: roleStampOf('launch') } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
@@ -1160,7 +1161,7 @@ describe('the launch node', () => {
     live.clear()
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
-    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1 }])
+    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1, ...roleStampOf('launch') }])
     expect(spawned.map(run => run.cwd)).toEqual(['/trees/mc-1129', '/trees/mc-1129'])
     expect(spawned[1]!.input).toContain(CONTINUE_PROMPT)
     expect(spawned[1]!.input).toContain(`${CARD_TEXT_HEADING}\n\nDo the amended text.`)

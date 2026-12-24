@@ -21,7 +21,7 @@ import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/reviewer.js'
-import { instructionShaOf, policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
+import { instructionShaOf, policyOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -359,6 +359,22 @@ describe('the role contract', () => {
     expect(files.filter(file => !existsSync(path.join(REPO_ROOT, file)))).toEqual([])
     for (const role of ROLES)
       expect(instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')), role).toMatch(/^[0-9a-f]{64}$/)
+  })
+
+  it('a stamp names the role, the version of its contract and the hash of its instruction in the repository', () => {
+    for (const role of ROLES)
+      expect(roleStampOf(role), role).toEqual({ role, role_version: ROLE_CONTRACTS[role].version, instruction_sha: instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')) })
+  })
+
+  it('a stamp whose instruction cannot be read names the reason and keeps the version', () => {
+    for (const role of ROLES) {
+      const [missing] = ROLE_CONTRACTS[role].instruction
+      const versioned = { role, role_version: ROLE_CONTRACTS[role].version }
+      expect(roleStampOf(role, () => null), role).toEqual({ ...versioned, instruction_unread: `the instruction of the role ${role} is missing its file ${missing}` })
+      expect(roleStampOf(role, () => {
+        throw new Error('the disk refused the read')
+      }), role).toEqual({ ...versioned, instruction_unread: 'the disk refused the read' })
+    }
   })
 
   it('the hash of an instruction changes with any of its files and a missing file is named', () => {

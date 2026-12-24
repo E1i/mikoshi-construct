@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const CARD = 9401
@@ -91,7 +92,7 @@ describe('the ladder starter chains', () => {
     const script = run.args[1]!
     expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(run.input).toContain('body of the brief step')
-    expect(start).toMatchObject({ card: { input: { prompt: run.input } } })
+    expect(start).toMatchObject({ card: { input: { prompt: run.input, stamp: roleStampOf('ladder') } } })
   })
 
   it('the launch chain only launches the Ghost in the known tree and never cuts', () => {

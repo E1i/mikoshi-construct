@@ -35,6 +35,7 @@ import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { recordDecision } from '../../policy/decisions/index.js'
+import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
@@ -215,7 +216,19 @@ describe('the launch queue', () => {
     const start = starter.start({ cardId: 905, lane: 'lane-x' })
     expect(start.kind).toBe('started')
     expect(piped).toContain('card #905')
-    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped })
+    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch') })
+  })
+
+  it('card.started names the version of the launch contract and the hash of its instruction', () => {
+    const bench = launchBench(realStarter(tempRoot(), undefined, 906, { spawnDetached: () => 4242, pgidOf: () => 4242 }))
+    bench.admit(906, 'lane-x')
+    bench.tick()
+
+    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started' })
+    const [started] = eventsOf(bench.db, CARD_STARTED)
+    expect(started).toMatchObject({ role: 'launch', role_version: ROLE_CONTRACTS.launch.version, instruction_sha: instructionShaOf('launch', file => readFileSync(file, 'utf8')) })
+    expect(started).not.toHaveProperty('instruction_unread')
+    bench.close()
   })
 
   it('a queued card whose depends are merged and whose lane is free enters launch', () => {
@@ -774,7 +787,7 @@ describe('the launch queue', () => {
     expect(psPgid(card.pid)).toBe(card.pid)
     expect(card.pgid).toBe(card.pid)
     expect(psPgid(card.pid)).not.toBe(psPgid(process.pid))
-    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [] }])
+    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch') }])
     expect(taskState(bench.db, launch(920))).toMatchObject({ state: 'completed' })
     bench.tick()
     expect(bench.leaseLaunch()).toBeNull()
