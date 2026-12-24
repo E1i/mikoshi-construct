@@ -1,9 +1,11 @@
 import type { Question } from '../core/question.js'
+import type { Role } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../src/card/risk.js'
 import { RATCHET_FILE } from '../core/factory-paths.js'
 import { parseQuestion, QUESTION_KINDS } from '../core/question.js'
+import { mayDecide } from './role-contract.js'
 
 export const WIDENED_KIND = 'outside-touches'
 export const GROWTH_KIND = 'ratchet-growth'
@@ -23,6 +25,7 @@ export interface RuledPaths {
 }
 
 export interface AskedIn {
+  role: Role
   id: string
   card: number
   worktree: string
@@ -78,7 +81,13 @@ function rowFaults({ kind, rows = [] }: Question, worktree: string): string[] {
   return rows.flatMap((row, at) => recorded.includes(row) ? [] : [`question.rows[${at}]: ${row} is not a row of ${RATCHET_FILE.path}`])
 }
 
-export function readSessionQuestion(raw: string, { id, card, worktree, notJson }: AskedIn): SessionQuestion {
+function ownDecisionFaults(question: Question, role: Role): string[] {
+  return mayDecide(role, question.kind) && !isTheOwners(question)
+    ? [`question.kind: the role ${role} decides ${question.kind} itself, so its session settles the question and does not ask it`]
+    : []
+}
+
+export function readSessionQuestion(raw: string, { role, id, card, worktree, notJson }: AskedIn): SessionQuestion {
   const json = jsonOf(raw)
   if (json === null)
     return { refused: { raw, reasons: [notJson], owners: false } }
@@ -86,8 +95,9 @@ export function readSessionQuestion(raw: string, { id, card, worktree, notJson }
   const parsed = parseQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
   if (!('record' in parsed))
     return refused(parsed.refused)
-  const faults = rowFaults(parsed.record, worktree)
-  return faults.length > 0 ? refused(faults) : { record: { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file)))] } }
+  const record = { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file)))] }
+  const faults = [...rowFaults(record, worktree), ...ownDecisionFaults(record, role)]
+  return faults.length > 0 ? refused(faults) : { record }
 }
 
 export function growthAsked(question: Question): string[] {

@@ -1520,6 +1520,7 @@
     "scripts/tests/policy/placement-concepts.test.ts",
     "scripts/tests/policy/placement-growth.test.ts",
     "scripts/tests/policy/role-contract.test.ts",
+    "scripts/tests/policy/session-question.test.ts",
     "scripts/tests/policy/touch-scope.test.ts",
     "scripts/tests/ports/bin-launcher.test.ts",
     "scripts/tests/ports/bus-read-seal.test.ts",

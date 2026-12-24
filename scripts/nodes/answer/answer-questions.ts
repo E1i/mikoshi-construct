@@ -55,7 +55,7 @@ export function writtenQuestionIn(file: string): string | null {
 }
 
 export function answerQuestion(raw: string, { id, card, worktree }: QuestionOrigin): SessionQuestion {
-  return readSessionQuestion(raw, { id, card, worktree, notJson: NOT_A_RECORD })
+  return readSessionQuestion(raw, { role: 'answer', id, card, worktree, notJson: NOT_A_RECORD })
 }
 
 export function askedText(asked: SessionQuestion): string {
