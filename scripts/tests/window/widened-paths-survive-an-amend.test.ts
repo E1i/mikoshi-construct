@@ -7,12 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { CARD_ADMITTED, CARD_DROPPED, REQUEST_DONE, REQUEST_REFUSED, SCOPE_WIDENED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_WAITING, REQUEST_DONE, REQUEST_REFUSED, SCOPE_WIDENED, WINDOW_REQUEST } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
-import { carriedTouches } from '../../window/requests/widened-touches.js'
+import { carriedTouches, createsNoLongerCarried } from '../../window/requests/widened-touches.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, FakeArchiveStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
@@ -33,6 +33,8 @@ const WIDENED = 'src/board/tail.ts'
 const ALSO_WIDENED = 'src/board/head.ts'
 const ASKED = 'src/board/asked.ts'
 const NEW_ON_THE_BRANCH = 'scripts/tests/new-on-the-branch.test.ts'
+const ALSO_NEW = 'scripts/tests/also-new.test.ts'
+const DECLARED_NEW = 'src/board/declared.ts'
 const roots: string[] = []
 
 afterEach(() => {
@@ -43,12 +45,14 @@ afterEach(() => {
 
 interface World { db: DatabaseSync, repo: string, root: string }
 
-function bodyText(): string {
+interface CardShape { who?: string, creates?: readonly string[] }
+
+function bodyText({ who = 'shift', creates = [] }: CardShape): string {
   const witness = { id: 'W1', run: 'pnpm exec vitest run scripts/tests/W1.test.ts', test: 'the W1 test', head: 'pass', base: 'fail', proves: 'what W1 proves' }
-  return `card: #${CARD} amend-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nwitnesses: ${JSON.stringify([witness])}\n`
+  return `card: #${CARD} amend-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${[TOUCH, ...creates].join(', ')}\n${creates.length === 0 ? '' : `creates: ${creates.join(', ')}\n`}continue: stop\nwho: ${who}\n\nDo the thing.\n\nwitnesses: ${JSON.stringify([witness])}\n`
 }
 
-function world(): World {
+function world(shape: CardShape = {}): World {
   const root = mkdtempSync(path.join(tmpdir(), 'widened-paths-survive-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
@@ -61,7 +65,7 @@ function world(): World {
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
   const made = { db: composeBus(openBus(bus)), repo, root }
-  const result = runAdmit({ file: path.join(root, `${CARD}.md`), body: bodyText(), dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(made.db), admissions: busCardAdmissions(made.db), cardStates: () => cardStatesOfTheBus(made.db) }, () => NOW)
+  const result = runAdmit({ file: path.join(root, `${CARD}.md`), body: bodyText(shape), dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(made.db), admissions: busCardAdmissions(made.db), cardStates: () => cardStatesOfTheBus(made.db) }, () => NOW)
   expect(result.status).toBe('admitted')
   reduce(made.db, 'pending', projectionsOnTheFake())
   return made
@@ -77,6 +81,10 @@ function touchesOf(w: World): unknown[] {
 
 function textOf(w: World): string {
   return (w.db.prepare(`SELECT json_extract(payload, '$.text') AS text FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD_ADMITTED, CARD) as { text: string }).text
+}
+
+function newest(w: World, type: string): { ts: string, dedupe_key: string } {
+  return w.db.prepare('SELECT ts, dedupe_key FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1').get(type, CARD) as { ts: string, dedupe_key: string }
 }
 
 function widen(w: World, paths: readonly string[], admission: number = admissionOf(w)): void {
@@ -137,6 +145,66 @@ describe('an amend and the paths the bus widened', () => {
     expect(widenedNow(w)).toEqual([WIDENED])
     expect(asked(w, { touches: `-${WIDENED}` })).toEqual({ type: REQUEST_DONE, detail: expect.stringContaining(`no longer widened to ${WIDENED}`) })
     expect([textOf(w), touchesOf(w), widenedNow(w)]).toEqual([before, [TOUCH], []])
+    const request = w.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(WINDOW_REQUEST) as { id: number }
+    expect(newest(w, CARD_ADMITTED).ts).toBe(new Date(NOW.getTime() + request.id * 1000).toISOString())
+    w.db.close()
+  })
+
+  it('a narrowing amend keys anew only the admission, not the wait of a card given to the window', () => {
+    const w = world({ who: 'window' })
+    widen(w, [WIDENED, ALSO_WIDENED])
+    const before = newest(w, CARD_WAITING).dedupe_key
+    expect(asked(w, { touches: `-${WIDENED}` }).type).toBe(REQUEST_DONE)
+    expect(newest(w, CARD_ADMITTED).dedupe_key).toContain(':request-')
+    expect(newest(w, CARD_WAITING).dedupe_key).not.toBe(before)
+    expect(newest(w, CARD_WAITING).dedupe_key).not.toContain(':request-')
+    w.db.close()
+  })
+
+  it('an amend that removes no widened path writes the admission under the key intake gives it', () => {
+    const w = world()
+    widen(w, [WIDENED])
+    expect(asked(w, { owner_words: 'as said' }).type).toBe(REQUEST_DONE)
+    expect(newest(w, CARD_ADMITTED).dedupe_key).not.toContain(':request-')
+    w.db.close()
+  })
+
+  it('a widening to a path the body already names is not carried over', () => {
+    const w = world()
+    widen(w, [TOUCH])
+    expect(asked(w, { owner_words: 'as said' })).toEqual({ type: REQUEST_DONE, detail: expect.not.stringContaining('widened') })
+    expect(touchesOf(w)).toEqual([TOUCH])
+    w.db.close()
+  })
+
+  it('two widened files the repository does not hold are both carried as created, and a later amend removes one of them from both lists', () => {
+    const w = world()
+    widen(w, [NEW_ON_THE_BRANCH, ALSO_NEW])
+    expect(asked(w, { owner_words: 'as said' }).type).toBe(REQUEST_DONE)
+    expect(textOf(w)).toContain(`creates: ${NEW_ON_THE_BRANCH}, ${ALSO_NEW}\n`)
+    expect(asked(w, { touches: `-${NEW_ON_THE_BRANCH}` }).type).toBe(REQUEST_DONE)
+    expect(touchesOf(w)).toEqual([TOUCH, ALSO_NEW])
+    expect(textOf(w)).toContain(`creates: ${ALSO_NEW}\n`)
+    expect(textOf(w)).not.toContain(NEW_ON_THE_BRANCH)
+    w.db.close()
+  })
+
+  it('a carried new file a later amend removes leaves the card no creates line', () => {
+    const w = world()
+    widen(w, [NEW_ON_THE_BRANCH])
+    expect(asked(w, { owner_words: 'as said' }).type).toBe(REQUEST_DONE)
+    expect(asked(w, { touches: `-${NEW_ON_THE_BRANCH}` }).type).toBe(REQUEST_DONE)
+    expect(touchesOf(w)).toEqual([TOUCH])
+    expect(textOf(w)).not.toContain(NEW_ON_THE_BRANCH)
+    expect(textOf(w)).not.toContain('creates:')
+    w.db.close()
+  })
+
+  it('a file the card itself declared as created stays in creates when an amend removes it from the touches', () => {
+    const w = world({ creates: [DECLARED_NEW] })
+    expect(asked(w, { touches: `-${DECLARED_NEW}` }).type).toBe(REQUEST_DONE)
+    expect(touchesOf(w)).toEqual([TOUCH])
+    expect(textOf(w)).toContain(`creates: ${DECLARED_NEW}\n`)
     w.db.close()
   })
 
@@ -179,6 +247,19 @@ describe('an amend and the paths the bus widened', () => {
     expect(asked(w, { revive: true })).toEqual({ type: REQUEST_DONE, detail: expect.not.stringContaining('widened') })
     expect(touchesOf(w)).toEqual([TOUCH])
     w.db.close()
+  })
+})
+
+describe('the created files an amend takes back with their touches', () => {
+  it.each([
+    ['a removed one goes', ['a', 'b'], ['a', 'b'], '-a', ['a']],
+    ['no flag takes none back', ['a'], ['a'], undefined, []],
+    ['one never widened to stays', [], ['a'], '-a', []],
+    ['one removed and added again stays', ['a'], ['a'], '-a,+a', []],
+    ['one added and then removed goes', ['a'], ['a'], '+a -a', ['a']],
+    ['one the creates do not hold is not named', ['a'], ['b'], '-a', []],
+  ])('%s', (_, everWidened, creates, touches, expected) => {
+    expect(createsNoLongerCarried(everWidened, creates, touches)).toEqual(expected)
   })
 })
 
