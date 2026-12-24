@@ -1458,6 +1458,7 @@
     "scripts/tests/nodes/review-body-note-cuts-no-tail.test.ts",
     "scripts/tests/nodes/review-ceiling-goes-to-the-window.test.ts",
     "scripts/tests/nodes/review-mutation-only-tail.test.ts",
+    "scripts/tests/nodes/review-outside-touches-is-a-note.test.ts",
     "scripts/tests/nodes/review-owner-decisions.test.ts",
     "scripts/tests/nodes/review-passes-mutation-only-findings.test.ts",
     "scripts/tests/nodes/review-reachability.test.ts",
