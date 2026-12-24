@@ -1,7 +1,6 @@
 import type { BgResult } from './bg.js'
 import type { KeepAliveParts } from './launchd/install-process.js'
 import type { ServerSpawner } from './start-process.js'
-import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -16,22 +15,20 @@ import { shadowReading } from '../core/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { activeWindowShards } from '../policy/shards.js'
+import { processPrograms } from '../ports/child-process.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, DECISION_EVENT_READS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
-import { BoardServerKeeper, bootTime, busDecisionsAdder, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE, withBusOn } from './start-process.js'
+import { BoardServerKeeper, bootTime, busDecisionsAdder, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE, withBusOn } from './start-process.js'
 import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
 
 const ENTRY_FLAGS: readonly string[] = [MIKO_FLAG, HOLD_FLAG, MODE_FLAG, HOURS_FLAG, LIVE_SWITCH, SHADOW_SWITCH, GH_ACCOUNT_FLAG]
 
 const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(SUPERVISOR_BUS, cardTransitions, reviewBgBusOf(SUPERVISOR_BUS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, busProjections(), REVIEW_READS).problems), reviewLaunch)
 
-const spawnChildProcess: ServerSpawner = (program, args, options) => {
-  const child = spawn(program, args, options)
-  return { once: (event, listener) => child.once(event, listener), kill: () => child.kill() }
-}
+const spawnChildProcess: ServerSpawner = (program, args, { cwd, env }) => serverChildOf(processPrograms.start(program, args, { cwd, env, output: 'dropped', errors: 'dropped' }))
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2)
