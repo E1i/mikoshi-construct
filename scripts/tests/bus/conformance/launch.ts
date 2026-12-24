@@ -47,6 +47,7 @@ import { LaunchDuty } from '../../../nodes/launch/launch-worker.js'
 import { renderPrompt } from '../../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
 import { LAUNCH_NODE } from '../../../nodes/node-rows.js'
+import { InMemoryPrograms } from '../../../ports/child-process.js'
 import { carryTranscript, clientLastSteps, transcriptFile } from '../../../ports/client/claude/transcript.js'
 import { processGit } from '../../../ports/git.js'
 import { fixedThermal } from '../../../ports/host-thermal.js'
@@ -232,6 +233,21 @@ export function launchCases(): void {
       expect(fakeCut).toEqual(realCut)
       expect(realCut).toEqual({ args: ['feat/a-card', '--card', CARD_LINE], marks: ['', '', ''] })
       expect(real).toMatchObject({ envs: [{ [ROLE_STAMP_VARIABLE]: JSON.stringify(STAMP) }, {}], prompt: expect.stringContaining(`card ${CARD_LINE} on feat/a-card`), logged: true, prepared: [path.join(root, 'locked')], said: [[expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE')]] })
+    })
+
+    it('the real starter ports start the task and the session through the port they are given', () => {
+      const root = scratch()
+      const task = { branch: 'feat/a-card', card: { id: CARD, line: CARD_LINE } } as ShiftTask
+      const portsOn = (programs: InMemoryPrograms): StarterPorts => realStarterPorts(claudeClient, root, { KEPT: 'yes' }, '', () => 'u', undefined, undefined, null, path.join(root, 'bus.db'), () => {}, undefined, undefined, programs)
+      const programs = new InMemoryPrograms()
+      const ports = portsOn(programs)
+      ports.cut(task)
+      expect(ports.spawnDetached({ command: 'true', args: [], cwd: root, env: {}, input: '', log: path.join(root, 'log-7.txt') })).toBe(2)
+      expect(programs.calls).toMatchObject([
+        { form: 'run', program: 'pnpm', args: ['--silent', 'task:start', 'feat/a-card', '--card', CARD_LINE], options: { cwd: root, env: { KEPT: 'yes', [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } } },
+        { form: 'start', program: 'true', options: { cwd: root, detached: true } },
+      ])
+      expect(() => portsOn(new InMemoryPrograms(() => ({ exitCode: 1, errors: 'the branch is taken' }))).cut(task)).toThrow(/^Command failed: pnpm --silent task:start .*\nthe branch is taken$/s)
     })
   })
 
