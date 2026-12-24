@@ -1,7 +1,7 @@
 import type { BusEvent } from '../../../core/db.js'
+import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { ReviewRun, WorkerParts } from '../../../nodes/review/review-worker.js'
 import type { Review, ReviewedTree, TreeState, TreeTools } from '../../../nodes/review/reviewer.js'
-import type { HeartbeatBus } from '../../../supervisor/heartbeat.js'
 import type { NodeOnBothBuses } from './shared.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -32,9 +32,9 @@ import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes
 import { requiredCheckOf } from '../../../ports/snapshot.js'
 import { busProjections, openComposedBus, REVIEW_BUS, reviewLaunch, SESSION_BUS } from '../../../supervisor/composition.js'
 import { reviewCandidates } from '../../../supervisor/derive-queues.js'
-import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../../../supervisor/heartbeat.js'
 import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../../supervisor/review-bg-process.js'
 import { busShadowProblems, startReviewWorker } from '../../../supervisor/review-bg.js'
+import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../bound-supervisor.js'
 import * as fakeModule from '../bus-fake.js'
 import { FakeStaleLease } from '../bus-fake.js'
 import { FakeGitHub } from '../github-fake.js'
@@ -303,7 +303,7 @@ export function reviewCases(): void {
 
     it('the heartbeat bus records, renews and reads the beats, and the review says them, as the real one does', () => {
       const review = onPr('review', CARD, 40)
-      const beaten = (bus: HeartbeatBus, reviewPulse: typeof busReviewPulse): unknown => {
+      const beaten = (bus: SessionBeatBus, reviewPulse: typeof busReviewPulse): unknown => {
         const file = path.join(scratch(), 'bus.db')
         const db = bus.openBus(file)
         queueModule.queueTask(db, NOW, review)

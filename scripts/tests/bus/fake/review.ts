@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusLease, BusQueueName, BusReadOnlyPort } from '../../../core/bus-contract.js'
+import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { ReadOnlyOpener, ReviewStartBus } from '../../../nodes/review/depth-sources.js'
 import type { DivergenceBus } from '../../../nodes/review/divergence-alarm.js'
 import type { CloseBus } from '../../../nodes/review/pr-close.js'
@@ -11,7 +12,7 @@ import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, reviewBeatLine, Review
 import type { ReviewFailed, TreeTools } from '../../../nodes/review/reviewer.js'
 import type { RoleStamp } from '../../../ports/client/contract.js'
 import type * as identifierShapes from '../../../ports/identifier-shapes.js'
-import type { busSessionPulseOn, HeartbeatBus } from '../../../supervisor/heartbeat.js'
+import type { busSessionPulseOn } from '../bound-supervisor.js'
 import type { Lease, PullHead } from './names.js'
 import type { FakeNodeWiring } from './node-base.js'
 import type { EventsStampOnFakeStore } from './node-run.js'
@@ -57,7 +58,7 @@ export function reviewBusOnFakeStore(Database: StoreDatabase, rejection: Rejecti
   }
 }
 
-export function reviewPulseOnFakeStore(bus: HeartbeatBus, product: { pulseOn: typeof busSessionPulseOn, lineOf: typeof reviewBeatLine }): (busPath: string, clock: () => Date, say: (line: string) => void, measure: Parameters<typeof busSessionPulseOn>[3]) => (lease: BusLease, session: string, stamp: RoleStamp) => void {
+export function reviewPulseOnFakeStore(bus: SessionBeatBus, product: { pulseOn: typeof busSessionPulseOn, lineOf: typeof reviewBeatLine }): (busPath: string, clock: () => Date, say: (line: string) => void, measure: Parameters<typeof busSessionPulseOn>[3]) => (lease: BusLease, session: string, stamp: RoleStamp) => void {
   return (busPath, clock, say, measure) => {
     const pulse = product.pulseOn(bus, busPath, clock, measure)
     return (lease, session, stamp) => say(product.lineOf(lease as Lease, session, pulse(lease, session, stamp)))

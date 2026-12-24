@@ -10,9 +10,9 @@ import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from 
 import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
-import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
+import { SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
+import { LivenessJudge, recordProcessHeartbeatOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, LAUNCH_BUS } from '../bus/merge-bench.js'
 

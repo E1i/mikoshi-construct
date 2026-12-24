@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { Meter, RateLimited } from '../../ports/meter.js'
 import { requiredCheckOf, takeSnapshot } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { BusFakeStore } from './bus-fake.js'
 
 const ACTOR = 'netwatch'

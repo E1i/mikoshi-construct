@@ -8,9 +8,12 @@ import { fileURLToPath } from 'node:url'
 import { snapshotPathOf } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
 import { shadowReading } from '../core/report.js'
+import { sessionBeatRepositoryOf } from '../core/repositories/session-beat-repository.js'
+import { workerRepositoryOf } from '../core/repositories/worker-repository.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
+import { recordWindowSubagent } from '../window/window-subagents.js'
 import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, thisBus } from './bg.js'
 import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
@@ -87,7 +90,9 @@ const decisionsInForce = (): ReturnType<typeof decisionsInForceOn> => decisionsI
 async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = SUPERVISOR_BUS.defaultBusPath()
   const db = SUPERVISOR_BUS.openBus(busPath)
-  const everyProcess = identifiedProcesses(SUPERVISOR_BUS, table, db, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
+  const workers = workerRepositoryOf(db, SUPERVISOR_BUS)
+  const beats = sessionBeatRepositoryOf(db, SUPERVISOR_BUS.heartbeats)
+  const everyProcess = identifiedProcesses(workers, table, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
   const journal = (entry: Record<string, unknown>): void => appendFileSync(path.join(busDir, SUPERVISOR_JOURNAL), `${JSON.stringify(entry)}\n`)
   const code = gitCode(cwd)
   const starts = builtStarts(checkoutBuildOf(cwd))
@@ -110,8 +115,8 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     known: busLaunches(reviewOfTheBus),
     wanted,
     start,
-    stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)),
-    freeLeases: stopped => freeLeasesOf(SUPERVISOR_BUS, db, cardTransitions(), new Date().toISOString(), stopped),
+    stop: running => stopInstance(running, processes, sleep, signalLog(workers, beats, RESTART_WHY)),
+    freeLeases: stopped => freeLeasesOf(workers, cardTransitions(), new Date().toISOString(), stopped),
     drain: busDrain(db, () => new Date().toISOString(), pid => psStartOf(pid, table)),
     processes,
     mainSince: afterId => mainAdvancedSince(db, afterId),
@@ -126,7 +131,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     processes,
     reduce: () => reduceInProcess(SUPERVISOR_BUS, db, busProjections(), PREFIX),
     journal,
-    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date().toISOString(), down),
+    down: down => recordWorkerDown(workers, new Date().toISOString(), down),
     held: keeperHeld(db, generation, table),
     now: () => Date.now(),
   })
@@ -135,11 +140,11 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     await superviseUntilReplaced({
       supervisor,
       keeper,
-      judge: new LivenessJudge(SUPERVISOR_BUS, db, () => Date.now(), () => expectedRunning(SUPERVISOR_BUS, db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
+      judge: new LivenessJudge(workers, beats, () => Date.now(), () => expectedRunning(workers, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(workers, beats, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
       windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
-      windowSubagents: new WindowSubagentTick(SUPERVISOR_BUS.appendEvent, db, cwd, () => Date.now(), PREFIX),
+      windowSubagents: new WindowSubagentTick((subagent, at) => recordWindowSubagent(SUPERVISOR_BUS.appendEvent, db, subagent, at, cwd), cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd, () => endedTermOf(busDir)),
-      handover: new GenerationHandover(SUPERVISOR_BUS, db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(SUPERVISOR_BUS, db, DRAIN_WHY)), handedGeneration(generation)),
+      handover: new GenerationHandover(workers, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(workers, beats, DRAIN_WHY)), handedGeneration(generation)),
       heal: new BusHealer({ bus: SUPERVISOR_BUS, busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
       snapshot: new BusSnapshot({ bus: SUPERVISOR_BUS, db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },

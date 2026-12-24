@@ -9,8 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
+import { DRAIN_LIMIT_MS } from '../../supervisor/generation-handover.js'
 import { livesIn } from '../../supervisor/process-groups.js'
+import { GenerationHandover, recordRestarted } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)

@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventPayload } from '../core/events.js'
+import type { BeatWrites } from '../core/repositories/session-beat-repository.js'
 import type { StoredEvent } from '../core/stored-event.js'
 import type { BusEvent } from './bus-shapes.js'
 import type { ReleaseRuns, RunJob } from './ci-reading.js'
@@ -11,6 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CHECK_MS, TICK_MS, WAKE_GAP_MS } from '../core/cadence.js'
 import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events.js'
+import { beatRecorderOf } from '../core/repositories/session-beat-repository.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { GhCiRuns } from './ci-reading.js'
 import { ghApi } from './github.js'
@@ -39,7 +41,7 @@ export interface NetWatchBus {
   pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => ChangedPaths | null
   prClosed: (ts: string, closed: ClosedPr, reopening: number | null) => BusEvent
   reopeningOf: (db: DatabaseSync) => ReopeningOf
-  heartbeats: Parameters<typeof recordProcessHeartbeatOn>[0]
+  heartbeats: BeatWrites
 }
 
 export interface NetWatchRootBus extends NetWatchBus {
@@ -188,7 +190,7 @@ export class NetWatch {
     const gapSeconds = this.lastPollAt === null ? null : Math.round((nowMs - this.lastPollAt) / 1000)
     this.lastPollAt = nowMs
     const ts = now.toISOString()
-    recordProcessHeartbeatOn(this.bus.heartbeats, this.db, ts, this.process)
+    recordProcessHeartbeatOn(beatRecorderOf(this.db, this.bus.heartbeats), ts, this.process)
     if (nowMs < this.blockedUntil)
       return this.skipped(ts, { kind: 'skipped', reason, cause: 'retry-after', calls: 0, until: new Date(this.blockedUntil).toISOString() })
     const meter = new Meter(this.gitHub, () => this.clock().getTime())

@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busPanelFacts } from '../../../src/commands/board/bus-panel.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { recordProcessHeartbeatOn, retiredRowsLines } from '../../supervisor/heartbeat.js'
+import { retiredRowsLines } from '../../supervisor/heartbeat.js'
 import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { recordProcessHeartbeatOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, heartbeatBusOnFakeStore, HEARTBEATS, RETIRED_FIELD, retirePreviousGenerationOnFakeStore as retirePreviousGeneration } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
