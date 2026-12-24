@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft, BusInTransaction } from '../core/bus-contract.js'
 import type { Status } from '../core/handoff-status.js'
 import type { WindowSigns } from '../core/window-live.js'
-import type { ClientAdapter, Refusal, Role, WindowCommand } from '../ports/client/contract.js'
+import type { ClientAdapter, Refusal, Role, RoleStamp, WindowCommand } from '../ports/client/contract.js'
 import type { ClientConfig } from '../ports/client/index.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
@@ -17,12 +17,13 @@ import { readManifest } from '../../src/manifest.js'
 import { isOwnerCheckout } from '../core/bus-path.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
+import { roleStampOf } from '../policy/role-contract.js'
 import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
-import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
+import { coreVersionIn, LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, UNKNOWN } from './eddies-measure.js'
 import { ancestors, chainRowsOf, exitRootOf } from './exit.js'
 import { LOOP_PROCESS, loopBeatsOn } from './window-heartbeat.js'
 
@@ -366,10 +367,14 @@ function loadedCoreOfTheNextSession(env: NodeJS.ProcessEnv): string | undefined 
   return version === UNKNOWN ? undefined : String(version)
 }
 
-export function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS): Promise<SessionEnd> {
+function windowRoleStamp(): RoleStamp {
+  return roleStampOf('window')
+}
+
+export function runSession(command: string, prompt: string | undefined, request: string, env: NodeJS.ProcessEnv, pollMs: number = EXIT_POLL_MS, stampOf: () => RoleStamp = windowRoleStamp): Promise<SessionEnd> {
   return new Promise((resolve) => {
     rmSync(request, { force: true })
-    const child = spawn('sh', claudeArgv(command, prompt), { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env) } })
+    const child = spawn('sh', claudeArgv(command, prompt), { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: String(process.pid), [WINDOW_VARIABLE]: WINDOW_MARK, [EXIT_REQUEST_VARIABLE]: request, [LOADED_CORE_VARIABLE]: loadedCoreOfTheNextSession(env), [LOADED_ROLE_VARIABLE]: JSON.stringify(stampOf()) } })
     const watcher = setInterval(() => {
       const requester = requesterOf(request)
       if (!takeExitRequest(request))
@@ -391,7 +396,7 @@ export function runSession(command: string, prompt: string | undefined, request:
 }
 
 export function runTabSession(command: string, args: readonly string[], env: NodeJS.ProcessEnv): number {
-  const run = spawnSync('sh', ['-c', sessionScript(command), 'miko', ...args], { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } })
+  const run = spawnSync('sh', ['-c', sessionScript(command), 'miko', ...args], { stdio: 'inherit', env: { ...env, [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '', [LOADED_ROLE_VARIABLE]: '', [WINDOW_VARIABLE]: TAB_MODE } })
   return run.status ?? 1
 }
 
