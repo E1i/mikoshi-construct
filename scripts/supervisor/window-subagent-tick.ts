@@ -20,7 +20,7 @@ export class WindowSubagentTick {
         const key = windowSubagentKey(subagent)
         if (this.published.has(key))
           continue
-        if (recordWindowSubagent(this.appendEvent, this.db, subagent, atOf(at, now)))
+        if (recordWindowSubagent(this.appendEvent, this.db, subagent, atOf(at, now), this.root))
           recorded += 1
         this.published.add(key)
       }

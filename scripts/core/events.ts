@@ -297,7 +297,7 @@ export const EVENT_PAYLOADS = {
   [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'clear_unclear', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'remove_witness', 'revive', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
   [REQUEST_DONE]: ['detail', 'kind', 'request'],
   [REQUEST_REFUSED]: ['detail', 'kind', 'owner', 'request'],
-  [WINDOW_SUBAGENT_EVENT]: ['phase', 'role', 'session', 'step', 'task', 'tree'],
+  [WINDOW_SUBAGENT_EVENT]: ['instruction_sha', 'instruction_unread', 'phase', 'role', 'role_version', 'session', 'step', 'task', 'tree'],
   [WINDOW_WOKEN]: ['lines', 'quiet', 'through'],
   [WITNESS_FIELDS_BACKFILLED]: ['cards', 'unparsed'],
   [WITNESS_PHASE]: ['phase', 'task_key', 'witness'],
