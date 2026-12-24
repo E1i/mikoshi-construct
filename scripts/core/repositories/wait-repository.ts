@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusQueuedTask, BusWaitAsk } from '../bus-contract.js'
+import type { BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusQueuedTask, BusWaitAsk, BusWaitLift } from '../bus-contract.js'
 import type { CardReads } from '../card-reads.js'
-import type { WaitRows } from '../card-wait-rows.js'
-import { waitRowsOf } from '../card-wait-rows.js'
+
+export type LiftedWaitAsk = BusWaitAsk & { lift: BusWaitLift }
 
 type WaitCardReads = Pick<CardReads, 'openWaitsOfCard' | 'closedWaitIds' | 'cardsWithAState' | 'openDecisionWaitsOfCard'>
 
@@ -19,9 +19,9 @@ export interface WaitPort {
   queueTask: (db: DatabaseSync, ts: string, task: BusQueuedTask) => boolean
 }
 
-export interface WaitRepository extends WaitRows, WaitCardReads {
+export interface WaitRepository extends WaitCardReads {
   events: (query?: BusEventsWhere) => BusEventRow[]
-  openOwnerWait: (ts: string, actor: string, ask: BusWaitAsk) => string
+  openOwnerWait: (ts: string, actor: string, ask: LiftedWaitAsk) => string
   closeOwnerWait: (ts: string, actor: string, id: string, answer: string, request: number) => boolean
   clearAlarm: (clearing: BusEventDraft) => boolean
   currentHeadOf: (pr: number) => string | null
@@ -33,13 +33,12 @@ export interface WaitRepository extends WaitRows, WaitCardReads {
 
 export function waitRepositoryOf(db: DatabaseSync, port: WaitPort): WaitRepository {
   return {
-    ...waitRowsOf(db),
     openWaitsOfCard: cardId => port.cards(db).openWaitsOfCard(cardId),
     closedWaitIds: () => port.cards(db).closedWaitIds(),
     cardsWithAState: () => port.cards(db).cardsWithAState(),
     openDecisionWaitsOfCard: cardId => port.cards(db).openDecisionWaitsOfCard(cardId),
     events: query => port.events(db, query),
-    openOwnerWait: (ts, actor, ask) => port.openOwnerWait(db, ts, actor, ask),
+    openOwnerWait: (ts, actor, ask) => port.openOwnerWait(db, ts, actor, { ...ask, lift: ask.lift }),
     closeOwnerWait: (ts, actor, id, answer, request) => port.closeOwnerWait(db, ts, actor, id, answer, request),
     clearAlarm: clearing => port.appendEvent(db, clearing),
     currentHeadOf: pr => port.currentHeadOf(db, pr),

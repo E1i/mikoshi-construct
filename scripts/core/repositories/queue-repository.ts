@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusBoundDecision, BusCandidate, BusCandidatePr, BusCandidateRules, BusContract, BusDerived, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusMayRequeue, BusOpenOwnerWait, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReviewInput, BusReviewTaskRow, BusStoredTask, BusWaitAsk } from '../bus-contract.js'
+import type { BusBoundDecision, BusCandidate, BusCandidatePr, BusCandidateRules, BusContract, BusDerived, BusEventDraft, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusMayRequeue, BusOpenOwnerWait, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReviewInput, BusReviewTaskRow, BusStoredTask } from '../bus-contract.js'
 import type { HoldBus } from '../card-hold.js'
 import type { CardBus, CardReads } from '../card-reads.js'
+import type { LiftedWaitAsk } from './wait-repository.js'
 
 export type QuestionAnswered = (stop: string) => string
 
@@ -123,7 +124,7 @@ export interface QueueRepository extends ReviewReadings {
   latest: (query: BusEventsWhere) => BusEventRow | null
   append: (event: BusEventDraft) => boolean
   inTransaction: <T>(work: () => T) => T
-  openOwnerWait: (ts: string, actor: string, ask: BusWaitAsk) => string
+  openOwnerWait: (ts: string, actor: string, ask: LiftedWaitAsk) => string
   allTasks: () => BusStoredTask[]
   tasksOfQueue: (queue: string) => BusStoredTask[]
   answersOfAnOldCardBody: () => BusQueueRow[]
@@ -200,7 +201,7 @@ export function queueRepositoryOf(db: DatabaseSync, { queues, prs, cardBus }: Qu
     latest: query => queues.latest(db, query),
     append: event => queues.appendEvent(db, event),
     inTransaction: work => queues.inTransaction(db, work),
-    openOwnerWait: (ts, actor, ask) => queues.openOwnerWait(db, ts, actor, ask),
+    openOwnerWait: (ts, actor, ask) => queues.openOwnerWait(db, ts, actor, { ...ask, lift: ask.lift }),
     allTasks: () => queues.allTasks(db),
     tasksOfQueue: queue => queues.tasksOfQueue(db, queue),
     answersOfAnOldCardBody: () => queues.answersOfAnOldCardBody(db),

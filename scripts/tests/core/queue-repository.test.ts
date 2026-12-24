@@ -41,7 +41,7 @@ const QUEUE_CALLS: Readonly<Record<string, readonly unknown[]>> = {
   byId: [3],
   latest: [{ card: 7 }],
   inTransaction: [() => 'work'],
-  openOwnerWait: [TS, 'actor', { need: 'decision', text: 'which' }],
+  openOwnerWait: [TS, 'actor', { need: 'decision', text: 'which', lift: { on: ['decision'] } }],
   allTasks: [],
   tasksOfQueue: ['merge'],
   answersOfAnOldCardBody: [],
