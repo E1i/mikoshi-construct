@@ -11,8 +11,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
+import { PREPARED_TREE_LINE, reviewPrompt, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/review-prompt.js'
 import { reviewOf } from '../../nodes/review/review-record.js'
-import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { DescendantWatch, osDescendants, reviewSession, unreadableDescendantsLine } from '../../nodes/review/review-session.js'
+import { GIT_TREE_TOOLS, HEAD_MOVED, mutatedPaths, ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer, commandMayWrite, missedBeatLine, realReviewStart, ReviewFailed } from '../../nodes/review/reviewer.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
@@ -87,7 +90,7 @@ describe('reviewer', () => {
     expect(prompt).toContain(VISUAL_RUNS_LINE)
     expect(prompt).not.toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain('writing /tmp/v.json as JSON')
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, { ...first, visual }).addDirs).toEqual(['/reviews', shots])
+    expect(reviewSession('/repo', '/reviews', 's-1', lease, { ...first, visual }, {}).addDirs).toEqual(['/reviews', shots])
 
     const again = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('b'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
     expect(again).toContain(`Read every before and after shot in ${shots}`)
@@ -98,11 +101,11 @@ describe('reviewer', () => {
     expect(unchanged).toContain('Report no new finding against the code')
 
     expect(reviewPrompt(lease, first, '/tmp/t', '/tmp/v.json')).toContain(WITNESS_RUNS_LINE)
-    expect(reviewSession('/repo', '/reviews', 's-1', lease, first).addDirs).toEqual(['/reviews'])
+    expect(reviewSession('/repo', '/reviews', 's-1', lease, first, {}).addDirs).toEqual(['/reviews'])
   })
 
   it('the review session starts in the worker repository, never in the tree of the pull request it reviews', () => {
-    const params = reviewSession('/repo', '/reviews', 's-1', lease, full)
+    const params = reviewSession('/repo', '/reviews', 's-1', lease, full, {})
     expect(params.cwd).toBe('/repo')
     expect(params.tree).toBe('/reviews/s-1')
     expect(params.cwd).not.toBe(params.tree)

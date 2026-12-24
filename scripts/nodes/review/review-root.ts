@@ -38,8 +38,10 @@ import { recordForeignDivergences } from './divergence-alarm.js'
 import { keepDryRun } from './dry-run-record.js'
 import { RoundLimitRecutter } from './pr-close.js'
 import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
+import { PREFIX } from './review-session.js'
+import { GIT_TREE_TOOLS, ReviewTrees } from './review-trees.js'
 import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
-import { claudeReviewer, GIT_TREE_TOOLS, PREFIX, realReviewStart, REVIEW_BEAT_MS, ReviewFailed, ReviewTrees } from './reviewer.js'
+import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, ReviewFailed } from './reviewer.js'
 import { limitChoiceLine } from './tail-card.js'
 
 const WORKER_SCRIPT = fileURLToPath(import.meta.url)

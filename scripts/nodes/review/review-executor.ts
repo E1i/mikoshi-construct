@@ -31,7 +31,9 @@ import { gitCardDiff, gitChangedFiles, gitTestSource, provenWitnesses, widenedBy
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
-import { PREFIX, REVIEW_BAR_LINE, REVIEW_CEILING, REVIEW_CEILING_MINUTES, ReviewFailed, withBusFindings } from './reviewer.js'
+import { REVIEW_BAR_LINE, withBusFindings } from './review-prompt.js'
+import { PREFIX, REVIEW_CEILING_MINUTES } from './review-session.js'
+import { REVIEW_CEILING, ReviewFailed } from './reviewer.js'
 import { acceptedMarks, findingsThatCount, findingsThatKeepChanges, limitWaitOf, mutationOnlyFindings, notesNeverMakeChanges } from './tail-card.js'
 
 const CI_NOT_READY = 'ci_not_ready'
