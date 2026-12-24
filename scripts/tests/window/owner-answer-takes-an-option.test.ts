@@ -20,10 +20,12 @@ import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
+import { BusDecisions, waitsTheDecisionNames } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
+import { allowedEntry } from '../../policy/derived-files.js'
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
+import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
@@ -223,6 +225,30 @@ describe('the owner answers a question by the number of an option', () => {
     const outcome = busRuns(at)
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(decisionsOf(at)).toEqual([expect.stringMatching(/^(?:Q1: )?option 2 — as asked and commented: "stop here: nothing moves — keep it ‑ until 2026‑12‑31T00:00Z • see №12"$/)])
+  })
+
+  it('a comment and the words of an option allow no derived growth', () => {
+    const [row, listed] = ['src/a.ts (3 → 4)', 'src/board/run.ts']
+    const allowed = (at: Room): boolean[] => [row!, listed!].map(entry => allowedEntry(entry, cardAllowancesIn(new BusDecisions(at.db), CARD)))
+    const commented = roomWithAPr()
+    asks(commented, questionWith(undefined))
+    expect(chosen(commented, '1', `never let src/a.ts 4 happen, do not add ${listed}`).kind).toBe('done')
+    const worded = roomWithAPr()
+    asks(worded, questionWith(undefined, { options: [{ label: 'do not grow', effect: `src/a.ts 4 and ${listed} stay out` }, { label: 'stop here', effect: 'nothing moves' }] }))
+    expect(chosen(worded, '1').kind).toBe('done')
+
+    expect([decisionsOf(commented), decisionsOf(worded)]).toEqual([[expect.stringContaining('src/a.ts 4')], [expect.stringContaining('src/a.ts 4')]])
+    expect([allowed(commented), allowed(worded)]).toEqual([[false, false], [false, false]])
+  })
+
+  it('a decision names only the wait it answers, not a wait the comment names', () => {
+    const at = roomWithAPr()
+    asks(at, questionWith(undefined))
+    expect(chosen(at, '1', 'Q1427 and W77 stay open').kind).toBe('done')
+
+    const named = decisionsOf(at).flatMap(words => waitsTheDecisionNames(at.db, words, { waitIdsAmong: (_db, ids) => [...ids] }))
+
+    expect(named).toEqual([WAIT])
   })
 
   it('keep-open leaves the wait open and binds nothing', () => {

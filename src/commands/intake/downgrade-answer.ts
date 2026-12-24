@@ -1,7 +1,7 @@
 import type { OwnerWords } from '../../../scripts/policy/decisions/decisions.js'
 
+export { CHOICE_BESIDE } from '../../../scripts/policy/touch-scope.js'
 export const ASKED_SEPARATOR = '; '
-export const CHOICE_BESIDE = ' — as asked and commented: '
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 const KEPT_AS_ASKED = ' — the downgrade is not allowed, kept as asked: '
 const CONSENT_WORDS = ['да', 'ага', 'угу', 'можно', 'ок', 'окей', 'хорошо', 'разрешаю', 'разрешено', 'согласен', 'согласна', 'понижай', 'понижайте', 'давай', 'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'allow', 'allowed', 'approve', 'approved', 'go ahead', 'lgtm']

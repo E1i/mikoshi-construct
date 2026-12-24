@@ -77,7 +77,7 @@ interface CardChoice extends Choice {
 }
 
 function readByNoDecisionParser(written: string): string {
-  return written.replace(/\s+/g, ' ').replaceAll('-', '\u2011').replaceAll('·', '•').replaceAll('#', '№')
+  return written.replace(/\s+/g, ' ').replaceAll('-', '\u2011').replaceAll('·', '•').replaceAll('#', '№').replace(/\b([QW])(?=\d)/g, '$1\u2011')
 }
 
 function besideTheChoice({ option, record }: ChosenAnswer): string {
