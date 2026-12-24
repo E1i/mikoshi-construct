@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { recordLadderStop, sessionEndingOf } from '../../ladder/ladder-fall.js'
-import { resultTextIn } from '../../ports/client/claude/adapter.js'
+import { resultTextIn } from '../../ports/client/claude/session-journal.js'
 
 interface Fall {
   card: number
