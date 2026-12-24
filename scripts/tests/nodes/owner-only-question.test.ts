@@ -5,22 +5,25 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT, SHARD_ISSUED } from '../../core/events.js'
+import { RATCHET_FILE } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { GATE_BUS_ONLY_SHRINKS, RATCHET_ONLY_FALLS, ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine } from '../../nodes/answer/derived-refusal.js'
+import { GATE_BUS_ONLY_SHRINKS, RATCHET_ONLY_FALLS, ratchetRefusal, refusalRepeatedLine } from '../../nodes/answer/derived-refusal.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+import { growthOf, questionRecord, writtenQuestion } from './question-report.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1843
 const CARD_SESSION = 'card-session-1843'
 const ROW = 'boundary:session->window'
+const GATE_BUS = 'gate:bus'
 const FIRST_ASK = `the move needs ${ROW} 4→5 in contract/ratchet.json; may the card grow it?`
 const REWORDED_ASK = `may contract/ratchet.json raise ${ROW} from 4 to 5 for the moved import?`
 const PLAIN_QUESTION = 'which of the two readings of the brief does the card mean?'
@@ -39,18 +42,18 @@ interface Card {
   made: MergeBench
   sessions: () => number
   prompts: string[]
-  stopOnTheAgent: (question: string) => void
-  asks: (question: string) => Promise<unknown>
+  stopOnTheAgent: (question: string, rows?: string[]) => void
+  asks: (question: string, rows?: string[]) => Promise<unknown>
   nextAnswer: () => unknown
 }
 
 const NEW_WITNESS = 'scripts/tests/bus/a-new-witness.test.ts'
 const WITNESSED_BODY = `#${CARD} a-card [implement/bus/S/cheap/auto] · depends — · blocks —\n\nwitnesses: ${JSON.stringify([{ id: 'W1', run: `pnpm exec vitest run ${NEW_WITNESS}`, test: null, head: 'pass', base: 'fail', proves: 'the new witness' }])}`
 
-async function askedUnderAShard(question: string): Promise<{ outcome: unknown, waits: unknown[] }> {
+async function askedUnderAShard(question: string, rows: string[]): Promise<{ outcome: unknown, waits: unknown[] }> {
   const card = startedCard(true)
   card.stopOnTheAgent(PLAIN_QUESTION)
-  const outcome = await card.asks(question)
+  const outcome = await card.asks(question, rows)
   return { outcome, waits: eventsOf(card.made.db, OWNER_WAIT_OPENED) }
 }
 
@@ -60,7 +63,8 @@ function startedCard(witnessed = false): Card {
   const trees = mkdtempSync(path.join(tmpdir(), 'owner-only-question-'))
   roots.push(trees)
   const worktree = path.join(trees, `mc-${CARD}`)
-  mkdirSync(worktree)
+  mkdirSync(path.join(worktree, path.dirname(RATCHET_FILE.path)), { recursive: true })
+  writeFileSync(path.join(worktree, RATCHET_FILE.path), JSON.stringify({ [ROW]: 4, [GATE_BUS]: 659 }))
   const answers = path.join(trees, 'answers')
   const ts = (): string => made.clock.now().toISOString()
   const body = witnessed ? { bodySha: 'body-1', text: WITNESSED_BODY } : {}
@@ -75,12 +79,12 @@ function startedCard(witnessed = false): Card {
   let stops = 0
   let sessions = 0
   const prompts: string[] = []
-  const stopOnTheAgent = (question: string): void => {
+  const stopOnTheAgent = (question: string, rows: string[] = []): void => {
     stops += 1
-    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:agent-${stops}`, payload: { reason: QUESTION_AGENT, detail: question }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:agent-${stops}`, payload: { reason: QUESTION_AGENT, detail: question, questions: [questionRecord(question, growthOf(rows))] }, legacy: false })
     made.tick()
   }
-  const asks = async (question: string): Promise<unknown> => {
+  const asks = async (question: string, rows: string[] = []): Promise<unknown> => {
     const lease = leaseNext(made.db, pullRequests(made.db), ts(), 'answer', 'worker:answer:worker-1')!
     const answerer = claudeAnswerer(answers, {
       client: claudeClient,
@@ -90,7 +94,7 @@ function startedCard(witnessed = false): Card {
       spawn: async (run) => {
         sessions += 1
         prompts.push(run.argv.join('\n'))
-        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), `${question}\n`)
+        writeFileSync(ownerQuestionPath(answers, CARD_SESSION, lease.leaseGen), writtenQuestion(question, growthOf(rows)))
         return 0
       },
       newSession: () => CARD_SESSION,
@@ -110,17 +114,17 @@ describe('a question the decisions in force answer is refused by the bus, not as
     const card = startedCard()
     card.stopOnTheAgent(PLAIN_QUESTION)
 
-    expect(await card.asks(FIRST_ASK)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: ratchetRefusal(CARD, [ROW], FIRST_ASK) })
+    expect(await card.asks(FIRST_ASK, [ROW])).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: ratchetRefusal(CARD, [ROW], FIRST_ASK) })
     expect(eventsOf(card.made.db, CARD_STOPPED).map(stop => stop.reason)).toEqual([QUESTION_AGENT, QUESTION_AGENT])
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
     expect(card.nextAnswer()).not.toBeNull()
   })
 
-  it('a growth ask the card stopped on goes to its answer round as the refusal, and asked again it ends the rounds', async () => {
+  it('a refused growth goes to its answer round as the refusal, and asked again in other words it ends the rounds', async () => {
     const card = startedCard()
-    card.stopOnTheAgent(FIRST_ASK)
+    card.stopOnTheAgent(ratchetRefusal(CARD, [ROW], FIRST_ASK), [ROW])
 
-    expect(await card.asks(REWORDED_ASK)).toMatchObject({ kind: 'stopped', reason: 'fault', detail: refusalRepeatedLine(CARD, [ROW], REWORDED_ASK) })
+    expect(await card.asks(REWORDED_ASK, [ROW])).toMatchObject({ kind: 'stopped', reason: 'fault', detail: refusalRepeatedLine(CARD, [ROW], REWORDED_ASK) })
     expect(card.sessions()).toBe(1)
     expect(card.prompts[0]).toContain(ratchetRefusal(CARD, [ROW], FIRST_ASK))
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
@@ -130,32 +134,27 @@ describe('a question the decisions in force answer is refused by the bus, not as
   it('the refusal a round carries is not refused again', async () => {
     const refusal = ratchetRefusal(CARD, [ROW], FIRST_ASK)
     const card = startedCard()
-    card.stopOnTheAgent(refusal)
+    card.stopOnTheAgent(refusal, [ROW])
 
     expect(await card.asks(PLAIN_QUESTION)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: PLAIN_QUESTION })
     expect(card.prompts[0]).toContain(refusal)
-    expect(ratchetRowsAskedToGrow(refusal)).toEqual([])
   })
 
-  it('a ratchet row is asked to grow only when the question names a growth', () => {
-    expect(ratchetRowsAskedToGrow(FIRST_ASK)).toEqual([ROW])
-    expect(ratchetRowsAskedToGrow(REWORDED_ASK)).toEqual([ROW])
-    expect(ratchetRowsAskedToGrow(`${ROW} 5→4, the import left`)).toEqual([])
-    expect(ratchetRowsAskedToGrow(PLAIN_QUESTION)).toEqual([])
-    expect(ratchetRowsAskedToGrow(`grow lines:scripts/board/board-page.ts. to 1941?`)).toEqual(['lines:scripts/board/board-page.ts'])
-    expect(ratchetRowsAskedToGrow('may contract/ratchet.json raise gate:bus to 647?')).toEqual(['gate:bus'])
-    expect(ratchetRowsAskedToGrow('gate:bus 648→647 after the cure')).toEqual([])
+  it('the words of a growth with no rows in the record are no growth', async () => {
+    const card = startedCard()
+    card.stopOnTheAgent(PLAIN_QUESTION)
+
+    expect(await card.asks(FIRST_ASK)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: FIRST_ASK })
   })
 
   it('a gate:bus growth question opens no owner wait and its refusal names D-1002', async () => {
-    for (const question of ['the new witness file grows gate:bus 659→660 in contract/ratchet.json; may the card grow it?', 'may the card grow gate:bus for the new witness file?']) {
-      const refusal = ratchetRefusal(CARD, ['gate:bus'], question)
-      const { outcome, waits } = await askedUnderAShard(question)
-      expect(waits, question).toEqual([])
-      expect(outcome, question).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: refusal })
-      expect(refusal).toContain(GATE_BUS_ONLY_SHRINKS)
-      expect(refusal).toContain('cut the test\'s edge to the bus core or run the witness on the bus fake')
-    }
+    const question = 'may the card take one more test file for its new witness?'
+    const refusal = ratchetRefusal(CARD, [GATE_BUS], question)
+    const { outcome, waits } = await askedUnderAShard(question, [GATE_BUS])
+    expect(waits).toEqual([])
+    expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: refusal })
+    expect(refusal).toContain(GATE_BUS_ONLY_SHRINKS)
+    expect(refusal).toContain('cut the test\'s edge to the bus core or run the witness on the bus fake')
   })
 
   it('a boundary row refusal names D-1019 and the nearest allowed home', () => {

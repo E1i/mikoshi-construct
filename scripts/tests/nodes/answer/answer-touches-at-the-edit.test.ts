@@ -22,6 +22,7 @@ import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
 import { sha } from '../../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../../bus/merge-bench.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { asking } from '../question-report.js'
 
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -275,7 +276,7 @@ describe('every answer round records its gate decision', () => {
     for (const command of GATE)
       expect(String(green.reason)).toContain(command)
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'green', gate: GATE }).reason).toContain(TYPECHECK)
-    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: 'why', gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
+    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: asking('why'), gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'undeclared' })).toEqual({ mode: 'undeclared', reason: 'the tree declares no gate command, so none ran' })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, atContextWarn: true, gateDecision: null, gate: GATE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('ended at the context warn') })
     expect(gateDecisionOfRound({ kind: 'technical', reason: 'outside_touches', detail: OUTSIDE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining(OUTSIDE) })

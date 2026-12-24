@@ -1,4 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { Question } from '../../core/question.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome, AnswerRun, TreeMerge } from '../../nodes/answer/duties/index.js'
@@ -39,6 +40,7 @@ import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { answerCardBodyOf, AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState } from './merge-bench.js'
@@ -47,6 +49,7 @@ import { RULES } from './merge-detection.js'
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_ROUNDS = FAKE_REVIEW_ROUNDS
+const ON_THE_OWNERS_FILE = { paths: ['architecture/owner-merges.md'] }
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
@@ -425,7 +428,7 @@ describe('the answer queue', () => {
     bench.stopped(921, { reason: 'question.agent', detail: repeated })
     bench.tick()
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${repeated}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(repeated))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: repeated })
     bench.tick()
     bench.tick()
@@ -740,7 +743,7 @@ describe('the answer queue', () => {
     bench.gitHub.open({ number: 1042, review: 'failure' })
     bench.tick()
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${ownerQuestion}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(ownerQuestion, ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
 
     const states: Record<number, () => void> = {
@@ -836,7 +839,7 @@ describe('the answer queue', () => {
     bench.tick()
     const key = answer(1170, 1070, sha('a'))
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), 'may the card touch architecture/owner-merges.md?\n')
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion('may the card touch architecture/owner-merges.md?', ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', taskKey: key, reason: 'question.owner' })
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('completed')
@@ -867,7 +870,7 @@ describe('the answer queue', () => {
     bench.tick()
     const key = answer(1170, 1070, sha('a'))
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), 'may the card touch architecture/owner-merges.md?\n')
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion('may the card touch architecture/owner-merges.md?', ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', taskKey: key, reason: 'question.owner' })
     bench.tick()
     const blocksTheStoppedCard = '#1171 adopt-mode [implement/netwatch/S/cheap/auto] · depends — · blocks #1170'
@@ -1229,11 +1232,11 @@ describe('the answer executor', () => {
     bench.tick()
     const lease = bench.leaseAnswer()!
     const ownerQuestion = ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen)
-    bench.tools.during = () => writeFileSync(ownerQuestion, `${reason}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestion, writtenQuestion(reason, ON_THE_OWNERS_FILE))
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: reason })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain(ownerQuestion)
-    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([{ reason: 'question.owner', detail: reason }])
+    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([{ reason: 'question.owner', detail: reason, questions: [expect.objectContaining({ text: reason, card: 1097, ...ON_THE_OWNERS_FILE })] }])
     expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([])
     expect(bench.tools.published).toEqual([])
     const inbox = ownerInbox(bench.db)
@@ -1242,20 +1245,19 @@ describe('the answer executor', () => {
     bench.close()
   })
 
-  it('a session question about touches stops the card as question.agent, and only R1, an owner path or a reserved item goes to question.owner, delegated or not', async () => {
+  it('a session question of a window kind stops the card as question.agent, and only a path of risk R1, an owner kind or a card a decision reserves goes to question.owner, delegated or not', async () => {
     const bench = answerBench()
-    const ownerPath = 'the finding asks for a change to contract/factory-permissions.json'
-    const reserved = (cardId: number): string => `card #${cardId} reserved by the owner: may the answer go on?`
-    const questions: Record<number, string> = {
-      1120: 'may the card also touch scripts/core/lease.ts, scripts/tests/bus/lease.test.ts and package.json?',
-      1121: 'the finding needs src/materialize/plan.ts.',
-      1122: ownerPath,
-      1123: reserved(1123),
-      1124: reserved(1124),
-      1125: ownerPath,
-      1126: 'may the card also touch .claude/settings.json?',
-      1127: 'the finding needs eslint.config.mjs',
-      1128: 'may the card also touch scripts/core/lease.ts?',
+    const WORDS = 'the finding needs it, reserved by the owner: may the answer go on?'
+    const questions: Record<number, Partial<Question>> = {
+      1120: { paths: ['scripts/core/lease.ts', 'package.json'] },
+      1121: { paths: ['src/materialize/plan.ts'] },
+      1122: { kind: 'owner-path', paths: ['contract/factory-permissions.json'] },
+      1123: { kind: 'owner-kept-decision' },
+      1124: { kind: 'owner-kept-decision' },
+      1125: { kind: 'owner-path', paths: ['contract/factory-permissions.json'] },
+      1126: { kind: 'claude-config', paths: ['.claude/settings.json'] },
+      1127: { paths: ['eslint.config.mjs'] },
+      1128: { paths: ['scripts/core/lease.ts'] },
     }
     const delegated = [1124, 1125, 1127, 1128]
     const cards = Object.keys(questions).map(Number)
@@ -1272,9 +1274,9 @@ describe('the answer executor', () => {
     const reasons: Record<number, string> = {}
     for (const _ of cards) {
       const lease = bench.leaseAnswer()!
-      bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${questions[lease.cardId]}\n`)
+      bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(WORDS, questions[lease.cardId]))
       const outcome = await bench.answer(lease)
-      expect(outcome).toMatchObject({ kind: 'stopped', detail: questions[lease.cardId] })
+      expect(outcome).toMatchObject({ kind: 'stopped', detail: WORDS })
       reasons[lease.cardId] = (outcome as { reason: string }).reason
     }
 

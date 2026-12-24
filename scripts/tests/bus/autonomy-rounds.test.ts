@@ -23,6 +23,7 @@ import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { asking } from '../nodes/question-report.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, spendReviewRounds } from './merge-bench.js'
@@ -249,7 +250,7 @@ describe('autonomy rounds at the window and the answer', () => {
   })
 
   it('a round the window decides under a shard still owes a proof of every finding', async () => {
-    const question = 'may the card also touch contract/factory-permissions.json?'
+    const question = asking('may the card also touch contract/factory-permissions.json?', { kind: 'owner-path' })
     const decide: ShardDecider = () => ({ answer: 'the one the finding names' })
     const unproved = changesOnTheHead(true)
     const asked: AnswerRequest[] = []

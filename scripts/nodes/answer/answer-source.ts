@@ -4,6 +4,7 @@ import type { HoldBus, QueueTaskRow } from '../../core/card-hold.js'
 import type { CardReads, EitherJournal } from '../../core/card-reads.js'
 import type { EventType, PayloadKey } from '../../core/events.js'
 import type { PrRow } from '../../core/pr-readings.js'
+import type { Question } from '../../core/question.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { CardClosure } from '../../intake/bus-intake.js'
 import type { InForceDecision } from '../../policy/decisions/index.js'
@@ -14,6 +15,7 @@ import { CARD_ADMITTED, CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNE
 import * as prs from '../../core/pr-readings.js'
 import { recordedClosureOf } from '../../intake/bus-intake.js'
 import { decisionRecordedAfter } from '../../policy/decisions/index.js'
+import { growthIn } from '../../policy/session-question.js'
 import { cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
 
 export { cardDecisionLines as boundDecisionLines } from '../../policy/shards.js'
@@ -48,6 +50,7 @@ export interface AnswerSlices {
 export interface AnswerWaitAsk extends Omit<BusOwnerAsk, 'need'> {
   need: 'decision'
   lift: WaitLift
+  question?: Question
 }
 
 export interface AnswerSourceBus extends BusContract {
@@ -119,7 +122,7 @@ export interface WideningRequest {
 }
 
 export type AnswerSource
-  = | { kind: 'question', detail: string, widen: WideningRequest | null, events: CardEvent[], decisions: string[] }
+  = | { kind: 'question', detail: string, widen: WideningRequest | null, refusedRows?: string[], events: CardEvent[], decisions: string[] }
     | { kind: 'changes', findings: string[], failedChecks?: string[], events: CardEvent[], decisions: string[] }
     | { kind: 'ci', failedChecks: string[], events: CardEvent[], decisions: string[] }
     | { kind: 'decision', decisionId: number, text: string, events: CardEvent[], decisions: string[] }
@@ -158,15 +161,11 @@ function decisionsBoundTo(db: DatabaseSync, cardId: number, now: Date): InForceD
 
 const QUESTION_REASONS: readonly unknown[] = [QUESTION_AGENT, QUESTION_OWNER]
 
-function recordedAfter(db: DatabaseSync, decision: InForceDecision, eventId: number): boolean {
-  return decisionRecordedAfter(db, decision.decisionId, eventId)
-}
-
 export function decisionAnsweringRepeat(bus: ScopeBus, db: DatabaseSync, cardId: number, question: string, now: Date): number | null {
   const stop = bus.cardsOf(db).standingStopOf(cardId)
   if (stop === null || !QUESTION_REASONS.includes(stop.payload.reason) || text(stop.payload.detail)?.trim() !== question.trim())
     return null
-  return decisionsBoundTo(db, cardId, now).find(decision => recordedAfter(db, decision, stop.id))?.decisionId ?? null
+  return decisionsBoundTo(db, cardId, now).find(decision => decisionRecordedAfter(db, decision.decisionId, stop.id))?.decisionId ?? null
 }
 
 function widenOf(payload: Record<string, unknown>): WideningRequest | null {
@@ -214,7 +213,7 @@ export function answerSourceOf(bus: AnswerSourceBus, db: DatabaseSync, lease: Le
     return { kind: 'decision', decisionId: decision.decisionId, text: decision.text, events, decisions }
   const question = openQuestion(bus, db, lease.cardId)
   if (question !== null)
-    return { kind: 'question', detail: text(question.detail) ?? '', widen: widenOf(question), events, decisions }
+    return { kind: 'question', detail: text(question.detail) ?? '', widen: widenOf(question), refusedRows: growthIn(question.questions), events, decisions }
   const findings = changesOn(bus, db, lease)
   const failedChecks = failedChecksOn(bus, db, lease)
   if (findings !== null)
