@@ -6,9 +6,10 @@ import { CLOSE_MARK } from '../../../src/commands/board/pty.js'
 import { ALIVE_MARK, SHELL_EXIT_CODE, SHELL_PATH, SHELL_TAKEN_CODE, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ALIVE_PREFIX, CLOSE_PREFIX, EXIT_CLOSE_CODE, LINK_SILENCE_MS, mikoPanel, mikoTerminal, REASON_MARK, RECONNECT_DELAYS_MS, RESIZE_PREFIX, TAKEN_CLOSE_CODE, TERMINAL_CLOSE, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, TERMINAL_SHELLS_KEY, TERMINAL_TOKEN_KEY, TERMINAL_TREE, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 import { constructCommand } from '../../core/owner-commands.js'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const BOARD_PAGE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page.ts'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const FOLDER = 'vedeti-memorial'
@@ -372,7 +373,7 @@ describe('the page loads no xterm script until a shell is opened', () => {
   it('ships a page with no xterm script or stylesheet tag, and inlines the terminal client after the page script', () => {
     expect(BOARD_PAGE).not.toMatch(/<script[^>]*src=/)
     expect(BOARD_PAGE).not.toMatch(/<link[^>]*xterm/)
-    expect(BOARD_PAGE).toMatch(/readFileSync\(PAGE_SCRIPT, 'utf8'\)\}\\n\$\{TERMINAL_SCRIPT\}/)
+    expect(BOARD_PAGE).toMatch(/\$\{PAGE_SCRIPTS\}\\n\$\{TERMINAL_SCRIPT\}/)
     expect(TERMINAL_SCRIPT.match(/createElement\('script'\)/g)).toHaveLength(1)
     expect(JSON.parse(`"${RESIZE_PREFIX}"`)).toBe('\u0000resize:')
     expect(JSON.parse(`"${ALIVE_PREFIX}"`)).toBe(ALIVE_MARK)

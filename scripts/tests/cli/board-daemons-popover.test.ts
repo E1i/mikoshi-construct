@@ -3,7 +3,8 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const DAEMONS = ['LAB', 'KIT', 'EYE']
 const PANE_RULE = /\.daemon-pane \{[\s\S]*?\n\}/

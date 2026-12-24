@@ -4,7 +4,8 @@ import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER } from '../../cli/board-page/live-cards.js'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const WRITTEN = '2026-11-16T10:00:00.000Z'
 const TICK_MS = 10_000

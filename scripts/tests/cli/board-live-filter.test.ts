@@ -1,5 +1,5 @@
 import type { BoardFiles } from '../../cli/board-page.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { ownerHolds } from '../../../src/commands/board/screens.js'
 import { boardProjection } from '../../cli/board-page.js'
 import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER } from '../../cli/board-page/live-cards.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../bus/board-on-fake.js'
@@ -24,7 +25,6 @@ const IN_RELEASE = 4102
 const HELD = 4103
 const BACKLOG = 4104
 const HOLD_REASON = 'D-325 keeps it for factory-0.48'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const roots: string[] = []
 
 afterEach(() => {
