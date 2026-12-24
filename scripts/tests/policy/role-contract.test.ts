@@ -1,3 +1,4 @@
+import type { QuestionDecider, QuestionKind } from '../../core/question.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { PreparedTask } from '../../ladder/supervise.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
@@ -21,7 +22,7 @@ import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/review-session.js'
-import { endedSubagentStampOf, instructionShaOf, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
+import { endedSubagentStampOf, instructionShaOf, mayDecide, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -32,6 +33,7 @@ const TREE = '/trees/own'
 const CARD = 9401
 const REFUSED = 'the spec is recorded, nothing is started'
 const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
+const SUBAGENTS = Object.keys(SUBAGENT_CONTRACTS) as Subagent[]
 const ROLE_SCHEMA = readContourSchema('role')
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const temporaries: string[] = []
@@ -336,6 +338,13 @@ describe('the role contract', () => {
       expect(ROLE_CONTRACTS[role].decides, role).toEqual(role === 'window' ? windowKinds : [])
   })
 
+  it('every question kind is decided by the owner or by exactly one role', () => {
+    for (const [kind, decider] of Object.entries(QUESTION_KINDS) as [QuestionKind, QuestionDecider][]) {
+      const roles = [...ROLES.filter(role => mayDecide(role, kind)), ...SUBAGENTS.filter(subagent => SUBAGENT_CONTRACTS[subagent].decides.includes(kind))]
+      expect([...(decider === 'owner' ? ['owner'] : []), ...roles], kind).toHaveLength(1)
+    }
+  })
+
   it('the schema lists every question kind and no other', () => {
     expect(ROLE_SCHEMA.properties!.decides!.items!.enum).toEqual(Object.keys(QUESTION_KINDS))
   })
@@ -400,7 +409,6 @@ describe('the role contract', () => {
 
 const AGENTS_DIR = '.claude/agents'
 const AGENT_FILE_SUFFIX = '.md'
-const SUBAGENTS = Object.keys(SUBAGENT_CONTRACTS) as Subagent[]
 
 const PINNED_SUBAGENTS: Readonly<Record<Subagent, { accepts: string[], returns: string[], writes: string[] }>> = {
   architect: { accepts: ['task', 'implementation', 'harness-report'], returns: ['design'], writes: [] },

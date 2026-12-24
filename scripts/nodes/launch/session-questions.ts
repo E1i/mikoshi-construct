@@ -1,5 +1,6 @@
 import type { Question } from '../../core/question.js'
 import type { RefusedQuestion, RuledPaths, SessionQuestion } from '../../policy/session-question.js'
+import type { Role } from '../../ports/client/contract.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
 import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
@@ -14,6 +15,7 @@ export interface AskedQuestions {
 }
 
 export interface AskedBy {
+  role: Role
   card: number
   start: string
   worktree: string
@@ -53,8 +55,8 @@ function questionBlocks(report: string): QuestionBlock[] {
   return blocks
 }
 
-function readBlock({ body, closed }: QuestionBlock, id: string, { card, worktree }: AskedBy): SessionQuestion {
-  return closed ? readSessionQuestion(body, { id, card, worktree, notJson: NOT_JSON }) : { refused: { raw: body, reasons: [NO_CLOSING_FENCE], owners: false } }
+function readBlock({ body, closed }: QuestionBlock, id: string, { role, card, worktree }: AskedBy): SessionQuestion {
+  return closed ? readSessionQuestion(body, { role, id, card, worktree, notJson: NOT_JSON }) : { refused: { raw: body, reasons: [NO_CLOSING_FENCE], owners: false } }
 }
 
 export function sessionQuestions(report: string | null, by: AskedBy): AskedQuestions {
