@@ -21,7 +21,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { busFolderOf } from '../../../scripts/core/bus-path.js'
 import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
-import { CARD_HELD, CARD_RELEASED } from '../../../scripts/core/events.js'
+import { CARD_HELD, CARD_RELEASED, OWNER_WAIT_OPENED } from '../../../scripts/core/events.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/core/roles.js'
 import { readOnlyBus } from '../cost/bus.js'
@@ -103,6 +103,7 @@ export interface OwnerWait {
   since: string
   lifter: 'owner' | 'window'
   decision: string | null
+  question?: unknown
 }
 
 export interface CardEventStamp {
@@ -234,6 +235,17 @@ function ownerHoldsRead(reads: BoardBusReads, stoppedOutside?: ReadonlyMap<numbe
   return ownerHolds(holdEventsOf(reads, CARD_HELD), holdEventsOf(reads, CARD_RELEASED), stoppedOutside)
 }
 
+function withTheirQuestions(reads: BoardBusReads, waits: OwnerWait[]): OwnerWait[] {
+  if (waits.length === 0)
+    return waits
+  const openings = reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })
+  const questions = new Map(openings.map(({ data }) => [data?.id, data?.question ?? null]))
+  return waits.map((wait) => {
+    const question = questions.get(wait.id) ?? null
+    return question === null ? wait : { ...wait, question }
+  })
+}
+
 export function boardBusOf(core: BoardBusCore): BoardPort {
   const cardReads = (db: BusDb): CardReads<OwnerWaitNeed> => cardReadsOf<OwnerWaitNeed>(db, core.busReads(db))
   return {
@@ -253,7 +265,7 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
     readOnly: livenessBusOf(core),
     inOrderMark: core.inOrderMark,
     lastReducedCards: core.lastReducedCards,
-    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => cardReads(db).openOwnerWaits()),
+    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => withTheirQuestions(core.busReads(db), cardReads(db).openOwnerWaits())),
     currentLane: core.currentLane,
     windowRoles: windowRoleRows,
     reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,

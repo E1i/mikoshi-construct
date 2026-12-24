@@ -7,6 +7,7 @@ import { statusLineOf } from '../../core/handoff-status.js'
 import { constructCommand } from '../../core/owner-commands.js'
 import { BOARD_DATA_FILE, BOARD_ICON, SNAPSHOT_PREFIXES, STALE_TICKS, WAIT_NEEDS } from './constants.js'
 import { ledgerSection } from './ledger.js'
+import { questionLines } from './question-options.js'
 import { BOARD_STAMP_FILE } from './sections.js'
 import { escaped, positive } from './session-card.js'
 
@@ -316,9 +317,17 @@ function snapshotLine(down: BusDown): string {
   return down.snapshot === null || age === null ? 'no board snapshot to read' : `snapshot written ${down.snapshot.written} · age ${Math.round(age / MINUTE_MS)} min`
 }
 
-export function waitText(wait: OwnerWait): string {
+function waitText(wait: OwnerWait): string {
   const target = waitTarget(wait)
   return `${wait.id}${target === null ? '' : ` ${target}`} — ${waitAction(wait, PLAIN_LORE)}`
+}
+
+function waitLines(wait: OwnerWait): string[] {
+  return questionLines(wait, PLAIN_LORE) ?? [waitText(wait)]
+}
+
+export function waitHtml(wait: OwnerWait): string {
+  return waitLines(wait).map(escaped).join('<br>')
 }
 
 export function waitStrip(label: string, items: readonly string[]): string {
@@ -331,7 +340,7 @@ export function note(html: string): string {
 
 function busDownWaits(down: BusDown): string {
   const items = [
-    ...(down.snapshot?.waits ?? []).map(wait => `<span class="ask" data-static><span class="kind">${WAIT_NEEDS[wait.need] ?? '?'}</span><span class="what">${escaped(waitText(wait))}</span></span>`),
+    ...(down.snapshot?.waits ?? []).map(wait => `<span class="ask" data-static><span class="kind">${WAIT_NEEDS[wait.need] ?? '?'}</span><span class="what">${waitHtml(wait)}</span></span>`),
     ...(down.handoffStatus === null ? [] : [`<span class="ask" data-static><span class="kind">H</span><span class="what">${escaped(`handoff STATUS: ${down.handoffStatus}`)}</span></span>`]),
   ]
   return items.length === 0 ? note('No open owner wait in the last snapshot or the handoff.') : waitStrip('waits for you', items)
@@ -359,6 +368,6 @@ export function busDownJson(down: BusDown): string {
 }
 
 export function busDownText(down: BusDown): string {
-  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitText(wait)}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]
+  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitLines(wait).join('\n')}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]
   return `${[busDownLine(down), snapshotLine(down), ...(waits.length === 0 ? ['no open owner wait in the last snapshot or the handoff'] : waits.map(wait => `waits for you: ${wait}`))].join('\n')}\n`
 }
