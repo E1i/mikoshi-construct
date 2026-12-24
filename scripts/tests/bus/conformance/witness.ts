@@ -1,13 +1,16 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { WitnessSource } from '../../../nodes/witness/witness-candidates.js'
 import { it } from 'vitest'
-import { witnessesOf } from '../../../../src/card/witness-fields.js'
+import { witnessRepositoryOf } from '../../../core/repositories/witness-repository.js'
 import { Rejection } from '../../../core/stored.js'
 import { witnessSource } from '../../../nodes/witness/witness-candidates.js'
 import * as fakeModule from '../bus-fake.js'
 import { BUS_CONTRACT as FAKE_CONTRACT } from '../merge-bench.js'
 import { RULES as FAKE_RULES } from '../merge-detection.js'
 
-export function witnessSourceOnTheFake(): ReturnType<typeof witnessSource> {
-  return witnessSource({ bus: fakeModule.witnessBusOnFakeStore(Rejection, FAKE_CONTRACT, FAKE_RULES), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 })
+export function witnessSourceOnTheFake(): WitnessSource<DatabaseSync> {
+  const reads = fakeModule.witnessBusOnFakeStore(Rejection, FAKE_CONTRACT, FAKE_RULES)
+  return witnessSource(db => witnessRepositoryOf(db, reads))
 }
 
 const CASES: Readonly<Record<string, () => void>> = {}
