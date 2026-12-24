@@ -19,6 +19,7 @@ export type StopReason = typeof THRESHOLDS[number] | 'done' | 'core'
 export const SESSION_EXIT_EVENT = 'session-exit'
 export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 export const LOADED_CORE_VARIABLE = 'MIKO_LOADED_CORE'
+export const LOADED_ROLE_VARIABLE = 'MIKO_LOADED_ROLE'
 const CORE_FILE = path.join('architecture', 'window-core.md')
 const CORE_VERSION_LINE = /^window-core v(\d+)$/m
 export const EDDIES_JOURNAL_FILE = path.join('.construct', 'eddies.jsonl')
