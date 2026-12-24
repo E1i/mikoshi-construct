@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { appendCardEvent, backfillPendingSliceParents, backfillSliceParents, foldCardBody, SLICE_PARENTS_BUS_ACTOR } from '../../core/card-bodies.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -21,7 +22,7 @@ const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

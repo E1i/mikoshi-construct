@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../scripts/core/events.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -16,18 +15,17 @@ export interface FactoryLiveness {
 }
 
 export interface LivenessBus {
-  <T>(busPath: string, read: (db: DatabaseSync) => T): T
-  newestAt: (db: DatabaseSync, type: EventType) => string | null
+  newestAt: (busPath: string, type: EventType) => string | null
 }
 
-function newestWindowBeat(busFile: string, readOnly: LivenessBus): string | null {
+function newestWindowBeat(busFile: string, bus: LivenessBus): string | null {
   if (!existsSync(busFile))
     return null
-  return readOnly(busFile, db => readOnly.newestAt(db, WINDOW_HEARTBEAT))
+  return bus.newestAt(busFile, WINDOW_HEARTBEAT)
 }
 
-export function factoryLiveness(busFile: string, nowMs: number, readOnly: LivenessBus): FactoryLiveness {
-  const lastBeat = newestWindowBeat(busFile, readOnly)
+export function factoryLiveness(busFile: string, nowMs: number, bus: LivenessBus): FactoryLiveness {
+  const lastBeat = newestWindowBeat(busFile, bus)
   const fresh = lastBeat !== null && nowMs - Date.parse(lastBeat) <= WINDOW_SILENT_MS
   return { state: fresh ? 'live' : 'offline', lastBeat }
 }

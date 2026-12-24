@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events.js'
 import type { ParkedTask } from './parking.js'
 import { GENERATED_FILES } from '../../scripts/core/factory-paths.js'
@@ -265,16 +264,11 @@ export function parseCard(text: string, milestones?: readonly string[]): ParsedC
   return { kind: 'card', card: { id: Number(id), name, kind, milestone, size, contour, decision, depends, blocks, line } }
 }
 
-function blocksOfCardLine(line: unknown): string | null {
+export function blocksJsonOfLine(line: unknown): string | null {
   if (typeof line !== 'string')
     return null
   const parsed = parseCard(line)
   return parsed.kind === 'card' ? JSON.stringify(parsed.card.blocks) : null
-}
-
-export function registerCardFunctions(db: DatabaseSync, blocks: string): DatabaseSync {
-  db.function(blocks, { deterministic: true }, blocksOfCardLine)
-  return db
 }
 
 export function readBodyCard(body: string): ParsedCard {

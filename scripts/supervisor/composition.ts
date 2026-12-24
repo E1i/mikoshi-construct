@@ -44,7 +44,7 @@ import type { ReleaseWaits } from './release-waits.js'
 import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
-import { registerCardFunctions } from '../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
@@ -57,6 +57,7 @@ import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, foldCardBody, pathsOutsideTheBody } from '../core/card-bodies.js'
 import { cardDecisionReads, reviewedUnderTheCardDecision } from '../core/card-decisions.js'
+import { registerCardFunctions } from '../core/card-functions.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { foldsOver, waitRowsOf } from '../core/card-wait-rows.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
@@ -497,7 +498,7 @@ const MERGED_PR_STATE = 'merged'
 export const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => prs.ofCard(db, cardId).filter(row => row.state === MERGED_PR_STATE).map(row => row.event_id) }
 
 export function composeBus(db: DatabaseSync): DatabaseSync {
-  registerCardFunctions(db, CARD_BLOCKS)
+  registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
   db.function(OWNER_QUESTION_ANSWERED, stop => stop === null ? 0 : Number(ownerQuestionAnsweredOn(cardBusOfTheBus(db), Number(stop), cardId => INBOX_PR_READINGS.mergedAt(db, cardId))))
   return db
 }

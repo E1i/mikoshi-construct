@@ -14,11 +14,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { backfillPendingSliceParents, cardOfBranch, foldCardBody } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { foldsOver, waitRowsOf } from '../../core/card-wait-rows.js'
 import { CHAINS_PROJECTION } from '../../core/chain.js'
@@ -70,7 +71,7 @@ function mergedAt(db: DatabaseSync, cardId: number): number[] {
 }
 
 function registerBusFunctions(db: DatabaseSync): void {
-  registerCardFunctions(db, CARD_BLOCKS)
+  registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
   registerFakeQueueFunctions(Rejection, db, mergedCards)
   db.function(FAKE_OWNER_QUESTION_ANSWERED, stop => stop === null ? 0 : Number(ownerQuestionAnsweredOn(cardBusOnTheFake(db), Number(stop), cardId => mergedAt(db, cardId))))
 }

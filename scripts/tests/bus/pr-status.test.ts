@@ -11,13 +11,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import { boardProjection } from '../../cli/board-page.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { backfillPendingSliceParents } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { CARD_DEFERRED, CARD_MOVED, COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
@@ -63,7 +64,7 @@ const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfi
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
 const compose = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => prs.ofCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

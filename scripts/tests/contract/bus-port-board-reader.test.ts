@@ -9,9 +9,10 @@ const BOARD_ROOT = 'src/commands/board/index.ts'
 const OWNED = JSON.parse(readFileSync(path.join(ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
 const BUS_READING_MODULES = ['bus', 'card']
 const BUS_READING_FILES = new Set(BUS_READING_MODULES.flatMap(module => OWNED[module] ?? []))
-const FILE_OPENERS = ['node:fs', 'src/commands/cost/bus.ts']
-const SQLITE = 'node:sqlite'
 const PRODUCT_BUS_READER = 'src/commands/cost/bus.ts'
+const PRODUCT_BUS_OPENER = 'scripts/core/read-only-bus.ts'
+const FILE_OPENERS = ['node:fs', PRODUCT_BUS_READER, PRODUCT_BUS_OPENER]
+const SQLITE = 'node:sqlite'
 const PORT = 'BoardBus'
 const BUS_CONTRACT_BUILDER = 'scripts/core/bus-adapter.ts'
 const BUS_WRITER = 'scripts/core/db.ts'
@@ -73,6 +74,7 @@ describe('the board reader takes the bus contract and opens no bus file', () => 
     const imports = importsOf(BOARD_ROOT)
     expect(imports.filter(each => BUS_READING_FILES.has(each.target)).length).toBeGreaterThan(0)
     expect(imports.some(each => each.target === PRODUCT_BUS_READER && !each.typeOnly)).toBe(true)
+    expect(importsOf(PRODUCT_BUS_READER).some(each => each.target === PRODUCT_BUS_OPENER && !each.typeOnly)).toBe(true)
     expect(imports.filter(each => each.target === SQLITE && !each.typeOnly)).toEqual([])
   })
 

@@ -93,6 +93,7 @@
     "core/plan-readings.js",
     "core/pr-readings.js",
     "core/process-listing.js",
+    "core/read-only-bus.js",
     "core/roles.js",
     "core/verification.js"
   ],
@@ -122,6 +123,7 @@
       "core/layer-map.js",
       "core/merge-event.js",
       "core/owner-commands.js",
+      "core/read-only-bus.js",
       "core/verification.js"
     ],
     "src/commands/attach": [
@@ -136,6 +138,7 @@
       "core/layer-map.js",
       "core/merge-event.js",
       "core/owner-commands.js",
+      "core/read-only-bus.js",
       "core/verification.js",
       "core/process-listing.js",
       "policy/decisions/decisions.js"
@@ -152,6 +155,7 @@
       "core/layer-map.js",
       "core/merge-event.js",
       "core/owner-commands.js",
+      "core/read-only-bus.js",
       "core/verification.js",
       "core/pr-readings.js",
       "core/roles.js",
@@ -169,6 +173,7 @@
       "core/layer-map.js",
       "core/merge-event.js",
       "core/owner-commands.js",
+      "core/read-only-bus.js",
       "core/verification.js",
       "core/handoff-status.js",
       "policy/decisions/decisions.js",
@@ -187,6 +192,7 @@
       "core/layer-map.js",
       "core/merge-event.js",
       "core/owner-commands.js",
+      "core/read-only-bus.js",
       "core/verification.js",
       "policy/decisions/decisions.js",
       "policy/touch-scope.js"
