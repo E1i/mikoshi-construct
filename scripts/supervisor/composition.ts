@@ -69,6 +69,7 @@ import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
 import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
+import { MUTATION_FOLDS } from '../core/mutation-rows.js'
 import { DRY_RUN_ACTOR, foreignVersion, instanceOf, LIVE_REVIEWER, moveCursor, NodeRefused, openCursor, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
 import { closedKey, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf } from '../core/observations.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
@@ -480,7 +481,7 @@ function reportBusOf(projections: Projections): ReportBus {
 export function busProjections(): Projections & { report: ReportBus } {
   const roles = rolesProjection(LEASE_MS)
   const projections: Projections = {
-    folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), foldsOver(CARD_WAIT_FOLDS, cardWaitParts())],
+    folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), foldsOver(CARD_WAIT_FOLDS, cardWaitParts()), MUTATION_FOLDS],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
   return { ...projections, report: reportBusOf(projections) }

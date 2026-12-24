@@ -1,5 +1,6 @@
 import type { AnswererTools, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
+import type { SessionQuestion } from '../../policy/session-question.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
@@ -15,11 +16,13 @@ import { ANSWER_STEP, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../c
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { askedText } from '../../nodes/answer/answer-questions.js'
 import { answerHandoffPath, claudeAnswerer, FreshBaseConflict, ownerQuestionPath, realAnswererTools, RoundTimer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS, WIDE_VITEST_RULE } from '../../ports/wide-vitest-guard.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { answererBusOnFakeStore, busOnFakeStore } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
@@ -56,6 +59,10 @@ function requestIn(root: string): AnswerRequest {
     widened: null,
     card: { session: CARD_SESSION, worktree, branch: 'feat/card-1207' },
   }
+}
+
+function textAsked(owner: SessionQuestion | null): string | null {
+  return owner === null ? null : askedText(owner)
 }
 
 function settingsOf(run: AnswerRun): unknown {
@@ -101,7 +108,7 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
       else if (spend.gated !== false)
         ranTheGreenGate(run)
       if (spend.question !== undefined)
-        writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), spend.question)
+        writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), writtenQuestion(spend.question))
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },
@@ -163,7 +170,7 @@ describe('the answerer', () => {
     expect(cut.published).toEqual(['feat/card-1207'])
     expect(over.runs).toHaveLength(0)
     expect(over.published).toEqual([])
-    expect(over.answered.owner).toMatch(/card #1207: the start prompt measures about \d+ tokens before the spawn, at or past the context warn line 200000 of a S card, so the session is not spawned/)
+    expect(over.answered.owner).toMatchObject({ record: { kind: 'agent-question', card: 1207, text: expect.stringMatching(/card #1207: the start prompt measures about \d+ tokens before the spawn, at or past the context warn line 200000 of a S card, so the session is not spawned/) as unknown } })
   })
 
   it('a round that ends at the context warn is pushed by the node when a green gate is recorded on its tree, and left for its handoff when none is', async () => {
@@ -209,14 +216,14 @@ describe('the answerer', () => {
     expect(retried.answered.owner).toBeNull()
     expect(retried.published).toEqual(['feat/card-1207'])
     expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question, OUTSIDE_RED)))
-    expect([inside, unnamed, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
+    expect([inside, unnamed, unread].map(round => ({ owner: textAsked(round.answered.owner), published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
   })
 
   it('a gate that ended red is asked about even when its output names a red as outside the change', async () => {
     const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
     const { answered, published } = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, gateRed: true, outsideTouches: paths => [...paths], underLoad: ANSWER_BUS })
 
-    expect({ owner: answered.owner, published }).toEqual({ owner: question, published: [] })
+    expect({ owner: textAsked(answered.owner), published }).toEqual({ owner: question, published: [] })
   })
 
   it('the real tools read the machine load through the bus they are given', () => {
@@ -436,7 +443,7 @@ describe('the answer path publishes on a fresh base', () => {
       })
       const answered = await answerer(requestIn(root))
       const settings = treeSettings(path.join(root, 'mc-1207'), ownerQuestionPath(path.join(root, 'answers'), answered.session, 1))
-      return { owner: answered.owner, runs: runs.length, merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
+      return { owner: textAsked(answered.owner), runs: runs.length, merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
     }))
 
     expect(outcomes).toEqual([
@@ -461,7 +468,7 @@ describe('the answer path publishes on a fresh base', () => {
         ranTheGreenGate(run)
         writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered', usage: usage.shift() })}\n`)
         if (run.stdoutPath.includes('.merge.'))
-          writeFileSync(ownerQuestionPath(dir, CARD_SESSION, 1), `${question}\n`)
+          writeFileSync(ownerQuestionPath(dir, CARD_SESSION, 1), writtenQuestion(question))
         return 0
       },
       newSession: () => NEW_SESSION,
@@ -475,7 +482,7 @@ describe('the answer path publishes on a fresh base', () => {
 
     const answered = await answerer(requestIn(root))
 
-    expect({ owner: answered.owner, tokens: answered.tokens, publishes: published.length }).toEqual({ owner: question, tokens: 130, publishes: 1 })
+    expect({ owner: textAsked(answered.owner), tokens: answered.tokens, publishes: published.length }).toEqual({ owner: question, tokens: 130, publishes: 1 })
   })
 })
 
@@ -545,7 +552,7 @@ describe('the steps of an answer round on the bus', () => {
   }
 
   const asksTheOwner = (dir: string, leaseGen: number): number => {
-    writeFileSync(ownerQuestionPath(dir, CARD_SESSION, leaseGen), 'which of the two does the card mean?\n')
+    writeFileSync(ownerQuestionPath(dir, CARD_SESSION, leaseGen), writtenQuestion('which of the two does the card mean?'))
     return 0
   }
 
