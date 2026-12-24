@@ -11,12 +11,13 @@ import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { lastProcessBeatsOn, recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
+import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
-import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
+import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, runTabSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
 import { busOnFakeStore, LEASE_MS, netWatchBusOnFakeStore, roleBusOnFakeStore, watchBusOnFakeStore } from '../bus/bus-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from '../client/claude-window.js'
@@ -844,6 +845,17 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     expect(await launch()).toBe('[5] handed over')
     writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v6\n')
     expect(await launch()).toBe('[6] handed over')
+  }, 10_000)
+
+  it('the loop hands the session the role stamp of the window, whatever it inherited, and a tab session is handed none', async () => {
+    const file = request()
+    const seen = `${file}.role`
+    const command = `sh -c 'printf "[%s]" "$${LOADED_ROLE_VARIABLE}" > ${seen}'`
+    const inherited = { ...process.env, [LOADED_ROLE_VARIABLE]: 'inherited' }
+    expect(await runSession(command, undefined, file, inherited, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(readFileSync(seen, 'utf8')).toBe(`[${JSON.stringify(roleStampOf('window'))}]`)
+    expect(runTabSession(command, [], inherited)).toBe(0)
+    expect(readFileSync(seen, 'utf8')).toBe('[]')
   }, 10_000)
 
   it('the loop marks the claude it spawns as the window', async () => {
