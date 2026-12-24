@@ -38,6 +38,12 @@ export interface AmendOptions extends Omit<AdmitOptions, 'file' | 'body' | 'admi
   admissions: CardAdmissionsPort | undefined
 }
 
+export interface ListEdit {
+  entry: string
+  sign: string
+  value: string
+}
+
 type Edited = { kind: 'edited', text: string } | { kind: 'refused', why: string }
 
 const CREATES_HEADER = 'creates: '
@@ -49,8 +55,8 @@ const LIST_SEPARATOR = ','
 const LIST_ENTRY_SEPARATOR = /,|\s+(?=[+-])/
 const PROSE_WITNESS_ID = /^W([1-9]\d*)$/
 export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
-const ADD = '+'
-const REMOVE = '-'
+export const ADD = '+'
+export const REMOVE = '-'
 const UNCLEAR_REASON_SEPARATOR = ' — '
 const WITNESS_ITEM_PREFIX = '- '
 const WHO_VALUES: readonly string[] = [SHIFT_WHO, WINDOW_WHO]
@@ -72,11 +78,13 @@ function listOf(line: string | undefined, header: string): string[] {
   return line === undefined ? [] : line.slice(header.length).split(LIST_SEPARATOR).map(entry => entry.trim()).filter(entry => entry !== '')
 }
 
+export function listEditsOf(change: string): ListEdit[] {
+  return change.split(LIST_ENTRY_SEPARATOR).map(item => item.trim()).filter(item => item !== '').map(entry => ({ entry, sign: entry[0]!, value: entry.slice(1).trim() }))
+}
+
 function editedList(current: readonly string[], change: string, flag: string): string[] | string {
   let next = [...current]
-  for (const entry of change.split(LIST_ENTRY_SEPARATOR).map(item => item.trim()).filter(item => item !== '')) {
-    const sign = entry[0]
-    const value = entry.slice(1).trim()
+  for (const { entry, sign, value } of listEditsOf(change)) {
     if ((sign !== ADD && sign !== REMOVE) || value === '')
       return `--${flag} ${entry} is +<path> or -<path>`
     if (sign === ADD && !next.includes(value))

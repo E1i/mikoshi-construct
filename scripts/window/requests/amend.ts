@@ -3,11 +3,15 @@ import type { WitnessQuery } from '../../quality/witness-records.js'
 import type { ArchivedCardEvents, RequestContext, RequestExecutor, WindowRequestBus } from './context.js'
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'
 import type { Executed, RequestPayload } from './request.js'
+import type { CarriedTouches } from './widened-touches.js'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import * as prs from '../../core/pr-readings.js'
 import { cardHeadOf } from '../../ports/witnesses.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
-import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGE_DONE, MERGED_CARD, PR_CLOSED, queueAgainOn, repositoryLanes, runAmend, STOPPED_CARD } from './reach.js'
+import { ADD, answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, CARD_VERIFIED, cardBodyText, cardIdOf, CLOSED_CARD, correctionText, DROPPED_CARD, INTAKE_ACTOR_PREFIX, JOURNAL_MERGE, laid, launchWaitsOf, layLanes, MERGE_DONE, MERGED_CARD, PR_CLOSED, queueAgainOn, REMOVE, repositoryLanes, runAmend, SCOPE_WIDENED, STOPPED_CARD } from './reach.js'
 import { messageOf, text } from './request.js'
+import { carriedTouches, createsNoLongerCarried } from './widened-touches.js'
 
 const HELD_WITHOUT_STATE = 'held'
 const MERGED_PR = 'merged'
@@ -60,6 +64,45 @@ function amendFlagsOf(payload: RequestPayload): AmendFlags {
   return Object.fromEntries(Object.entries(flags).filter(([, value]) => value !== null && value !== undefined))
 }
 
+interface AmendedPaths extends CarriedTouches {
+  creates: string | undefined
+}
+
+function pathsIn(widenings: readonly CardBusEvent[]): string[] {
+  return widenings.flatMap(row => textList(row.data?.paths) ?? [])
+}
+
+function createsFlagOf(repository: string, carried: readonly string[], dropped: readonly string[]): string | undefined {
+  const created = carried.filter(file => !existsSync(path.join(repository, file)))
+  const edits = [...dropped.map(file => `${REMOVE}${file}`), ...created.map(file => `${ADD}${file}`)]
+  return edits.length === 0 ? undefined : edits.join(',')
+}
+
+function amendedPaths(context: RequestContext, cardId: number, flags: AmendFlags): AmendedPaths {
+  const replaced = context.cards.admittedBodyOf(cardId)
+  if (replaced === null || Object.keys(flags).length === 0)
+    return { touches: flags.touches, creates: undefined, carried: [], narrowed: [] }
+  const widenings = context.port.events(context.db, { types: [SCOPE_WIDENED], card: cardId })
+  const onTheReplaced = flags.revive === true ? [] : widenings.filter(row => row.data?.admission === replaced.admission_event_id)
+  const carriedOver = carriedTouches(pathsIn(onTheReplaced), textList(replaced.touches) ?? [], flags.touches)
+  const dropped = createsNoLongerCarried(pathsIn(widenings), textList(replaced.creates) ?? [], flags.touches)
+  return { ...carriedOver, creates: createsFlagOf(context.repository, carriedOver.carried, dropped) }
+}
+
+function withAmendedPaths(flags: AmendFlags, { touches, creates }: AmendedPaths): AmendFlags {
+  return { ...flags, ...(touches === undefined ? {} : { touches }), ...(creates === undefined ? {} : { creates }) }
+}
+
+function withCarriedNamed(answered: Executed, { carried, narrowed }: CarriedTouches): Executed {
+  if (!answered.done)
+    return answered
+  const named = [
+    ...(carried.length === 0 ? [] : [`carried over the widened ${carried.join(', ')}`]),
+    ...(narrowed.length === 0 ? [] : [`no longer widened to ${narrowed.join(', ')}`]),
+  ]
+  return { ...answered, why: [answered.why, ...named].join('; ') }
+}
+
 function mergedPrOf(context: RequestContext, cardId: number, archived: ArchivedCardEvents | null): number | null {
   const merged = prs.ofCard(context.db, cardId).find(row => row.state === MERGED_PR)
   return merged?.pr ?? archived?.events.find(row => row.type === MERGE_DONE || (row.type === PR_CLOSED && row.data?.merged === true))?.pr ?? null
@@ -107,9 +150,10 @@ function amendAnswer(cardId: number, result: AdmitResult, lane: string | null): 
   return { done: false, why: `#${cardId}: the amend ended ${result.status}; nothing was admitted` }
 }
 
-function amendEvents(context: RequestContext, bus: WindowRequestBus, request: number): CardEventPort {
+function amendEvents(context: RequestContext, bus: WindowRequestBus, request: number, narrows: boolean): CardEventPort {
   const actor = `${INTAKE_ACTOR_PREFIX}request-${request}`
-  return event => bus.inTransaction(context.db, () => {
+  return asked => bus.inTransaction(context.db, () => {
+    const event = narrows && asked.type === CARD_ADMITTED ? { ...asked, ts: context.now(), dedupeKey: `${asked.dedupeKey}:request-${request}` } : asked
     if (event.type !== CARD_ADMITTED) {
       appendCardEvent(bus, context.db, actor, event)
       return
@@ -147,7 +191,9 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (unrevivable !== null)
     return { done: false, why: unrevivable }
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db), baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }, context.clock)
-  const answered = amendAnswer(cardId, result, lane)
+  const flags = amendFlagsOf(payload)
+  const paths = amendedPaths(context, cardId, flags)
+  const result = runAmend({ card: `#${cardId}`, flags: withAmendedPaths(flags, paths), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request, paths.narrowed.length > 0), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: () => bus.launch.archivedInState(db), baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }, context.clock)
+  const answered = withCarriedNamed(amendAnswer(cardId, result, lane), paths)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }
