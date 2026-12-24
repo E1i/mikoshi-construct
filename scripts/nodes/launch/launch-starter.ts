@@ -16,8 +16,8 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
-import { launchPolicy } from '../../ports/client/role-policy.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
@@ -65,16 +65,8 @@ export interface StarterPlaces {
   treePr: string
 }
 
-export const CARD_PERMISSION_MODE = 'dontAsk'
-
-const CARD_MCP_FLAGS = ['--strict-mcp-config'] as const
-
 export { pathsClosedToSessions } from './sandbox-contract.js'
 export { shellWord }
-
-export function cardCommand(claude: string): string {
-  return `${claude} --permission-mode ${CARD_PERMISSION_MODE}`
-}
 
 export interface ChainedClient {
   command: string
@@ -95,7 +87,7 @@ export function chainedClient(client: ClientAdapter, spec: SessionSpec, position
   return { command: [binary ?? invocation.command, ...unquoted, ...quoted].join(' '), positional: invocation.args.slice(split), env: invocation.env, input: invocation.stdin ?? '' }
 }
 
-export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string, id: string }, positional: readonly string[] = [...CARD_MCP_FLAGS, '-p', '--session-id', session.id]): string[] {
+export function launchArgv(session: { command: string, treePr: string, cardId: number, worktree: string, report: string, exit: string }, positional: readonly string[]): string[] {
   const treePr = `${session.treePr} ${session.cardId} ${shellWord(session.worktree)} ${shellWord(session.report)}`
   return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
@@ -299,10 +291,10 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy([...places.gate.prepush, ...sandbox.commands], tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
-        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
+        args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
         env: { ...launchEnv(this.ports.envOf(card.cardId)), ...client.env },
         input: client.input,

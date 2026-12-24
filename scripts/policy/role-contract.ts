@@ -1,5 +1,5 @@
 import type { QuestionKind } from '../core/question.js'
-import type { Role, SessionPolicy } from '../ports/client/contract.js'
+import type { Role, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
 import { createHash } from 'node:crypto'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { QUESTION_KINDS } from '../core/question.js'
@@ -8,10 +8,14 @@ const ROLE_CONTRACT = 1
 
 export type RoleWrite = 'tree' | 'question-file' | 'proofs-file'
 
-export interface RoleRights {
-  profile: SessionPolicy['profile']
-  mcpOff: boolean
+export interface RoleRights extends SessionRights {
   writes: readonly RoleWrite[]
+}
+
+export interface SessionWorkplace {
+  gateCommands?: string[]
+  files?: Partial<Record<Exclude<RoleWrite, 'tree'>, string>>
+  tools?: readonly SessionTool[]
 }
 
 export interface RoleRecord {
@@ -36,12 +40,12 @@ function withoutSchema(name: string): RoleRecord {
 const QUESTION: RoleRecord = { name: 'question', schema: 'question' }
 const ANSWER: RoleRecord = { name: 'answer', schema: 'answer' }
 const LADDER_VERDICT: RoleRecord = { name: 'ladder-verdict', schema: 'review-verdict' }
+export const BUS_VERDICT: RoleRecord = { name: 'bus-verdict', schema: 'bus-review' }
 const LEDGER_ROW: RoleRecord = { name: 'ledger-row', schema: 'ledger-row' }
 const CARD = withoutSchema('card')
 const HANDOFF = withoutSchema('handoff')
 const REPORT = withoutSchema('report')
 const BRIEF = withoutSchema('brief')
-const BUS_VERDICT = withoutSchema('bus-verdict')
 const PROOFS = withoutSchema('proofs')
 
 function factoryFile(file: string): string {
@@ -60,7 +64,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
   launch: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'sandboxed', mcpOff: true, writes: ['tree'] },
+    rights: { form: 'card', profile: 'sandboxed', mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, writes: ['tree'] },
     accepts: [CARD, HANDOFF],
     returns: [REPORT, HANDOFF, QUESTION],
     decides: [],
@@ -71,6 +75,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
       factoryFile('nodes/launch/sandbox-contract.ts'),
       factoryFile('nodes/launch/tree-pr-process.ts'),
       TREE_PR,
+      factoryFile('nodes/launch/tree-pr-format.ts'),
       WITNESSES,
       '.claude/skills/probe/SKILL.md',
     ],
@@ -78,7 +83,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
   answer: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'sandboxed', mcpOff: true, writes: ['tree', 'question-file', 'proofs-file'] },
+    rights: { form: 'headless', profile: 'sandboxed', mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, writes: ['tree', 'question-file', 'proofs-file'] },
     accepts: [CARD, BUS_VERDICT, ANSWER, HANDOFF],
     returns: [QUESTION, PROOFS, HANDOFF],
     decides: [],
@@ -96,16 +101,16 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
   review: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'client-default', mcpOff: true, writes: [] },
+    rights: { form: 'headless', profile: 'client-default', mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, writes: [] },
     accepts: [CARD],
     returns: [BUS_VERDICT],
     decides: [],
-    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
+    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
   },
   ladder: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'client-default', mcpOff: false, writes: ['tree'] },
+    rights: { form: 'card', profile: 'client-default', mcpOff: false, narrowedTools: false, userInstructions: true, resumable: true, secondClientProbe: false, writes: ['tree'] },
     accepts: [CARD, BRIEF],
     returns: [BRIEF, REPORT, LADDER_VERDICT],
     decides: [],
@@ -114,7 +119,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
   ghost: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'client-default', mcpOff: true, writes: ['tree'] },
+    rights: { form: 'headless', profile: 'client-default', mcpOff: true, narrowedTools: false, userInstructions: true, resumable: true, secondClientProbe: false, writes: ['tree'] },
     accepts: [BRIEF],
     returns: [LEDGER_ROW, REPORT],
     decides: [],
@@ -123,12 +128,22 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
   window: {
     contract: ROLE_CONTRACT,
     version: 1,
-    rights: { profile: 'client-default', mcpOff: true, writes: ['tree'] },
+    rights: { form: 'window', profile: 'client-default', mcpOff: true, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false, writes: ['tree'] },
     accepts: [HANDOFF, REPORT, QUESTION],
     returns: [ANSWER, CARD, HANDOFF],
     decides: WINDOW_DECIDES,
     instruction: ['architecture/window-core.md', factoryFile('window/compact-start.ts'), factoryFile('window/loop.ts')],
   },
+}
+
+export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolicy {
+  const { writes, ...rights } = ROLE_CONTRACTS[role].rights
+  return {
+    ...rights,
+    gateCommands: rights.profile === 'sandboxed' ? place.gateCommands ?? [] : [],
+    writePaths: writes.flatMap(write => write === 'tree' ? [] : place.files?.[write] ?? []),
+    tools: place.tools,
+  }
 }
 
 export function instructionShaOf(role: Role, read: (file: string) => string | null): string {

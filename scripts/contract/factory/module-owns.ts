@@ -232,6 +232,8 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/withdrawn-status.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-source.ts`,
     `${FACTORY_ROOT}/nodes/launch/tree-pr.ts`,
+    `${FACTORY_ROOT}/nodes/launch/tree-pr-format.ts`,
+    `${FACTORY_ROOT}/nodes/launch/tree-pr-widening.ts`,
   ],
   'project': [
     'src/commands/attach/record.ts',

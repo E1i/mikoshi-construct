@@ -1,14 +1,13 @@
 import type { SpawnSyncReturns } from 'node:child_process'
-import type { SessionPolicy } from '../../ports/client/contract.js'
 import type { SmokeRole, SmokeSetting } from '../../release/consumer-smoke.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { AdapterRoleSession, OUTSIDE_SANDBOX, sandboxHostsOf, secondClientStep, SMOKE_ROLES, smokePlan } from '../../release/consumer-smoke.js'
 
@@ -17,13 +16,9 @@ interface SessionSandbox {
   network?: { allowedDomains?: string[] }
 }
 
-const SANDBOXED_ROLES: ReadonlySet<SmokeRole> = new Set(['launch', 'answer'])
-
 const CARD_ROLES = ['launch', 'answer', 'review'] as const
 
-type CardRole = typeof CARD_ROLES[number]
-
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+const GATE = ['pnpm run quality']
 
 const SECOND_CLIENT_CAPABILITY = 'codex-exec'
 
@@ -59,7 +54,7 @@ describe('codex runs outside the sandbox in every role, by one list the sessions
     const sandboxes = new Map<SmokeRole, SessionSandbox>()
     const session = new AdapterRoleSession(treeOf, {
       sessionId: () => 'session-1',
-      policyOf: role => SANDBOXED_ROLES.has(role) ? launchPolicy(['pnpm run quality']) : CLIENT_DEFAULT,
+      policyOf: role => policyOf(role, { gateCommands: GATE }),
       invocationOf: spec => claude.invocation(spec),
       spawn: (_, args, cwd) => {
         sandboxes.set(path.basename(cwd) as SmokeRole, sandboxOf(args))
@@ -80,9 +75,8 @@ describe('codex runs outside the sandbox in every role, by one list the sessions
 
   it('the session settings the product builds for launch, answer and review list the second client among the sandbox\'s excluded commands', () => {
     const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
-    const productPolicy: Record<CardRole, SessionPolicy> = { launch: launchPolicy(['pnpm run quality']), answer: answerPolicy(['pnpm run quality'], []), review: CLIENT_DEFAULT }
     for (const role of CARD_ROLES) {
-      const invocation = claude.invocation({ kind: 'start', role, session: 'session-1', cwd: treeOf(role), prompt: 'p', addDirs: [], pick: { model: null }, policy: productPolicy[role] })
+      const invocation = claude.invocation({ kind: 'start', role, session: 'session-1', cwd: treeOf(role), prompt: 'p', addDirs: [], pick: { model: null }, policy: policyOf(role, { gateCommands: GATE }) })
       if ('kind' in invocation)
         throw new Error(invocation.reason)
       expect(sandboxOf(invocation.args).excludedCommands, role).toEqual(expect.arrayContaining([...SANDBOX_EXCLUDED_COMMANDS]))

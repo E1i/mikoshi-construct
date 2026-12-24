@@ -38,7 +38,7 @@ import { withinTouches } from '../../policy/touch-scope.js'
 import { GhBudgetWindow, GhFailed, ghPort } from '../../ports/gh.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
 import { pollLine } from '../../ports/netwatch.js'
-import { headlessInvocation } from '../../ports/session.js'
+import { clientInvocation } from '../../ports/session.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues, reviewCandidates } from '../../supervisor/derive-queues.js'
 import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
@@ -1232,7 +1232,8 @@ describe('review worker', () => {
     })
 
     await expect(reviewer({ taskKey: review(960), queue: 'review', cardId: 1060, pr: 960, head: sha('a'), leaseGen: 1, actor: 'worker:review:w' }, fullReview('a fixed plan'))).rejects.toThrow('stop after the spawn')
-    const argv = headlessInvocation(claudeClient, { role: 'review', session: spawned[0]!.sessionId, prompt: spawned[0]!.prompt }).args
+    const { role, policy, sessionId, cwd, prompt } = spawned[0]!
+    const argv = clientInvocation(claudeClient, { kind: 'start', role, session: sessionId, cwd, prompt, addDirs: [], pick: { model: null }, policy }).args
     expect(argv[argv.indexOf('--permission-mode') + 1]).toBe('auto')
     expect(argv.join(' ')).not.toContain('bypassPermissions')
     vi.unstubAllEnvs()

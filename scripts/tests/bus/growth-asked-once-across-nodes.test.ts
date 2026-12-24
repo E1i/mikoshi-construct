@@ -17,7 +17,8 @@ import { RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
-import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
+import { answerFollowed, derivedSplit, ownerHeardOn } from '../../nodes/launch/tree-pr-widening.js'
+import { treePr } from '../../nodes/launch/tree-pr.js'
 import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
 import { cardAllowancesIn, derivedHoldOf } from '../../policy/touch-scope.js'
@@ -43,7 +44,7 @@ const SCRIPTS = 'scripts'
 const GROWTH_JUDGEMENT = /\b(?:derivedGrowthLine|derivedHoldOf|derivedSplit|answerFollowed|grownForTheOwner|growthToAsk|unallowedGrowth|derivedHolds)\b/
 
 const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], readsTheCard: RegExp }> = {
-  launch: { files: ['scripts/nodes/launch/tree-pr.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
+  launch: { files: ['scripts/nodes/launch/tree-pr.ts', 'scripts/nodes/launch/tree-pr-widening.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
   update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition-update.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
   answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
 }

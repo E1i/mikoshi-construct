@@ -21,13 +21,14 @@ import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QU
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { cardContract } from '../../intake/card-contract.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { launchPolicy } from '../../ports/client/role-policy.js'
 import { clientInvocation, sessionEnv, withAccountToken } from '../../ports/session.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
 import { missingReportDetail, REPORT_MISSING } from './report-collect.js'
-import { CONCEPT_WIDENING_REASON, followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
+import { CONCEPT_WIDENING_REASON, followedLine } from './tree-pr-widening.js'
+import { refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
 export const PREFIX = '[shift:tree-pr] '
 
@@ -201,7 +202,7 @@ export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: str
     }
     if (session === undefined)
       return false
-    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(readShiftGate(worktree).prepush, cardToolsOf(`${cardId}.md`, cardText)) })
+    const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) })
     const run = spawnSync(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, process.env, cardId)), ...invocation.env }, stdio: ['ignore', 'inherit', 'inherit'], timeout: ceilingMs, killSignal: 'SIGKILL' })
     return run.error === undefined && run.status === 0
   }

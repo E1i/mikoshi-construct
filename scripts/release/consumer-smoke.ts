@@ -12,9 +12,10 @@ import { parseArgs } from 'node:util'
 import { CODEX_READ_ONLY_COMMAND } from '../../src/client-record.js'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
+import { policyOf } from '../policy/role-contract.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, lastSessionPrompted, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
-import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
+import { commandLineWord, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -391,28 +392,18 @@ export function sessionPrompt(steps: SmokeStep[], session: string | null = null)
   ].join('\n')
 }
 
-const CLIENT_DEFAULT_POLICY: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
-
 export function answerOwnerQuestionOf(tree: string): string {
   return path.join(path.dirname(tree), 'answer-owner-question.md')
 }
 
 export function productPolicyOf(role: SmokeRole, tree: string): SessionPolicy {
-  switch (role) {
-    case 'launch':
-      return launchPolicy(readShiftGate(tree).prepush)
-    case 'answer':
-      return answerPolicy(readShiftGate(tree).prepush, [answerOwnerQuestionOf(tree)])
-    case 'review':
-    case 'window':
-      return CLIENT_DEFAULT_POLICY
-  }
+  return policyOf(role, { gateCommands: readShiftGate(tree).prepush, files: { 'question-file': answerOwnerQuestionOf(tree) } })
 }
 
 export type PolicyOf = (role: SmokeRole, tree: string) => SessionPolicy
 
-export function smokeSessionSpec(role: SmokeRole, cwd: string, session: string, prompt: string, policyOf: PolicyOf = productPolicyOf): SessionSpec {
-  return { kind: 'start', role, session, cwd, prompt, addDirs: [], pick: { model: null }, policy: policyOf(role, cwd) }
+export function smokeSessionSpec(role: SmokeRole, cwd: string, session: string, prompt: string, policyIn: PolicyOf = productPolicyOf): SessionSpec {
+  return { kind: 'start', role, session, cwd, prompt, addDirs: [], pick: { model: null }, policy: policyIn(role, cwd) }
 }
 
 export function headlessArgs(invocation: Invocation): string[] {
@@ -495,7 +486,7 @@ export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRol
   return (role) => {
     if (role === 'window')
       return [CODEX_READ_ONLY_COMMAND, ...[treeOf(role), SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord)].join(' ')
-    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
+    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { form: 'headless', profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false } })
     if ('kind' in invocation)
       throw new Error(`the second client refused its first step: ${invocation.reason}`)
     return [invocation.command, ...invocation.args].map(commandLineWord).join(' ')

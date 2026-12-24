@@ -466,7 +466,7 @@ const PORTS_PARTS: readonly DrawnPart[] = [
 
 const PR_PARTS: readonly DrawnPart[] = [
   { id: 'readings', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), ...within(LAUNCH_FOLDER, 'tree-pr.ts', 'tree-pr-format.ts', 'tree-pr-widening.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const QUALITY_PRODUCT = [...within('src/commands/mutate', 'apply.ts', 'journal.ts', 'judge.ts', 'lines.ts', 'record.ts'), 'src/commands/test-runner.ts', 'src/card/covering-tests.ts']

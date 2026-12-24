@@ -11,10 +11,12 @@ import { describe, expect, it, vi } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewOf, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { reviewOf } from '../../nodes/review/review-record.js'
+import { claudeReviewer, commandMayWrite, DescendantWatch, GIT_TREE_TOOLS, HEAD_MOVED, missedBeatLine, mutatedPaths, osDescendants, PREPARED_TREE_LINE, realReviewStart, ReviewFailed, reviewPrompt, reviewSession, ReviewTrees, unreadableDescendantsLine, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { headlessInvocation } from '../../ports/session.js'
+import { clientInvocation } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 import { reviewBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -40,8 +42,8 @@ describe('reviewer', () => {
   })
 
   it('a review file without a verdict word or a findings list is refused', () => {
-    expect(() => reviewOf('{"verdict":"approve","findings":[]}', 's-1')).toThrow(/names no verdict/)
-    expect(() => reviewOf('{"verdict":"pass"}', 's-1')).toThrow(/no findings list/)
+    expect(() => reviewOf('{"verdict":"approve","findings":[]}', 's-1')).toThrow(/verdict: expected one of "pass", "changes"/)
+    expect(() => reviewOf('{"verdict":"pass"}', 's-1')).toThrow(/findings: missing/)
   })
 
   it('the prompt names the task, the pull request, its tree, its head and the verdict file', () => {
@@ -512,7 +514,7 @@ describe('reviewer', () => {
   })
 
   it('an added directory goes before the headless flags, so it cannot take the prompt as a second directory', () => {
-    const argvOf = (addDirs: string[]): string[] => headlessInvocation(claudeClient, { role: 'review', session: 's-1', prompt: 'the prompt', addDirs }).args
+    const argvOf = (addDirs: string[]): string[] => clientInvocation(claudeClient, { kind: 'start', role: 'review', session: 's-1', cwd: '', prompt: 'the prompt', addDirs, pick: { model: null }, policy: policyOf('review') }).args
     const argv = argvOf(['/reviews'])
     expect(argv.slice(argv.indexOf('--add-dir'), argv.indexOf('--add-dir') + 3)).toEqual(['--add-dir', '/reviews', '--tools'])
     expect(argv.indexOf('--add-dir')).toBeLessThan(argv.indexOf('-p'))

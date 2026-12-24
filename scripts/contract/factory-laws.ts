@@ -75,6 +75,8 @@ export const FACTORY_LAWS: FactoryLaws = {
       held(3028, 'scripts/tests/ports/tree-with-foreign-modules.test.ts', 'a tree whose package links into a neighbour tree is not whole and is installed again'),
       held(3147, 'scripts/tests/ports/native-files-load.test.ts', 'an install leaves executables and .node files as copies and the other files linked'),
       held(3147, 'scripts/tests/ports/native-files-load.test.ts', 'a native file that does not load is replaced by a fresh copy before the session starts'),
+      held(3195, 'scripts/tests/ports/native-files-load.test.ts', 'every launcher of a tree is a fresh copy before the session starts'),
+      held(3195, 'scripts/tests/ports/native-files-load.test.ts', 'a tree whose vitest, tsc or eslint does not start gets no session'),
     ],
   },
   C8: {

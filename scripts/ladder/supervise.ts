@@ -16,6 +16,7 @@ import process from 'node:process'
 import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
 import { recordGhostLine, taskLine } from '../core/journal.js'
+import { policyOf } from '../policy/role-contract.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
@@ -67,6 +68,8 @@ export type FallKind = typeof FALL_KINDS[number]
 
 export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnSessionParams {
   return {
+    role: 'ghost',
+    policy: policyOf('ghost'),
     cwd: task.worktree,
     sessionId: task.sessionId,
     prompt: task.approvedText,

@@ -15,11 +15,12 @@ import { exitCodePath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
-import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { policyOf } from '../../policy/role-contract.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
-import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
+import { clientInvocation, sessionEnv, sessionSpawner } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { answererBusOnFakeStore, busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
@@ -114,7 +115,7 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
 }
 
 function launchSettings(spot: Spot): string[] {
-  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch', spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf({ secondClientProbe: true }, spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
 }
 
 function startedSpecs(): string[] {
@@ -145,7 +146,7 @@ function starterPorts(spot: Spot, spawned: DetachedSpawn[]): StarterPorts {
 }
 
 async function review(spot: Spot): Promise<Spawned> {
-  const code = await reviewSessionSpawner(claudeClient)({ cwd: spot.root, sessionId: SESSION, prompt: PROMPT, stdoutPath: path.join(spot.root, 'out'), stderrPath: path.join(spot.root, 'err'), addDirs: [ADD_DIR], model: MODEL })
+  const code = await sessionSpawner(claudeClient)({ role: 'review', policy: policyOf('review'), cwd: spot.root, sessionId: SESSION, prompt: PROMPT, stdoutPath: path.join(spot.root, 'out'), stderrPath: path.join(spot.root, 'err'), addDirs: [ADD_DIR], model: MODEL })
   expect(code).toBe(0)
   return { specs: startedSpecs(), args: ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS), '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }
 }
@@ -181,7 +182,7 @@ async function launch(spot: Spot): Promise<Spawned> {
   const launchDir = path.join(spot.root, 'launch')
   mkdirSync(launchDir)
   expect(new ShiftCardStarter({ launchDir, treePr: 'true' }, starterPorts(spot, spawned)).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
-  expect(spawned[0]!.args).toEqual(launchArgv({ command: [cardCommand(spot.stub), ...[...launchSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)), id: SESSION }))
+  expect(spawned[0]!.args).toEqual(launchArgv({ command: [spot.stub, ...CARD_FLAGS, ...[...launchSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)) }, ['--strict-mcp-config', '-p', '--session-id', SESSION]))
   throughShell(spot, spawned[0]!)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION], stdin: PROMPT }
 }
@@ -251,6 +252,6 @@ it('the env of a session carries what the adapter asks for', () => {
 
 it('a refused invocation throws the reason of the adapter and spawns nothing', () => {
   const spot = aSpot()
-  expect(() => clientInvocation(claudeClient, { kind: 'resume', role: 'window', session: SESSION, cwd: spot.root, prompt: PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false } })).toThrow(WINDOW_RESUME_REFUSAL)
+  expect(() => clientInvocation(claudeClient, { kind: 'resume', role: 'window', session: SESSION, cwd: spot.root, prompt: PROMPT, addDirs: [], pick: { model: null }, policy: policyOf('window') })).toThrow(WINDOW_RESUME_REFUSAL)
   expect(existsSync(path.join(spot.root, 'argv'))).toBe(false)
 })

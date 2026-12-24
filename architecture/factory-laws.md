@@ -72,6 +72,8 @@ shared its inode with the pnpm store.
 - Card #3028: `a tree whose package links into a neighbour tree is not whole and is installed again`, in `scripts/tests/ports/tree-with-foreign-modules.test.ts`.
 - Card #3147: `an install leaves executables and .node files as copies and the other files linked`, in `scripts/tests/ports/native-files-load.test.ts`.
 - Card #3147: `a native file that does not load is replaced by a fresh copy before the session starts`, in `scripts/tests/ports/native-files-load.test.ts`.
+- Card #3195: `every launcher of a tree is a fresh copy before the session starts`, in `scripts/tests/ports/native-files-load.test.ts`.
+- Card #3195: `a tree whose vitest, tsc or eslint does not start gets no session`, in `scripts/tests/ports/native-files-load.test.ts`.
 
 ## C8 — a shown command works where it is shown
 
