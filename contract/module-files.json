@@ -883,6 +883,7 @@
     "scripts/tests/ci/round-gate-budget.test.ts",
     "scripts/tests/ci/sandbox-capabilities.test.ts",
     "scripts/tests/ci/sandbox-failing-fresh.test.ts",
+    "scripts/tests/ci/sandbox-store-lock.test.ts",
     "scripts/tests/ci/scanned-trees.test.ts",
     "scripts/tests/ci/scripts-run-without-tsx-cli.test.ts",
     "scripts/tests/ci/select-excepted-files.test.ts",
