@@ -9,6 +9,7 @@ import type { recordLeftovers, ReviewExecutor, ReviewBus as ReviewExecutorBus, S
 import type * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, reviewBeatLine, ReviewNodeParts, ReviewRun, stepLine as reviewStepLine, WorkerParts } from '../../../nodes/review/review-worker.js'
 import type { ReviewFailed, TreeTools } from '../../../nodes/review/reviewer.js'
+import type { RoleStamp } from '../../../ports/client/contract.js'
 import type * as identifierShapes from '../../../ports/identifier-shapes.js'
 import type { busSessionPulseOn, HeartbeatBus } from '../../../supervisor/heartbeat.js'
 import type { Lease, PullHead } from './names.js'
@@ -56,10 +57,10 @@ export function reviewBusOnFakeStore(Database: StoreDatabase, rejection: Rejecti
   }
 }
 
-export function reviewPulseOnFakeStore(bus: HeartbeatBus, product: { pulseOn: typeof busSessionPulseOn, lineOf: typeof reviewBeatLine }): (busPath: string, clock: () => Date, say: (line: string) => void, measure: Parameters<typeof busSessionPulseOn>[3]) => (lease: BusLease, session: string) => void {
+export function reviewPulseOnFakeStore(bus: HeartbeatBus, product: { pulseOn: typeof busSessionPulseOn, lineOf: typeof reviewBeatLine }): (busPath: string, clock: () => Date, say: (line: string) => void, measure: Parameters<typeof busSessionPulseOn>[3]) => (lease: BusLease, session: string, stamp: RoleStamp) => void {
   return (busPath, clock, say, measure) => {
     const pulse = product.pulseOn(bus, busPath, clock, measure)
-    return (lease, session) => say(product.lineOf(lease as Lease, session, pulse(lease, session)))
+    return (lease, session, stamp) => say(product.lineOf(lease as Lease, session, pulse(lease, session, stamp)))
   }
 }
 

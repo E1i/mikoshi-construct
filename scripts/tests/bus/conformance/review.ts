@@ -26,6 +26,7 @@ import { recordLeftovers, ReviewExecutor } from '../../../nodes/review/review-ex
 import { busReviewPulse, ReviewNode, ReviewWorker, runReview, sessionsUnderLiveLeases, sparingLiveLeases, startReviewWorkers } from '../../../nodes/review/review-root.js'
 import * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import { ReviewFailed } from '../../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../../policy/role-contract.js'
 import { SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes.js'
 import { requiredCheckOf } from '../../../ports/snapshot.js'
@@ -313,7 +314,7 @@ export function reviewCases(): void {
         recordProcessHeartbeatOn(bus, db, at(3), 'bus:run')
         appendEvent(db, event({ ts: at(4), type: PROCESS_JUDGED, actor: 'policy', dedupeKey: 'judged', payload: { process: 'bus:run', last_beat: at(3) } }))
         const said: string[] = []
-        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1')
+        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1', roleStampOf('review'))
         const answer = {
           said,
           last: [CARD, 404].map(card => lastHeartbeatOn(bus, db, card)),

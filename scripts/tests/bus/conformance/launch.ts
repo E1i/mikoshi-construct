@@ -5,6 +5,7 @@ import type { LadderSteps } from '../../../ladder/ladder-starter.js'
 import type { CardStarter, StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { ShiftCardStarter, StarterPorts } from '../../../nodes/launch/launch-starter.js'
 import type { LaunchNodeParts } from '../../../nodes/launch/launch-worker.js'
+import type { RoleStamp } from '../../../ports/client/contract.js'
 import type { QueuedTask } from '../bus-fake.js'
 import type { NodeOnBothBuses } from './shared.js'
 import { execFileSync } from 'node:child_process'
@@ -55,7 +56,7 @@ import { HTTPS_ORIGIN_ENV, launchDirOf } from '../../../ports/tree-publish.js'
 import { WORKTREE_HOME_VARIABLE } from '../../../ports/worktree-home.js'
 import { builtEntryOf } from '../../../supervisor/bg.js'
 import { busProjections, LAUNCH_BUS, nodeSupply, openComposedBus } from '../../../supervisor/composition.js'
-import { heartbeatEnv } from '../../../supervisor/heartbeat.js'
+import { heartbeatEnv, ROLE_STAMP_VARIABLE } from '../../../supervisor/heartbeat.js'
 import { slotsVariable } from '../../../supervisor/scheduler.js'
 import { claudeClient } from '../../client/claude-client.js'
 import * as fakeModule from '../bus-fake.js'
@@ -182,6 +183,7 @@ export function launchCases(): void {
     onTheFixedTime()
     const scratch = scratchHome('bus-fake-roots-')
     const CARD_LINE = `#${CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —`
+    const STAMP: RoleStamp = { role: 'launch', role_version: 900, instruction_sha: 'd'.repeat(64) }
 
     it('the starter ports cut a tree, set the environment of a session and prepare its tree as the real ones do', () => {
       const root = scratch()
@@ -214,7 +216,7 @@ export function launchCases(): void {
         writeFileSync(path.join(tree, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
         const log = path.join(root, name, 'log-7.txt')
         ports.spawnDetached({ command: 'true', args: [], cwd: tree, env: { PATH: process.env.PATH }, input: '', log })
-        return { cut: ports.cut(shiftTask), envs: [CARD, 404].map(card => ports.envOf(card)), prompt: ports.prompt(shiftTask, places), logged: existsSync(log), prepared: prepared.splice(0), said: said.mock.calls.splice(0) }
+        return { cut: ports.cut(shiftTask), envs: [ports.envOf(CARD, STAMP), ports.envOf(404)], prompt: ports.prompt(shiftTask, places), logged: existsSync(log), prepared: prepared.splice(0), said: said.mock.calls.splice(0) }
       }
       const real = started(realStarterPorts(claudeClient, root, env, header, () => 'u', bodyOf, () => [], installed, busPath, prepare), 'real')
       const fake = started(fakeModule.starterPortsOnFakeStore({
@@ -229,7 +231,7 @@ export function launchCases(): void {
       const [realCut, fakeCut] = readFileSync(cuts, 'utf8').trim().split('\n').map(line => JSON.parse(line) as unknown)
       expect(fakeCut).toEqual(realCut)
       expect(realCut).toEqual({ args: ['feat/a-card', '--card', CARD_LINE], marks: ['', '', ''] })
-      expect(real).toMatchObject({ prompt: expect.stringContaining(`card ${CARD_LINE} on feat/a-card`), logged: true, prepared: [path.join(root, 'locked')], said: [[expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE')]] })
+      expect(real).toMatchObject({ envs: [{ [ROLE_STAMP_VARIABLE]: JSON.stringify(STAMP) }, {}], prompt: expect.stringContaining(`card ${CARD_LINE} on feat/a-card`), logged: true, prepared: [path.join(root, 'locked')], said: [[expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE')]] })
     })
   })
 
