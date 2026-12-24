@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { resultTextIn } from '../ports/client/claude/adapter.js'
+import { resultTextIn } from '../ports/client/claude/session-journal.js'
 import { hostFaultInText } from '../ports/host-fault.js'
 
 const LADDER_STOPS_THAT_ARE_NOT_FALLS = new Set(['done', 'base moved'])

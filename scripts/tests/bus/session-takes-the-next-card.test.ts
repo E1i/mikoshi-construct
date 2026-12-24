@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { carryTranscript, transcriptFile } from '../../ports/client/claude/adapter.js'
+import { carryTranscript, transcriptFile } from '../../ports/client/claude/transcript.js'
 
 const ENDED_TREE = '/trees/mc-2701'
 const NEXT_TREE = '/trees/mc-2702'

@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { EventType, PayloadKey } from '../core/events.js'
+import type { MeasureRepository, MeasureSlices } from '../core/repositories/measure-repository.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../core/events.js'
 import { GENERATED_PATHS, NAMED_BY_THEIR_READERS, RATCHET_FILE } from '../core/generated-files.js'
 
@@ -30,25 +29,6 @@ export type QuestionClass = typeof QUESTION_CLASSES[number]
 const SIGNALLED_REASON = /\bexit 143\b|\bSIG(?:TERM|KILL|INT)\b/
 const GROWTH = /\bgrow(?:s|th)?\b/i
 const OUTSIDE_THE_TOUCHES = /outside (?:the |its )?(?:card(?:'s)? )?touches|widen(?:s|ed)? its touches|touches widened|not in the touches/i
-
-export interface MeasureSlice<K extends string> {
-  id: number
-  ts: string | null
-  actor: string | null
-  pr: number | null
-  head: string | null
-  fields: { readonly [P in K]?: unknown }
-}
-
-export interface MeasureSlices {
-  where: (filter: { pr?: number, legacy?: boolean }) => MeasureSlices
-  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[]) => MeasureSlice<K>[]
-}
-
-export interface MeasuresBus {
-  slicesOf: (db: DatabaseSync) => MeasureSlices
-  restartCut: string
-}
 
 export interface MeasureWindow {
   from: string
@@ -239,9 +219,8 @@ export function registryQuestions(read: MeasureSlices, window: MeasureWindow): R
   return { questions: waits.length, naming: naming.length, classes, ids }
 }
 
-export function measures(bus: MeasuresBus, db: DatabaseSync, window: MeasureWindow): Measures {
-  const read = bus.slicesOf(db)
-  return { window, idleUpdates: idleUpdates(read, window), restartCuts: restartCuts(read, window, bus.restartCut), registryQuestions: registryQuestions(read, window) }
+export function measures({ slices: read, restartCut }: MeasureRepository, window: MeasureWindow): Measures {
+  return { window, idleUpdates: idleUpdates(read, window), restartCuts: restartCuts(read, window, restartCut), registryQuestions: registryQuestions(read, window) }
 }
 
 export function measureLines(taken: Measures): string[] {

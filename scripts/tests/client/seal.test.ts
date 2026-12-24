@@ -157,7 +157,7 @@ describe('the client seal', () => {
   it('a client literal outside the adapter and the table fails', () => {
     const planted = ['spawn(\'claude\')', 'process.env.CLAUDE_CONFIG_DIR', 'run(`claude -p`)', 'args.push(\'--session-id\')', 'read(\'~/.claude/settings.json\')', 'spawn(\'codex\')', 'run(`codex exec --json`)']
     for (const line of planted) {
-      const tree = new Map([['scripts/nodes/planted.ts', line], ['scripts/ports/client/claude/adapter.ts', line], ['scripts/ports/carried.ts', line], ['templates/outside.ts', line]])
+      const tree = new Map([['scripts/nodes/planted.ts', line], ['scripts/ports/client/claude/adapter.ts', line], ['scripts/ports/client/claude/transcript.ts', line], ['scripts/ports/client/claude/session-journal.ts', line], ['scripts/ports/carried.ts', line], ['templates/outside.ts', line]])
       expect(sealOf(tree, [{ path: 'scripts/ports/carried.ts', reason: 'a sample' }]).outside, line).toEqual(['scripts/nodes/planted.ts'])
       expect(sealOf(new Map([['scripts/tests/bus/planted.test.ts', line]]), CARRIERS).outside, line).toEqual(['scripts/tests/bus/planted.test.ts'])
     }
