@@ -160,7 +160,7 @@ async function reviewStart(): Promise<SeenStart> {
 
 async function ghostStart(): Promise<SeenStart> {
   const task = { worktree: TREE, sessionId: 'ghost-session', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: CARD } } as PreparedTask
-  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task))).toThrow(REFUSED)), ownTree: TREE }
+  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task, roleStampOf('ghost')))).toThrow(REFUSED)), ownTree: TREE }
 }
 
 function starterPorts(client: ClientAdapter, contour: string): StarterPorts {

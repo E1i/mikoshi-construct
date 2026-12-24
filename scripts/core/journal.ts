@@ -1,6 +1,7 @@
 import type { Expect } from '../ladder/expect.js'
 import type { LadderOutcome, LadderRunParts, LadderRuns } from '../ladder/ledger.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { RoleStamp } from '../ports/client/contract.js'
 import type { CardStartRow, StartRecord } from './tasks.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -12,7 +13,11 @@ import { cardStartedLines } from './tasks.js'
 
 export type RangeDiffOutcome = 'identical' | 'equal' | 'regenerated'
 
-export interface JournalEntry {
+export const NO_ROLE_STAMP = { role: null, role_version: null, instruction_sha: null } as const
+
+export type JournalEntry = LadderTaskFields & (RoleStamp | typeof NO_ROLE_STAMP)
+
+interface LadderTaskFields {
   task: string
   session: string | null
   baseSha: string
