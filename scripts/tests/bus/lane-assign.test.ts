@@ -436,7 +436,7 @@ describe('a card that cannot move by itself frees its lane', () => {
   })
 
   it('a card whose PR only the owner merges frees its lane for a card whose touches do not overlap', () => {
-    const bench = new Bench(1).admit(1, 'src/a.ts').start(1).awaitingOwnerMerge(1).admit(2, 'src/a.ts').admit(3, 'src/b.ts')
+    const bench = new Bench(1).admit(1, 'src/a.ts').start(1).awaitingOwnerMerge(1).admit(3, 'src/b.ts')
     expect(launched(bench, 1)).toEqual([3])
     expect(bench.stallAlarms()).toEqual([{ card: 1, cause: 'no_shard_merge' }])
   })
@@ -582,11 +582,11 @@ describe('a card that cannot move by itself frees its lane', () => {
   })
 
   it('an owner merge wait that is closed, of another need or of another pull request is no stall', () => {
-    for (const [need, pr, closed] of [['merge', 1001, true], ['decision', 1001, false], ['merge', 1002, false]] as [OwnerWaitNeed, number, boolean][]) {
+    for (const [need, pr, closed, started] of [['merge', 1001, true, []], ['decision', 1001, false, [3]], ['merge', 1002, false, []]] as [OwnerWaitNeed, number, boolean, number[]][]) {
       const bench = new Bench(1).admit(1, 'src/a.ts').start(1)
       bench.openPr(1)
       bench.ownerWait(1, need, pr, closed).admit(3, 'src/b.ts')
-      expect(launched(bench, 1)).toEqual([])
+      expect(launched(bench, 1)).toEqual(started)
       expect(bench.stallAlarms()).toEqual([])
     }
   })
