@@ -1,17 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusContract, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease, BusOwnerAsk, BusQueued, BusWait } from '../bus-contract.js'
-import type { QueueTaskRow } from '../card-hold.js'
+import type { HoldBus, QueueTaskRow } from '../card-hold.js'
 import type { CardBus, CardBusTask, CardReads, EitherJournal, EventsWhere } from '../card-reads.js'
 import type { NobodyHoldsBus } from '../cards-nobody-holds.js'
 import type { EventType, PayloadKey } from '../events.js'
 import type { PrRow } from '../pr-readings.js'
 import type { Question } from '../question.js'
 import type { WaitLift, WaitLiftKind } from '../stored-event.js'
-import { cardSessionsIn } from '../card-bodies.js'
+import { cardBodyText, cardSessionsIn, pathsOutsideTheBody } from '../card-bodies.js'
 import { notACardOf } from '../card-reads.js'
+import { OWNER_WAIT_CLOSED, REVIEW_RECORDED } from '../events.js'
 import * as prs from '../pr-readings.js'
 
 const ANSWER_QUEUE = 'answer'
+const CHANGES_VERDICT = 'changes'
+const EITHER_JOURNAL: EitherJournal = 'either'
 
 export type AnswerLease = BusLease
 
@@ -70,6 +73,8 @@ export interface AnswerWaitBus {
   treeCarrierQueue: string
 }
 
+export type DowngradeWaitOpen = 'downgrade_wait_open'
+
 export interface AnswerRoundBus extends AnswerSourceBus, AnswerTaskBus, AnswerWaitBus {
   answers: (db: DatabaseSync) => AnswerReadings
   answerOnAnOldCardBody: (db: DatabaseSync, task: { taskKey: string, cardId: number }) => boolean
@@ -77,6 +82,26 @@ export interface AnswerRoundBus extends AnswerSourceBus, AnswerTaskBus, AnswerWa
   latestReleaseOf: (db: DatabaseSync, cardId: number) => { id: number, request: number | null } | null
   latestWidenStopOf: (db: DatabaseSync, cardId: number) => { id: number, detail: unknown, widen: string[] } | null
   supersededAnswerWithinItsLease: (db: DatabaseSync, cardId: number, ts: string) => boolean
+  downgradeWaitOpen: DowngradeWaitOpen
+  reviewRounds: number
+  failuresToStop: number
+}
+
+export interface AnswerRoundCards extends BusCardTransitions {
+  bus: AnswerRoundBus
+  busOf: (db: DatabaseSync) => HoldBus
+}
+
+export interface AnswerShard {
+  id: string
+  by: string
+  scope: string
+  until: string
+}
+
+export interface AnswerRoundParts {
+  cards: AnswerRoundCards
+  decisionsShardAt: (db: DatabaseSync, now: Date) => AnswerShard | null
 }
 
 export interface AnswerBusFile {
@@ -127,6 +152,39 @@ export interface AnswerReadings extends AnswerScopeReads {
   append: (event: BusEventDraft) => boolean
   liftHeldAtOpen: (ask: Pick<AnswerWaitAsk, 'lift' | 'pr'>) => WaitLiftKind | null
   openOwnerWait: (ts: string, actor: string, ask: AnswerWaitAsk) => string
+}
+
+export interface LiftedWait {
+  stop: number
+  text: string
+  answer: string
+}
+
+export interface AnswerRounds extends AnswerReadings {
+  holds: () => HoldBus
+  bodyOf: (cardId: number) => string | null
+  pathsOutsideTheBodyOf: (cardId: number, named: string) => string[]
+  decisionsShardAt: (now: Date) => AnswerShard | null
+  onAnOldCardBody: (task: { taskKey: string, cardId: number }) => boolean
+  latestAnswerOf: (cardId: number) => AnswerTaskRow | null
+  latestReleaseOf: (cardId: number) => { id: number, request: number | null } | null
+  latestWidenStopOf: (cardId: number) => { id: number, detail: unknown, widen: string[] } | null
+  supersededWithinItsLease: (cardId: number, ts: string) => boolean
+  changesRecordedOn: (cardId: number, head: string | null) => boolean
+  assertHeld: (lease: AnswerLease) => void
+  isStaleLease: (error: unknown) => boolean
+  cutByRestart: (lease: AnswerLease) => boolean
+  completeTask: (ts: string, lease: AnswerLease, outcome: BusEventDraft[], dutyInTheSameCommit?: () => void) => void
+  waitTask: (ts: string, lease: AnswerLease, wait: BusWait) => void
+  failTask: (ts: string, lease: AnswerLease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
+  releaseTask: (ts: string, lease: AnswerLease, reason: string, context?: BusEventDraft[], tree?: BusCarriedTree) => void
+  supersedeLease: (ts: string, lease: AnswerLease, context?: BusEventDraft[]) => BusAfterFailure
+  recordGateRuns: (runs: readonly BusEventDraft[]) => void
+  closeLiftedWaits: (ts: () => string, actor: string, cardId: number, lifted: LiftedWait) => string[]
+  restartCut: string
+  downgradeWaitOpen: DowngradeWaitOpen
+  reviewRounds: number
+  failuresToStop: number
 }
 
 export interface AnswerCandidate {
@@ -269,6 +327,45 @@ export function answerReadingsOf(db: DatabaseSync, port: AnswerReadPort): Answer
     append: event => port.appendEvent(db, event),
     liftHeldAtOpen: ask => port.liftHeldAtOpen(db, ask),
     openOwnerWait: (ts, actor, ask) => port.openOwnerWait(db, port.cardsOf(db).closedWaitIds(), ts, actor, { ...ask, lift: ask.lift }),
+  }
+}
+
+function closeLiftedWaits(answers: Pick<AnswerReadings, 'cards' | 'append'>, ts: () => string, actor: string, cardId: number, { stop, text, answer }: LiftedWait): string[] {
+  const waits = answers.cards().openDecisionWaitsOfCard(cardId).filter(wait => wait.text === text)
+  for (const wait of waits)
+    answers.append({ ts: ts(), type: OWNER_WAIT_CLOSED, actor, cardId, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait.id}:widened-${stop}`, payload: { id: wait.id, answer }, legacy: false })
+  return waits.map(wait => wait.id)
+}
+
+export function answerRoundsOf(db: DatabaseSync, { cards, decisionsShardAt }: AnswerRoundParts): AnswerRounds {
+  const { bus } = cards
+  const readings = bus.answers(db)
+  return {
+    ...readings,
+    holds: () => cards.busOf(db),
+    bodyOf: cardId => cardBodyText(db, cardId),
+    pathsOutsideTheBodyOf: (cardId, named) => pathsOutsideTheBody(db, cardId, named),
+    decisionsShardAt: now => decisionsShardAt(db, now),
+    onAnOldCardBody: task => bus.answerOnAnOldCardBody(db, task),
+    latestAnswerOf: cardId => bus.latestAnswerOf(db, cardId),
+    latestReleaseOf: cardId => bus.latestReleaseOf(db, cardId),
+    latestWidenStopOf: cardId => bus.latestWidenStopOf(db, cardId),
+    supersededWithinItsLease: (cardId, ts) => bus.supersededAnswerWithinItsLease(db, cardId, ts),
+    changesRecordedOn: (cardId, head) => head !== null && readings.events({ types: [REVIEW_RECORDED], card: cardId, head, legacy: EITHER_JOURNAL }).some(review => review.data?.verdict === CHANGES_VERDICT),
+    assertHeld: lease => bus.assertHeld(db, lease),
+    isStaleLease: bus.isStaleLease,
+    cutByRestart: lease => bus.cutByRestart(db, lease),
+    completeTask: (ts, lease, outcome, dutyInTheSameCommit = () => {}) => bus.completeTask(db, cards, ts, lease, outcome, () => dutyInTheSameCommit()),
+    waitTask: (ts, lease, wait) => void bus.waitTask(db, cards, ts, lease, wait),
+    failTask: (ts, lease, failure, silentMs, context) => bus.failTask(db, cards, ts, lease, failure, silentMs, context),
+    releaseTask: (ts, lease, reason, context, tree) => bus.releaseTask(db, cards, ts, lease, reason, context, tree),
+    supersedeLease: (ts, lease, context) => bus.supersedeLease(db, cards, ts, lease, context),
+    recordGateRuns: runs => runs.forEach(run => readings.append(run)),
+    closeLiftedWaits: (ts, actor, cardId, lifted) => closeLiftedWaits(readings, ts, actor, cardId, lifted),
+    restartCut: bus.restartCut,
+    downgradeWaitOpen: bus.downgradeWaitOpen,
+    reviewRounds: bus.reviewRounds,
+    failuresToStop: bus.failuresToStop,
   }
 }
 

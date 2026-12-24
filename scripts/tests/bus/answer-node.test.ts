@@ -1,5 +1,5 @@
 import type { Question, QuestionKind } from '../../core/question.js'
-import type { AnswerNodeParts, AnswerRun, AnswerStep } from '../../nodes/answer/answer-worker.js'
+import type { AnswerRun, AnswerStep } from '../../nodes/answer/answer-worker.js'
 import type { Answered, Answerer } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome, ShardDecider, ShardDecision } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
@@ -8,6 +8,7 @@ import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { LastHeartbeat } from '../../supervisor/heartbeat.js'
 import type { Lease, QueuedTask } from './bus-fake.js'
+import type { AnswerNodePartsOnTheBus } from './fake/answer.js'
 import type { MergeBench } from './merge-bench.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -26,7 +27,6 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CA
 import { headOf, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer, tokensOf, windowGateRule } from '../../nodes/answer/answerer.js'
@@ -43,7 +43,7 @@ import { busSessionPulseOn, lastHeartbeatOn } from '../../supervisor/heartbeat.j
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { asking, writtenQuestion } from '../nodes/question-report.js'
-import { answerCandidatesOf } from './answer-detection.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { answerNodeOfOnFakeStore, AnswerNodeOnFakeStore, busOnFakeStore, FAILURES_TO_STOP, heartbeatBusOnFakeStore, keyOf, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
@@ -80,7 +80,7 @@ const answerNodeOf = answerNodeOfOnFakeStore({
 }, process.env)
 
 class AnswerNode extends AnswerNodeOnFakeStore {
-  constructor(parts: AnswerNodeParts) {
+  constructor(parts: AnswerNodePartsOnTheBus) {
     super(ANSWER_WIRING, parts)
   }
 }
@@ -151,7 +151,7 @@ function bench(): MergeBench {
 }
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'shadow'): ProbedAnswerNode {
-  const parts: AnswerNodeParts = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer: async () => {
+  const parts: AnswerNodePartsOnTheBus = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer: async () => {
     throw new Error('the probe answers nothing')
   }, ownerMerges: () => '', clock: made.clock.now, session: 'node-1', cardText: () => null, mode, env: {} }
   return new ProbedAnswerNode(parts)

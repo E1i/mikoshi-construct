@@ -6,7 +6,7 @@ import type { CardBusEvent, OwnerWaitRow } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { headOf } from '../../../core/pr-readings.js'
 import type { AnswerCandidateBus, AnswerPort, AnswerReadPort, answerRepositoryOf } from '../../../core/repositories/answer-repository.js'
-import type { AnswerBus, AnswererBus } from '../../../nodes/answer/answer-bus.js'
+import type { AnswerBus, AnswererBus, HoldingCardTransitions } from '../../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../../nodes/answer/answer-candidates.js'
 import type { AnswerExecutor, AnswerParts as AnswerExecutorParts } from '../../../nodes/answer/answer-executor.js'
 import type { answerSourceOf } from '../../../nodes/answer/answer-source.js'
@@ -176,9 +176,18 @@ export function answererBusOnFakeStore<Bus extends AnswerBus>(Database: StoreDat
   }
 }
 
+export interface ExecutorPartsOnTheBus extends Omit<AnswerExecutorParts, 'answers' | 'trees'>, Partial<Pick<AnswerExecutorParts, 'trees'>> {
+  db: DatabaseSync
+  cards: HoldingCardTransitions
+}
+
+export interface AnswerNodePartsOnTheBus extends AnswerNodeParts {
+  db: DatabaseSync
+}
+
 export interface FakeAnswerNodeWiring extends FakeNodeWiring {
-  executor: typeof AnswerExecutor
-  cards: AnswerExecutorParts['cards']
+  executor: new (parts: ExecutorPartsOnTheBus) => AnswerExecutor
+  cards: HoldingCardTransitions
   contract: BusContract
   notMine: (db: DatabaseSync, cardId: number) => string | null
   headOf: typeof headOf
@@ -196,7 +205,7 @@ export function queuedAnswerCardsOnFakeStore(db: DatabaseSync): number[] {
 export class AnswerNodeOnFakeStore extends QueueNodeOnFakeStore {
   private readonly executor: AnswerExecutor
 
-  constructor(private readonly wiring: FakeAnswerNodeWiring, private readonly answer: AnswerNodeParts) {
+  constructor(private readonly wiring: FakeAnswerNodeWiring, private readonly answer: AnswerNodePartsOnTheBus) {
     super('answer', wiring, answer)
     const { executor: Executor, cards } = wiring
     this.executor = new Executor({ ...answer, cards })

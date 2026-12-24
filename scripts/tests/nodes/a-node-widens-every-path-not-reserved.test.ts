@@ -290,7 +290,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     execGh.mockImplementation(args => ({ kind: 'ran', stdout: github.gh(args), attempts: 1 }))
     const bus = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 
-    realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => null).listWidened?.(PR, LISTED)
+    realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => null, {}).listWidened?.(PR, LISTED)
 
     expect(github.calls).toEqual(['view', 'edit', 'view'])
     expect(execGh.mock.calls.map(([args]) => args[2])).toEqual([String(PR), String(PR), String(PR)])

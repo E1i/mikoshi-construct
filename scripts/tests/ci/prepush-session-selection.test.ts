@@ -16,9 +16,10 @@ import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
+import { ANSWER_TREE_GATE_RUN_SPOOL, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor, answerRoundsOnTheFake } from '../bus/answer-detection.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
@@ -176,8 +177,9 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
-      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(1)
-      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(0)
+      const answers = answerRoundsOnTheFake(db, cardTransitionsOnTheFake())
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(1)
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(0)
     }
     finally {
       db.close()
