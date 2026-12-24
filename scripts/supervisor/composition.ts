@@ -114,7 +114,7 @@ import { PREFIX } from './bg.js'
 import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, closeWaitsOpenedBeforeTheEndOn, OWNER_WAIT_FOLDS } from './card-waits.js'
 import { ANSWER_BUS as ANSWER_NODE_BUS, answerParts as answerPartsWith, answerQueueRow, downgradeParkedRow, noCardTreeRow, stopNoLongerHoldsRow } from './composition-answer.js'
 import { closeCardsSelected, closesDue } from './composition-close.js'
-import { LAUNCH_BUS as LAUNCH_NODE_BUS, launchQueueRow } from './composition-launch.js'
+import { LAUNCH_BUS, launchQueueRow } from './composition-launch.js'
 import { MERGE_BUS as MERGE_NODE_BUS, mergeCardsSelected, mergeParts as mergePartsUnder, mergeQueueRow, mergeReadsUnder, mergesDue, weightsDriftWatch as weightsDriftWatchOver } from './composition-merge.js'
 import { REVIEW_BUS as REVIEW_NODE_BUS, reviewCardsSelected, reviewQueueRow, reviewsDue } from './composition-review.js'
 import { derivedHolds as derivedHoldsUnder, ratchetThresholdSets as ratchetThresholdSetsIn, UPDATE_BUS as UPDATE_NODE_BUS, updateParts as updatePartsUnder, updateQueueRow, updatesDue } from './composition-update.js'
@@ -136,7 +136,7 @@ export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.j
 export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.js'
 export { CONTINUATION_READS } from './composition-answer.js'
 export { CLOSE_BUS } from './composition-close.js'
-export { launchSessionEnv } from './composition-launch.js'
+export { LAUNCH_BUS, launchSessionEnv } from './composition-launch.js'
 export { mainOverlapAt, mutationSurvivorsWatch } from './composition-merge.js'
 export { cardSessionMeasure } from './composition-review.js'
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
@@ -145,7 +145,6 @@ export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedTh
 export type SupervisorBus = typeof SUPERVISOR_BUS
 export const ANSWER_BUS = { ...ANSWER_NODE_BUS, heartbeats: SESSION_BUS, cardsOf: cardReadsOfTheBus, read: LEASE_HOLDER_BUS.read } as const
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
-export const LAUNCH_BUS = { ...LAUNCH_NODE_BUS, heartbeats: SESSION_BUS } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const

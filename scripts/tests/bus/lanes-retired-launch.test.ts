@@ -1,6 +1,6 @@
 import type { MachineReader } from '../../nodes/launch/launch-candidates.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
-import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
+import type { LaunchNodeParts } from './fake/launch.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

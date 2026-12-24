@@ -106,7 +106,7 @@ function cardStartedPayload(worktree: string, origin: TreeOrigin): Record<string
   appendEvent(bench.db, { ts, type: CARD_ADMITTED, actor: 'policy', cardId: FIRST, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${FIRST}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${FIRST}` }, legacy: false })
   bench.tick()
   const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')!
-  new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed, treeOrigin: origins.take }).launch(lease)
+  new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: {}, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed, treeOrigin: origins.take }).launch(lease)
   const [started] = eventsOf(bench.db, CARD_STARTED)
   bench.close()
   return started!

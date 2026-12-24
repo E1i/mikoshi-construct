@@ -70,7 +70,7 @@ const sessionStarter: CardStarter = {
 
 function launchedUnder(made: MergeBench, actor: string): Lease {
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'launch', actor)!
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: {}, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
   const outcome = executor.launch(lease)
   expect(outcome.kind === 'denied' ? outcome.denial : outcome.kind).toBe('started')
   reduce(made.db, 'pending', projectionsOnTheFake())
