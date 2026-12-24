@@ -11,6 +11,7 @@
     "scripts/nodes/launch/launch-worker.ts",
     "scripts/nodes/launch/lane-assign.ts",
     "scripts/nodes/launch/launch-candidates.ts",
-    "scripts/nodes/launch/launch-starter.ts"
+    "scripts/nodes/launch/launch-starter.ts",
+    "scripts/nodes/launch/owner-waiting-pr.ts"
   ]
 }

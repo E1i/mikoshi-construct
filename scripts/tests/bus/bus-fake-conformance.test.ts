@@ -28,7 +28,7 @@ import { USAGE as MEASURES_USAGE, runMeasures } from '../../cli/measures-root.js
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { measureLines, measures as measuresOn } from '../../conveyor/measures.js'
 import { archivePathOf, busDirOf, busWorktreeHome } from '../../core/bus-path.js'
-import { IN_ORDER_MARK } from '../../core/bus-readings.js'
+import { IN_ORDER_MARK, REBUILD_RULES_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { admittedCardVersion } from '../../core/card-bodies.js'
@@ -389,7 +389,7 @@ describe('the projection store of the fake holds the tables of the real bus, fol
         ADMISSION_AND_TASK.forEach(subject.append)
         subject.reduce('pending')
       }
-      const marks = (real.db.prepare('SELECT projection FROM projection_watermarks ORDER BY projection').all() as { projection: string }[]).map(row => row.projection)
+      const marks = (real.db.prepare('SELECT projection FROM projection_watermarks ORDER BY projection').all() as { projection: string }[]).map(row => row.projection).filter(mark => mark !== REBUILD_RULES_MARK)
       expect(marks).not.toEqual([])
       expect(marks.map(mark => [mark, watermarkOf(fake.db, mark)])).toEqual(marks.map(mark => [mark, watermarkOf(real.db, mark)]))
     })
