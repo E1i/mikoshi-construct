@@ -32,6 +32,8 @@
     "scripts/ports/card-grants.ts",
     "scripts/ports/ci-reading.ts",
     "scripts/ports/client/claude/adapter.ts",
+    "scripts/ports/client/claude/session-journal.ts",
+    "scripts/ports/client/claude/transcript.ts",
     "scripts/ports/client/index.ts",
     "scripts/ports/diff.ts",
     "scripts/ports/gh.ts",
