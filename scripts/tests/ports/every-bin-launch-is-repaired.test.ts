@@ -59,7 +59,7 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/supervisor/host-vitals.ts#commandNumber': { reason: 'starts sysctl of the system' },
   'scripts/supervisor/bus-snapshot.ts#runShell': { reason: 'starts sqlite3 of the system' },
   'scripts/ci/browser-tests-ran.mjs#main': { reason: 'runs under plain node, which cannot import the repair without a loader' },
-  'scripts/ci/sandbox-trace-child.mjs#(module)': { reason: TRACE, starts: 4 },
+  'scripts/ci/sandbox-trace-child.mjs#(module)': { reason: TRACE, starts: 6 },
   'scripts/ci/sandbox-trace.ts#(module)': { reason: TRACE, starts: 2 },
   'scripts/construct/browser-witness.mjs#startServer': { reason: CARRIER },
   'scripts/construct/check-baseline.mjs#runStep': { reason: CARRIER },

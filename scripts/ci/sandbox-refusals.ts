@@ -11,13 +11,14 @@ export const REFUSALS = {
   'network EPERM': /(?:connect|listen) EPERM(?:: operation not permitted)? [\d.:]+/,
   'npm registry unresolved': /getaddrinfo (?:ENOTFOUND|EAI_AGAIN|EPERM) registry\.npmjs\.org/,
   'registry 403 through pnpm': /ERR_PNPM_FETCH_403\S*\s+GET https:\/\/registry\.npmjs\.org\//,
+  'store lock refused to pnpm': /\bERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK\b/,
 } as const satisfies Record<string, RegExp>
 
 export type Refusal = keyof typeof REFUSALS
 
-export const REFUSALS_CI_JUDGES: readonly Refusal[] = ['npm registry 403', 'npm registry unresolved', 'registry 403 through pnpm', 'network EPERM', 'git worktree add refused']
+export const REFUSALS_CI_JUDGES: readonly Refusal[] = ['npm registry 403', 'npm registry unresolved', 'registry 403 through pnpm', 'network EPERM', 'git worktree add refused', 'store lock refused to pnpm']
 
-export const REFUSED_LINE = /^.*(?:EPERM|operation not permitted|EMFILE: too many open files, watch|npm error 403 403 ).*$/gim
+export const REFUSED_LINE = /^.*(?:EPERM|operation not permitted|EMFILE: too many open files, watch|npm error 403 403 |ERR_PNPM_STORE_DIR_OPEN_OPERATION_LOCK\b).*$/gim
 
 export const SANDBOX_TRACE_VARIABLE = 'SANDBOX_TRACE'
 

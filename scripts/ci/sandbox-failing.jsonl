@@ -291,6 +291,8 @@
 {"file":"scripts/tests/morse/cli.test.ts","test":"morse rules > rule tests-shrunk-neg","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"scripts/tests/morse/cli.test.ts","test":"morse rules > rule tests-shrunk-pos","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"scripts/tests/ports/process-table.test.ts","test":"the process table port > the in-memory adapter answers as the live one for an alive and a dead pid","refused":"spawnSync ps EPERM"}
+{"file":"scripts/tests/ports/task-start-window.test.ts","test":"the bus tree.cut path still cuts the tree","refused":"store lock refused to pnpm"}
+{"file":"scripts/tests/ports/task-start-window.test.ts","test":"the launch cut from a bus a window raised still cuts the tree","refused":"store lock refused to pnpm"}
 {"file":"scripts/tests/privacy/package-files.test.ts","test":"published package > carries no run or findings data","refused":"open under ~/.npm/_cacache EPERM"}
 {"file":"scripts/tests/quality/lock.test.ts","test":"quality lock > a run inside a run does not wait on the lock its parent holds","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"scripts/tests/quality/lock.test.ts","test":"quality lock > two concurrent quality runs run one after the other","refused":"listen EPERM on the tsx IPC pipe"}

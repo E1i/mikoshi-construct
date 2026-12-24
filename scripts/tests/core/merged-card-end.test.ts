@@ -8,6 +8,7 @@ import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
 import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
+import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
@@ -15,6 +16,7 @@ import { stillSilent } from '../../supervisor/heartbeat.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { BOARD_BUS, BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { CLOSE_BUS } from '../bus/close-detection.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
 
@@ -131,7 +133,7 @@ describe('a card with a merged pull request has ended, for all four readers', ()
   it('release:evidence finds the card of a merge whose pr.closed names no card', () => {
     const bench = mergedThroughThePr()
 
-    expect(mergesLinkedOnlyThroughThePr(BUS_CONTRACT, bench.busPath)).toEqual([{ task: String(CARD), pr: PR, by: 'bus', commit: COMMIT, merged: MERGED_AT, event: closedEvent(bench) }])
+    expect(mergesLinkedOnlyThroughThePr(evidenceBusFileOf(CLOSE_BUS, bench.busPath))).toEqual([{ task: String(CARD), pr: PR, by: 'bus', commit: COMMIT, merged: MERGED_AT, event: closedEvent(bench) }])
   })
 
   it('a pull request linked to no card ends no card', () => {
@@ -141,7 +143,7 @@ describe('a card with a merged pull request has ended, for all four readers', ()
 
     expect(readBusTasks(BOARD_BUS, bench.busPath)).toEqual([])
     expect(chainOf(bench)?.proof).toBeNull()
-    expect(mergesLinkedOnlyThroughThePr(BUS_CONTRACT, bench.busPath)).toEqual([])
+    expect(mergesLinkedOnlyThroughThePr(evidenceBusFileOf(CLOSE_BUS, bench.busPath))).toEqual([])
     expect(board(bench).progress.stalled).toBe(true)
   })
 

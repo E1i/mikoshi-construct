@@ -1,27 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../src/card/task-file.js'
 import type { SignalStyle } from '../../src/ui/signal.js'
 import type { BusContract } from '../core/bus-contract.js'
 import type { DependencySources } from '../core/card-automaton.js'
-import type { BusEvent } from '../ports/bus-shapes.js'
+import type { BriefBus } from '../core/repositories/brief-repository.js'
 import type { PnpmResult } from './install.js'
 import { writeFileSync } from 'node:fs'
 import { briefEffort, EXPECT_LINE_INDEX, parseExpect } from './expect.js'
 import { parseSketch } from './sketch.js'
 
-export interface TaskStartContract extends BusContract {
-  open: (busPath: string) => DatabaseSync
-  appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
-  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
+export interface TaskStartContract extends BusContract, BriefBus {
   archivedInState: DependencySources['archivedInState']
   legacyHistory: DependencySources['journal']
-  cardBodyAdmissionOf: (db: DatabaseSync, cardId: number) => BodyAdmission | null
   leased: string
-}
-
-export interface BodyAdmission {
-  bodySha: string
-  event: string
 }
 
 export interface TaskStartFlags {

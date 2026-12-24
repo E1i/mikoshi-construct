@@ -18,7 +18,7 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { runMain } from 'citty'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { createMain } from '../../../src/command-tree.js'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
@@ -33,6 +33,7 @@ import * as versionModule from '../../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { admittedCardVersion } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import * as cardHold from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
@@ -1308,6 +1309,18 @@ describe('the answer, launch and board readings of the fake answer as the real o
     return Object.fromEntries(Object.entries(row).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) as unknown : value]))
   }
 
+  function newestPulseOnDisk(db: DatabaseSync, board: typeof REAL_BOARD['board']): string | null {
+    const dir = mkdtempSync(path.join(tmpdir(), 'board-newest-'))
+    try {
+      const file = path.join(dir, 'bus.db')
+      db.exec(`VACUUM INTO '${file}'`)
+      return board.readOnly.newestAt(file, CARD_PULSE)
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
   it('the board reads the panel, the slots, the pulses and the last reduced lists', () => {
     const db = seeded()
     const read = ({ board, cursorReads, staleTicks, periodMs, version }: typeof REAL_BOARD): unknown => [
@@ -1319,7 +1332,7 @@ describe('the answer, launch and board readings of the fake answer as the real o
       board.tasksInStates(db, ['queued']).map(row => row.task_key),
       board.busReads(db).stampsAmong([1, 3, 99]),
       board.lastReducedCards(db, () => 'rows'),
-      board.readOnly.newestAt(db, CARD_PULSE),
+      newestPulseOnDisk(db, board),
       cursorReads(db).lastEventId(),
       cursorReads(db).eventsSince(3, 2),
       [...cursorReads(db).serviceEvents].sort(),
@@ -2135,7 +2148,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     },
   })
   const fakeComposeBus = fakeModule.composeBusOnFakeStore({
-    cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+    cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
     questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => prsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
   })
   const roots: string[] = []

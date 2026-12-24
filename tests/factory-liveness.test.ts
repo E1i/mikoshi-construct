@@ -1,4 +1,3 @@
-import type { BusDb } from '../src/commands/cost/bus.js'
 import type { LivenessBus } from '../src/commands/liveness.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -54,12 +53,12 @@ describe('the factory is live while its newest window.heartbeat is fresh', () =>
     writeFileSync(file, '')
     const asked: string[] = []
     const beatAt = new Date(NOW - 1_000).toISOString()
-    const port: LivenessBus = Object.assign(<T>(_: string, read: (db: BusDb) => T): T => read({} as BusDb), { newestAt: (_: BusDb, type: string) => {
-      asked.push(type)
+    const port: LivenessBus = { newestAt: (busPath, type) => {
+      asked.push(busPath, type)
       return beatAt
-    } })
+    } }
     expect(factoryLiveness(file, NOW, port)).toEqual({ state: 'live', lastBeat: beatAt })
-    expect(asked).toEqual([WINDOW_HEARTBEAT])
+    expect(asked).toEqual([file, WINDOW_HEARTBEAT])
   })
 
   it('an absent bus, or the empty bus attach leaves, reads offline', () => {

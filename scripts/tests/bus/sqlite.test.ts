@@ -9,10 +9,13 @@ import { SQLITE_EXPERIMENTAL_WARNING } from '../../core/sqlite.js'
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const SCRIPTS = path.join(REPO_ROOT, 'scripts')
 const LOADER = path.join(SCRIPTS, 'core/sqlite.ts')
+const PRODUCT_OPENER = path.join(SCRIPTS, 'core/read-only-bus.ts')
+const PRODUCT_READER = path.join(REPO_ROOT, 'src/commands/cost/bus.ts')
 const DB_MODULE = path.join(SCRIPTS, 'core/db.ts')
 const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
 const OTHER_WARNING = 'a warning that is not about SQLite'
 const SQLITE_VALUE_IMPORT = /^import \{[^}]*\} from 'node:sqlite'|require\('node:sqlite'\)|getBuiltinModule\('node:sqlite'\)/m
+const PRODUCT_OPENER_IMPORT = /['"`][^'"`\n]*\/read-only-bus\.js['"`]/
 const roots: string[] = []
 
 afterEach(() => {
@@ -49,8 +52,14 @@ describe('the bus loads node:sqlite without its experimental warning', () => {
     expect(result.stderr).toContain(OTHER_WARNING)
   })
 
-  it('only the loader takes node:sqlite as a value under scripts/, so no other import can print the warning first', () => {
+  it('under scripts/ only the loader of the bus and the read-only opener of the product take node:sqlite as a value', () => {
     const loaders = productSources(SCRIPTS).filter(file => SQLITE_VALUE_IMPORT.test(readFileSync(file, 'utf8')))
-    expect(loaders).toEqual([LOADER])
+    expect(loaders.sort()).toEqual([PRODUCT_OPENER, LOADER])
+  })
+
+  it('no product source under scripts/ imports the read-only opener, so no factory process prints the warning through it', () => {
+    const importsTheOpener = (file: string): boolean => PRODUCT_OPENER_IMPORT.test(readFileSync(file, 'utf8'))
+    expect(importsTheOpener(PRODUCT_READER)).toBe(true)
+    expect(productSources(SCRIPTS).filter(importsTheOpener)).toEqual([])
   })
 })

@@ -4,9 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { archivePathOf, BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_WAITING, REQUEST_DONE, REQUEST_REFUSED, SCOPE_WIDENED, WINDOW_REQUEST } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -19,7 +20,7 @@ import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
