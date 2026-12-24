@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { worktreeHome } from '../../.claude/hooks/tab-window.mjs'
 import { defaultBusPath } from '../core/bus-path.js'
+import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '../nodes/answer/answer-source.js'
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
@@ -130,10 +131,11 @@ function withWholePackages(worktree: string, branch: string, tools: CardTreeTool
 }
 
 export function cardTreeOf(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
-  const recorded = cardSessionOf(bus, db, cardId)
-  const pr = openPrOfCard(db, cardId)
+  const answers = answerCardReadsOf(db, bus)
+  const recorded = cardSessionOf(answers, cardId)
+  const pr = openPrOfCard(answers, cardId)
   if (recorded !== null && tools.exists(recorded.worktree)) {
-    const head = pr === null ? null : openPrHeadOf(db, pr)
+    const head = pr === null ? null : openPrHeadOf(answers, pr)
     if (head !== null)
       tools.bringTo(recorded.worktree, recorded.branch, head)
     withWholePackages(recorded.worktree, recorded.branch, tools)
@@ -144,7 +146,7 @@ export function cardTreeOf(bus: BusContract, db: DatabaseSync, cardId: number, t
   const branch = tools.branchOf(pr)
   const worktree = recorded?.worktree ?? tools.treeOf?.(String(cardId)) ?? taskWorktree(tools.home, String(cardId))
   if (tools.exists(worktree)) {
-    const head = openPrHeadOf(db, pr)
+    const head = openPrHeadOf(answers, pr)
     if (head !== null)
       tools.bringTo(worktree, branch, head)
   }

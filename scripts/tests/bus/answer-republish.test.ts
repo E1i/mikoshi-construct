@@ -8,21 +8,17 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER, REVIVE_SOURCE } from '../../core/events.js'
-import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { answerPartsOnFakeStore, busOnFakeStore, openBusWaitOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { busOnFakeStore, openBusWaitOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
 
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const openBusWait = openBusWaitOnFakeStore(Rejection)
 
@@ -69,7 +65,7 @@ function answeredCardWithNoPullRequest(condition: Condition = () => {}): Strande
   const answerer: Answerer = async () => {
     throw new Error('a stranded card is published without an answer session')
   }
-  const candidates = (): number[] => answerCandidates(made.db, made.clock.now().toISOString(), ANSWER).map(task => task.cardId)
+  const candidates = (): number[] => answerCandidatesOf(made.db, made.clock.now().toISOString()).map(task => task.cardId)
   const liveTasks = (): string[] => liveTasksOf(made.db)
   const answer = async (publish: () => void, dirty = false): Promise<AnswerOutcome> => {
     const lease: Lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!

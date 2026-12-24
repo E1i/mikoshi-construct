@@ -1,12 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusSupervisorDb } from '../core/bus-contract.js'
-import { execFile } from 'node:child_process'
+import type { ProgramEnd, Programs, StartedProgram } from '../ports/child-process.js'
 import { mkdirSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
-import { promisify } from 'node:util'
+import { text } from 'node:stream/consumers'
 import { MERGE_DONE } from '../core/events.js'
 import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
+import { processPrograms } from '../ports/child-process.js'
 import { PREFIX } from './bg.js'
+import { signal } from './signal-sent.js'
 
 export const SNAPSHOT_MS = 5 * 60_000
 export const SQLITE_SHELL = 'sqlite3'
@@ -22,35 +24,47 @@ function eventsRead(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>): string {
   return `PRAGMA integrity_check; ${bus.eventsCountUnindexed}`
 }
 
-const execShell = promisify(execFile)
-
-function isMissingProgram(error: unknown): boolean {
-  return error instanceof Error && (error as NodeJS.ErrnoException).code === MISSING_PROGRAM
-}
-
-async function runShell(args: readonly string[], shell: string): Promise<string> {
+async function endedInTime({ pid, ended }: StartedProgram): Promise<ProgramEnd> {
+  const limit = setTimeout(() => {
+    if (pid !== null)
+      signal(pid, 'SIGKILL')
+  }, SHELL_LIMIT_MS)
   try {
-    const { stdout } = await execShell(shell, ['-bail', '-cmd', `.timeout ${BUSY_TIMEOUT_MS}`, ...args], { timeout: SHELL_LIMIT_MS, killSignal: 'SIGKILL', maxBuffer: 16 * 1024 * 1024 })
-    return stdout
+    return await ended
   }
-  catch (error) {
-    if (isMissingProgram(error))
-      throw new Error(`${shell} is not on PATH; the bus reaches the sqlite backup API through the sqlite3 command-line shell, so install it to take backups and snapshots`)
-    throw error
+  finally {
+    clearTimeout(limit)
   }
 }
 
-export async function backupInto(source: string, file: string, shell: string = SQLITE_SHELL): Promise<void> {
+async function runShell(args: readonly string[], shell: string, programs: Programs): Promise<string> {
+  const argv = ['-bail', '-cmd', `.timeout ${BUSY_TIMEOUT_MS}`, ...args]
+  const started = programs.start(shell, argv)
+  const [output, errors, { exitCode, startError }] = await Promise.all([
+    started.output === null ? '' : text(started.output),
+    started.errors === null ? '' : text(started.errors),
+    endedInTime(started),
+  ])
+  if (startError?.code === MISSING_PROGRAM)
+    throw new Error(`${shell} is not on PATH; the bus reaches the sqlite backup API through the sqlite3 command-line shell, so install it to take backups and snapshots`)
+  if (startError !== null)
+    throw new Error(startError.message)
+  if (exitCode !== 0)
+    throw new Error(`Command failed: ${[shell, ...argv].join(' ')}\n${errors}`)
+  return output
+}
+
+export async function backupInto(source: string, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<void> {
   if (file.includes(SHELL_QUOTE))
     throw new Error(`a backup target with a quote in its path is refused: ${file}`)
   mkdirSync(path.dirname(file), { recursive: true })
-  await runShell([source, `.backup ${SHELL_QUOTE}${file}${SHELL_QUOTE}`], shell)
+  await runShell([source, `.backup ${SHELL_QUOTE}${file}${SHELL_QUOTE}`], shell, programs)
 }
 
-export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, file: string, shell: string = SQLITE_SHELL): Promise<string | null> {
+export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<string | null> {
   let lines: string[]
   try {
-    lines = (await runShell([file, eventsRead(bus)], shell)).trim().split(/\r?\n/)
+    lines = (await runShell([file, eventsRead(bus)], shell, programs)).trim().split(/\r?\n/)
   }
   catch (error) {
     return error instanceof Error ? error.message : String(error)
@@ -60,12 +74,12 @@ export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUninde
   return null
 }
 
-export async function publishSnapshot(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, busPath: string, file: string, shell: string = SQLITE_SHELL): Promise<void> {
+export async function publishSnapshot(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, busPath: string, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<void> {
   const publishing = `${file}${UNPUBLISHED}`
   rmSync(publishing, { force: true })
   try {
-    await backupInto(busPath, publishing, shell)
-    const reason = await unreadableReason(bus, publishing, shell)
+    await backupInto(busPath, publishing, shell, programs)
+    const reason = await unreadableReason(bus, publishing, shell, programs)
     if (reason !== null)
       throw new Error(`the copy failed its gate, so the last good snapshot is kept: ${reason}`)
     renameSync(publishing, file)
@@ -82,6 +96,7 @@ export interface SnapshotParts {
   file: string
   now: () => number
   paused?: () => boolean
+  programs?: Programs
 }
 
 function lastMerge(bus: SnapshotBus, db: DatabaseSync): number {
@@ -121,10 +136,10 @@ export class BusSnapshot {
   }
 
   private start(why: string): void {
-    const { bus, busPath, file } = this.parts
+    const { bus, busPath, file, programs } = this.parts
     this.inFlight = (async () => {
       try {
-        await publishSnapshot(bus, busPath, file)
+        await publishSnapshot(bus, busPath, file, SQLITE_SHELL, programs)
         this.finished.push(`${PREFIX}published the bus snapshot ${file} through the sqlite backup API ${why}; external tools read it, never the live bus`)
       }
       catch (error) {
