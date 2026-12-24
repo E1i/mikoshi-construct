@@ -9,7 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GHOST_LINE } from '../../core/events.js'
-import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, runSupervisor, sessionParams, supervisorSpawnOptions } from '../../ladder/supervise.js'
+import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, runSupervisor, sessionParams, supervisorStartOptions } from '../../ladder/supervise.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -18,11 +18,9 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('supervisorSpawnOptions', () => {
+describe('supervisorStartOptions', () => {
   it('w2: starts the supervisor in a process group of its own, with no stdin from the window', () => {
-    const options = supervisorSpawnOptions(7)
-    expect(options.detached).toBe(true)
-    expect(options.stdio).toEqual(['ignore', 7, 7])
+    expect(supervisorStartOptions(7)).toEqual({ detached: true, input: 'dropped', output: 7, errors: 7 })
   })
 })
 

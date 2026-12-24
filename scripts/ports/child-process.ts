@@ -42,6 +42,7 @@ export interface StartOptions extends ProgramPlace {
   input?: StreamTarget
   output?: StreamTarget
   errors?: StreamTarget
+  stopOn?: AbortSignal
 }
 
 export interface StartedProgram {
@@ -111,11 +112,14 @@ export const processPrograms: Programs = {
     return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: 'inherit' }))
   },
   start(program, args, options = {}) {
-    const { cwd, env, detached = false } = options
+    const { cwd, env, detached = false, stopOn } = options
     try {
-      const child = spawn(program, args, { cwd, env, detached, stdio: streamTargets(options).map(streamMode) })
+      const child = spawn(program, args, { cwd, env, detached, stdio: streamTargets(options).map(streamMode), signal: stopOn })
       const ended = new Promise<ProgramEnd>((resolve) => {
-        child.once('error', error => resolve(notStarted(error)))
+        child.on('error', (error) => {
+          if (child.pid === undefined)
+            resolve(notStarted(error))
+        })
         child.once('close', (exitCode, signal) => resolve({ exitCode, signal, startError: null, runError: null }))
       })
       if (child.pid === undefined)
