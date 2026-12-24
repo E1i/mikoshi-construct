@@ -264,8 +264,12 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
   }
 }
 
+function statesWithTheArchive(db: DatabaseSync, cardIds: readonly number[]): Map<number, string | null> {
+  return ARCHIVE_READINGS.withArchivedStates(db, cardIds, cardReadsOfTheBus(db).cardStatesAmong(cardIds))
+}
+
 function endedCardBusOf(db: DatabaseSync): EndedCardBus {
-  return { cardStatesAmong: cardIds => ARCHIVE_READINGS.withArchivedStates(db, cardIds, cardReadsOfTheBus(db).cardStatesAmong(cardIds)), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
+  return { cardStatesAmong: cardIds => statesWithTheArchive(db, cardIds), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
@@ -366,7 +370,7 @@ export const DECISION_EVENT_READS: DecisionEventReads = {
   waitIdsAmong: (db, ids) => [...cardReadsOfTheBus(db).waitStatesAmong(ids).keys()],
   appendEvent,
   netwatch: NETWATCH,
-  cardStates: (db, cardIds) => endedCardBusOf(db).cardStatesAmong(cardIds),
+  cardStates: statesWithTheArchive,
   reducePending: (db, projections) => void reduce(db, 'pending', projections),
   openBus,
 }
