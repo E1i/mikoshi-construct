@@ -5,7 +5,7 @@ import type { Invoker } from './channel.js'
 import { GENERAL_DECISION_TARGET } from '../core/consumer-commands.js'
 import { CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ANSWER_SOURCE } from '../core/inbox.js'
-import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
+import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf, ownerOptionForm } from '../core/owner-commands.js'
 import { OPEN_WAIT } from '../core/stored-event.js'
 import { OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { downgradeWaitId } from '../supervisor/card-waits.js'
@@ -25,12 +25,11 @@ const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')
 const ONLY_CONSENT = new RegExp(`^${A_CONSENT_WORD}(?:[\\s\\p{P}]+${A_CONSENT_WORD})*[\\s\\p{P}]*$`, 'iu')
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 
-export const USAGE = `usage: construct-answer <Q<N>|#<card>|${GENERAL_DECISION_TARGET}> <the owner's words, quotes optional>`
+export const USAGE = `usage: construct-answer <Q<N>|#<card>|${GENERAL_DECISION_TARGET}> <the owner's words, quotes optional>; a wait that asks a question takes only the number of its option: ${ownerOptionForm('Q<N>')}`
 
 export type WindowRequest = (db: DatabaseSync, ts: string, session: string, request: Record<string, unknown>) => number
-
-export type AnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'>
-
+type OptionSaid = { refused: readonly string[] } | { line: string, record: object }
+export type AnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'> & { optionSaid: (id: string, option: string, comment: string) => OptionSaid | null }
 export type AnswerReadsOf = (db: DatabaseSync) => AnswerReads
 
 export interface OwnerAnswerParts {
@@ -103,13 +102,15 @@ function openWaitNamed(reads: AnswerReads, target: WaitTarget): OwnerWaitRow | n
   return waits.length === 1 ? waits[0]! : null
 }
 
-function mergeWaitRefused(reads: AnswerReads, target: WaitTarget): string | null {
-  const wait = openWaitNamed(reads, target)
-  return wait?.need === 'merge' && wait.pr !== null ? mergeWaitRefusal(wait.id, wait.pr) : null
-}
-
-function consentsToTheDowngrade(words: string): boolean {
-  return ONLY_CONSENT.test(words.trim())
+function optionAnswered(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, id: string, said: OptionSaid, toWindow: WindowRequest): number {
+  if ('refused' in said) {
+    said.refused.forEach(line => out(`${PREFIX}${line}`))
+    return 2
+  }
+  sayToOwnerChannel(channel, said.line, now)
+  const request = toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: 'owner.answer', id, answer: said.record, from: ANSWER_SOURCE })
+  out(`${PREFIX}window.request ${request} (owner.answer ${id}) written with the owner's option; bus:run makes the move of the option on its next tick with window.request.done, or answers window.request.refused with the reason`)
+  return 0
 }
 
 function allowancesAsked(reads: AnswerReads, wait: OwnerWaitRow): string[] {
@@ -122,19 +123,14 @@ function allowancesAsked(reads: AnswerReads, wait: OwnerWaitRow): string[] {
 
 function downgradeAnswerWords(reads: AnswerReads, target: WaitTarget, words: string): string {
   const wait = openWaitNamed(reads, target)
-  if (wait === null || !consentsToTheDowngrade(words))
-    return words
-  const allowances = allowancesAsked(reads, wait)
-  if (allowances.length === 0)
-    return words
-  return `${allowances.join('; ')}${OWNER_WORDS_BESIDE}${words}`
+  const allowances = wait === null || !ONLY_CONSENT.test(words.trim()) ? [] : allowancesAsked(reads, wait)
+  return allowances.length === 0 ? words : `${allowances.join('; ')}${OWNER_WORDS_BESIDE}${words}`
 }
 
-function askedMoveOfWait(reads: AnswerReads, target: WaitTarget): AskedOwnerMove | null {
-  const id = openWaitNamed(reads, target)?.id ?? null
-  if (id === null)
+function askedMoveOf(reads: AnswerReads, wait: OwnerWaitRow | null): AskedOwnerMove | null {
+  if (wait === null)
     return null
-  const [opened] = reads.events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })
+  const [opened] = reads.events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${wait.id}`] })
   const asked = opened?.data?.command
   return askedOwnerMoveOf(typeof asked === 'string' ? asked : null)
 }
@@ -184,7 +180,11 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
     return generalDecision(db, channel, now, out, words, toWindow)
   const reads = readsOf(db)
   const label = 'id' in target ? target.id : `#${target.card}`
-  const asked = askedMoveOfWait(reads, target)
+  const wait = openWaitNamed(reads, target)
+  const option = 'id' in target && wait !== null ? reads.optionSaid(wait.id, args[1]!, ownerWordsOf(args.slice(2))) : null
+  if (option !== null)
+    return optionAnswered(db, channel, now, out, label, option, toWindow)
+  const asked = askedMoveOf(reads, wait)
   const reason = asked === null ? null : ownerMoveReasonOf(asked.move, words)
   if (asked !== null && reason !== null)
     return ownerMoveAnswered(db, channel, now, out, { target, label, words, reason }, asked, toWindow)
@@ -194,9 +194,8 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
   const drop = 'card' in target ? dropReasonOf(words) : null
   if (drop !== null && 'card' in target)
     return ownerDrop(db, channel, now, out, target.card, drop, toWindow)
-  const refused = mergeWaitRefused(reads, target)
-  if (refused !== null) {
-    out(`${PREFIX}${refused}`)
+  if (wait?.need === 'merge' && wait.pr !== null) {
+    out(`${PREFIX}${mergeWaitRefusal(wait.id, wait.pr)}`)
     return 2
   }
   const answered = downgradeAnswerWords(reads, target, words)

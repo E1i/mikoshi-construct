@@ -13,8 +13,7 @@ export function answerToResumeAfterAmend(bus: ResumeBus, db: Connection, cardId:
 
 export const draftHoldOf = (db: Connection, cardId: number): string | null => draftHoldOn(answerPullReadsOf(db), cardId)
 export const openPrOfCard = (db: Connection, cardId: number): number | null => openPrOn(answerPullReadsOf(db), cardId)
-
-export { type AdmitResult, ASKED_SEPARATOR, ownerAnswerOnADowngrade } from '../../../src/commands/intake/admit.js'
+export { type AdmitResult, ASKED_SEPARATOR, CHOICE_BESIDE, ownerAnswerOnADowngrade } from '../../../src/commands/intake/admit.js'
 export { ADD, type AmendFlags, listEditsOf, listFlagOf, REMOVE, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
 export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/intake/index.js'
@@ -27,7 +26,8 @@ export { answersWithdrawnByAClosedHoldOn, cardHoldOn, type HoldBus, holdLayersOn
 export { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_PLANNED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_UNPLANNED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, COMMAND_EXECUTED, declaredPayload, FACTORY_MODE, MERGE_DONE, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, SCOPE_WIDENED, SHARD_DECIDED, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 export { ANSWER_SOURCE, OWNER } from '../../core/inbox.js'
 export { LEASED_TASK as LEASED } from '../../core/order/turn.js'
-export { isOwnerMoveRequest, OWNER_MOVE_REQUESTS, ownerMoveCommand, ownerMoveOf, type OwnerMoveRequest, ownerMoveRequestOf, ownerMoveUsage } from '../../core/owner-commands.js'
+export { isOwnerMoveRequest, OWNER_MOVE_REQUESTS, ownerMoveCommand, ownerMoveOf, type OwnerMoveRequest, ownerMoveRequestOf, ownerMoveUsage, ownerOptionForm } from '../../core/owner-commands.js'
+export { ANSWER_CONTRACT, chosenOption, parseAnswer, parseQuestion } from '../../core/question.js'
 export type { LaunchBinding, LaunchReads } from '../../core/repositories/launch-repository.js'
 export { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, type OwnerWaitNeed, payloadOf, QUEUE_ACTOR, QUEUED, type StoredEvent, type WaitLift, WITHDRAWN } from '../../core/stored-event.js'
 export { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'

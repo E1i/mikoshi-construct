@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../src/card/risk.js'
 import { RATCHET_FILE } from '../core/factory-paths.js'
-import { parseQuestion, QUESTION_KINDS } from '../core/question.js'
+import { parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../core/question.js'
 import { mayDecide } from './role-contract.js'
 
 export const WIDENED_KIND = 'outside-touches'
@@ -92,7 +92,7 @@ export function readSessionQuestion(raw: string, { role, id, card, worktree, not
   if (json === null)
     return { refused: { raw, reasons: [notJson], owners: false } }
   const refused = (reasons: string[]): SessionQuestion => ({ refused: { raw, reasons, owners: namesAnOwnerKind(json.value) } })
-  const parsed = parseQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
+  const parsed = parseSessionQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
   if (!('record' in parsed))
     return refused(parsed.refused)
   const record = { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file)))] }

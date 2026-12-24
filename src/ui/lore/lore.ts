@@ -1,5 +1,5 @@
 import type { Lore } from './types.js'
-import { constructCommand, pnpmCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/owner-commands.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'
@@ -236,7 +236,7 @@ export const LORE: Lore = {
     ? `OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, not admitted; an owner wait is in the bus. Admit again once the owner allows it`
     : `OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, not admitted. NO BUS // nothing written. Admit again once the owner allows it`,
   intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number) => `DRY RUN // OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so --admit would not admit it and would open an owner wait. Nothing written`,
-  intakeAdmitDowngradeAction: (cardId: number, action: string) => `OWNER // ${action} — ${pnpmCommand('owner:answer')} #${cardId} "${action}"`,
+  intakeAdmitDowngradeAction: (cardId: number, action: string) => `OWNER // ${action} — ${pnpmCommand('owner:answer')} #${cardId} "${action}" // A WAIT THAT ASKS A QUESTION: ${ownerOptionForm('Q<N>')}`,
   notCarried: 'NOT CLAIMED HERE: this preset can make these and this repository does not carry them. No level, because nothing is enforced by a claim that was never made.',
   notCarriedDoesNotHold: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} does not carry what it would stand on.`,
   notCarriedUnevaluable: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} could not be read, so whether it would stand cannot be determined.`,

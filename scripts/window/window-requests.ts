@@ -18,6 +18,7 @@ import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
+import { optionSaid } from './requests/asked-question.js'
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
@@ -49,16 +50,15 @@ function isBusBusy(error: unknown): boolean {
 export const HELP_FLAGS = ['--help', '-h']
 
 const ANSWERED_REQUEST = { prefix: `${WINDOW_REQUEST}:`, suffix: ':answered' }
-
-export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'>
+export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'> & { optionSaid: (id: string, option: string, comment: string) => ReturnType<typeof optionSaid> }
 
 export function observedHeadsOnTheBus(bus: WindowRequestBus, db: DatabaseSync, pr: number): string[] {
   return observedHeadsWith(db, bus, pr)
 }
 
 export function ownerAnswerReads(bus: WindowRequestBus, db: DatabaseSync): OwnerAnswerReads {
-  const cards = bus.cardsOf(db)
-  return { ownerWaitOf: cards.ownerWaitOf, openWaitsOfCard: cards.openWaitsOfCard, events: query => bus.events(db, query) }
+  const { ownerWaitOf, openWaitsOfCard } = bus.cardsOf(db)
+  return { ownerWaitOf, openWaitsOfCard, events: query => bus.events(db, query), optionSaid: (...said) => optionSaid({ events: query => bus.events(db, query) }, ...said) }
 }
 
 export function requestFromWindow(bus: WindowRequestBus, db: DatabaseSync, ts: string, session: string, request: RequestPayload): number {

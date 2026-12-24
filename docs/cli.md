@@ -1179,12 +1179,12 @@ nothing is written.
 
 ## pnpm owner:answer
 
-The owner's answer to one open wait, in this repository: `pnpm owner:answer <Q<N>|#<card>> "<words>"`.
-The command is thin. It says the word `answer <Q<N>|#<card>>: <words>` into the owner channel, as
-[`construct say`](#construct-say) does, writes one `window.request` of kind `owner.answer` naming the
-wait or the card, and prints the request number. bus:run answers that request on its next tick with
-`window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus
-log. The request executor, not the command, reads the bus. It chooses what to do from the kind of the
+The owner's answer to one open wait. A wait that asks a question takes the number of one of its options: `pnpm owner:answer Q<N> <option> [comment]`.
+The bus makes the move of that option, a chosen `widen` adds the paths of the question, and the comment is kept with the answer and moves nothing. Words in place of the number, or a number that is not there, are refused with the question, its options and the recommended one.
+Any other wait takes words: `pnpm owner:answer <Q<N>|#<card>> "<words>"`. The command says the answer into the owner channel, as [`construct say`](#construct-say) does,
+writes one `window.request` of kind `owner.answer` naming the wait or the card, and prints the request number. bus:run answers that request on its next tick
+with `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus log.
+For words, the request executor chooses what to do from the kind of the
 wait and the round count of the card's pull request. Past the round limit it also reads the first word
 of the answer, and no other word:
 
@@ -1211,7 +1211,7 @@ the history, and its number is never given out again. A drop is refused for a ca
 card with a live session, which is stopped first.
 
 ```bash
-pnpm owner:answer Q336 "close it with D-524"
+pnpm owner:answer Q336 1 "the config belongs to this card"
 pnpm owner:answer '#1743' "continue: go on with the fixes"
 pnpm owner:answer '#1743' "accept as is"
 pnpm owner:answer '#1743' "drop: no longer needed"
@@ -1220,9 +1220,9 @@ pnpm owner:answer '#1743' "drop: no longer needed"
 | Option | Default | What it does |
 |---|---|---|
 | `<Q<N>\|#<card>>` | — | The wait, or the card whose one open wait is answered. |
-| `<words>` | — | The owner's words, one argument. |
+| `<option> [comment]` or `<words>` | — | The number of an option and a comment, for a wait that asks a question; the owner's words, for any other wait. |
 
-Exit `0` when the word and the request are written; `2` when the target or the words are missing, and
+Exit `0` when the word and the request are written; `2` when the target or the words are missing, or the option is not one of the question, and
 nothing is written.
 
 ## construct-answer
