@@ -49,20 +49,26 @@ function foldSurvived(db: DatabaseSync, event: StoredEvent): void {
     db.prepare(REOPENED).run(line, card, pr, release, module, event.id, id)
 }
 
-function foldClosedAs(state: MutationState): Fold {
-  return (db, event) => {
-    const { id } = payloadOf(event)
-    if (typeof id !== 'string' || id === '')
-      reject('id is not the id of a mutation')
-    const standing = mutationRowsOf(db).record(id) ?? reject(`mutation ${id} was never recorded`)
-    if (standing.state !== OPEN_MUTATION)
-      reject(`mutation ${id} is already ${standing.state}`)
-    db.prepare(CLOSED).run(state, event.id, id)
-  }
+function closeAs(db: DatabaseSync, event: StoredEvent, state: MutationState): void {
+  const { id } = payloadOf(event)
+  if (typeof id !== 'string' || id === '')
+    reject('id is not the id of a mutation')
+  const standing = mutationRowsOf(db).record(id) ?? reject(`mutation ${id} was never recorded`)
+  if (standing.state !== OPEN_MUTATION)
+    reject(`mutation ${id} is already ${standing.state}`)
+  db.prepare(CLOSED).run(state, event.id, id)
 }
 
-export const MUTATION_FOLDS: Readonly<Record<string, Fold>> = {
+function foldKilled(db: DatabaseSync, event: StoredEvent): void {
+  closeAs(db, event, KILLED_MUTATION)
+}
+
+function foldGone(db: DatabaseSync, event: StoredEvent): void {
+  closeAs(db, event, GONE_MUTATION)
+}
+
+export const MUTATION_FOLDS: Record<string, Fold> = {
   [MUTATION_SURVIVED]: foldSurvived,
-  [MUTATION_KILLED]: foldClosedAs(KILLED_MUTATION),
-  [MUTATION_GONE]: foldClosedAs(GONE_MUTATION),
+  [MUTATION_KILLED]: foldKilled,
+  [MUTATION_GONE]: foldGone,
 }
