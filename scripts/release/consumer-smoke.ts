@@ -1,7 +1,6 @@
-import type { SpawnSyncReturns } from 'node:child_process'
+import type { ProgramResult, Programs } from '../ports/child-process.js'
 import type { ClientAdapter, Invocation, Refusal, SessionPolicy, SessionSpec } from '../ports/client/contract.js'
 import type { GhPort } from '../ports/gh.js'
-import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,6 +12,7 @@ import { CODEX_READ_ONLY_COMMAND } from '../../src/client-record.js'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { policyOf } from '../policy/role-contract.js'
+import { processPrograms } from '../ports/child-process.js'
 import { claudeAdapterWith, clientConfigFile } from '../ports/client/claude/adapter.js'
 import { clientHome, lastSessionPrompted, transcriptFile } from '../ports/client/claude/transcript.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
@@ -436,10 +436,12 @@ export function withSandboxHosts(invocation: Invocation, hosts: readonly string[
   return { ...invocation, args }
 }
 
-export type SessionSpawn = (invocation: Invocation, args: string[], cwd: string) => SpawnSyncReturns<string>
+export type SpawnedEnd = Omit<SessionEnd, 'error'> & { error?: Error }
+export type SessionSpawn = (invocation: Invocation, args: string[], cwd: string) => SpawnedEnd
 
-function endOf(ran: SpawnSyncReturns<string>): SessionEnd {
-  return { status: ran.status, signal: ran.signal, error: ran.error === undefined ? null : ran.error.message, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' }
+function spawnedEnd({ exitCode, signal, startError, runError, output, errors }: ProgramResult): SpawnedEnd {
+  const failure = startError ?? runError
+  return { status: exitCode, signal, stdout: output, stderr: errors, error: failure === null ? undefined : new Error(failure.message) }
 }
 
 function textIn(file: string | null): string | null {
@@ -448,10 +450,6 @@ function textIn(file: string | null): string | null {
 
 export function sessionTranscript(cwd: string, session: string, env: NodeJS.ProcessEnv = process.env): string {
   return textIn(transcriptFile(clientHome(env), cwd, session)) ?? textIn(lastSessionPrompted(env, cwd, sessionPromptHead(session))) ?? ''
-}
-
-function sessionWorked(ran: SpawnSyncReturns<string>): boolean {
-  return ran.status === 0 && ran.error === undefined && ran.signal === null
 }
 
 export interface AdapterSessionParts {
@@ -478,8 +476,9 @@ export class AdapterRoleSession implements RoleSession {
       return steps.map(step => ({ ...step, exit: null, output: `the client refused the ${role} session: ${invocation.reason}` }))
     const hosted = withSandboxHosts(invocation, sandboxHostsOf(steps))
     const ran = this.parts.spawn(hosted, headlessArgs(hosted), cwd)
-    const transcript = `${ran.stdout ?? ''}\n${this.parts.transcriptOf(cwd, session)}`
-    return recordsOfTranscript(steps, transcript, sessionReasonOf(endOf(ran), transcript), sessionWorked(ran))
+    const transcript = `${ran.stdout}\n${this.parts.transcriptOf(cwd, session)}`
+    const worked = ran.status === 0 && ran.error === undefined && ran.signal === null
+    return recordsOfTranscript(steps, transcript, sessionReasonOf({ ...ran, error: ran.error?.message ?? null }, transcript), worked)
   }
 }
 
@@ -516,8 +515,8 @@ export function postSmokeStatus(repo: string, head: string, status: SmokeStatus,
 
 export type ConsumerShell = (command: string, args: string[], cwd: string) => string
 
-function spawnShell(command: string, args: string[], cwd: string): string {
-  const { end: ran, killedAgain } = repairedStep([command, ...args].map(shellWord).join(' '), cwd, () => lifecycleEnd(spawnSync(command, args, { cwd, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })))
+export function spawnShell(command: string, args: string[], cwd: string, programs: Programs = processPrograms): string {
+  const { end: ran, killedAgain } = repairedStep([command, ...args].map(shellWord).join(' '), cwd, () => lifecycleEnd(spawnedEnd(programs.run(command, args, { cwd, outputLimit: TRANSCRIPT_BUFFER, timeoutMs: SESSION_TIMEOUT_MS }))))
   if (ran.status !== 0)
     throw new Error(`${command} ${args.join(' ')} failed in ${cwd} (exit ${ran.status ?? ran.signal}): ${ran.stderr || ran.stdout || String(ran.error)}${killedAgainLine(killedAgain)}`)
   return ran.stdout
@@ -667,8 +666,8 @@ function sessionSpawnEnv(invocation: Invocation): NodeJS.ProcessEnv {
   return { ...withAccountToken(process.env), ...invocation.env }
 }
 
-function spawnInvocation(invocation: Invocation, args: string[], cwd: string): SpawnSyncReturns<string> {
-  return spawnSync(invocation.command, args, { cwd, env: sessionSpawnEnv(invocation), input: invocation.stdin ?? undefined, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
+export function spawnInvocation(invocation: Invocation, args: string[], cwd: string, programs: Programs = processPrograms): SpawnedEnd {
+  return spawnedEnd(programs.run(invocation.command, args, { cwd, env: sessionSpawnEnv(invocation), input: invocation.stdin ?? '', outputLimit: TRANSCRIPT_BUFFER, timeoutMs: SESSION_TIMEOUT_MS }))
 }
 
 export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {

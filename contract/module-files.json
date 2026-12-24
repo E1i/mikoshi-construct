@@ -1575,6 +1575,7 @@
     "scripts/tests/release/consumer-smoke.test.ts",
     "scripts/tests/release/evidence.test.ts",
     "scripts/tests/release/registry.test.ts",
+    "scripts/tests/release/release-starts-through-the-port.test.ts",
     "scripts/tests/release/security-diff.test.ts",
     "scripts/tests/release/smoke-installs-from-tarball.test.ts",
     "scripts/tests/release/smoke-on-version-head.test.ts",
