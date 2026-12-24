@@ -25,7 +25,6 @@
   "debt:spawn:scripts/quality": 1,
   "debt:spawn:scripts/release": 3,
   "debt:spawn:scripts/scratch": 1,
-  "debt:spawn:scripts/supervisor": 6,
   "debt:spawn:scripts/window": 5,
   "debt:spawn:src/commands": 2,
   "debt:spawn:src/detect": 2,

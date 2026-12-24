@@ -1,6 +1,6 @@
 import type { BuildRun } from '../core/built-entry.js'
+import type { Programs } from '../ports/child-process.js'
 import type { ProcessTable } from '../ports/process-table.js'
-import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -10,6 +10,7 @@ import { buildOf, CheckoutBuild } from '../core/built-entry.js'
 import { BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
+import { processPrograms } from '../ports/child-process.js'
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
 import { killedAgainLine, repairedStep } from '../ports/tree-publish.js'
@@ -121,6 +122,7 @@ export interface StartOptions {
   table?: ProcessTable
   checkout?: string
   record?: SpawnRecord
+  programs?: Programs
 }
 
 export function launchArgv(launch: DetachedLaunch = BUS_RUN_LAUNCH, installed: string | null = installedPackage(), bus?: string, env: NodeJS.ProcessEnv = {}): string[] {
@@ -244,6 +246,7 @@ function startHolder(lock: string, processes: ProcessList): number | null {
 
 export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv = process.env, processes: ProcessList = psList(), options: StartOptions = {}): BgResult {
   const { prefix, script } = launch
+  const { programs = processPrograms } = options
   const lock = path.join(busDir, launch.startLock)
   const log = path.join(busDir, launch.log)
   mkdirSync(busDir, { recursive: true })
@@ -262,10 +265,8 @@ export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJ
     const [command, ...args] = argv
     const fd = openSync(log, 'a')
     try {
-      const child = spawn(command!, args, { detached: true, stdio: ['ignore', fd, fd], env: { ...env, [STAMP_ENV]: '1', ...handed } })
-      child.on('error', () => {})
-      child.unref()
-      if (child.pid === undefined)
+      const child = programs.start(command!, args, { detached: true, output: fd, errors: fd, env: { ...env, [STAMP_ENV]: '1', ...handed } })
+      if (child.pid === null)
         return { stdout: [], stderr: [`${prefix}${command} did not start`], exitCode: 1 }
       if (!runsBusEntryItself(argv))
         options.record?.(env, script, handed, child.pid, options.table)
@@ -287,9 +288,12 @@ export type Starter = (launch: DetachedLaunch, busDir: string, env: NodeJS.Proce
 export const BUILD_SCRIPT = 'build'
 export const BUILD_TIMEOUT_MS = 5 * 60_000
 
-export const pnpmBuild: BuildRun = (root) => {
-  const { end: run, killedAgain } = repairedStep(`pnpm ${BUILD_SCRIPT}`, root, () => spawnSync('pnpm', ['--silent', BUILD_SCRIPT], { cwd: root, encoding: 'utf8', timeout: BUILD_TIMEOUT_MS }))
-  return { ok: run.status === 0, output: `${run.stdout ?? ''}${run.stderr ?? ''}${run.error?.message ?? ''}${killedAgainLine(killedAgain)}` }
+export function pnpmBuild(root: string, programs: Programs = processPrograms): ReturnType<BuildRun> {
+  const { end: run, killedAgain } = repairedStep(`pnpm ${BUILD_SCRIPT}`, root, () => {
+    const { exitCode: status, ...ran } = programs.run('pnpm', ['--silent', BUILD_SCRIPT], { cwd: root, timeoutMs: BUILD_TIMEOUT_MS })
+    return { status, ...ran }
+  })
+  return { ok: run.status === 0, output: `${run.output}${run.errors}${(run.startError ?? run.runError)?.message ?? ''}${killedAgainLine(killedAgain)}` }
 }
 
 export function checkoutBuildOf(checkout: string = process.cwd(), installed: string | null = installedPackage(), run: BuildRun = pnpmBuild): CheckoutBuild | null {
