@@ -13,11 +13,12 @@ import { PREPUSH_COMMAND } from '../../../ci/prepush.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED, SCOPE_WIDENED } from '../../../core/events.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
-import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
+import { GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, KNOWN_VIOLATIONS, realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { processGit } from '../../../ports/git.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../../bus/answer-detection.js'
 import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
 import { sha } from '../../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../../bus/merge-bench.js'
@@ -352,7 +353,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
     localHead: () => ROUND,
     pending,
-    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null).probeTree,
+    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null, {}).probeTree,
     spawn: async (run) => {
       const lines: string[] = []
       const send = (line: string): void => {

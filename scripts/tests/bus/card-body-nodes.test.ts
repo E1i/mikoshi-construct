@@ -13,15 +13,16 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { AnswerExecutor, closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
+import { closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor, answerRoundsOnTheFake } from './answer-detection.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
-const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const CARDS = cardTransitionsOnTheFake()
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -116,7 +117,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches()
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED[0]}`), 'body-2')
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -124,7 +125,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches(`src/a.ts, ${REFUSED.join(', ')}`)
     expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)!.widen).toEqual(REFUSED)
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -136,7 +137,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED.join(', ')}`), 'body-2')
     expect(openDecisionWaits(run.made)).toEqual([stopWait, other])
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
     expect(openDecisionWaits(run.made)).toEqual([other])
   })
 })

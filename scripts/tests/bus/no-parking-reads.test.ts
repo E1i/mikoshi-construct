@@ -176,7 +176,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     unreadable(path.join(w.parking, '90.md'))
 
     expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(busPortAt(w.bus))).cardText(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(busPortAt(w.bus)), {}).cardText(90)).toBe(TEXT)
     expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
     expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)

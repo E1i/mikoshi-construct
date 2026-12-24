@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../core/bus-contract.js'
+import type { AnswerCardReads } from '../core/repositories/answer-repository.js'
 import type { CardSession } from '../nodes/answer/answer-source.js'
 import type { TreeReading, TreeRun } from './git.js'
 import type { GitHub } from './github.js'
@@ -8,15 +7,12 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { worktreeHome } from '../../.claude/hooks/tab-window.mjs'
 import { defaultBusPath } from '../core/bus-path.js'
-import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '../nodes/answer/answer-source.js'
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
 import { Meter } from './meter.js'
 import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
-
-export const TECHNOLOGY_WORDS = ['database'] as const
 
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 
@@ -112,8 +108,23 @@ export function cardlessTreeOf(branch: string, tools: CardTreeTools): string {
 
 export const DERIVED_BASE = 'origin/main'
 
-export function cardTreeReading(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools, run: TreeRun = pnpmRerun): TreeReading | null {
-  const card = cardTreeOf(bus, db, cardId, tools)
+export interface RecordedCardTree {
+  session: CardSession | null
+  pr: number | null
+  head: string | null
+}
+
+export type RecordedTreeOf = (cardId: number) => RecordedCardTree
+
+export function recordedTreeOf(answers: AnswerCardReads): RecordedTreeOf {
+  return (cardId) => {
+    const pr = openPrOfCard(answers, cardId)
+    return { session: cardSessionOf(answers, cardId), pr, head: pr === null ? null : openPrHeadOf(answers, pr) }
+  }
+}
+
+export function cardTreeReading(recordedOf: RecordedTreeOf, cardId: number, tools: CardTreeTools, run: TreeRun = pnpmRerun): TreeReading | null {
+  const card = cardTreeOf(recordedOf, cardId, tools)
   return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)
 }
 
@@ -130,12 +141,9 @@ function withWholePackages(worktree: string, branch: string, tools: CardTreeTool
   }
 }
 
-export function cardTreeOf(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
-  const answers = answerCardReadsOf(db, bus)
-  const recorded = cardSessionOf(answers, cardId)
-  const pr = openPrOfCard(answers, cardId)
+export function cardTreeOf(recordedOf: RecordedTreeOf, cardId: number, tools: CardTreeTools): CardSession | null {
+  const { session: recorded, pr, head } = recordedOf(cardId)
   if (recorded !== null && tools.exists(recorded.worktree)) {
-    const head = pr === null ? null : openPrHeadOf(answers, pr)
     if (head !== null)
       tools.bringTo(recorded.worktree, recorded.branch, head)
     withWholePackages(recorded.worktree, recorded.branch, tools)
@@ -146,7 +154,6 @@ export function cardTreeOf(bus: BusContract, db: DatabaseSync, cardId: number, t
   const branch = tools.branchOf(pr)
   const worktree = recorded?.worktree ?? tools.treeOf?.(String(cardId)) ?? taskWorktree(tools.home, String(cardId))
   if (tools.exists(worktree)) {
-    const head = openPrHeadOf(answers, pr)
     if (head !== null)
       tools.bringTo(worktree, branch, head)
   }

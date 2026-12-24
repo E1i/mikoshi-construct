@@ -3,6 +3,7 @@ import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
@@ -63,7 +64,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
 }
 
 async function nextAnswerRound(request: AnswerRequest) {
-  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null)
+  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null, process.env)
   const runs: AnswerRun[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
   const answered = await claudeAnswerer(path.join(path.dirname(request.card.worktree), 'answers'), {
