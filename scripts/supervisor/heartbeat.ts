@@ -2,10 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventRow, BusEventsOf, BusFold, BusInTransaction, BusLease, BusStoredEvent } from '../core/bus-contract.js'
 import type { CardEventReads, LastHeartbeat } from '../core/card-reads.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, ReportedGauges, Role, RoleStamp } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
-import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,6 +15,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
 import { ROLE_CONTRACTS } from '../policy/role-contract.js'
+import { processPrograms } from '../ports/child-process.js'
 import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
@@ -313,5 +314,9 @@ export function heartbeatRootArgv(execArgv: readonly string[], args: readonly st
   return [...execArgv, path.join(import.meta.dirname, HEARTBEAT_ROOT), ...args]
 }
 
+export function startHeartbeatRoot(execArgv: readonly string[], args: readonly string[], env: NodeJS.ProcessEnv, programs: Programs = processPrograms): number {
+  return programs.runInTerminal(process.execPath, heartbeatRootArgv(execArgv, args), { env }).exitCode ?? 1
+}
+
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = spawnSync(process.execPath, heartbeatRootArgv(process.execArgv, process.argv.slice(2)), { stdio: 'inherit', env: process.env }).status ?? 1
+  process.exitCode = startHeartbeatRoot(process.execArgv, process.argv.slice(2), process.env)
