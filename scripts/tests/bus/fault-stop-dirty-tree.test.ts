@@ -44,7 +44,7 @@ function faultStopped(cardId: number): MergeBench {
   const bench = mergeBench()
   benches.push(bench)
   const ts = (): string => bench.clock.now().toISOString()
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, starter: new FailingStarter(), clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: {}, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, starter: new FailingStarter(), clock: bench.clock.now, disk: roomy, isolation: sandboxed })
   appendEvent(bench.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: `lane-card-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
   bench.tick()
   for (let failure = 0; failure < FAILURES_TO_STOP; failure += 1)

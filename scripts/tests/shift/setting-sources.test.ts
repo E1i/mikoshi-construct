@@ -64,7 +64,7 @@ function launchArgv(): string[] {
     readTranscript: () => null,
     treeFile: () => null,
   }
-  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports).start({ cardId: CARD, lane: 'lane-x' })
+  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports, {}).start({ cardId: CARD, lane: 'lane-x' })
   expect(started.kind).toBe('started')
   return args.join(' ').replaceAll('\'', '').split(/\s+/)
 }

@@ -254,7 +254,7 @@ function launchBench(identity?: (pid: number) => RowIdentity | null) {
   const bench = mergeBench()
   const root = tempRoot('k1a-launch-')
   const starter = new RealSessionStarter(root)
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: LAUNCH_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LAUNCH_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${LAUNCH_CARD}` }, legacy: false })
   bench.tick()
   const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:k1a')!
@@ -440,7 +440,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
       identify: FAKE_IDENTITY,
     }
     const from: StartedCard = { session: 'first', worktree: '/trees/1927', branch: 'feat/k1a', base: 'f'.repeat(40), pid: 5050, pgid: 5050, contour: 'cheap' }
-    expect(continuedAndRecorded(LAUNCH_BUS, db, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
+    expect(continuedAndRecorded(LAUNCH_BUS.launches(db), process.env, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
     ends[0]!(2, null)
     expect(eventsOf(db, CHILD_STARTED)).toEqual([expect.objectContaining({ pid: 5151, kind: 'launch', task_key: 'continued:card.started:1927:x', tree: '/trees/1927' })])
     expect(eventsOf(db, CHILD_ENDED)).toEqual([expect.objectContaining({ pid: 5151, task_key: 'continued:card.started:1927:x', exit: 2 })])

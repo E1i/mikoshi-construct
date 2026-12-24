@@ -110,10 +110,10 @@ function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[]): MergeBe
   admit(made, [TOUCHED])
   made.tick()
   const executor = new LaunchExecutor({
-    bus: LAUNCH_BUS,
+    launches: LAUNCH_BUS.launches(made.db),
+    env: {},
     cards: cardTransitionsOnTheFake(),
     silentMs: SILENT_MS,
-    db: made.db,
     starter: { start: () => ({ kind: 'refused', denial: { kind: 'technical', reason, detail: `the start of ${CARD} is refused`, ...(paths === undefined ? {} : { paths }) } }), stop: () => {} },
     clock: made.clock.now,
     disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }),

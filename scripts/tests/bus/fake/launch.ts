@@ -10,7 +10,7 @@ import type { reviewOf } from '../../../ladder/verdict.js'
 import type { builtHandoff, continuationRefusal, eddiesEvidence, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
 import type { CardStarter, LaunchBus, LaunchReads, StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { NextCardOf, SessionContinuer, SessionTaking, ShiftCardStarter, StarterPlaces, StarterPorts } from '../../../nodes/launch/launch-starter.js'
-import type { LaunchDuty, LaunchNodeParts, LaunchStep, SessionStart } from '../../../nodes/launch/launch-worker.js'
+import type { LaunchDuty, LaunchDutyParts, LaunchStep, SessionStart } from '../../../nodes/launch/launch-worker.js'
 import type { renderPrompt } from '../../../nodes/launch/prompt.js'
 import type { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
 import type { TreePrBus } from '../../../nodes/launch/tree-pr-process.js'
@@ -74,6 +74,10 @@ export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchRea
 
 const UNSUPPLIED_CARDS = new Proxy({} as BusCardTransitions, { get: notOnTheFake('a card transition before the node runs') })
 
+export interface LaunchNodeParts extends Omit<LaunchDutyParts, 'launches'> {
+  db: DatabaseSync
+}
+
 export interface FakeLaunchWiring {
   rejection: RejectionClass
   bus: LaunchBus
@@ -86,15 +90,16 @@ export class LaunchNodeOnFakeStore extends NodeOnFakeStore {
   private readonly supplied: NodeSupplyOnFakeStore
 
   constructor({ rejection, bus, duty: Duty, declared }: FakeLaunchWiring, parts: LaunchNodeParts) {
-    const { db, clock, session, mode, env, silentMs } = parts
+    const { db, ...dutyParts } = parts
+    const { clock, session, mode, env, silentMs } = dutyParts
     const supplied = nodeSupplyOnFakeStore(UNSUPPLIED_CARDS)
     super('launch', { rejection, supply: supplied, db, clock, session, mode, env, silentMs })
     this.supplied = supplied
-    this.duty = new Duty({ ...bus, heartbeats: { busCardReads: cardJournalOnFakeStore(rejection) } }, {
+    this.duty = new Duty(bus, {
       actor: this.actor,
       cards: () => supplied.cards,
       waitOn: (lease, reason, until) => this.waitOn(lease as Lease, reason, until),
-    }, parts)
+    }, { ...dutyParts, launches: bus.launches(db) })
     if (declared !== undefined)
       this.declare(declared)
   }

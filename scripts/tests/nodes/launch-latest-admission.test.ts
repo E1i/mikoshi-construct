@@ -1,6 +1,6 @@
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts } from '../../nodes/launch/launch-worker.js'
+import type { LaunchNodeParts } from '../bus/fake/launch.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

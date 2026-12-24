@@ -182,7 +182,7 @@ async function ladderStart(): Promise<SeenStart> {
 
 async function launchStart(): Promise<SeenStart> {
   const spec = await specOfThe('launch', (client) => {
-    expect(new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, starterPorts(client, 'cheap')).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
+    expect(new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, starterPorts(client, 'cheap'), {}).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
   })
   return { spec, ownTree: TREE }
 }

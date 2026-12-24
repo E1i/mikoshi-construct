@@ -92,7 +92,7 @@ function continuation(changed: string[]): CardStart {
     treeFile: file => TREE_FILES[path.relative(TREE, file)] ?? null,
     freshen: () => ({ kind: 'kept', why: 'the fake tree is not a git tree' }),
   }
-  return new ShiftCardStarter({ launchDir: LAUNCH_DIR, treePr: 'true' }, ports).start({ cardId: CARD, lane: 'lane-1', continueIn: { worktree: TREE, base: null } })
+  return new ShiftCardStarter({ launchDir: LAUNCH_DIR, treePr: 'true' }, ports, {}).start({ cardId: CARD, lane: 'lane-1', continueIn: { worktree: TREE, base: null } })
 }
 
 describe('the held tree guard and an answer round that stopped without card.answered', () => {
