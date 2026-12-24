@@ -424,7 +424,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
 
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null).children).toBeInstanceOf(FakeChildLog)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env).children).toBeInstanceOf(FakeChildLog)
     expect(realReviewStart(REVIEW_BUS, busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })

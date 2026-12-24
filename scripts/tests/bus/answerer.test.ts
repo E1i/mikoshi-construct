@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,6 @@ import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { ANSWER_STEP, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { askedText } from '../../nodes/answer/answer-questions.js'
 import { answerHandoffPath, claudeAnswerer, FreshBaseConflict, ownerQuestionPath, realAnswererTools, RoundTimer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
@@ -23,6 +23,7 @@ import { WIDE_VITEST_HOOKS, WIDE_VITEST_RULE } from '../../ports/wide-vitest-gua
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { writtenQuestion } from '../nodes/question-report.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { answererBusOnFakeStore, busOnFakeStore } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
@@ -227,7 +228,7 @@ describe('the answerer', () => {
   })
 
   it('the real tools read the machine load through the bus they are given', () => {
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, path.join(tmpdir(), 'bus.db'), () => null).underLoad).toBe(ANSWER_BUS)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, path.join(tmpdir(), 'bus.db'), () => null, process.env).underLoad).toBe(ANSWER_BUS)
   })
 
   it('starts a new session when the card session context is exactly at warn', async () => {
@@ -310,7 +311,7 @@ describe('the answerer', () => {
     mkdirSync(path.join(worktree, '.construct'), { recursive: true })
     const stop = (session: string, level: string): string => JSON.stringify({ event: 'budget-stop', level, spent: 44, limit: 40, tool: null, at: '2026-11-16T08:00:00.000Z', session_id: session })
     writeFileSync(path.join(worktree, '.construct', 'eddies.jsonl'), `${[stop(CARD_SESSION, 'session-spend'), stop('another-session', 'session-spend'), stop('context-session', 'context')].join('\n')}\n`)
-    const overspent = realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).overspent!
+    const overspent = realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).overspent!
 
     expect(['card-session-1207', 'context-session', 'unknown-session'].map(session => overspent({ session, worktree, branch: 'feat/card-1207' }))).toEqual([true, false, false])
   })
@@ -369,7 +370,7 @@ describe('the answer path publishes on a fresh base', () => {
     git(upstream, ['push', '-q', 'origin', 'main'])
     writeFileSync(path.join(worktree, 'a.md'), 'the answer\n')
 
-    realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+    realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
 
     const fresh = git(upstream, ['rev-parse', 'main']).trim()
     expect({ onFreshBase: git(worktree, ['merge-base', fresh, 'origin/feat/card-1207']).trim() === fresh, merges: git(worktree, ['rev-list', '--merges', '--count', `${fresh}..origin/feat/card-1207`]).trim() }).toEqual({ onFreshBase: true, merges: '1' })
@@ -404,7 +405,7 @@ describe('the answer path publishes on a fresh base', () => {
 
     const publish = (): unknown => {
       try {
-        realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+        realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
         return null
       }
       catch (error) {

@@ -1,13 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft as BusEvent } from '../../../core/bus-contract.js'
+import type { AnswerRounds } from '../../../core/repositories/answer-repository.js'
 import type { AnswerInput } from '../../../ports/prompt-store.js'
-import type { AnswerBus, AnswerCards } from '../answer-bus.js'
 import type { CardSession, Lease } from '../answer-source.js'
 import type { Answered, StepSeconds } from '../answerer.js'
 import type { AnswerOutcome, AnswerOutcomes } from './outcomes.js'
 import type { Answering } from './source.js'
 import { CARD_ANSWERED, POLICY_DENIED, PR_OBSERVED, PR_OPENED } from '../../../core/events.js'
-import { ofCard as prsOfCard } from '../../../core/pr-readings.js'
 import { sha256, storedInput } from '../../../ports/prompt-store.js'
 import { EITHER_JOURNAL } from '../answer-source.js'
 
@@ -17,8 +15,7 @@ export interface TreePublishing {
 }
 
 export interface PublishingParts {
-  db: DatabaseSync
-  cards: AnswerCards
+  answers: AnswerRounds
   prompts?: string
   publishing?: TreePublishing
 }
@@ -48,8 +45,8 @@ function stepsOf(answered: Answered): { steps: StepSeconds } | Record<string, ne
 export class AnswerPublishing {
   constructor(private readonly parts: PublishingParts, private readonly outcomes: AnswerOutcomes) {}
 
-  private get bus(): AnswerBus {
-    return this.parts.cards.bus
+  private get answers(): AnswerRounds {
+    return this.parts.answers
   }
 
   answeredPayload(source: Answering, card: CardSession, answered: Answered, minutes: number, extra: object): object {
@@ -60,14 +57,14 @@ export class AnswerPublishing {
     const publishing = this.parts.publishing
     if (publishing === undefined || this.prOfTheCard(lease.cardId) !== null || !publishing.committed(card))
       return null
-    this.bus.assertHeld(this.parts.db, lease)
+    this.answers.assertHeld(lease)
     publishing.publish(card, lease.cardId)
     const pr = this.prOfTheCard(lease.cardId)
     if (pr === null)
       return null
     const payload = this.answeredPayload(source, card, answered, minutes, { published: true, pr })
     const linkAfterTheStopLifts: BusEvent = { ...this.outcomes.event(lease, PR_OPENED, { pr }), pr }
-    this.bus.completeTask(this.parts.db, this.parts.cards, this.outcomes.ts(), lease, [...scope, this.outcomes.event(lease, CARD_ANSWERED, payload), linkAfterTheStopLifts])
+    this.answers.completeTask(this.outcomes.ts(), lease, [...scope, this.outcomes.event(lease, CARD_ANSWERED, payload), linkAfterTheStopLifts])
     return { kind: 'published', taskKey: lease.taskKey, session: answered.session, pr }
   }
 
@@ -78,18 +75,18 @@ export class AnswerPublishing {
   leftNothing(lease: Lease, answered: Answered, _scope: BusEvent[]): AnswerOutcome {
     const cause = `the answer session ${answered.session} left ${lease.taskKey} at ${answered.after ?? 'no pushed head'} with no new commit, no owner question and a clean tree`
     const empty = this.emptyAnswersInARow(lease) + 1
-    return this.outcomes.denied(lease, { kind: 'technical', reason: LEFT_NOTHING, detail: `${cause}; empty answer ${empty} in a row, which the review round limit ${this.bus.reviewRounds} does not count and which opens no owner wait; ${this.bus.failuresToStop} failures in a row of any kind still stop the task` })
+    return this.outcomes.denied(lease, { kind: 'technical', reason: LEFT_NOTHING, detail: `${cause}; empty answer ${empty} in a row, which the review round limit ${this.answers.reviewRounds} does not count and which opens no owner wait; ${this.answers.failuresToStop} failures in a row of any kind still stop the task` })
   }
 
   private prOfTheCard(cardId: number): number | null {
-    const recorded = prsOfCard(this.parts.db, cardId)[0]
+    const recorded = this.answers.pullRequestsOf(cardId)[0]
     if (recorded !== undefined)
       return recorded.pr
-    return this.bus.events(this.parts.db, { card: cardId, types: PULL_REQUEST_LINKS, withPr: true, legacy: EITHER_JOURNAL, limit: 1 })[0]?.pr ?? null
+    return this.answers.events({ card: cardId, types: PULL_REQUEST_LINKS, withPr: true, legacy: EITHER_JOURNAL, limit: 1 })[0]?.pr ?? null
   }
 
   private emptyAnswersInARow(lease: Lease): number {
-    const denials = this.bus.events(this.parts.db, { types: [POLICY_DENIED], keyPrefix: `${POLICY_DENIED}:${lease.taskKey}:`, legacy: EITHER_JOURNAL })
+    const denials = this.answers.events({ types: [POLICY_DENIED], keyPrefix: `${POLICY_DENIED}:${lease.taskKey}:`, legacy: EITHER_JOURNAL })
     return denials.reduce((run, denial) => emptyRunAfter(run, denial.data?.reason), 0)
   }
 }

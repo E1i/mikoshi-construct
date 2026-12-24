@@ -21,7 +21,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
@@ -110,6 +109,7 @@ export type CardText = (cardId: number) => string | null
 
 export interface AnswererTools {
   client: ClientAdapter
+  env?: NodeJS.ProcessEnv
   cardText: CardText
   cardTools?: (cardId: number, cardBody: string | null) => readonly SessionTool[]
   available: (card: CardSession) => boolean
@@ -320,17 +320,17 @@ export function roundGateOf(gate: ShiftGate, head: string | null): ShiftGate {
 
 const ANSWER_READS_NO_OWN_SESSION = { ownSession: () => null }
 
-function answerReadingsOf(size: string | null) {
-  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(process.env), defaultBusPath())
+function answerReadingsOf(env: NodeJS.ProcessEnv, size: string | null) {
+  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())
 }
 
-export function contextWarnOfEddies(size: string | null = null): number | null {
-  const warn = answerReadingsOf(size).contextWarn
+export function contextWarnOfEddies(env: NodeJS.ProcessEnv, size: string | null = null): number | null {
+  const warn = answerReadingsOf(env, size).contextWarn
   return warn === UNKNOWN ? null : warn
 }
 
-export function spendWarnOfEddies(): number | null {
-  const warn = answerReadingsOf(null).spendWarn
+export function spendWarnOfEddies(env: NodeJS.ProcessEnv): number | null {
+  const warn = answerReadingsOf(env, null).spendWarn
   return warn === UNKNOWN ? null : warn
 }
 
@@ -493,15 +493,16 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
   }
 }
 
-export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }, client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
+export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv): AnswererTools {
   return {
     client,
+    env,
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
     pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client)),
     cardText,
-    available: card => hasClientTranscript(process.env, card.worktree, card.session),
+    available: card => hasClientTranscript(env, card.worktree, card.session),
     remoteHead,
     localHead,
     spawn: spawnClient,
@@ -513,16 +514,16 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<ty
     coverage: card => worktreeCoverage(git, card.worktree),
     followed: busTouchesFollowed(bus, busPath),
     listWidened: (pr, widened) => listWidenedOnPr(stdoutOrThrow(execGh), String(pr), widened),
-    context: session => sessionGauges(os.homedir(), projectRoot(process.env), session).context ?? null,
-    contextWarn: contextWarnOfEddies,
-    spent: session => sessionGauges(os.homedir(), projectRoot(process.env), session).spent ?? null,
-    spendWarn: spendWarnOfEddies,
+    context: session => sessionGauges(os.homedir(), projectRoot(env), session).context ?? null,
+    contextWarn: size => contextWarnOfEddies(env, size),
+    spent: session => sessionGauges(os.homedir(), projectRoot(env), session).spent ?? null,
+    spendWarn: () => spendWarnOfEddies(env),
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
-    startOverhead: card => startOverheadOf(clientTranscript(process.env, card.worktree, card.session)),
+    startOverhead: card => startOverheadOf(clientTranscript(env, card.worktree, card.session)),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     probeTree: card => gitProbeTree(card.worktree),
-    children: bus.childLog(busPath, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), process.env),
+    children: bus.childLog(busPath, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), env),
   }
 }
 
@@ -552,9 +553,9 @@ function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest
   return null
 }
 
-function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
+function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessEnv = tools.env ?? {}): Answerer {
   return async (request) => {
-    const { card } = request
+    const { card, findingsToProve: prove = [] } = request
     const cardBody = tools.cardText(request.lease.cardId)
     const size = cardSizeIn(cardBody)
     const overspent = request.fresh !== true && (tools.overspent?.(card) ?? false)
@@ -565,7 +566,6 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const ownerQuestion = ownerQuestionPath(dir, session, request.lease.leaseGen)
     const askedAfter = (step: string): QuestionOrigin => ({ id: `${request.lease.taskKey}:${request.lease.leaseGen}${step}`, card: request.lease.cardId, worktree: card.worktree })
     const proofs = proofsPath(dir, session, request.lease.leaseGen)
-    const prove = request.findingsToProve ?? []
     const gate = roundGateOf(readShiftGate(card.worktree), tools.localHead?.(card) ?? null)
     const timer = new RoundTimer(tools.now ?? Date.now, gate.prepush)
     const ciLog = asksAboutRedCi(request.source) && request.lease.head !== null ? tools.ciLog?.(card, request.lease.head) : undefined
@@ -631,7 +631,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           argv: invocation.args,
           stdoutPath: stdoutOf(step),
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
-          env: { ...withAccountToken(sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size))), ...roleStampEnv(stamp), ...invocation.env },
+          env: { ...withAccountToken(sessionEnv(tools.client, env, request.lease.cardId, cardSessionOverlay(projectRoot(env), env, size)), env), ...roleStampEnv(stamp), ...invocation.env },
           signal: withdrawn.signal,
           onLine: (line) => {
             timer.line(line)

@@ -1445,6 +1445,7 @@
     "scripts/tests/nodes/a-node-widens-every-path-not-reserved.test.ts",
     "scripts/tests/nodes/a-question-about-a-free-path-is-widened.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
+    "scripts/tests/nodes/answer-holds-no-connection.test.ts",
     "scripts/tests/nodes/answer-readings-hold-no-connection.test.ts",
     "scripts/tests/nodes/answer-reads-the-question-record.test.ts",
     "scripts/tests/nodes/answer/answer-head-unresolved-import.test.ts",

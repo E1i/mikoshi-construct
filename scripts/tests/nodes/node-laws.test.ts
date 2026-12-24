@@ -1,6 +1,6 @@
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
+import type { AnswerNodeOnTheBus } from '../../nodes/answer/answer-root.js'
 import type { AnswerSource } from '../../nodes/answer/answer-source.js'
-import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
 import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
@@ -368,7 +368,7 @@ class RelaunchingStarter implements CardStarter, SessionContinuer {
   }
 }
 
-type AnswerNodeRun = AnswerNodeParts & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree' | 'treeState' | 'ownTree'>
+type AnswerNodeRun = AnswerNodeOnTheBus & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree' | 'treeState' | 'ownTree'>
 
 async function runAnswerNode(parts: AnswerNodeRun): Promise<void> {
   const controller = new AbortController()
