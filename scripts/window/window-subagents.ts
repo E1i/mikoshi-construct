@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft } from '../core/bus-contract.js'
+import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { WINDOW_SUBAGENT_EVENT } from '../core/events.js'
 import { TSX_COMMAND } from '../core/owner-commands.js'
+import { endedSubagentStampOf, startedSubagentStampOf } from '../policy/role-contract.js'
 import { agentLines, agentsFileText } from './window-agents.js'
 
 export const WINDOW_ACTOR = 'owner'
@@ -29,8 +31,9 @@ export interface SubagentBus {
   appendEvent: AppendToTheBus
 }
 
-export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSync, subagent: WindowSubagent, at: Date): boolean {
+export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSync, subagent: WindowSubagent, at: Date, root: string): boolean {
   const { session, role, task, phase, tree, step } = subagent
+  const stamp = phase === 'started' ? startedSubagentStampOf(role, root) : endedSubagentStampOf(role)
   return appendEvent(db, {
     ts: at.toISOString(),
     type: WINDOW_SUBAGENT_EVENT,
@@ -39,7 +42,7 @@ export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSy
     pr: null,
     head: null,
     dedupeKey: windowSubagentKey(subagent),
-    payload: { session, role, task: task ?? null, phase, tree: tree ?? null, step: step ?? null },
+    payload: { session, role, ...stamp, task: task ?? null, phase, tree: tree ?? null, step: step ?? null },
     legacy: false,
   })
 }
@@ -83,7 +86,7 @@ export function windowSubagentCall(argv: string[]): WindowSubagentCall {
   return { kind: 'record', subagent: { session, role, task, phase, tree, step } }
 }
 
-export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: string, now: () => Date): number {
+export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: string, now: () => Date, root: string = process.cwd()): number {
   const call = windowSubagentCall(argv)
   if (call.kind === 'refused') {
     console.error(call.reason)
@@ -91,7 +94,7 @@ export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: str
   }
   const db = bus.openBus(busPath)
   try {
-    recordWindowSubagent(bus.appendEvent, db, call.subagent, now())
+    recordWindowSubagent(bus.appendEvent, db, call.subagent, now(), root)
     return 0
   }
   finally {
