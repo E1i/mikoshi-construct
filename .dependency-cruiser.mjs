@@ -23,7 +23,7 @@ const COMPOSITION_MODULES = COMPOSITION.map(({ module }) => module)
 
 const BUS_CORE = '^scripts/core/(db|reducer|sqlite|stored|identifiers)\\.ts$'
 const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter|root)\\.ts$'
-const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-reads', 'events', 'factory-paths', 'handoff-dir', 'handoff-status', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'process-listing', 'roles']
+const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-reads', 'events', 'factory-paths', 'handoff-dir', 'handoff-status', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'process-listing', 'read-only-bus', 'roles']
 const SRC_MAY_IMPORT = [`^scripts/core/(${CORE_FILES_SRC_MAY_IMPORT.join('|')})\\.ts$`, '^scripts/owner/channel\\.ts$', '^scripts/policy/decisions/decisions\\.ts$', '^scripts/policy/live-decision\\.ts$', '^scripts/policy/touch-scope\\.ts$']
 const COMMANDS = '^(scripts/owner/|src/commands/)'
 const FORMER_EVENT_HOMES = '^src/commands/intake/(index|move)\\.ts$'

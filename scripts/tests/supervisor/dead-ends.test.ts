@@ -10,10 +10,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import * as cardStates from '../../core/card-automaton.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_HELD, CARD_MOVED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
@@ -48,7 +49,7 @@ const COMPOSITION = readFileSync(path.resolve(import.meta.dirname, '../../superv
 
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

@@ -7,6 +7,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
+import { registerCardFunctions } from '../scripts/core/card-functions.js'
 import { REQUEST_DONE, REQUEST_REFUSED, WITNESS_RECORDED } from '../scripts/core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../scripts/core/inbox.js'
 import { ofCard as pullsOfCard } from '../scripts/core/pr-readings.js'
@@ -18,7 +19,7 @@ import { runOnTree } from '../scripts/ports/witnesses.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../scripts/window/window-requests.js'
-import { registerCardFunctions } from '../src/card/grammar.js'
+import { blocksJsonOfLine } from '../src/card/grammar.js'
 import { witnessFieldsOf, witnessText } from '../src/card/witness-fields.js'
 import { deadOnTheBase, runAdmit } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
@@ -28,7 +29,7 @@ import { DirectoryFacts } from '../src/commands/intake/facts.js'
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

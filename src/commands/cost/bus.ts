@@ -1,18 +1,18 @@
 import type { CardWithItsLine, EitherJournal } from '../../../scripts/core/card-reads.js'
+import type { BusDb } from '../../../scripts/core/read-only-bus.js'
 import { existsSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
 import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, LADDER_RUN, PR_CLOSED } from '../../../scripts/core/events.js'
 import { prsByCard } from '../../../scripts/core/merge-event.js'
+import { openReadOnlyBus } from '../../../scripts/core/read-only-bus.js'
 import { parseCard } from '../../card/grammar.js'
 import { projectKey } from './source.js'
 
-export type BusDb = DatabaseSync
+export type { BusDb }
+export { openReadOnlyBus }
 
 export type BusOpener = (busPath: string) => BusDb
 
 export type ReadOnlyBus = <T>(busPath: string, read: (db: BusDb) => T) => T
-
-export const openReadOnlyBus: BusOpener = busPath => new DatabaseSync(busPath, { readOnly: true })
 
 export const readOnlyBus: ReadOnlyBus = (busPath, read) => {
   const db = openReadOnlyBus(busPath)

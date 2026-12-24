@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -23,7 +24,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

@@ -7,12 +7,13 @@ import type { FakeTick } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
@@ -41,7 +42,7 @@ const { closedPrEvent } = WINDOW_REQUEST_BUS
 const { appendEvent, leaseNext, openBus, queueTask, reduce, releaseTask } = busOnFakeStore(DatabaseSync, Rejection)
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

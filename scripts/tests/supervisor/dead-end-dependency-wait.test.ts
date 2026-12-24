@@ -3,8 +3,9 @@ import type { BusQueueSource } from '../../core/bus-contract.js'
 import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
+import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
@@ -24,7 +25,7 @@ import { UPDATE_SOURCE } from '../bus/update-detection.js'
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
-    registerCardFunctions(db, CARD_BLOCKS)
+    registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
     registerFakeQueueFunctions(Rejection, db, mergedCards)
   },
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

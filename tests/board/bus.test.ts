@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { registerCardFunctions } from '../../scripts/core/card-functions.js'
 import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
 import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
 import { ofCard as pullsOfCard } from '../../scripts/core/pr-readings.js'
@@ -18,7 +19,7 @@ import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../../scripts/window/window-requests.js'
-import { registerCardFunctions } from '../../src/card/grammar.js'
+import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus.js'
 import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
@@ -30,7 +31,7 @@ import { checkMatrix, subagent, writeBus } from './bus-fixture.js'
 const { board: BOARD_BUS } = BOARD_PAGE_BUS
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({
-  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())

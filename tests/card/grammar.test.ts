@@ -1,7 +1,7 @@
 import type { ParkedTask } from '../../src/card/parking.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardHead, cardLine, decisionsOf, parseCard, pathsNamedOutside, readBodyCard } from '../../src/card/grammar.js'
+import { blocksJsonOfLine, cardHead, cardLine, decisionsOf, parseCard, pathsNamedOutside, readBodyCard } from '../../src/card/grammar.js'
 import { readMilestones } from '../../src/manifest.js'
 
 const MILESTONES = readMilestones(path.join(import.meta.dirname, '..', '..'))!
@@ -60,6 +60,14 @@ describe('parseCard', () => {
 
   it('refuses a line with no card head and names the grammar', () => {
     expect(parseCard('task-card')).toMatchObject({ kind: 'refused', reason: expect.stringContaining('a card is \'#<id> <name> [') })
+  })
+})
+
+describe('blocksJsonOfLine', () => {
+  it('writes the blocks of a card line as JSON, and null for a line that is no card or no text', () => {
+    expect(blocksJsonOfLine(VALID)).toBe('[124]')
+    expect(blocksJsonOfLine('not a card line')).toBeNull()
+    expect(blocksJsonOfLine(null)).toBeNull()
   })
 })
 
