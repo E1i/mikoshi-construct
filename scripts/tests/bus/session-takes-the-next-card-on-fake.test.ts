@@ -64,7 +64,7 @@ class FakeShift {
 
   constructor() {
     open.push(this.db)
-    const starter = new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, this.ports())
+    const starter = new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, this.ports(), {})
     this.taking = new SessionTaking(starter, (ending, cardId) => this.decide(ending, cardId))
   }
 

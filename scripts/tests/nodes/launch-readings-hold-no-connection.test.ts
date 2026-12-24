@@ -1,5 +1,5 @@
-import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
-import type { LaunchEventsQuery, LaunchRepository, LaunchSlices } from '../../core/repositories/launch-repository.js'
+import type { BusEventRow } from '../../core/bus-contract.js'
+import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { BOARD_ALARM, CARD_ADMITTED } from '../../core/events.js'
 import { DEPENDENCY_DROPPED, waitOnNeverMergingDependencies } from '../../nodes/launch/dependency-alarms.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
+import { launchesInMemory } from './launch/launches-in-memory.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/launch')
 const CHOOSES_A_CARD = ['launch-candidates.ts', 'lane-assign.ts', 'dependency-alarms.ts', 'release-scope.ts', 'launch-withdraw.ts', 'host-gate.ts']
@@ -19,59 +20,6 @@ function admitted(cardId: number, touches: string, depends: number[] = []): BusE
   const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends ${after} · blocks —\nbranch: feat/card-${cardId}\ntouches: ${touches}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
   const data = { text, depends, contour: 'cheap' }
   return { id: cardId, ts: TS, type: CARD_ADMITTED, actor: 'intake:s1', card_id: cardId, pr: null, head: null, dedupe_key: `admit-${cardId}`, payload: JSON.stringify(data), legacy: false, data } as BusEventRow
-}
-
-function answers(row: BusEventRow, { types, card, legacy = false }: LaunchEventsQuery): boolean {
-  return (types === undefined || types.includes(row.type)) && (card === undefined || row.card_id === card) && (legacy === 'either' || row.legacy === legacy)
-}
-
-const NO_SLICES: LaunchSlices = { where: () => NO_SLICES, slice: () => [] }
-
-function launchesInMemory(rows: readonly BusEventRow[], over: Partial<LaunchRepository> = {}): { launches: LaunchRepository, appended: BusEventDraft[] } {
-  const appended: BusEventDraft[] = []
-  const events = (query: LaunchEventsQuery): BusEventRow[] => rows.filter(row => answers(row, query))
-  const append = (event: BusEventDraft): boolean => appended.push(event) > 0
-  const launches: LaunchRepository = {
-    events,
-    latest: query => events(query).at(-1) ?? null,
-    lastPerCard: query => [...new Map(events(query).map(row => [row.card_id, row])).values()],
-    slices: () => NO_SLICES,
-    fold: ({ start, advance }) => ({
-      cursor: () => rows.length,
-      state: () => {
-        const state = start()
-        advance(launches, state, 0, rows.length)
-        return state
-      },
-    }),
-    append,
-    appendReduced: append,
-    inTransaction: work => work(),
-    cards: () => ({ admittedBodyOf: () => null, cardsWithAState: () => new Map(), closedWaitsOfCard: () => [], openOwnerWaits: () => [], openWaitPrsOf: () => new Set(), stateEventsOfCardsIn: () => new Map() }),
-    holds: () => ({ events: () => [], closedWaitsOfCard: () => [], pathsOutsideTheBody: () => [], tasksOfCard: () => [], tasksOfQueue: () => [] }),
-    stoppedState: 'stopped',
-    generationOfKey: () => undefined,
-    tasksOfQueue: () => [],
-    allTasks: () => [],
-    currentLane: () => null,
-    assignedLane: () => undefined,
-    archivedInState: () => [],
-    pullRequests: () => [],
-    mergedCards: () => [],
-    dependencyReadings: () => ({ pullRequests: () => [], journal: () => [] }),
-    unsatisfiedDependencies: () => depends => [...depends],
-    generationQueuedBy: generation => generation,
-    bodyNotFoldedYet: () => false,
-    bodyText: () => null,
-    releaseOf: () => null,
-    planStateOf: () => null,
-    cardsOfOpenReleases: () => [],
-    inForceDecisions: () => [],
-    decisionRecordedAfter: () => false,
-    busName: () => 'in-memory',
-    ...over,
-  }
-  return { launches, appended }
 }
 
 function chosenFrom(launches: LaunchRepository): number[] {

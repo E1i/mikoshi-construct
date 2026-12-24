@@ -1,7 +1,7 @@
 import type { LaunchFold } from '../../core/repositories/launch-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, LANE_ASSIGNED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LANE_ASSIGNED, PR_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { launchBusWithArchive } from '../bus/launch-detection.js'
@@ -70,6 +70,33 @@ describe('the launch repository', () => {
     expect(archived.archivedInState('dropped')).toEqual([])
     expect(archived.unsatisfiedDependencies()([OTHER, LATER])).toEqual([LATER])
     expect(LAUNCH_BUS.launches(db).unsatisfiedDependencies()([OTHER, LATER])).toEqual([OTHER, LATER])
+  })
+
+  it('counts a stop and a pull request of the card only after the moment it is asked about', () => {
+    const db = bus()
+    append(db, CARD_STARTED, CARD, 'started-7')
+    const launches = LAUNCH_BUS.launches(db)
+    const start = launches.latest({ card: CARD, types: [CARD_STARTED] })!.id
+    append(db, CARD_STOPPED, OTHER, 'stopped-8')
+    append(db, PR_OPENED, OTHER, 'opened-8')
+    expect([launches.stoppedSince(CARD, start), launches.pullRequestSince(CARD, start)]).toEqual([false, false])
+    append(db, CARD_STOPPED, CARD, 'stopped-7')
+    append(db, PR_OPENED, CARD, 'opened-7')
+    const last = launches.latest({ card: CARD, types: [PR_OPENED] })!.id
+    expect([launches.stoppedSince(CARD, start), launches.pullRequestSince(CARD, start)]).toEqual([true, true])
+    expect([launches.stoppedSince(CARD, last), launches.pullRequestSince(CARD, last)]).toEqual([false, false])
+  })
+
+  it('counts the continuations since the last start, without those that waited under the prefix', () => {
+    const db = bus()
+    append(db, CARD_CONTINUED, CARD, `${CARD_CONTINUED}:before`)
+    append(db, CARD_STARTED, CARD, 'started-7')
+    append(db, CARD_CONTINUED, CARD, `${CARD_CONTINUED}:counted`)
+    append(db, CARD_CONTINUED, CARD, `${CARD_CONTINUED}:waited`)
+    append(db, CARD_WAITING, CARD, 'limit:waited')
+    const launches = LAUNCH_BUS.launches(db)
+    expect(launches.continuationsOf(CARD, 'limit:')).toBe(1)
+    expect(launches.continuationsOf(CARD, 'other:')).toBe(2)
   })
 
   it('keeps a fold between two repositories on one connection, so an event is folded once', () => {
