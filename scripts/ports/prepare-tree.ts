@@ -1,3 +1,4 @@
+import type { NativeLoader } from './native-files.js'
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync } from 'node:fs'
@@ -6,6 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { browserLabInstalledScript } from '../../src/commands/attach/settings.js'
 import { processGit } from './git.js'
+import { refusedNativesLine } from './native-files.js'
 import { PREPARE_ENV_KEYS } from './session.js'
 
 export type TreePreparer = (tree: string) => void
@@ -138,18 +140,23 @@ export function packagesStayBrokenLine(tree: string): string {
   return `the packages of ${tree} stay broken after ${PREPARE_TREE.join(' ')} ${RESTORE_PACKAGES}: a direct dependency or a package of node_modules/${VIRTUAL_STORE} is missing or links outside the tree`
 }
 
-export function prepareTree(tree: string, run: InstallRunner = runInstall): void {
+function brokenAfterInstall(tree: string, load?: NativeLoader): string | null {
+  return lacksItsPackages(tree) ? packagesStayBrokenLine(tree) : refusedNativesLine(tree, load)
+}
+
+export function prepareTree(tree: string, run: InstallRunner = runInstall, load?: NativeLoader): void {
   const plain = PREPARE_TREE.slice(1)
   const forced = lacksItsPackages(tree)
   for (const link of linksOutOfTheTree(tree))
     unlinkSync(link)
   run(tree, forced ? [...plain, RESTORE_PACKAGES] : plain)
-  if (!lacksItsPackages(tree))
-    return
-  if (!forced)
+  let broken = brokenAfterInstall(tree, load)
+  if (broken !== null && !forced) {
     run(tree, [...plain, RESTORE_PACKAGES])
-  if (lacksItsPackages(tree))
-    throw new Error(packagesStayBrokenLine(tree))
+    broken = brokenAfterInstall(tree, load)
+  }
+  if (broken !== null)
+    throw new Error(broken)
 }
 
 function labHome(env: NodeJS.ProcessEnv): string {
@@ -256,15 +263,33 @@ export function packagesStayBrokenAfterRebuildLine(tree: string, why: string | n
   return `the packages of ${tree} stay broken after the bus reinstalled them and rebuilt its node_modules from nothing, so no session starts on it${why === null ? '' : `: ${why}`}`
 }
 
-export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null {
+export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser, load?: NativeLoader): string | null {
   const unprepared = prepareBeforeSession(tree, prepare, preinstall)
-  if (!lacksItsPackages(tree))
-    return unprepared
+  if (!lacksItsPackages(tree)) {
+    const refused = refusedNativesLine(tree, load)
+    if (refused === null)
+      return unprepared
+    if (!existsSync(path.join(tree, LOCKFILE)))
+      throw new TreePackagesBroken(`${refused}; ${tree} has no ${LOCKFILE} to rebuild it from, so no session starts on it`)
+  }
   rmSync(path.join(tree, NODE_MODULES), { recursive: true, force: true })
   const rebuilt = failureLine(prepare, tree, notPreparedLine)
-  if (lacksItsPackages(tree))
-    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, rebuilt ?? unprepared))
+  const lacks = lacksItsPackages(tree)
+  const stillRefused = lacks ? null : refusedNativesLine(tree, load)
+  if (lacks || stillRefused !== null)
+    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, stillRefused ?? rebuilt ?? unprepared))
   return unprepared
+}
+
+export interface SessionReadiness { said: string | null, broken: string | null }
+
+export function sessionReadiness(tree: string, prepare?: TreePreparer, load?: NativeLoader): SessionReadiness {
+  try {
+    return { said: readyForSession(tree, prepare, undefined, load), broken: null }
+  }
+  catch (error) {
+    return { said: null, broken: failureOf(error) }
+  }
 }
 
 export interface TreePackages {

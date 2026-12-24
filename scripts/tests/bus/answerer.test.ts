@@ -502,7 +502,7 @@ describe('the steps of an answer round on the bus', () => {
     const trees = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
     roots.push(trees)
     const worktree = path.join(trees, 'mc-905')
-    mkdirSync(worktree)
+    mkdirSync(path.join(worktree, 'node_modules'), { recursive: true })
     writeFileSync(path.join(worktree, 'pnpm-lock.yaml'), '')
     writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [TREE_GATE] } })}\n`)
     const ts = made.clock.now().toISOString()

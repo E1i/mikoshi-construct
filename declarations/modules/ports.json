@@ -43,6 +43,7 @@
     "scripts/ports/main-merge.ts",
     "scripts/ports/meter.ts",
     "scripts/ports/mutant-process.ts",
+    "scripts/ports/native-files.ts",
     "scripts/ports/process-table.ts",
     "scripts/ports/review-planner.ts",
     "scripts/ports/session-liveness.ts",
