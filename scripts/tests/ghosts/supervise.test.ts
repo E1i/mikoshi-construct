@@ -2,9 +2,15 @@ import type { EndedTask } from '../../ladder/supervise.js'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, sessionParams, supervisorSpawnOptions } from '../../ladder/supervise.js'
+import { roleStampOf } from '../../policy/role-contract.js'
+import { heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('supervisorSpawnOptions', () => {
   it('w2: starts the supervisor in a process group of its own, with no stdin from the window', () => {
@@ -24,6 +30,12 @@ describe('sessionParams', () => {
   it('a Ghost session sees its card in CONSTRUCT_CARD', () => {
     const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never)
     expect(params.env?.CONSTRUCT_CARD).toBe('641')
+  })
+
+  it('a Ghost session beats under its own role, not under the role of the ladder that launched it', () => {
+    vi.stubEnv(ROLE_STAMP_VARIABLE, JSON.stringify(roleStampOf('ladder')))
+    const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never)
+    expect(heartbeatOf(params.env!, 's')?.stamp).toEqual(roleStampOf('ghost'))
   })
 })
 
