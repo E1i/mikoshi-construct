@@ -1,7 +1,7 @@
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
 import type { AnswerSource } from '../../nodes/answer/answer-source.js'
 import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
-import type { AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { LawCell, LawCells, LawId, LawNode, LawSite } from '../../nodes/laws.js'
@@ -84,7 +84,7 @@ import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
-import { questionBlock } from './question-report.js'
+import { questionBlock, widening, writtenQuestion } from './question-report.js'
 
 const { appendEvent, completeTask, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, recordWorkerStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { Node } = LAUNCH_BUS
@@ -436,7 +436,7 @@ async function loadTimeoutIsPushed(): Promise<void> {
       remoteHead: () => sha('a'),
       spawn: async (run) => {
         gateLines(['pnpm run gate'], false, 'outside the change: scripts/tests/supervisor/stalled-sessions.test.ts > holds — Test timed out in 5000ms.; CI judges').forEach(line => run.onLine?.(line))
-        writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), 'stalled-sessions: timeout; may the bus push?')
+        writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), writtenQuestion('stalled-sessions: timeout; may the bus push?'))
         writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
         return 0
       },
@@ -1000,6 +1000,7 @@ async function launchBodyFromLatestAdmission(node: LawNode): Promise<void> {
 
 const STOPPED_CARD = 1791
 const STOP_READER = 'eslint.config.mjs'
+const STOP_KEPT = 'scripts/ports/isolation.ts'
 const STOP_QUESTION = `the touches do not cover ${STOP_READER}; widen them`
 
 function stoppedCardBody(): string {
@@ -1053,11 +1054,11 @@ async function answerStopSpendsNoRestart(node: LawNode): Promise<void> {
     const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
     queueTask(made.db, ts, { queue: 'answer', cardId: STOPPED_CARD, stop })
     let sessions = 0
-    const answerer = async (): Promise<{ session: string, resumed: boolean, atContextWarn: boolean, before: string, after: string, owner: string }> => {
+    const answerer: Answerer = async () => {
       sessions += 1
-      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: STOP_QUESTION }
+      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: widening(STOP_QUESTION, STOP_KEPT) }
     }
-    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [STOP_READER] })
+    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [STOP_KEPT] })
     if (sessions !== 1)
       throw new Error(`an answer session that stopped outside the touches was restarted: ${sessions} sessions`)
     if (eventsOf(made.db, CARD_STOPPED).at(-1)?.code !== OUTSIDE_TOUCHES)

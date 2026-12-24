@@ -10,10 +10,10 @@ import { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendEvent, BUSY_TIMEOUT_MS, CACHE_KIB, inTransaction, openBus, openOwnerWait, OWNER_WAITS } from '../../core/db.js'
-import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_WAITING, MUTATION_SURVIVED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { FACTORY_FOLDERS } from '../../core/factory-paths.js'
 import { isActor, taskKey } from '../../core/identifiers.js'
-import { DIRTY_ROWS, reduce, SNAPSHOT } from '../../core/reducer.js'
+import { DIRTY_ROWS, projectionDump, reduce, SNAPSHOT } from '../../core/reducer.js'
 import { CloseNode } from '../../nodes/close/close-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { MergeNode } from '../../nodes/merge/merge-root.js'
@@ -97,11 +97,11 @@ const QUIET_NODES: Record<string, QuietNode> = {
 }
 
 describe('bus.db', () => {
-  it('opens in WAL mode with the five tables of the contract and the mains and chains the restart queue reads, the node cursors, the plan journal and the owner waits', () => {
+  it('opens in WAL mode with the five tables of the contract and the mains and chains the restart queue reads, the node cursors, the plan journal, the owner waits and the mutation records', () => {
     const db = newBus()
     expect(db.prepare('PRAGMA journal_mode').get()).toEqual({ journal_mode: 'wal' })
     const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`).all().map(row => row.name)
-    expect(tables).toEqual(['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'])
+    expect(tables).toEqual(['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'mutation_records', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'])
     const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map(row => row.name)
     expect(taskColumns).toContain('lease_gen')
     db.close()
@@ -142,6 +142,29 @@ describe('bus.db', () => {
     expect(openWaits()).toEqual([[1300, expect.stringMatching(/^W\d+$/)]])
     expect(db.prepare(`SELECT answer FROM ${OWNER_WAITS} WHERE state = 'closed' ORDER BY card_id`).all().map(row => row.answer)).toEqual(['card #1262 dropped', 'card #1292 merged', 'card #1292 merged', 'card #1293 closed'])
     expect(startBus(db, () => new Date(ts))).toEqual([])
+    db.close()
+  })
+
+  it('a bus without the mutation records gets the table and keeps its other projections at the next reduce', () => {
+    const file = newBus()
+    const at = file.prepare('PRAGMA database_list').get()!.file as string
+    const wait = openOwnerWait(file, '2026-10-09T12:00:00.000Z', 'policy', { need: 'decision', text: 'which path?', card: 792, request: 7 })
+    appendEvent(file, observed())
+    reduce(file, 'pending', busProjections())
+    const others = (dump: string): unknown => ({ ...JSON.parse(dump) as object, mutation_records: null })
+    const before = projectionDump(file)
+    for (const write of ['insert', 'update', 'delete'])
+      file.exec(`DROP TRIGGER ${DIRTY_ROWS}_mutation_records_${write}`)
+    file.exec(`DROP TABLE mutation_records_${SNAPSHOT}; DROP TABLE mutation_records;`)
+    file.close()
+
+    const db = openBus(at)
+    const survivor = { contract: 1, file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null }
+    appendEvent(db, observed({ type: MUTATION_SURVIVED, actor: 'policy', dedupeKey: 'mutation:1', payload: survivor }))
+    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    expect(others(projectionDump(db))).toEqual(others(before))
+    expect(before).toContain(wait)
+    expect(db.prepare('SELECT file, card_id, pr, state FROM mutation_records').all().map(row => ({ ...row }))).toEqual([{ file: 'src/a.ts', card_id: 792, pr: 800, state: 'open' }])
     db.close()
   })
 

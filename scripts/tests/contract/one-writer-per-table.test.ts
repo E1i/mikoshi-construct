@@ -20,6 +20,7 @@ const WRITERS_OF_TABLE: Readonly<Record<string, readonly string[]>> = {
   heartbeats: ['scripts/core/db.ts'],
   cards: ['scripts/core/card-automaton.ts'],
   owner_waits: ['scripts/core/card-wait-rows.ts'],
+  mutation_records: ['scripts/core/mutation-rows.ts'],
 }
 
 function sourceFiles(relative: string): string[] {

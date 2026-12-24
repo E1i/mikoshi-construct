@@ -168,6 +168,20 @@ CREATE TABLE IF NOT EXISTS plan_items (
   event_id INTEGER NOT NULL REFERENCES events(id),
   PRIMARY KEY (plan_id, item_id)
 );
+CREATE TABLE IF NOT EXISTS mutation_records (
+  id TEXT PRIMARY KEY,
+  file TEXT NOT NULL,
+  line INTEGER NOT NULL,
+  operator TEXT NOT NULL,
+  source TEXT NOT NULL,
+  replacement TEXT NOT NULL,
+  card_id INTEGER NOT NULL,
+  pr INTEGER NOT NULL,
+  release TEXT,
+  module TEXT,
+  state TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
 CREATE TABLE IF NOT EXISTS projection_watermarks (
   projection TEXT PRIMARY KEY,
   through_event_id INTEGER NOT NULL

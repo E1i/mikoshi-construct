@@ -1,12 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusEventDraft as BusEvent, WindowDecisionOf } from '../../../core/bus-contract.js'
 import type { EventPayload } from '../../../core/events.js'
+import type { Question } from '../../../core/question.js'
 import type { WaitLift } from '../../../core/stored-event.js'
+import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { AdmittedScope, AnswerBus, AnswerCards, DowngradeWaitOpen, Lease } from '../answer-source.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { QUEUED } from '../../../core/stored-event.js'
-import { cardDecisionCommand, decisionsInForceAt, unspentShard } from '../../../policy/shards.js'
+import { cardDecisionCommand } from '../../../policy/shards.js'
+import { askedText, wideningAsked } from '../answer-questions.js'
 import { admittedScopeOf } from '../answer-source.js'
 import { namesAnOwnerPath } from './stale-question.js'
 
@@ -49,9 +52,8 @@ export interface OutcomeParts {
 }
 
 export interface CardPaths {
-  pathsIn: (text: string) => string[]
   ownerBoundary: (paths: readonly string[]) => string | undefined
-  wideningAsked: (question: string, scope: AdmittedScope | null, underAShard: boolean) => string[]
+  reserved: (scope: AdmittedScope | null, paths: readonly string[]) => string[]
   windowDecision?: WindowDecisionOf
 }
 
@@ -66,10 +68,6 @@ export class AnswerOutcomes {
 
   private get bus(): AnswerBus {
     return this.parts.cards.bus
-  }
-
-  private withdraws(reason: AnswerTechnicalReason): boolean {
-    return reason === this.bus.downgradeWaitOpen || WITHDRAWN_REASONS.has(reason)
   }
 
   ts(): string {
@@ -89,24 +87,26 @@ export class AnswerOutcomes {
     return { kind: 'stopped', taskKey: lease.taskKey, reason, detail }
   }
 
-  ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen = this.windowWidens(lease, detail)): AnswerOutcome {
+  ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen: string[] = [], question: Question | null = null): AnswerOutcome {
     const decision = widen.length === 0 ? null : (this.paths.windowDecision?.({ kind: 'widen', paths: widen }) ?? null)
-    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }) }
-    return this.stopped(lease, QUESTION_OWNER, detail, widen.length === 0 ? {} : { widen }, scope, db => this.bus.openOwnerWait(db, this.bus.cardsOf(db).closedWaitIds(), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
+    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }), ...(question === null ? {} : { question }) }
+    return this.stopped(lease, QUESTION_OWNER, detail, { ...(widen.length === 0 ? {} : { widen }), ...(question === null ? {} : { questions: [question] }) }, scope, db => this.bus.openOwnerWait(db, this.bus.cardsOf(db).closedWaitIds(), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
+  }
+
+  ownersQuestion(lease: Lease, asked: SessionQuestion, scope: BusEvent[], detail = askedText(asked), text?: string): AnswerOutcome {
+    return 'record' in asked ? this.ownersStop(lease, detail, scope, text, this.namesAnOwnerPath(asked.record.paths) ? [] : this.windowWidens(lease, asked.record), asked.record) : this.ownersStop(lease, detail, scope, text)
   }
 
   ownersStopOnce(lease: Lease, detail: string, text: string, sameAsk: readonly string[], scope: BusEvent[] = []): AnswerOutcome {
     const waits = this.bus.cardsOf(this.parts.db).openDecisionWaitsOfCard(lease.cardId)
     if (waits.some(wait => sameAsk.every(key => wait.text.includes(key))))
       return this.stopped(lease, QUESTION_OWNER, detail, {}, scope)
-    return this.ownersStop(lease, detail, scope, text, [])
+    return this.ownersStop(lease, detail, scope, text)
   }
 
-  private windowWidens(lease: Lease, question: string): string[] {
-    if (this.namesAnOwnerPath(this.paths.pathsIn(question)))
-      return []
-    const shard = unspentShard(this.parts.db, this.bus, lease.cardId, lease.pr, decisionsInForceAt(this.parts.db, this.parts.clock()))
-    return this.paths.wideningAsked(question, admittedScopeOf(this.bus, this.parts.db, lease.cardId), shard !== null)
+  windowWidens(lease: Lease, question: Question): string[] {
+    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
+    return wideningAsked(question, scope, paths => this.paths.reserved(scope, paths))
   }
 
   private denialEvent(lease: Lease, denial: AnswerDenial): BusEvent {
@@ -118,7 +118,7 @@ export class AnswerOutcomes {
       this.bus.releaseTask(this.parts.db, this.parts.cards, this.ts(), lease, this.bus.restartCut)
       return { kind: 'denied', taskKey: lease.taskKey, denial: { ...denial, detail: `${denial.detail}; a restart of the bus signalled the session and recorded signal.sent for it, so it is queued again and not counted as a failed round` }, next: QUEUED }
     }
-    const next = this.bus.failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: denial.reason, withdraw: this.withdraws(denial.reason) }, this.parts.silentMs, [this.denialEvent(lease, denial)])
+    const next = this.bus.failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: denial.reason, withdraw: denial.reason === this.bus.downgradeWaitOpen || WITHDRAWN_REASONS.has(denial.reason) }, this.parts.silentMs, [this.denialEvent(lease, denial)])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }
   }
 

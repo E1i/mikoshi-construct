@@ -1,29 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "mikoshi-construct/contours/role/1",
+  "$id": "mikoshi-construct/contours/role/1.1",
   "title": "Role contract",
-  "description": "The contract of one role of the factory, one record of ROLE_CONTRACTS in scripts/policy/role-contract.ts. contract is the version of this form and version is the version of the role. rights says what the session is started with: its form, its profile, whether MCP is off, whether its tools are narrowed to the listed ones, whether the instructions of the user are read, whether it may be resumed, whether it may probe the second client, and what it writes; an empty writes means nothing. accepts and returns name records, each with the name of its schema beside this file, or null when the record has none. decides lists the question kinds the role settles itself. instruction lists the source files of its instruction, in the order they are hashed.",
+  "description": "The contract of one role of the factory: one record of ROLE_CONTRACTS, the roles of the client, or of SUBAGENT_CONTRACTS, the agents of .claude/agents, both in scripts/policy/role-contract.ts. contract is the version of this form and version is the version of the role. The rights of a client role say what its session is started with: its form, its profile, whether MCP is off, whether its tools are narrowed to the listed ones, whether the instructions of the user are read, whether it may be resumed, whether it may probe the second client, and what it writes; an empty writes means nothing. The rights of a subagent, since role/1.1, say what its agent file gives it: tools, or null when the file names none and the agent has every tool, and disallowedTools; its writes are tree, the working tree it changes, and scratch, files outside that tree. accepts and returns name records, each with the name of its schema beside this file, or null when the record has none. decides lists the question kinds the role settles itself. instruction lists the source files of its instruction, in the order they are hashed.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "version", "rights", "accepts", "returns", "decides", "instruction"],
   "properties": {
     "contract": { "const": 1 },
     "version": { "type": "integer" },
-    "rights": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["form", "profile", "mcpOff", "narrowedTools", "userInstructions", "resumable", "secondClientProbe", "writes"],
-      "properties": {
-        "form": { "enum": ["card", "headless", "window"] },
-        "profile": { "enum": ["sandboxed", "client-default"] },
-        "mcpOff": { "type": "boolean" },
-        "narrowedTools": { "type": "boolean" },
-        "userInstructions": { "type": "boolean" },
-        "resumable": { "type": "boolean" },
-        "secondClientProbe": { "type": "boolean" },
-        "writes": { "type": "array", "items": { "enum": ["tree", "question-file", "proofs-file"] } }
-      }
-    },
+    "rights": { "anyOf": [{ "$ref": "#/$defs/sessionRights" }, { "$ref": "#/$defs/subagentRights" }] },
     "accepts": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/record" } },
     "returns": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/record" } },
     "decides": {
@@ -50,6 +36,31 @@
     "instruction": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
   },
   "$defs": {
+    "sessionRights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["form", "profile", "mcpOff", "narrowedTools", "userInstructions", "resumable", "secondClientProbe", "writes"],
+      "properties": {
+        "form": { "enum": ["card", "headless", "window"] },
+        "profile": { "enum": ["sandboxed", "client-default"] },
+        "mcpOff": { "type": "boolean" },
+        "narrowedTools": { "type": "boolean" },
+        "userInstructions": { "type": "boolean" },
+        "resumable": { "type": "boolean" },
+        "secondClientProbe": { "type": "boolean" },
+        "writes": { "type": "array", "items": { "enum": ["tree", "question-file", "proofs-file"] } }
+      }
+    },
+    "subagentRights": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tools", "disallowedTools", "writes"],
+      "properties": {
+        "tools": { "anyOf": [{ "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }, { "type": "null" }] },
+        "disallowedTools": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "writes": { "type": "array", "items": { "enum": ["tree", "scratch"] } }
+      }
+    },
     "record": {
       "type": "object",
       "additionalProperties": false,

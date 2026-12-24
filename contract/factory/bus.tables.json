@@ -70,6 +70,20 @@
     "sha",
     "touches_mechanics"
   ],
+  "mutation_records": [
+    "card_id",
+    "event_id",
+    "file",
+    "id",
+    "line",
+    "module",
+    "operator",
+    "pr",
+    "release",
+    "replacement",
+    "source",
+    "state"
+  ],
   "node_cursors": [
     "event_id",
     "kind"

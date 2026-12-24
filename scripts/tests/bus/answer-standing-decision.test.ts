@@ -25,6 +25,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
 import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, registerFakeQueueFunctions } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
@@ -94,7 +95,7 @@ async function answerAsking(question: string, red: string): Promise<{ made: Merg
     remoteHead: () => sha('a'),
     spawn: async (run) => {
       gateLines([GATE], false, `outside the change: ${red} > holds — Test timed out in 5000ms.; CI judges`).forEach(line => run.onLine?.(line))
-      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), question)
+      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), writtenQuestion(question))
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },

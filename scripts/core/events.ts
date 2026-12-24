@@ -54,6 +54,9 @@ export const LEASES_DRAINING = 'leases.draining'
 export const MACHINE_LIMIT_CHANGED = 'machine.limit'
 export const MAIN_ADVANCED = 'main.advanced'
 export const MERGE_DONE = 'merge.done'
+export const MUTATION_GONE = 'mutation.gone'
+export const MUTATION_KILLED = 'mutation.killed'
+export const MUTATION_SURVIVED = 'mutation.survived'
 export const NETWATCH_SKIPPED = 'netwatch.skipped'
 export const BUS_PULSE = 'netwatch.tick'
 export const NODE_DETECTED = 'node.detected'
@@ -227,6 +230,9 @@ export const EVENT_PAYLOADS = {
   [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
+  [MUTATION_GONE]: ['id'],
+  [MUTATION_KILLED]: ['id'],
+  [MUTATION_SURVIVED]: ['contract', 'file', 'line', 'module', 'operator', 'release', 'replacement', 'source'],
   [NETWATCH_SKIPPED]: ['calls', 'cause', 'detail', 'reason', 'until'],
   [BUS_PULSE]: ['calls', 'gap_s', 'rate_remaining', 'reason', 'unsettled', 'written'],
   [NODE_DETECTED]: ['event_id', 'key', 'outcome', 'via'],
@@ -297,7 +303,7 @@ export const EVENT_PAYLOADS = {
   [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'clear_unclear', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'remove_witness', 'revive', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
   [REQUEST_DONE]: ['detail', 'kind', 'request'],
   [REQUEST_REFUSED]: ['detail', 'kind', 'owner', 'request'],
-  [WINDOW_SUBAGENT_EVENT]: ['phase', 'role', 'session', 'step', 'task', 'tree'],
+  [WINDOW_SUBAGENT_EVENT]: ['instruction_sha', 'instruction_unread', 'phase', 'role', 'role_version', 'session', 'step', 'task', 'tree'],
   [WINDOW_WOKEN]: ['lines', 'quiet', 'through'],
   [WITNESS_FIELDS_BACKFILLED]: ['cards', 'unparsed'],
   [WITNESS_PHASE]: ['phase', 'task_key', 'witness'],

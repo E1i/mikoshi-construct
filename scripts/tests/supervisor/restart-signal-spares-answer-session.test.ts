@@ -151,7 +151,7 @@ describe('a restart signal spares the session of a retiring answer worker', () =
     await supervisor.step()
     await busRunExit
     const ended = JSON.parse(await fromWorker()) as { code: number | null, signal: string | null }
-    const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { pathsIn: () => [], ownerBoundary: () => undefined, wideningAsked: () => [] })
+    const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
     if (ended.code === 0)
       completeTask(db, cardTransitions(), ts(), lease, [{ ts: ts(), type: CARD_ANSWERED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_ANSWERED}:${lease.taskKey}`, payload: { head: 'the-push' }, legacy: false }])
     else

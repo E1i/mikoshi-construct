@@ -38,6 +38,7 @@ export interface Question {
   recommended: number
   why: string
   decision?: string | null
+  rows?: string[]
 }
 
 export interface Answer {
@@ -91,7 +92,6 @@ function versionIs(version: number): Check {
   return refusedUnless(value => value === version, `contract version ${version}`)
 }
 
-const isText = refusedUnless(value => typeof value === 'string', 'text')
 const isFilledText = refusedUnless(value => typeof value === 'string' && value !== '', 'text that is not empty')
 const isWholeNumber = refusedUnless(Number.isInteger, 'a whole number')
 const isDecider = refusedUnless(value => value === 'owner' || value === 'window', 'owner or window')
@@ -116,14 +116,14 @@ const questionFaults = fieldsOf({
   options: (value, at) => [...areOptions(value, at), ...enoughOptions(value, at)],
   recommended: isWholeNumber,
   why: isFilledText,
-}, { decision: orNull(isDecision) })
+}, { decision: orNull(isDecision), rows: listOf(isFilledText) })
 
 const answerFaults = fieldsOf({
   contract: versionIs(ANSWER_CONTRACT),
   question: isFilledText,
   option: isWholeNumber,
   by: isDecider,
-  comment: orNull(isText),
+  comment: orNull(refusedUnless(value => typeof value === 'string', 'text')),
 })
 
 function noSuchOption(at: string, option: number, count: number): string[] {
