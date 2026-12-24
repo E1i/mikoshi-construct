@@ -1,9 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
-import type { DependencySources } from '../../core/card-automaton.js'
-import type { HoldReads } from '../../core/card-hold.js'
-import type { ByCard, CardBusTask, CardBusTaskFilter, CardEventReads, EitherJournal } from '../../core/card-reads.js'
-import type { EventType, PayloadKey } from '../../core/events.js'
+import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusFailure, BusLease } from '../../core/bus-contract.js'
+import type { LaunchBinding, LaunchReads, LaunchTaskWrites } from '../../core/repositories/launch-repository.js'
 import type { OwnerWaitNeed, WaitLift } from '../../core/stored-event.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
@@ -25,6 +22,8 @@ import { fencedSessionEnd } from './fenced-session.js'
 import { launchableCard } from './launch-candidates.js'
 import { SANDBOX_UNMET } from './sandbox-contract.js'
 
+export type { LaunchEventsQuery, LaunchReads, LaunchTask } from '../../core/repositories/launch-repository.js'
+
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
 
@@ -40,64 +39,6 @@ export interface QueuedLaunch {
   queue: LaunchQueue
   cardId: number
   generation: string
-}
-
-export interface LaunchEventsQuery extends Omit<BusEventsQuery, 'legacy'> {
-  head?: string
-  since?: number
-  keys?: readonly string[]
-  withCard?: boolean
-  legacy?: boolean | EitherJournal
-}
-
-export interface LaunchTask extends CardBusTask {
-  id: number
-}
-
-export interface LaneAssignment {
-  id: number
-  lane: unknown
-  reason: unknown
-  after: string | null
-}
-
-export interface LaunchSliceRow<K extends string> {
-  id: number
-  card: number | null
-  fields: { readonly [P in K]?: unknown }
-}
-
-export interface LaunchSlices {
-  where: (filter: { card?: number | 'any', from?: number }) => LaunchSlices
-  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take?: 'all' | 'last' | 'last-per-card') => LaunchSliceRow<K>[]
-}
-
-export interface CursorFoldOf<S> {
-  cursorOf: (db: DatabaseSync) => number
-  of: (db: DatabaseSync) => S
-}
-
-export interface CursorFoldParts<S> {
-  start: () => S
-  advance: (db: DatabaseSync, state: S, after: number, through: number) => void
-}
-
-export interface LaunchReads extends BusContract {
-  BY_CARD: ByCard
-  EITHER_JOURNAL: EitherJournal
-  CursorFold: new <S>(projection: CursorFoldParts<S>) => CursorFoldOf<S>
-  events: (db: DatabaseSync, query?: LaunchEventsQuery) => BusEventRow[]
-  latest: (db: DatabaseSync, query: LaunchEventsQuery) => BusEventRow | null
-  lastPer: (db: DatabaseSync, key: ByCard, query: LaunchEventsQuery) => BusEventRow[]
-  slicesOf: (db: DatabaseSync) => LaunchSlices
-  cardReads: (db: DatabaseSync) => CardEventReads & Pick<HoldReads, 'events' | 'tasksOfCard' | 'tasksOfQueue'>
-  tasksOfCard: (db: DatabaseSync, cardId: number, filter?: CardBusTaskFilter) => LaunchTask[]
-  tasksOfQueue: (db: DatabaseSync, queue: string) => LaunchTask[]
-  allTasks: (db: DatabaseSync) => LaunchTask[]
-  currentLane: (db: DatabaseSync, cardId: number) => string | null
-  latestAssignment: (db: DatabaseSync, cardId: number) => LaneAssignment | undefined
-  archivedInState: (db: DatabaseSync, state?: 'merged' | 'closed' | 'dropped') => number[]
-  legacyHistory: DependencySources['journal']
 }
 
 export interface ProcessIdentity {
@@ -135,25 +76,21 @@ export interface LaunchWaitAsk {
   question?: object
 }
 
-export interface LaunchBus extends LaunchReads {
+export interface LaunchBus extends LaunchReads, LaunchTaskWrites, LaunchBinding {
   LEASED: string
   COMPLETED: string
-  STOPPED: string
   STALE_ADMISSION: 'stale_admission'
   LAUNCH_STOP_WITH_NO_PULL_REQUEST: string
   MACHINE_OVERLOADED: string
   StaleLease: new (why: string) => Error
   ChildLog: new (write: <T>(write: (db: DatabaseSync) => T) => T, identity: IdentityReader, clock?: () => Date, env?: NodeJS.ProcessEnv) => ChildJournal
   openExisting: (busPath: string) => DatabaseSync
-  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
   assertHeld: (db: DatabaseSync, lease: Lease) => void
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, outcome: BusEventDraft[], stillDue?: (db: DatabaseSync) => void) => void
   failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
   releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, reason: string, context?: BusEventDraft[]) => void
-  generationOfKey: (key: string, task: { queue: LaunchQueue, cardId: number, pr?: number, head?: string }) => string | undefined
   replacingAdmission: (db: DatabaseSync, cardId: number, generation: string | undefined) => string | null
   appendTask: (db: DatabaseSync, event: BusEventDraft) => boolean
-  appendedAndReduced: (db: DatabaseSync, event: BusEventDraft) => boolean
   instanceOf: (env: NodeJS.ProcessEnv) => HandedInstance
   recordChildStarted: (db: DatabaseSync, ts: string, actor: string, child: HandedInstance & ProcessIdentity & { mode: 'child', kind: string, taskKey: string, tree: string | null }) => boolean
   recordChildEnded: (db: DatabaseSync, ts: string, actor: string, ended: { instance: string, pid: number, taskKey: string, exit: number | null, signal: string | null }) => boolean
@@ -306,7 +243,7 @@ export class LaunchExecutor {
     const begun: { card: StartedCard | null } = { card: null }
     try {
       bus.assertHeld(this.parts.db, lease)
-      const launchable = launchableCard(bus, this.parts.db, lease.cardId)
+      const launchable = launchableCard(bus.launches(this.parts.db), lease.cardId)
       if (launchable === null)
         return this.denied(lease, technical('card_not_queued', `card #${lease.cardId} is no longer queued`))
       const stale = staleAdmissionDetail(bus, this.parts.db, lease)
@@ -377,7 +314,7 @@ export class LaunchExecutor {
     const event: BusEvent = { ts: this.ts(), type: CARD_STARTED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: launchStartKey(lease.taskKey, lease.leaseGen), payload, legacy: false }
     try {
       bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [event], (db) => {
-        if (launchableCard(bus, db, lease.cardId) === null || staleAdmissionDetail(bus, db, lease) !== null)
+        if (launchableCard(bus.launches(db), lease.cardId) === null || staleAdmissionDetail(bus, db, lease) !== null)
           throw new bus.StaleLease(`task ${lease.taskKey} is no longer due`)
       })
     }

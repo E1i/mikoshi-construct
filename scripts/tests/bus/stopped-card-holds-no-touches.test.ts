@@ -69,7 +69,7 @@ class Bench {
   admit(id: number, touches = SHARED): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -106,12 +106,12 @@ class Bench {
   }
 
   holdOf(id: number): string | null {
-    const hold = startHold(LAUNCH_BUS, this.db, id, LANES, this.machine(), Date.parse(TS), [])
+    const hold = startHold(LAUNCH_BUS.launches(this.db), id, LANES, this.machine(), Date.parse(TS), [])
     return hold === null ? null : holdReason(hold)
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
   }
 
   private machine(): MachineSessions {

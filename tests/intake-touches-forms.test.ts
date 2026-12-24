@@ -20,7 +20,7 @@ import { amendedText, listFlagOf } from '../src/commands/intake/amend.js'
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardAdmissions, busCardEvents } = INTAKE
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
   isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),

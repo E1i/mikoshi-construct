@@ -71,7 +71,7 @@ function launchBench() {
       appendEvent(bench.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: admission(cardId), text }, legacy: false })
     },
     layOut: (): void => {
-      layLanes(LAUNCH_BUS, bench.db, LANES, ts(), 'policy')
+      layLanes(LAUNCH_BUS.launches(bench.db), LANES, ts(), 'policy')
     },
     startQueued: (): void => {
       for (let lease = leaseNext(bench.db, pullRequests(bench.db), ts(), 'launch', 'worker:launch:worker-1'); lease !== null; lease = leaseNext(bench.db, pullRequests(bench.db), ts(), 'launch', 'worker:launch:worker-1'))

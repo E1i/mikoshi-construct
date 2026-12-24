@@ -32,7 +32,7 @@ const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(d
 
 function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): void {
   sliceParentsOnce(db, ts)
-  derivedQueues(queuePassOnTheFake(db, [MERGE_SOURCE, launchSource(LAUNCH_BUS)]), ts)
+  derivedQueues(queuePassOnTheFake(db, [MERGE_SOURCE, launchSource(LAUNCH_BUS.launches)]), ts)
 }
 
 const TS = '2026-11-17T09:00:00.000Z'

@@ -66,13 +66,13 @@ describe('the dirty-tree way back is the rule of every node', () => {
 
     expect(plainRequeue(bench, 2340, dirtyTreeOf(2340))).toMatchObject([{ kind: 'done', detail: expect.stringContaining(`${CONTINUED_FROM_THE_TREE}: ${dirtyTreeOf(2340)}`) }])
     expect(taskState(bench.db, launchKey(2340))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 2340)).toEqual({ lane: 'lane-card-2340', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 2340)).toEqual({ lane: 'lane-card-2340', contour: 'cheap' })
   })
 
   it('a cause other than the dirty tree still holds the requeue back', () => {
     const bench = faultStopped(2341)
 
     expect(plainRequeue(bench, 2341, 'feat/card-2341 is checked out at /elsewhere')).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('is checked out at /elsewhere') }])
-    expect(launchableCard(LAUNCH_BUS, bench.db, 2341)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 2341)).toBeNull()
   })
 })

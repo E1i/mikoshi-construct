@@ -57,7 +57,7 @@ function busWithCards(): DatabaseSync {
   const db = openBus(path.join(root, 'bus.db'))
   admit(db, PARENT, [])
   admit(db, CARD, [PARENT])
-  assignMovedLane(LAUNCH_BUS, db, CARD, 'lane-1', LANES, TS, 'policy')
+  assignMovedLane(LAUNCH_BUS.launches(db), CARD, 'lane-1', LANES, TS, 'policy')
   return db
 }
 
@@ -65,7 +65,7 @@ function admit(db: DatabaseSync, id: number, depends: number[]): void {
   const dependsOn = depends.length === 0 ? '—' : depends.map(parent => `#${parent}`).join(', ')
   const text = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${dependsOn} · blocks —\nbranch: feat/card-${id}\ntouches: src/card-${id}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
   busCardEvents(db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-  layLanes(LAUNCH_BUS, db, LANES, TS, 'worker:launch:s1', id)
+  layLanes(LAUNCH_BUS.launches(db), LANES, TS, 'worker:launch:s1', id)
   reduce(db, 'pending', projectionsOnTheFake())
 }
 
@@ -88,11 +88,11 @@ function holdEvent(db: DatabaseSync, ts: string, type: string, cardId: number, k
 }
 
 function candidates(db: DatabaseSync): number[] {
-  return launchCandidates(LAUNCH_BUS, db, () => false, () => Date.parse(TS), () => {}, []).map(each => each.cardId)
+  return launchCandidates(LAUNCH_BUS.launches(db), () => false, () => Date.parse(TS), () => {}, []).map(each => each.cardId)
 }
 
 function startable(db: DatabaseSync): number[] {
-  return startableCards(LAUNCH_BUS, db, () => false, () => Date.parse(TS), []).map(each => each.cardId)
+  return startableCards(LAUNCH_BUS.launches(db), () => false, () => Date.parse(TS), []).map(each => each.cardId)
 }
 
 describe('a hold keeps the launch node', () => {

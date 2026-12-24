@@ -39,7 +39,7 @@ const composeBus = composeBusOnFakeStore({
 })
 
 function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
-  return waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) })
+  return waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS.launches(bus), card) })
 }
 
 const NOW = new Date('2026-12-08T09:00:00.000Z')

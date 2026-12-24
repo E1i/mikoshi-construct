@@ -361,14 +361,14 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
     expect(stopsOf(launched.made)).toEqual([expect.objectContaining({ code: OUTSIDE_TOUCHES, widen: [KEPT_BY_OWNER_MERGES] })])
 
     const old = stoppedBefore([FREE, KEPT_BY_OWNER_MERGES])
-    expect(heldSessionStop(LAUNCH_BUS, old.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [KEPT_BY_OWNER_MERGES] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(old.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [KEPT_BY_OWNER_MERGES] })
   })
 
   it('an owner-merges.md that cannot be read frees no path', () => {
     const old = stoppedBefore([FREE])
-    expect(heldSessionStop(LAUNCH_BUS, old.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(old.made.db), CARD)).toBeNull()
     vi.spyOn(process, 'cwd').mockReturnValue(scratch())
-    expect(heldSessionStop(LAUNCH_BUS, old.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [FREE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(old.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [FREE] })
   })
 
   it('a stop for the window records only the reserved path as the widen, changed in the tree or not, at the context warn or not', async () => {
@@ -523,13 +523,13 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
 
   it('an old stop on free paths no longer holds the launch', async () => {
     const free = stoppedBefore([FREE])
-    expect(heldSessionStop(LAUNCH_BUS, free.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(free.made.db), CARD)).toBeNull()
     admit(free.made, 'admission-2')
     await free.round()
     expect(free.starter.started).toBe(1)
 
     const reserved = stoppedBefore([FREE, RESERVED])
-    expect(heldSessionStop(LAUNCH_BUS, reserved.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [RESERVED] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(reserved.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [RESERVED] })
     admit(reserved.made, 'admission-2')
     await reserved.round()
     expect(reserved.starter.started).toBe(0)
@@ -537,10 +537,10 @@ describe('a question about a free path is widened (law 1 of 0.52)', () => {
 
   it('an old stop that also carries an owner matter holds the launch while its wait is open', () => {
     const run = stoppedBefore([FREE], QUESTION_OWNER)
-    expect(heldSessionStop(LAUNCH_BUS, run.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(run.made.db), CARD)).toBeNull()
 
     record(run.made, OWNER_WAIT_OPENED, { need: 'decision', card: CARD, text: OTHER_MATTER }, 'owner-matter')
-    expect(heldSessionStop(LAUNCH_BUS, run.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [FREE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(run.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [FREE] })
   })
 
   it('a session that keeps asking about widened paths ends in a fault at the bound, at launch and at answer', async () => {

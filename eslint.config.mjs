@@ -198,7 +198,6 @@ export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/core/report.ts',
   'scripts/intake/witness-fields-backfill.ts',
   'scripts/nodes/answer/answer-executor.ts',
-  'scripts/nodes/launch/lane-assign.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/nodes/update/update-executor.ts',
   'scripts/window/requests/owner-wait-close.ts',

@@ -19,7 +19,7 @@ import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
-import { cardLives, cardLivesFold, dependencyReadings, droppedCards, launchableCard } from '../../nodes/launch/launch-candidates.js'
+import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { busProjections, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
@@ -128,7 +128,7 @@ function boardCards(db: DatabaseSync): { id: number, stage: string }[] {
 }
 
 function unsatisfied(db: DatabaseSync, depends: number[]): number[] {
-  return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(LAUNCH_BUS, db))(depends)
+  return unsatisfiedDependencies(BUS_CONTRACT, db, LAUNCH_BUS.launches(db).dependencyReadings())(depends)
 }
 
 function count(db: DatabaseSync, sql: string): number {
@@ -224,7 +224,7 @@ describe('the live bus holds work in flight', () => {
     archived(live)
 
     expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
-    expect(droppedCards(LAUNCH_BUS, live.db).has(7001)).toBe(true)
+    expect(droppedCards(LAUNCH_BUS.launches(live.db)).has(7001)).toBe(true)
     expect(boardCards(live.db).filter(card => card.id === 7001)).toEqual([expect.objectContaining({ id: 7001, stage: 'dropped' })])
   })
 
@@ -266,23 +266,23 @@ describe('the live bus holds work in flight', () => {
     const board = new BuildCursor(cursorReadsOf(reader))
     const first = board.plan(NOW_MS)
     board.built(first, NOW_MS)
-    expect([...cardLives(LAUNCH_BUS, reader).keys()]).toEqual(expect.arrayContaining(OPEN_CARDS))
+    expect([...cardLives(LAUNCH_BUS.launches(reader)).keys()]).toEqual(expect.arrayContaining(OPEN_CARDS))
     const cursor = lastEventId(live.db)
-    expect(cardLivesFold(LAUNCH_BUS).cursorOf(reader)).toBe(cursor)
-    expect(launchableCard(LAUNCH_BUS, live.db, 9100)).toBeNull()
+    expect(cardLivesFold(LAUNCH_BUS.launches(reader)).cursor()).toBe(cursor)
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), 9100)).toBeNull()
 
     seen.length = 0
     admit(live.db, 9100, new Date(NOW_MS).toISOString())
     const plan = board.plan(NOW_MS + 1000)
-    const lives = cardLives(LAUNCH_BUS, reader)
+    const lives = cardLives(LAUNCH_BUS.launches(reader))
 
     expect(plan).toMatchObject({ kind: 'cards', cursor: cursor + 1 })
     expect([...plan.touched]).toEqual([9100])
     expect(lives.get(9100)).toMatchObject({ cardId: 9100, started: false, closed: false })
-    expect(cardLivesFold(LAUNCH_BUS).cursorOf(reader)).toBe(cursor + 1)
+    expect(cardLivesFold(LAUNCH_BUS.launches(reader)).cursor()).toBe(cursor + 1)
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every(id => id > cursor)).toBe(true)
-    expect(launchableCard(LAUNCH_BUS, live.db, 9100)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), 9100)).not.toBeNull()
   })
 })
 
@@ -449,11 +449,11 @@ describe('what the archive keeps live and what still reads it', () => {
     appendEvent(live.db, { ts: ENDED_AT, type: 'admit', actor: 'legacy', cardId: 7100, pr: null, head: null, dedupeKey: 'legacy:admit:7100', payload: { event: 'admit', task: '#7100' }, legacy: true })
     appendEvent(live.db, { ts: ENDED_AT, type: CARD_ADMITTED, actor: 'policy', cardId: 7100, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:7100`, payload: { card: lineOf(7100), lane: 'lane-1', depends: [], admission: 'legacy:admit:7100' }, legacy: false })
     reduce(live.db, 'pending', busProjections())
-    expect(cardLives(LAUNCH_BUS, live.db).get(7100)).toMatchObject({ closed: false })
+    expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: false })
 
     recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] })
     reduce(live.db, 'pending', busProjections())
-    expect(cardLives(LAUNCH_BUS, live.db).get(7100)).toMatchObject({ closed: true })
+    expect(cardLives(LAUNCH_BUS.launches(live.db)).get(7100)).toMatchObject({ closed: true })
   })
 
   it('a failure to free space after the move is named as that, not as a failed move, and the tick never rewrites the whole bus', () => {
@@ -553,11 +553,11 @@ describe('what the archive keeps live and what still reads it', () => {
 
   it('a caller that changes the card lives it got does not change what the next reader gets', () => {
     const live = bench(0)
-    const first = cardLives(LAUNCH_BUS, live.db)
+    const first = cardLives(LAUNCH_BUS.launches(live.db))
     first.delete(OPEN_CARDS[0]!)
     first.get(OPEN_CARDS[1]!)!.closed = true
 
-    const again = cardLives(LAUNCH_BUS, live.db)
+    const again = cardLives(LAUNCH_BUS.launches(live.db))
     expect(again.has(OPEN_CARDS[0]!)).toBe(true)
     expect(again.get(OPEN_CARDS[1]!)!.closed).toBe(false)
   })

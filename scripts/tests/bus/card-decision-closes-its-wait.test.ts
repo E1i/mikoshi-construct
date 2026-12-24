@@ -165,15 +165,15 @@ describe('one owner word on a card is one act', () => {
   it('an owner word that no widening is needed lifts the outside touches launch hold', () => {
     const outside = { reason: QUESTION_AGENT, detail: `the touches do not cover ${OUTSIDE}; widen them`, code: OUTSIDE_TOUCHES, paths: [OUTSIDE] }
     const byDecision = stoppedByItsAgent(outside)
-    expect(heldSessionStop(LAUNCH_BUS, byDecision.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(byDecision.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
     decided(byDecision, 'расширение не нужно')
-    expect(heldSessionStop(LAUNCH_BUS, byDecision.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(byDecision.made.db), CARD)).toBeNull()
 
     const byWord = stoppedByItsAgent(outside)
-    expect(heldSessionStop(LAUNCH_BUS, byWord.made.db, CARD)).not.toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(byWord.made.db), CARD)).not.toBeNull()
     closeOwnerWait(byWord.made.db, byWord.made.clock.now().toISOString(), QUEUE_ACTOR, byWord.wait, 'расширение не нужно', 1)
     reduce(byWord.made.db, 'pending', projectionsOnTheFake())
-    expect(heldSessionStop(LAUNCH_BUS, byWord.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(byWord.made.db), CARD)).toBeNull()
   })
 
   it('the owner channel word closing a command wait of the card binds a decision to the card', () => {
@@ -205,14 +205,14 @@ describe('one owner word on a card is one act', () => {
   it('an amend that closes the question wait of a card lifts its open-question launch hold', () => {
     const card = stoppedByItsAgent({ reason: QUESTION_AGENT, detail: QUESTION, code: OPEN_QUESTION }, false)
     reduce(card.made.db, 'pending', projectionsOnTheFake())
-    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toMatchObject({ code: OPEN_QUESTION })
+    expect(heldSessionStop(LAUNCH_BUS.launches(card.made.db), CARD)).toMatchObject({ code: OPEN_QUESTION })
 
     const text = `${body()}Amended.\n`
     appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:amend`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `amend-${CARD}`, source: 'amend', text, textSha: textSha(text) }, legacy: false })
 
     expect(waitOf(card.made.db, card.wait)).toEqual({ state: 'closed', answer: `card #${CARD} amended` })
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toEqual([])
-    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(card.made.db), CARD)).toBeNull()
   })
 
   it('a wait of the card closed before an outside touches stop does not lift that stop', () => {
@@ -220,13 +220,13 @@ describe('one owner word on a card is one act', () => {
     const card = stoppedByItsAgent(outside)
     closeOwnerWait(card.made.db, card.made.clock.now().toISOString(), QUEUE_ACTOR, card.wait, 'расширение не нужно', 1)
     reduce(card.made.db, 'pending', projectionsOnTheFake())
-    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(card.made.db), CARD)).toBeNull()
     card.made.tick()
 
     appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: PR, head: sha('a'), dedupeKey: `${CARD_STOPPED}:${CARD}:again`, payload: outside, legacy: false })
     reduce(card.made.db, 'pending', projectionsOnTheFake())
 
-    expect(heldSessionStop(LAUNCH_BUS, card.made.db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(card.made.db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [OUTSIDE] })
   })
 
   it('a --card decision on a question.agent stop of a card with no open pull request queues no answer task', () => {

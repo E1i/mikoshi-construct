@@ -91,7 +91,7 @@ function admittedBus(cardId: number): DatabaseSync {
 }
 
 function candidatesIn(db: DatabaseSync, machine: MachineSessions): number[] {
-  return launchCandidates(LAUNCH_BUS, db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
+  return launchCandidates(LAUNCH_BUS.launches(db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
 }
 
 class CountingStarter implements CardStarter {
@@ -295,7 +295,7 @@ describe('the machine limit', () => {
     expect(bench.machine.claim({ bus: BUS_B, role: 'answer', cardId: 5 })).toEqual({ kind: 'refused', hold: { live: LIMIT, limit: LIMIT } })
     expect(machineHoldLine({ live: LIMIT, limit: LIMIT })).toBe(line)
     expect(holdReason({ kind: 'machine', live: LIMIT, limit: LIMIT })).toBe(line)
-    expect(plannedStalls(LAUNCH_BUS, admittedBus(7), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
+    expect(plannedStalls(LAUNCH_BUS.launches(admittedBus(7)), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
   })
 
   it('the board names a held answer or review session of its own bus', () => {
@@ -303,7 +303,7 @@ describe('the machine limit', () => {
     const db = openBus(path.join(scratch(), 'bus.db'))
     bench.machine.waits({ bus: db.location()!, role: 'answer', cardId: 5 })
     bench.machine.waits({ bus: BUS_B, role: 'review', cardId: 6 })
-    expect(plannedStalls(LAUNCH_BUS, db, Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
+    expect(plannedStalls(LAUNCH_BUS.launches(db), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
   })
 
   it('a running session is never ended by the limit, even when the value drops below the count', () => {
