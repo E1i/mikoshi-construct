@@ -11,17 +11,14 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CI_RERUN_REQUESTED, PR_OBSERVED, WINDOW_REQUEST } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
@@ -29,15 +26,14 @@ import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../superv
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, projectionsOnTheFake, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const composeBus = composeBusOnFakeStore({
@@ -105,7 +101,7 @@ function cancelBench(): CancelBench {
     cancelled,
     abandoned,
     tick,
-    answers: pr => answerCandidates(db, ts(), ANSWER).filter(task => task.pr === pr),
+    answers: pr => answerCandidatesOf(db, ts()).filter(task => task.pr === pr),
     updates: pr => updateCandidatesOf(db, ts()).filter(task => task.pr === pr),
     rerunEvents: pr => (db.prepare(`SELECT head, payload FROM events WHERE type = ? AND pr = ? ORDER BY id`).all(CI_RERUN_REQUESTED, pr) as { head: string, payload: string }[]).map(row => ({ head: row.head, payload: JSON.parse(row.payload) as Record<string, unknown> })),
     updateOnce: (pr) => {

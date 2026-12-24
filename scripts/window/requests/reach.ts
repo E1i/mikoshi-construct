@@ -1,3 +1,11 @@
+import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
+import { draftHoldOf as draftHoldOn, openPrOfCard as openPrOn } from '../../nodes/answer/answer-source.js'
+
+type Connection = Parameters<typeof answerPullReadsOf>[0]
+
+export const draftHoldOf = (db: Connection, cardId: number): string | null => draftHoldOn(answerPullReadsOf(db), cardId)
+export const openPrOfCard = (db: Connection, cardId: number): number | null => openPrOn(answerPullReadsOf(db), cardId)
+
 export { type AdmitResult, ASKED_SEPARATOR, ownerAnswerOnADowngrade } from '../../../src/commands/intake/admit.js'
 export { ADD, type AmendFlags, listEditsOf, listFlagOf, REMOVE, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
@@ -16,7 +24,6 @@ export type { LaunchBinding, LaunchReads } from '../../core/repositories/launch-
 export { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, type OwnerWaitNeed, payloadOf, QUEUE_ACTOR, QUEUED, type StoredEvent, type WaitLift, WITHDRAWN } from '../../core/stored-event.js'
 export { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 export { type AmendedStop, answerToResumeAfterAmend } from '../../nodes/answer/answer-executor.js'
-export { draftHoldOf, openPrOfCard } from '../../nodes/answer/answer-source.js'
 export { launchWaitsOf, layLanes, repositoryLanes } from '../../nodes/launch/lane-assign.js'
 export type { DryRunRecord } from '../../nodes/review/dry-run-record.js'
 export type { CloseOutcome, CloseRequest } from '../../nodes/review/pr-close.js'
