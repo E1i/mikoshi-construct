@@ -65,6 +65,8 @@ export interface OwnerWaitParts {
   closeWaitsOfAnEndedCard: (cardId: number | null, eventId: number) => void
   eventsOf: (query: CardBusEventsQuery) => CardBusEvent[]
   latestIdOf: (type: string) => number | null
+  endAfterTheWaitOpened: (wait: { card: number | null, pr: number | null, openedAt: string }) => string | null
+  waitClosedBefore: (id: string, eventId: number) => boolean
 }
 
 const EITHER_JOURNAL: EitherJournal = 'either'
@@ -112,6 +114,14 @@ function foldOwnerWaitOpened(parts: OwnerWaitParts, event: StoredEvent): void {
     refuse(`the bus names no owner action for this ${need}: a finding for the backlog, not an owner wait`)
   refusedAsStanding(parts.waits, { id, card, need, text, prefix: 'Q' }, refuse)
   parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr }, command), card, pr }, event)
+  const answer = parts.endAfterTheWaitOpened({ card, pr, openedAt: event.ts })
+  if (answer !== null)
+    parts.waits.close(id, { answer, event: event.id })
+}
+
+function closedAsItOpened(id: string, parts: OwnerWaitParts): boolean {
+  const [opened] = parts.eventsOf({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })
+  return opened !== undefined && parts.waitClosedBefore(id, opened.id + 1)
 }
 
 function refusedOpening(id: string, parts: OwnerWaitParts): boolean {
@@ -127,7 +137,7 @@ function foldOwnerWaitClosed(parts: OwnerWaitParts, event: StoredEvent): void {
     return
   if (state === null)
     reject(`${id} was never opened`)
-  if (state !== OPEN_WAIT)
+  if (state !== OPEN_WAIT && !closedAsItOpened(id, parts))
     reject(`${id} is already closed`)
   parts.waits.close(id, { answer, event: event.id })
 }
@@ -192,6 +202,18 @@ export function closeWaitsOfAnEndedCardOn(bus: EndedCardBus, cardId: number | nu
   const state = bus.cardStatesAmong([cardId]).get(cardId) ?? null
   if (ENDED_CARD_STATES.has(state))
     bus.closeOpenWaitsOfCard(cardId, endedCardAnswer(cardId, state), eventId)
+}
+
+export interface WaitsBeforeTheEnd extends Pick<OwnerWaitParts, 'endAfterTheWaitOpened'> {
+  waits: Pick<WaitRows, 'openNow' | 'close'>
+}
+
+export function closeWaitsOpenedBeforeTheEndOn({ waits, endAfterTheWaitOpened }: WaitsBeforeTheEnd): void {
+  for (const { id, card, pr, openedAt, event } of waits.openNow()) {
+    const answer = endAfterTheWaitOpened({ card, pr, openedAt })
+    if (answer !== null)
+      waits.close(id, { answer, event })
+  }
 }
 
 function openWaitsOfEndedCards(bus: EndedCardWaitsBus): { id: string, card_id: number, state: string }[] {

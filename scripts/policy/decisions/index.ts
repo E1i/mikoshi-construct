@@ -73,7 +73,7 @@ export interface DecisionEventReads {
   waitIdsAmong: (db: DatabaseSync, ids: readonly string[]) => string[]
   appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
   netwatch: string
-  cardStates: (db: DatabaseSync) => CardStates
+  cardStates: (db: DatabaseSync, cardIds: readonly number[]) => CardStates
   reducePending: (db: DatabaseSync, projections: DecisionProjections) => void
   openBus: (busPath: string) => DatabaseSync
 }
@@ -99,9 +99,12 @@ function archive(db: DatabaseSync, decisionId: number): void {
 
 const CARD_NUMBER_IN_TEXT = /#(\d+)\b/g
 
-function aCardTheTextNamesHasNotEnded(states: CardStates, text: string, reads: DecisionEventReads): boolean {
-  const named = new Set([...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1])))
-  return [...named].some(cardId => states.has(cardId) && !reads.cardEnded(states.get(cardId) ?? null))
+function cardsTheTextNames(text: string): number[] {
+  return [...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1]))
+}
+
+function aCardTheTextNamesHasNotEnded(states: CardStates, named: readonly number[], reads: DecisionEventReads): boolean {
+  return named.some(cardId => states.has(cardId) && !reads.cardEnded(states.get(cardId) ?? null))
 }
 
 function everyCardEnded(states: CardStates, cardIds: readonly number[], reads: DecisionEventReads): boolean {
@@ -114,13 +117,14 @@ const SCOPED_IN_FORCE = `
 `
 
 export function archiveSpentDecisions(db: DatabaseSync, reads: DecisionEventReads): void {
-  const scoped = db.prepare(SCOPED_IN_FORCE).all() as { decision_id: number, text: string, scope: string }[]
+  const scoped = (db.prepare(SCOPED_IN_FORCE).all() as { decision_id: number, text: string, scope: string }[])
+    .map(row => ({ decisionId: Number(row.decision_id), cards: JSON.parse(row.scope) as number[], named: cardsTheTextNames(row.text) }))
   if (scoped.length === 0)
     return
-  const states = reads.cardStates(db)
-  for (const decision of scoped) {
-    if (everyCardEnded(states, JSON.parse(decision.scope) as number[], reads) && !aCardTheTextNamesHasNotEnded(states, decision.text, reads))
-      archive(db, Number(decision.decision_id))
+  const states = reads.cardStates(db, [...new Set(scoped.flatMap(({ cards, named }) => [...cards, ...named]))])
+  for (const { decisionId, cards, named } of scoped) {
+    if (everyCardEnded(states, cards, reads) && !aCardTheTextNamesHasNotEnded(states, named, reads))
+      archive(db, decisionId)
   }
 }
 
