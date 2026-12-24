@@ -49,6 +49,7 @@ export interface SessionRights {
 }
 
 export interface SessionPolicy extends SessionRights {
+  writesTree: boolean
   gateCommands: string[]
   writePaths: string[]
   tools?: readonly SessionTool[]
