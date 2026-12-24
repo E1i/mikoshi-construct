@@ -9,9 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED, writtenBeforeHistoryEnds } from '../../../core/events.js'
+import { closeRepositoryOf } from '../../../core/repositories/close-repository.js'
 import { CLOSED_WAIT, Rejection } from '../../../core/stored-event.js'
 import { BRANCH_LEFT, cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_PATCH, UNSAVED } from '../../../nodes/close/ended-card-trees.js'
 import { busOnFakeStore, closeBusOnFakeStore, openOwnerWaitOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
+import { closeRepositoriesOnTheFake } from '../../bus/close-detection.js'
 import { BUS_CONTRACT, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -65,8 +67,8 @@ function dropped(): void {
 }
 
 function sweep(trees = gitWorktrees(repo), cwds = NO_LIVE_SESSION): void {
-  const ended = cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, trees, bench.clock.now, cwds).free()
-  recordEndedTrees(CLOSE_BUS, bench.db, SWEEPER, at(), ended)
+  const ended = cardTreeSweep(closeRepositoriesOnTheFake(CLOSE_BUS, bench.db), {}, bus, repo, trees, bench.clock.now, cwds).free()
+  recordEndedTrees(closeRepositoryOf(bench.db, CLOSE_BUS), SWEEPER, at(), ended)
 }
 
 function saved(name: string): string {

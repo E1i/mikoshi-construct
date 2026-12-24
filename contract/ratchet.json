@@ -5,7 +5,6 @@
   "debt:db:scripts/intake": 7,
   "debt:db:scripts/ladder": 1,
   "debt:db:scripts/nodes/answer": 9,
-  "debt:db:scripts/nodes/close": 6,
   "debt:db:scripts/nodes/launch": 10,
   "debt:db:scripts/nodes/review": 11,
   "debt:db:scripts/owner": 3,

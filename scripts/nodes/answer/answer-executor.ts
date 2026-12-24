@@ -29,7 +29,7 @@ import { isRegisteredDerived, pathsIn, pathsOutside, refusedTwinAnswer } from '.
 import { ownerGlobs } from '../../policy/widening.js'
 import { cardTreeOf, cardTreeReading, CardTreeRefused, realCardTrees } from '../../ports/card-tree.js'
 import { conflictingCardOf, mainKeptInTheTree } from '../../ports/main-merge.js'
-import { prepareBeforeSession, prepareTree } from '../../ports/prepare-tree.js'
+import { sessionReadiness } from '../../ports/prepare-tree.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { CONCEPT_RULES, isNewFile } from '../launch/tree-pr.js'
@@ -60,6 +60,7 @@ export interface AnswerParts {
   dirty?: (card: CardSession) => boolean
   liveSession: (card: CardSession) => string | null
   prepare?: TreePreparer
+  ready?: typeof sessionReadiness
   publishing?: TreePublishing
   mergeMain?: (tree: string) => MergeMain
   changedInTheTree?: (card: CardSession) => string[]
@@ -500,11 +501,12 @@ export class AnswerExecutor {
 
   private async session(lease: Lease, source: AnswerSource, widened: Widened | null, card: CardSession, fresh: boolean, leased: number, prove: readonly string[]): Promise<Answered | AnswerDenial> {
     const preparing = this.parts.clock().getTime()
-    const unprepared = prepareBeforeSession(card.worktree, this.parts.prepare ?? prepareTree)
-    if (unprepared !== null)
-      console.error(`${PREFIX}card #${lease.cardId}: ${unprepared}`)
-    const prepared = this.parts.clock().getTime()
-    const beforeTheSession = { lease: secondsOf(preparing - leased), tree: secondsOf(prepared - preparing) }
+    const { said, broken } = (this.parts.ready ?? sessionReadiness)(card.worktree, this.parts.prepare)
+    if (broken !== null)
+      return { kind: 'technical', reason: 'answer_failed', detail: broken }
+    if (said !== null)
+      console.error(`${PREFIX}card #${lease.cardId}: ${said}`)
+    const beforeTheSession = { lease: secondsOf(preparing - leased), tree: secondsOf(this.parts.clock().getTime() - preparing) }
     this.recordSteps(lease, preparing, beforeTheSession)
     let round: Answered | AnswerDenial
     try {

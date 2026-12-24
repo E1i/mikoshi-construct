@@ -16,7 +16,7 @@ import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
 import { Rejection } from '../../../core/stored.js'
 import { alarmOverBudget, HOME_OVER_BUDGET, recordFreedArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
-import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
+import { CloseExecutor } from '../../../nodes/close/close-executor.js'
 import { CloseNode } from '../../../nodes/close/close-root.js'
 import { closeScopeOf } from '../../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../../nodes/close/ended-card-trees.js'
@@ -25,6 +25,7 @@ import { WORKTREE_HOME_VARIABLE, worktreeHome } from '../../../ports/worktree-ho
 import { CLOSE_BUS } from '../../../supervisor/composition.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import * as fakeModule from '../bus-fake.js'
+import { closeRepositoriesOnTheFake } from '../close-detection.js'
 import { cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, mergeBench } from '../merge-bench.js'
 import { candidatesOnTheFake } from '../merge-detection.js'
 import { ACTOR, at, CARD, event, HEAD, onPr, onTheFixedTime, OTHER_HEAD, scratchHome, SILENT_MS } from './shared.js'
@@ -51,10 +52,9 @@ export function closeCases(): void {
       declared: CLOSE_NODE,
       scopeOf: closeScopeOf,
       candidates: (db, ts) => closeCandidates(candidatesOnTheFake(db), ts),
-      bus: FAKE_CLOSE,
+      repositoriesOf: db => closeRepositoriesOnTheFake(FAKE_CLOSE, db),
       executor: CloseExecutor,
       recordEndedTrees,
-      reports: { closing: probeClosingCardIds, closed: cardClosed },
       keeping: { recordFreed: recordFreedArtifacts, alarmOver: alarmOverBudget },
     }, parts)
 

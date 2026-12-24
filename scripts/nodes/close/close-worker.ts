@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { CloseBus, CloseBusFile } from '../../core/repositories/close-repository.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { FreedArtifact, RootSize } from './artifact-lifetimes.js'
-import type { CardTreeRemover, CloseOutcome, ReportedVerification } from './close-executor.js'
+import type { CardTreeRemover, CloseOutcome, CloseRepositories, ReportedVerification } from './close-executor.js'
 import type { EndedTree } from './ended-card-trees.js'
-import type { TaskCloseBus } from './task-close.js'
 import { PR_CLOSED, REDUCED } from '../../core/events.js'
 import { cardVerifiedClosings, closingVerificationOf, legacyLines } from './task-close.js'
 
@@ -13,13 +12,15 @@ const SCOPED_BY_PR_ON: ReadonlySet<string> = new Set([PR_CLOSED])
 
 export type CloseStep = CloseOutcome
 
+export type CloseBusConnection = ReturnType<CloseBus['open']>
+
 export interface CloseScope {
   pr?: number
   cardId?: number
 }
 
 export interface CloseNodeParts {
-  db: DatabaseSync
+  db: CloseBusConnection
   reported: ReportedVerification
   clock: () => Date
   session: string
@@ -56,8 +57,8 @@ export function inCloseScope(task: { pr?: number | null, cardId: number }, scope
   return (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId)
 }
 
-export function closingVerification(bus: TaskCloseBus, busPath: string): ReportedVerification {
-  return (cardId, pr) => pr === null ? null : closingVerificationOf(legacyLines(bus, busPath), cardVerifiedClosings(bus, busPath), String(cardId), pr)
+export function closingVerification(bus: CloseBusFile): ReportedVerification {
+  return (cardId, pr) => pr === null ? null : closingVerificationOf(legacyLines(bus), cardVerifiedClosings(bus), String(cardId), pr)
 }
 
 export interface CloseRun {
@@ -67,7 +68,7 @@ export interface CloseRun {
   parking: string
   pause: (ms: number) => Promise<unknown>
   cwds?: () => ProcessCwds
-  endedTrees?: (db: DatabaseSync) => () => EndedTree[]
-  artifacts?: (db: DatabaseSync) => () => FreedArtifact[]
+  endedTrees?: (repositories: CloseRepositories) => () => EndedTree[]
+  artifacts?: (repositories: CloseRepositories) => () => FreedArtifact[]
   home?: HomeWatch
 }

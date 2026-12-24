@@ -12,14 +12,14 @@ import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { ARTIFACT_KEPT, ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardClosed, CloseExecutor, gitTreeRemover, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { CloseExecutor, gitTreeRemover } from '../../nodes/close/close-executor.js'
 import { closeScopeOf } from '../../nodes/close/close-worker.js'
 import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { CLOSE_NODE } from '../../nodes/node-rows.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
-import { detectClose } from './close-detection.js'
+import { closeRepositoriesOnTheFake, detectClose } from './close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
 
@@ -32,10 +32,9 @@ const CLOSE_WIRING = {
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
   candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
-  bus: CLOSE_BUS,
+  repositoriesOf: (db: DatabaseSync) => closeRepositoriesOnTheFake(CLOSE_BUS, db),
   executor: CloseExecutor,
   recordEndedTrees,
-  reports: { closing: probeClosingCardIds, closed: cardClosed },
 }
 
 const PR = 993
