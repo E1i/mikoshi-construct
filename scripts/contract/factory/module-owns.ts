@@ -285,6 +285,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'rules': [
     `${FACTORY_ROOT}/policy/policy.ts`,
     `${FACTORY_ROOT}/policy/morse/**`,
+    `${FACTORY_ROOT}/policy/port-starts.ts`,
     `${FACTORY_ROOT}/policy/repeat-finding.ts`,
     `${FACTORY_ROOT}/policy/role-contract.ts`,
     `${FACTORY_ROOT}/policy/round-limit-decision.ts`,
