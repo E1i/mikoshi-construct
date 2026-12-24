@@ -13,7 +13,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
+import { closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/amended-stop.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
