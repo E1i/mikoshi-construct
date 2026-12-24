@@ -268,7 +268,7 @@ export function answerReadingsOf(db: DatabaseSync, port: AnswerReadPort): Answer
     inTransaction: work => port.inTransaction(db, work),
     append: event => port.appendEvent(db, event),
     liftHeldAtOpen: ask => port.liftHeldAtOpen(db, ask),
-    openOwnerWait: (ts, actor, ask) => port.openOwnerWait(db, port.cardsOf(db).closedWaitIds(), ts, actor, ask),
+    openOwnerWait: (ts, actor, ask) => port.openOwnerWait(db, port.cardsOf(db).closedWaitIds(), ts, actor, { ...ask, lift: ask.lift }),
   }
 }
 
