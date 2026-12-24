@@ -73,6 +73,8 @@ export const FACTORY_LAWS: FactoryLaws = {
       held(3027, 'scripts/tests/ports/bin-launcher.test.ts', 'a launcher killed with 137 is recreated with the same content and the step is repeated once'),
       held(3098, 'scripts/tests/ports/every-bin-launch-is-repaired.test.ts', 'every start of a launcher goes through the repair or carries its reason'),
       held(3028, 'scripts/tests/ports/tree-with-foreign-modules.test.ts', 'a tree whose package links into a neighbour tree is not whole and is installed again'),
+      held(3147, 'scripts/tests/ports/native-files-load.test.ts', 'an install leaves executables and .node files as copies and the other files linked'),
+      held(3147, 'scripts/tests/ports/native-files-load.test.ts', 'a native file that does not load is replaced by a fresh copy before the session starts'),
     ],
   },
   C8: {
