@@ -77,6 +77,11 @@ describe('the real form of the port', () => {
     expect(processPrograms.runInTerminal(NODE, script('process.kill(process.pid, "SIGKILL")'))).toEqual({ ...ENDED_WELL, exitCode: null, signal: 'SIGKILL' })
   })
 
+  it('a program run in the terminal without its input reads an empty one', () => {
+    const readsNothing = script('process.exit(require("node:fs").fstatSync(0).rdev === require("node:fs").statSync("/dev/null").rdev ? 0 : 5)')
+    expect(processPrograms.runInTerminal(NODE, readsNothing, { input: 'dropped' })).toEqual(ENDED_WELL)
+  })
+
   it('a started program is a handle with its pid, its streams and its end', async () => {
     const started = processPrograms.start(NODE, script('process.stdin.on("data", d => process.stdout.write(process.pid + " " + d)); process.stderr.write("warned")'), { input: 'piped' })
     started.input!.end('given')

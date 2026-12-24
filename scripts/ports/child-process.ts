@@ -35,6 +35,10 @@ export interface RunOptions extends ProgramPlace {
   outputLimit?: number
 }
 
+export interface TerminalOptions extends ProgramPlace {
+  input?: 'terminal' | 'dropped'
+}
+
 export type StreamTarget = 'piped' | 'dropped' | 'terminal' | number
 
 export interface StartOptions extends ProgramPlace {
@@ -55,7 +59,7 @@ export interface StartedProgram {
 
 export interface Programs {
   run: (program: string, args: readonly string[], options?: RunOptions) => ProgramResult
-  runInTerminal: (program: string, args: readonly string[], options?: ProgramPlace) => ProgramEnd
+  runInTerminal: (program: string, args: readonly string[], options?: TerminalOptions) => ProgramEnd
   start: (program: string, args: readonly string[], options?: StartOptions) => StartedProgram
 }
 
@@ -108,8 +112,8 @@ export const processPrograms: Programs = {
       process.stderr.write(result.errors)
     return result
   },
-  runInTerminal(program, args, { cwd, env } = {}) {
-    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: 'inherit' }))
+  runInTerminal(program, args, { cwd, env, input = 'terminal' } = {}) {
+    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: [STREAM_MODES[input], 'inherit', 'inherit'] }))
   },
   start(program, args, options = {}) {
     const { cwd, env, detached = false, stopOn } = options
@@ -146,7 +150,7 @@ export function outputOf(program: string, args: readonly string[], options: RunO
 
 export type ProgramCall
   = | { form: 'run', program: string, args: string[], options: RunOptions }
-    | { form: 'runInTerminal', program: string, args: string[], options: ProgramPlace }
+    | { form: 'runInTerminal', program: string, args: string[], options: TerminalOptions }
     | { form: 'start', program: string, args: string[], options: StartOptions }
 
 export type ProgramAnswer = Partial<ProgramResult>
@@ -160,7 +164,7 @@ export class InMemoryPrograms implements Programs {
     return this.answered({ form: 'run', program, args: [...args], options })
   }
 
-  runInTerminal(program: string, args: readonly string[], options: ProgramPlace = {}): ProgramEnd {
+  runInTerminal(program: string, args: readonly string[], options: TerminalOptions = {}): ProgramEnd {
     const { output: _, errors: __, ...end } = this.answered({ form: 'runInTerminal', program, args: [...args], options })
     return end
   }

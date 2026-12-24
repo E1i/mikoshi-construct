@@ -1,6 +1,6 @@
-import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { LayerMap } from '../core/layer-map.js'
+import type { ProgramResult, Programs } from '../ports/child-process.js'
 import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, QualityBus } from './card-runs.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
@@ -10,7 +10,6 @@ import type { GateBase, Git, GreenRuns, SizedBudget } from './select.js'
 import type { TestWeights } from './shard.js'
 import type { VitestRun } from './test-command.js'
 import type { TestOutcome } from './vitest-report.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -24,6 +23,7 @@ import { readLayerMap } from '../core/layer-map.js'
 import { machineSessions } from '../core/machine-sessions.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { withinTouches } from '../policy/touch-scope.js'
+import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
@@ -392,38 +392,40 @@ export function roundLintArgs(changed: readonly string[], exists: (file: string)
   return changed.filter(file => exists(path.join(REPO_ROOT, file)))
 }
 
-export function lintGate(files: readonly string[], lint: (files: readonly string[]) => SpawnSyncReturns<string>): Gate | null {
+export function lintGate(files: readonly string[], lint: (files: readonly string[]) => ProgramResult): Gate | null {
   if (files.length === 0)
     return null
-  const run = lint(files)
-  if (run.error !== undefined)
-    return brokenGate(`the round's lint did not start: ${run.error.message}`)
-  if (run.status === 0)
+  const { exitCode, startError, runError, output, errors } = lint(files)
+  const broken = startError ?? runError
+  if (broken !== null)
+    return brokenGate(`the round's lint did not start: ${broken.message}`)
+  if (exitCode === 0)
     return null
-  if (run.status === LINT_FOUND_PROBLEMS)
-    return { lines: ['prepush: red — lint over the files this round changed found problems; fix them in this session and run the gate again:', run.stdout.trim()], code: 1 }
-  return brokenGate(`the round's lint exited ${run.status}: ${run.stderr.trim()}`)
+  if (exitCode === LINT_FOUND_PROBLEMS)
+    return { lines: ['prepush: red — lint over the files this round changed found problems; fix them in this session and run the gate again:', output.trim()], code: 1 }
+  return brokenGate(`the round's lint exited ${exitCode}: ${errors.trim()}`)
 }
 
-function eslint(files: readonly string[]): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [ESLINT_BIN, '--no-warn-ignored', ...files], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+export function eslint(files: readonly string[], programs: Programs = processPrograms): ProgramResult {
+  return programs.run(process.execPath, [ESLINT_BIN, '--no-warn-ignored', ...files], { cwd: REPO_ROOT, outputLimit: 64 * 1024 * 1024 })
 }
 
-export function contractBumpGate(run: SpawnSyncReturns<string>): Gate {
-  if (run.error !== undefined)
-    return brokenGate(`contract:bump did not start: ${run.error.message}`)
-  if (run.status === null)
-    return brokenGate(`contract:bump was killed by ${run.signal}`)
-  const said = [run.stdout, run.stderr].map(text => text.trim()).filter(text => text !== '').join('\n')
-  if (run.status === 0)
+export function contractBumpGate({ exitCode, signal, startError, runError, output, errors }: ProgramResult): Gate {
+  const broken = startError ?? runError
+  if (broken !== null)
+    return brokenGate(`contract:bump did not start: ${broken.message}`)
+  if (exitCode === null)
+    return brokenGate(`contract:bump was killed by ${signal}`)
+  const said = [output, errors].map(text => text.trim()).filter(text => text !== '').join('\n')
+  if (exitCode === 0)
     return { lines: ['contract:bump green'], code: 0 }
-  if (run.status === CONTRACT_BUMP_UNCHECKED)
+  if (exitCode === CONTRACT_BUMP_UNCHECKED)
     return { lines: [`contract:bump unchecked: ${said}, CI judges`], code: 0 }
   return { lines: ['prepush: red — contract:bump is red; the push does not happen; fix it in this session and run the gate again:', said], code: 1 }
 }
 
-function contractBump(): SpawnSyncReturns<string> {
-  return spawnSync('pnpm', [...CONTRACT_BUMP_ARGS], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+export function contractBump(programs: Programs = processPrograms): ProgramResult {
+  return programs.run('pnpm', [...CONTRACT_BUMP_ARGS], { cwd: REPO_ROOT, outputLimit: 64 * 1024 * 1024 })
 }
 
 function sandboxLiveness(): Stale[] | null {
@@ -517,8 +519,8 @@ export interface PrepushParts {
   card: (read: Git, graph: Graph) => BranchCard | null
   testText: (test: string) => string
   exists: (file: string) => boolean
-  lint: (files: readonly string[]) => SpawnSyncReturns<string>
-  contractBump?: () => SpawnSyncReturns<string>
+  lint: (files: readonly string[]) => ProgramResult
+  contractBump?: () => ProgramResult
   suite: Omit<Suite, 'log' | 'record'>
   log: (line: string) => void
   root: string
@@ -614,8 +616,8 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     card: (read, graph) => cardOfBranch(read, graph, bus),
     testText: readTest,
     exists: existsSync,
-    lint: eslint,
-    contractBump,
+    lint: files => eslint(files),
+    contractBump: () => contractBump(),
     suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue, overloaded: machineOverloaded },
     log: line => console.log(line),
     root: REPO_ROOT,

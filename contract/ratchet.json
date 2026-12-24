@@ -12,7 +12,7 @@
   "debt:env:scripts/nodes/launch": 3,
   "debt:env:scripts/nodes/review": 2,
   "debt:env:scripts/supervisor": 13,
-  "debt:spawn:scripts/ci": 7,
+  "debt:spawn:scripts/ci": 3,
   "debt:spawn:scripts/construct": 5,
   "debt:spawn:scripts/nodes/answer": 1,
   "debt:spawn:scripts/nodes/launch": 3,

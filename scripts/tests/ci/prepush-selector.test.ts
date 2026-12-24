@@ -225,7 +225,7 @@ describe('the session pre-push runs the CI selector over the session diff', () =
   })
 
   it('round lint: lint problems in the round files block the push, a clean lint lets the tests run, a lint that cannot start is broken', () => {
-    const ran = (status: number | null, stdout = '', error?: Error) => ({ pid: 1, output: [], stdout, stderr: '', status, signal: null, ...(error === undefined ? {} : { error }) })
+    const ran = (exitCode: number | null, output = '', error?: Error) => ({ exitCode, signal: null, startError: error === undefined ? null : { code: null, message: error.message }, runError: null, output, errors: '' })
     expect(lintGate([], () => ran(1))).toBeNull()
     expect(lintGate(['a.ts'], () => ran(0))).toBeNull()
     expect(lintGate(['a.ts'], () => ran(1, 'a.ts:1 problem\n'))).toEqual({ lines: [expect.stringMatching(/^prepush: red — lint over the files this round changed/), 'a.ts:1 problem'], code: 1 })
