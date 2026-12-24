@@ -386,6 +386,6 @@ export function ghFailedJobsRerun(cwd: string, port: GhPort = PROCESS_GH_PORT): 
   }
 }
 
-export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv = process.env, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin): VersionSmoke {
+export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin): VersionSmoke {
   return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env, originOf), rerun: ghFailedJobsRerun(cwd, port), now: Date.now })
 }

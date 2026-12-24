@@ -107,11 +107,11 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const say = (line: string): void => {
       lines.push(line)
     }
-    windowBeat(WINDOW_SESSION_BUS, bus, first, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, first, {}, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    windowBeat(WINDOW_SESSION_BUS, bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, {}, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    const second = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'second', mode: 'loop', root: '/repo' }, () => START + 1, () => ({}), say)
+    const second = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'second', mode: 'loop', root: '/repo' }, {}, () => START + 1, () => ({}), say)
     second()
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('/repo')
@@ -121,7 +121,7 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const written = db.prepare(`SELECT json_extract(payload, '$.session') AS session, json_extract(payload, '$.root') AS root FROM events WHERE type = ? ORDER BY id`).all(WINDOW_HEARTBEAT)
     db.close()
     expect(written.map(row => ({ ...row }))).toEqual([{ session: 'first', root: '/repo' }, { session: 'elsewhere', root: '/other' }, { session: 'second', root: '/repo' }])
-    const later = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'third', mode: 'loop', root: '/repo' }, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
+    const later = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'third', mode: 'loop', root: '/repo' }, {}, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
     later()
     expect(lines).toHaveLength(1)
   })

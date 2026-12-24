@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { cardBodyLanes, cardsWithTheirLines } from '../core/card-reads.js'
@@ -157,7 +156,7 @@ export function windowPresenceOf(home: string, root: string, session: string): W
   return { crawlers: windowCrawlersOf(root, transcript, agentsFileText(root), session), skills: text === null ? [] : skillsOf(text) }
 }
 
-export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv = process.env, stopped: Set<string> = new Set()): string[] {
+export function liveAgentsOf(root: string, env: NodeJS.ProcessEnv, stopped: Set<string> = new Set()): string[] {
   const session = env[SESSION_VARIABLE]
   let text: string
   try {

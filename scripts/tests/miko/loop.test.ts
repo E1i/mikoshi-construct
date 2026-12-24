@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { PROCESS_ENDED, PROCESS_REFUSED, ROLE_RETURNED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
@@ -720,8 +720,8 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     const other = exitRequestFile(dir, 42)
     mkdirSync(path.dirname(mine), { recursive: true })
     const session = sessionThatSaysReady(mine)
-    const ending = runSession(session.command, undefined, mine, POLL_MS)
-    const staying = runSession('sleep 1', undefined, other, POLL_MS)
+    const ending = runSession(session.command, undefined, mine, process.env, POLL_MS)
+    const staying = runSession('sleep 1', undefined, other, process.env, POLL_MS)
     await session.ready()
     writeFileSync(mine, '\n')
     expect(await ending).toEqual({ code: null, signal: 'SIGTERM' })
@@ -740,7 +740,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
   it('ends the session with SIGTERM when a request appears, and removes the request', async () => {
     const file = request()
     const session = sessionThatSaysReady(file)
-    const ending = runSession(session.command, undefined, file, POLL_MS)
+    const ending = runSession(session.command, undefined, file, process.env, POLL_MS)
     await session.ready()
     writeFileSync(file, '\n')
     expect(await ending).toEqual({ code: null, signal: 'SIGTERM' })
@@ -750,7 +750,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
   it('does not obey a request left from before the session started', async () => {
     const file = request()
     writeFileSync(file, 'stale\n')
-    expect(await runSession('sleep 0.3', undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(await runSession('sleep 0.3', undefined, file, process.env, POLL_MS)).toEqual({ code: 0, signal: null })
     expect(existsSync(file)).toBe(false)
   }, 10_000)
 
@@ -759,7 +759,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     const seen = `${file}.parent`
     const session = `${file}.session.sh`
     writeFileSync(session, `#!/bin/sh\necho "$PPID" > '${seen}'\nexec sleep 30\n`, { mode: 0o755 })
-    const ending = runSession(session, undefined, file, POLL_MS)
+    const ending = runSession(session, undefined, file, process.env, POLL_MS)
     await waitFor(() => existsSync(seen) && readFileSync(seen, 'utf8').trim() !== '', () => 'the session to name its parent', 5_000)
     writeFileSync(file, '\n')
     expect(await ending).toEqual({ code: null, signal: 'SIGTERM' })
@@ -772,7 +772,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     const session = `${file}.assigned.sh`
     writeFileSync(session, `#!/bin/sh\necho "$MIKO_SEEN $PPID" > '${seen}'\n`, { mode: 0o755 })
     expect(sessionScript(`MIKO_SEEN=yes ${session}`)).toBe(`exec env MIKO_SEEN=yes ${session} "$@"`)
-    expect(await runSession(`MIKO_SEEN=yes ${session}`, undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(await runSession(`MIKO_SEEN=yes ${session}`, undefined, file, process.env, POLL_MS)).toEqual({ code: 0, signal: null })
     expect(readFileSync(seen, 'utf8').trim()).toBe(`yes ${process.pid}`)
   }, 10_000)
 
@@ -780,7 +780,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     const file = request()
     const seen = `${file}.compound`
     expect(sessionScript(`true; echo ran > ${seen}`)).toBe(`true; echo ran > ${seen} "$@"`)
-    expect(await runSession(`true && echo ran > ${seen}`, undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(await runSession(`true && echo ran > ${seen}`, undefined, file, process.env, POLL_MS)).toEqual({ code: 0, signal: null })
     expect(readFileSync(seen, 'utf8').trim()).toBe('ran')
   }, 10_000)
 
@@ -824,7 +824,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
   it('names the loop and the request to the session through its environment', async () => {
     const file = request()
     const seen = `${file}.seen`
-    expect(await runSession(`sh -c 'echo "$MIKO_LOOP_PID $MIKO_EXIT_REQUEST" > ${seen}'`, undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(await runSession(`sh -c 'echo "$MIKO_LOOP_PID $MIKO_EXIT_REQUEST" > ${seen}'`, undefined, file, process.env, POLL_MS)).toEqual({ code: 0, signal: null })
     expect(readFileSync(seen, 'utf8').trim()).toBe(`${process.pid} ${file}`)
   }, 10_000)
 
@@ -833,29 +833,23 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     roots.push(dir)
     const file = request()
     const seen = `${file}.core`
+    const inherited = { ...process.env, [PROJECT_VARIABLE]: dir, [LOADED_CORE_VARIABLE]: '3', MIKO_SEEN: 'handed over' }
     const launch = async (): Promise<string> => {
-      expect(await runSession(`sh -c 'echo "[$${LOADED_CORE_VARIABLE}]" > ${seen}'`, undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+      expect(await runSession(`sh -c 'echo "[$${LOADED_CORE_VARIABLE}] $MIKO_SEEN" > ${seen}'`, undefined, file, inherited, POLL_MS)).toEqual({ code: 0, signal: null })
       return readFileSync(seen, 'utf8').trim()
     }
-    vi.stubEnv(PROJECT_VARIABLE, dir)
-    vi.stubEnv(LOADED_CORE_VARIABLE, '3')
-    try {
-      expect(await launch()).toBe('[]')
-      mkdirSync(path.join(dir, 'architecture'))
-      writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v5\n')
-      expect(await launch()).toBe('[5]')
-      writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v6\n')
-      expect(await launch()).toBe('[6]')
-    }
-    finally {
-      vi.unstubAllEnvs()
-    }
+    expect(await launch()).toBe('[] handed over')
+    mkdirSync(path.join(dir, 'architecture'))
+    writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v5\n')
+    expect(await launch()).toBe('[5] handed over')
+    writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v6\n')
+    expect(await launch()).toBe('[6] handed over')
   }, 10_000)
 
   it('the loop marks the claude it spawns as the window', async () => {
     const file = request()
     const seen = `${file}.seen`
-    expect(await runSession(`sh -c 'echo "$${WINDOW_VARIABLE}" > ${seen}'`, undefined, file, POLL_MS)).toEqual({ code: 0, signal: null })
+    expect(await runSession(`sh -c 'echo "$${WINDOW_VARIABLE}" > ${seen}'`, undefined, file, process.env, POLL_MS)).toEqual({ code: 0, signal: null })
     expect(readFileSync(seen, 'utf8').trim()).toBe(WINDOW_MARK)
   }, 10_000)
 })

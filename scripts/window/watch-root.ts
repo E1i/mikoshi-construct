@@ -143,7 +143,7 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
-    beat: windowBeat(WINDOW_SESSION_BUS, bus, windowOf(client, process.env), Date.now),
+    beat: windowBeat(WINDOW_SESSION_BUS, bus, windowOf(client, process.env), process.env, Date.now),
   }
 }
 
