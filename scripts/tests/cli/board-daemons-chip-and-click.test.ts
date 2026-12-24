@@ -1,13 +1,12 @@
 import type { Daemon } from '../../cli/board-page/daemon-catalog.js'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { LORE } from '../../../src/ui/lore/index.js'
 import { daemonOf } from '../../cli/board-page/daemon-catalog.js'
 import { daemonsCell } from '../../cli/board-page/miko-panel.js'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const ATTRIBUTE = /^\[data-([a-z-]+)\]$/
 const BLOCK = 'miko'
 

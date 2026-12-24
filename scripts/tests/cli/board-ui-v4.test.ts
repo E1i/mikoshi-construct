@@ -8,6 +8,7 @@ import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import * as versionModule from '../../../src/version.js'
 import { daemonOf } from '../../cli/board-page/daemon-catalog.js'
 import { CAPPED_CLASS, cappedCell, cappedReferences, readUiVersionPin, UI_VERSION_FILE, uiReading } from '../../cli/board-page/live-cards.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 const MODULE_FILES = path.join(REPOSITORY_ROOT, 'contract/module-files.json')
@@ -17,7 +18,6 @@ const PIN_NAME = `${BOARD_DIR_PREFIX}ui-version.json`
 const STYLE_FILE = 'scripts/cli/board-page/style.css'
 const BUMP = 'board UI changed: bump ui-version.json'
 const FIRST_UI_VERSION = 4
-const SCRIPT = readFileSync(path.join(REPOSITORY_ROOT, BOARD_DIR_PREFIX, 'script.js'), 'utf8')
 const STYLE = readFileSync(path.join(REPOSITORY_ROOT, STYLE_FILE), 'utf8')
 const WRITTEN = '2026-11-27T08:00:00.000Z'
 const TICK_MS = 10_000

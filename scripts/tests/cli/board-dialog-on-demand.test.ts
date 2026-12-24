@@ -1,11 +1,12 @@
 import type { BoardFiles } from '../../cli/board-page.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_DATA_FILE, boardProjection, renderShell } from '../../cli/board-page.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { dialogFileOf, dialogScript } from '../../cli/board-page/sections.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -18,7 +19,6 @@ const NOW = new Date('2026-11-29T08:00:00.000Z')
 const TICK_MS = 10_000
 const CARDS = [6100, 6101, 6102]
 const EDITED_PROSE = 'prose the drill-down of this card alone shows'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const NAMES = JSON.parse(/window\.BOARD_NAMES = (\{.*\});\n/.exec(renderShell('0.0.0', TICK_MS))![1]!) as Record<string, unknown>
 const roots: string[] = []
 

@@ -1,11 +1,10 @@
 import type { BusFacts, BusSlot } from '../../../src/commands/board/bus.js'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { busPanel } from '../../cli/board-page/bus-panel.js'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const WRITTEN = '2026-11-17T08:00:00.000Z'
 const NEXT = '2026-11-17T08:00:10.000Z'
 const TICK_MS = 10_000

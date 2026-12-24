@@ -1,5 +1,6 @@
 (() => {
   const names = window.BOARD_NAMES
+  const patch = window.BOARD_PATCH
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
@@ -336,72 +337,6 @@
       void node.offsetWidth
     }
     node.classList.add(name)
-  }
-  const KEYS = ['id', 'data-svc', 'data-card', 'data-agents', 'data-task', 'data-lane', 'data-slot-queue', 'data-family', 'data-event', 'data-node', 'data-cell', 'data-open']
-  const keyOf = (node) => {
-    if (node.nodeType !== 1)
-      return null
-    const name = KEYS.find(attribute => node.hasAttribute(attribute))
-    return name === undefined ? null : `${node.nodeName}|${name}=${node.getAttribute(name)}`
-  }
-  const syncAttributes = (node, next) => {
-    Array.from(node.attributes).forEach((attribute) => {
-      if (!next.hasAttribute(attribute.name))
-        node.removeAttribute(attribute.name)
-    })
-    Array.from(next.attributes).forEach((attribute) => {
-      if (node.getAttribute(attribute.name) !== attribute.value)
-        node.setAttribute(attribute.name, attribute.value)
-    })
-  }
-  const patchNode = (node, next) => {
-    if (node.nodeType !== 1) {
-      if (node.nodeValue !== next.nodeValue)
-        node.nodeValue = next.nodeValue
-      return
-    }
-    syncAttributes(node, next)
-    patchChildren(node, next)
-  }
-  const reusable = (node, next) => node !== null && node.nodeType === next.nodeType && node.nodeName === next.nodeName && keyOf(node) === null
-  function patchChildren(parent, next) {
-    const keyed = new Map()
-    Array.from(parent.childNodes).forEach((child) => {
-      const key = keyOf(child)
-      if (key !== null && !keyed.has(key))
-        keyed.set(key, child)
-    })
-    let cursor = parent.firstChild
-    Array.from(next.childNodes).forEach((incoming) => {
-      const key = keyOf(incoming)
-      const match = key === null ? (reusable(cursor, incoming) ? cursor : null) : keyed.get(key) || null
-      if (key !== null)
-        keyed.delete(key)
-      if (match === null) {
-        parent.insertBefore(incoming, cursor)
-        return
-      }
-      if (match === cursor)
-        cursor = cursor.nextSibling
-      else
-        parent.insertBefore(match, cursor)
-      if (match.nodeType !== 1 || !match.hasAttribute('data-terminal-live'))
-        patchNode(match, incoming)
-    })
-    while (cursor !== null) {
-      const after = cursor.nextSibling
-      cursor.remove()
-      cursor = after
-    }
-  }
-  const patch = (slot, html) => {
-    const template = document.createElement('template')
-    template.innerHTML = html
-    if (!template.content || !slot.childNodes) {
-      slot.innerHTML = html
-      return
-    }
-    patchChildren(slot, template.content)
   }
   const markSlots = (before) => {
     document.querySelectorAll('[data-slot-queue]').forEach((row) => {
@@ -750,51 +685,4 @@
     schedule()
   if (frame)
     frame(countdown)
-  const round = names.round
-  const channels = hex => [1, 3, 5].map(from => Number.parseInt(hex.slice(from, from + 2), 16))
-  const mixed = (from, to, share) => {
-    const end = channels(to)
-    return `#${channels(from).map((channel, index) => Math.round(channel + (end[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`
-  }
-  const colourOf = (share) => {
-    if (share >= 1)
-      return round.over
-    const bounded = Math.max(0, share)
-    return bounded < round.warnShare ? mixed(round.calm, round.warn, bounded / round.warnShare) : mixed(round.warn, round.over, (bounded - round.warnShare) / (1 - round.warnShare))
-  }
-  const pad = value => String(value).padStart(2, '0')
-  const clockOf = (ms) => {
-    const whole = Math.max(0, Math.floor(ms))
-    return `${pad(Math.floor(whole / 60000))}:${pad(Math.floor(whole % 60000 / 1000))}.${pad(Math.floor(whole % 1000 / 10))}`
-  }
-  const tickRound = (node, now) => {
-    const elapsed = Math.max(0, now - Date.parse(node.dataset.roundStart))
-    const expected = Number(node.dataset.roundExpectedMs)
-    const clock = node.querySelector('.round-clock')
-    const label = node.querySelector('.round-label')
-    if (!(expected > 0)) {
-      if (clock)
-        clock.textContent = clockOf(elapsed)
-      return
-    }
-    const share = elapsed / expected
-    const over = share >= 1
-    node.setAttribute('data-phase', over ? 'over' : share >= round.warnShare ? 'warn' : 'calm')
-    node.style.setProperty('--_round', colourOf(share))
-    node.style.setProperty('--_left', `${Math.round(Math.max(0, 1 - share) * 100)}%`)
-    if (clock)
-      clock.textContent = over ? `+${clockOf(elapsed - expected)}` : clockOf(expected - elapsed)
-    if (label)
-      label.textContent = over ? round.overTime : round.remaining
-  }
-  const ticks = () => {
-    const now = Date.now()
-    document.querySelectorAll('[data-round-start]').forEach((node) => {
-      if (node.dataset && node.dataset.roundStart && node.style && node.querySelector)
-        tickRound(node, now)
-    })
-    requestAnimationFrame(ticks)
-  }
-  if (typeof requestAnimationFrame === 'function')
-    requestAnimationFrame(ticks)
 })()

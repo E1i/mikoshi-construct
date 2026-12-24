@@ -11,6 +11,7 @@ import { allowRule } from '../../../src/commands/attach/daemon-commands.js'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { daemonCatalog } from '../../cli/board-page/daemon-catalog.js'
 import { mikoBay, mikoPanel, mikoTerminal, TERMINAL_ID } from '../../cli/board-page/miko-panel.js'
+import { PAGE_SCRIPTS } from '../../cli/board-page/page-scripts.js'
 import { POPOVER_PLACEMENT_SCRIPT } from '../../cli/board-page/popover-placement.js'
 
 const LAB = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
@@ -23,7 +24,7 @@ const PROBE_PREFIX = 'POPOVER-PROBE:'
 const PROBE_FILE = 'popover-probe.html'
 const VIEWPORT = '1280x720'
 const SETTLE_MS = '3000'
-const SCRIPT = `${readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')}\n${POPOVER_PLACEMENT_SCRIPT}`
+const SCRIPT = `${PAGE_SCRIPTS}\n${POPOVER_PLACEMENT_SCRIPT}`
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const PAGE_DIR = path.resolve(import.meta.dirname, '../../cli/board-page')
 const RENDERERS = [path.resolve(PAGE_DIR, '../board-page.ts'), ...readdirSync(PAGE_DIR).filter(name => /\.(?:ts|js)$/.test(name)).map(name => path.join(PAGE_DIR, name))]

@@ -1,14 +1,13 @@
 import type { ConfigReading } from '../../cli/board-page/config-tree.js'
 import type { MikoPresence } from '../../cli/board-page/miko-panel.js'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { TOKEN_PARAMETER } from '../../../src/commands/board/server.js'
 import { LORE } from '../../../src/ui/lore/index.js'
 import { mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
+
 const HANDOFF = 'handoff'
 const ORIGIN = 'http://127.0.0.1:4100'
 const COMMAND = 'construct-intake limit --sessions 3'

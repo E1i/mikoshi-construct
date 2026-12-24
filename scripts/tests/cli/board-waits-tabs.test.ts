@@ -4,9 +4,9 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { WAITS_FOLD, WAITS_RADIO_NAME, waitsBlock } from '../../cli/board-page/live-cards.js'
+import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 
 const BOARD_DIR = path.resolve(import.meta.dirname, '../../cli/board-page')
-const SCRIPT = readFileSync(path.join(BOARD_DIR, 'script.js'), 'utf8')
 const STYLE = readFileSync(path.join(BOARD_DIR, 'style.css'), 'utf8')
 const WRITTEN = '2026-12-02T08:00:00.000Z'
 const TICK_MS = 10_000
