@@ -14,8 +14,6 @@ import { Meter } from './meter.js'
 import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
 
-export const TECHNOLOGY_WORDS = ['database'] as const
-
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 
 export class CardTreeRefused extends Error {}
