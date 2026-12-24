@@ -16,6 +16,11 @@ const LAUNCHER_NAMES: readonly string[] = readdirSync(path.join(REPO_ROOT, LAUNC
 const CODE_FILE = /\.[cm]?[jt]s$/
 const PROCESS_MODULES: readonly string[] = ['node:child_process', 'child_process']
 const STARTERS: readonly string[] = ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync']
+const PORT_MODULE = /\/child-process\.js$/
+const PORT_TYPE = 'Programs'
+const PORT_VALUE = 'processPrograms'
+const PORT_STARTER = 'outputOf'
+const PORT_FORMS: readonly string[] = ['run', 'runInTerminal', 'start']
 const REPAIR_MODULE = /\/(?:tree-publish|bin-launcher)\.js$/
 const REPAIRS: readonly string[] = ['repairedStep', 'repairedRun', 'repeatedAfterAKill']
 const MODULE_BODY = '(module)'
@@ -30,6 +35,7 @@ const NO_LAUNCHER = 'runs one fixed pnpm command, which starts through no launch
 const REBUILD = 'runs a registered rebuild or check, and none of them starts through a launcher'
 const CLIENT = 'starts the binary of the agent client, which is installed outside the tree'
 const CARRIER = 'is shipped to a consumer tree and runs under plain node, where the repair does not exist'
+const PORT = 'starts the program its caller names, and each caller that may name a launcher has its own row or repair'
 const TRACE = 'wraps the starts other files make, and each of those has its own row or repair'
 
 const EXCEPTIONS: Readonly<Record<string, Exception>> = {
@@ -54,6 +60,9 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/nodes/launch/tree-pr-process.ts#claudeResume': { reason: CLIENT },
   'scripts/ports/session.ts#spawnSession': { reason: CLIENT },
   'scripts/release/consumer-smoke.ts#spawnInvocation': { reason: CLIENT },
+  'scripts/ports/child-process.ts#run': { reason: PORT },
+  'scripts/ports/child-process.ts#runInTerminal': { reason: PORT },
+  'scripts/ports/child-process.ts#start': { reason: PORT },
   'scripts/ports/gh-account.ts#spawnGh': { reason: 'starts gh, which is installed outside the tree' },
   'scripts/ports/process-table.ts#snapshot': { reason: 'starts ps of the system' },
   'scripts/supervisor/host-vitals.ts#commandNumber': { reason: 'starts sysctl of the system' },
@@ -68,10 +77,10 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
 
 interface Start { place: string, program: string, repaired: boolean }
 
-interface Names { starters: Set<string>, modules: Set<string>, repairs: Set<string> }
+interface Names { starters: Set<string>, modules: Set<string>, repairs: Set<string>, portTypes: Set<string>, ports: Set<string> }
 
 function importedNames(source: ts.SourceFile): Names {
-  const names: Names = { starters: new Set(), modules: new Set(), repairs: new Set() }
+  const names: Names = { starters: new Set(), modules: new Set(), repairs: new Set(), portTypes: new Set(), ports: new Set() }
   for (const statement of source.statements) {
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier))
       continue
@@ -86,6 +95,11 @@ function importedNames(source: ts.SourceFile): Names {
       if (bindings !== undefined && ts.isNamespaceImport(bindings))
         names.modules.add(bindings.name.text)
     }
+    if (PORT_MODULE.test(from)) {
+      named.filter(({ name }) => name === PORT_STARTER).forEach(({ local }) => names.starters.add(local))
+      named.filter(({ name }) => name === PORT_TYPE).forEach(({ local }) => names.portTypes.add(local))
+      named.filter(({ name }) => name === PORT_VALUE).forEach(({ local }) => names.ports.add(local))
+    }
     if (REPAIR_MODULE.test(from))
       named.filter(({ name }) => REPAIRS.includes(name)).forEach(({ local }) => names.repairs.add(local))
   }
@@ -96,8 +110,22 @@ function isPromisified(node: ts.Node): boolean {
   return ts.isCallExpression(node.parent) && ts.isIdentifier(node.parent.expression) && node.parent.expression.text === 'promisify'
 }
 
+function isTypedAsPort(node: ts.Node, names: Names): node is ts.ParameterDeclaration | ts.VariableDeclaration | ts.PropertySignature | ts.PropertyDeclaration {
+  return (ts.isParameter(node) || ts.isVariableDeclaration(node) || ts.isPropertySignature(node) || ts.isPropertyDeclaration(node))
+    && node.type !== undefined && names.portTypes.has(node.type.getText())
+}
+
+function isStartThroughThePort(node: ts.Node, names: Names): boolean {
+  if (!ts.isPropertyAccessExpression(node) || !PORT_FORMS.includes(node.name.text))
+    return false
+  const { expression } = node
+  return names.ports.has(ts.isPropertyAccessExpression(expression) ? expression.name.text : expression.getText())
+}
+
 function addLocalNames(source: ts.SourceFile, names: Names): void {
   eachNode(source, (node) => {
+    if (isTypedAsPort(node, names))
+      names.ports.add(node.name.getText())
     if (!ts.isVariableDeclaration(node) || node.initializer === undefined)
       return
     const { name, initializer } = node
@@ -117,6 +145,8 @@ function isReference(node: ts.Identifier): boolean {
 }
 
 function starterAt(node: ts.Node, names: Names): ts.Node | null {
+  if (isStartThroughThePort(node, names))
+    return node
   if (!ts.isIdentifier(node) || !isReference(node))
     return null
   if (names.starters.has(node.text))
@@ -288,6 +318,19 @@ describe('the reader of the starts', () => {
     [`import cp from 'node:child_process'\nstart({ ...cp })`, HANDED_ON],
   ])('%s is a start through the module itself', (code, program) => {
     expect(startsIn('a.ts', code)).toEqual([{ place: `a.ts#${MODULE_BODY}`, program, repaired: false }])
+  })
+
+  it.each([
+    [`import { outputOf } from '../ports/child-process.js'\nconst f = () => outputOf('pnpm', ['x'])`, 'pnpm'],
+    [`import { processPrograms } from '../ports/child-process.js'\nfunction f() { processPrograms.start('eslint', ['.']) }`, 'eslint'],
+    [`import type { Programs } from '../ports/child-process.js'\nfunction f(programs: Programs) { programs.run('tsx', ['a.ts']) }`, 'tsx'],
+    [`import type { Programs } from '../ports/child-process.js'\nclass A { constructor(readonly tools: Programs) {}\nf() { this.tools.runInTerminal(program, []) } }`, 'program'],
+  ])('%s is a start through the port of any other program', (code, program) => {
+    expect(startsIn('a.ts', code)).toEqual([{ place: 'a.ts#f', program, repaired: false }])
+  })
+
+  it('a start through the port that names no launcher, and a run of something else, are no starts of a launcher', () => {
+    expect(startsIn('a.ts', `import type { Programs } from '../ports/child-process.js'\nfunction f(programs: Programs, gate: Gate) { programs.run('tar', ['-x']); programs.run(process.execPath, [file]); gate.run('pnpm') }`)).toEqual([])
   })
 
   it.each([`run('git', ['status'])`, `run(process.execPath, [file])`, `const TOOL = 'ps'\nrun(TOOL)`, `tools.spawn(program)`])('%s starts no launcher', (code) => {
