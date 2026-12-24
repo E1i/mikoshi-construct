@@ -7,7 +7,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const INSTALL = 'pnpm install --frozen-lockfile'
 const INSTALL_FAILED = 'steps.install.outcome != \'success\''
 const ATTEMPT_MINUTES = 2
-const JOBS_THAT_INSTALL = ['browser', 'changes', 'checks', 'contract-bump', 'docs', 'lint', 'package', 'required', 'sandbox-list', 'typecheck', 'vitest']
+const JOBS_THAT_INSTALL = ['browser', 'changes', 'checks', 'contract-bump', 'docs', 'lint', 'mutations', 'package', 'required', 'sandbox-list', 'typecheck', 'vitest']
 
 interface Step { 'id'?: string, 'if'?: string, 'uses'?: string, 'run'?: string, 'timeout-minutes'?: number, 'continue-on-error'?: boolean }
 interface Job { 'timeout-minutes': number, 'steps': Step[] }
