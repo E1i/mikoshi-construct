@@ -27,8 +27,8 @@ import { BusTickOn, tickOrLockedOn } from '../../supervisor/run-process.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { busOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, mergeBench } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, mergeBench } from './merge-bench.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
@@ -41,7 +41,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
   pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
 }
 

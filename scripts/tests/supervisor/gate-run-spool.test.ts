@@ -10,7 +10,6 @@ import { GATE_RUN_SPOOL, gateRunEvent } from '../../ci/gate-runs.js'
 import { GATE_RUN } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
@@ -19,8 +18,8 @@ import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
 import { BusTickOn, PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
 import { busOnFakeStore, busWorktreeHomeOf, eventsStampOnFakeStore, gateRunSpoolPlacesOnFake, netWatchBusOnFakeStore, registerFakeQueueFunctions, supervisorDbOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
-import { cardBusOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
+import { queuePassOnTheFake } from '../bus/merge-detection.js'
 import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -33,7 +32,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
   pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
 }
 

@@ -7,6 +7,7 @@ import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
+import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
 import type * as shardRules from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
@@ -14,7 +15,7 @@ import type { DetachedLaunch } from '../../../supervisor/bg.js'
 import type { DeadEndBus, DeadEndEvents } from '../../../supervisor/dead-ends.js'
 import type { SpoolPlaces } from '../../../supervisor/gate-run-spool.js'
 import type { HeartbeatBus } from '../../../supervisor/heartbeat.js'
-import type { ReleaseWaitBus } from '../../../supervisor/release-waits.js'
+import type { ReleaseWaits } from '../../../supervisor/release-waits.js'
 import type { RunBus } from '../../../supervisor/run-process.js'
 import type { namesNoticeOf, namesTermEndOf, ShardTerm, TermEndParts } from '../../../supervisor/shard-term.js'
 import type { SupervisorProcessBus } from '../../../supervisor/supervisor-process.js'
@@ -71,12 +72,22 @@ export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejecti
   }
 }
 
-export function releaseWaitBusOnFakeStore(rejection: RejectionClass): ReleaseWaitBus {
+export function choiceWaitBusOnFakeStore(rejection: RejectionClass): ChoiceWaitBus {
   return {
-    slicesOf: slicesOnFakeStore(rejection) as unknown as ReleaseWaitBus['slicesOf'],
+    slicesOf: slicesOnFakeStore(rejection) as unknown as ChoiceWaitBus['slicesOf'],
     inTransaction: (db, work) => new BusFakeStore(db, rejection).within(work),
     openOwnerWait: openOwnerWaitOnFakeStore(rejection),
     ownerAnswerLift: { on: ['owner-answer'] },
+  }
+}
+
+export function releaseWaitsOnFakeStore(rejection: RejectionClass, db: DatabaseSync): ReleaseWaits {
+  const { inTransaction, openOwnerWait, ownerAnswerLift } = choiceWaitBusOnFakeStore(rejection)
+  return {
+    slices: () => slicesOnFakeStore(rejection)(db) as unknown as ReturnType<ReleaseWaits['slices']>,
+    inTransaction: work => inTransaction(db, work),
+    openOwnerWait: (ts, actor, ask) => openOwnerWait(db, ts, actor, ask),
+    ownerAnswerLift,
   }
 }
 
@@ -206,19 +217,21 @@ export function waitLiftPartsOnFakeStore(rejection: RejectionClass, db: Database
     return generation === null ? null : { queue: 'launch', cardId: card, generation }
   }
   return {
-    bus: {
-      events: (_db, query) => store.events(query),
-      appendEvent: (_db, event) => store.append(event as BusEvent),
-      cards: product.cardsOf,
-      closeOwnerWait: (_db, ...closing) => ownerWaitClosedOn(store, ...closing),
-      currentHeadOf: (_db, pr) => currentHeadIn(store, pr),
-      headPassed: (_db, pr) => {
+    waits: {
+      events: query => store.events(query),
+      clearAlarm: event => store.append(event as BusEvent),
+      closedWaitIds: () => product.cardsOf(db).closedWaitIds(),
+      cardsWithAState: () => product.cardsOf(db).cardsWithAState(),
+      openDecisionWaitsOfCard: card => product.cardsOf(db).openDecisionWaitsOfCard(card),
+      closeOwnerWait: (...closing) => ownerWaitClosedOn(store, ...closing),
+      currentHeadOf: pr => currentHeadIn(store, pr),
+      headPassed: (pr) => {
         const head = currentHeadIn(store, pr)
         return head !== null && latestVerdict(WITNESS_RECORDED, pr, head) === 'green' && latestVerdict(REVIEW_RECORDED, pr, head) === 'pass' ? head : null
       },
-      mergeOfPr: (_db, pr) => store.events({ types: [PR_CLOSED], pr }).find(closed => closed.data?.merged === true)?.id ?? null,
-      inTransaction: (_db, work) => store.within(work),
-      queueTask: (_db, ts, task) => tasks.queueTask(ts, task as QueuedTask),
+      mergeOfPr: pr => store.events({ types: [PR_CLOSED], pr }).find(closed => closed.data?.merged === true)?.id ?? null,
+      inTransaction: work => store.within(work),
+      queueTask: (ts, task) => tasks.queueTask(ts, task as QueuedTask),
     },
     decidedForTheCardSince: (card, eventId) => {
       const recorded = store.events({ types: [DECISION_RECORDED], since: eventId }).map(event => Number(event.data?.decision_id))
@@ -245,7 +258,7 @@ export interface FakeSupervisorTicks {
 
 export function orderAndShardTermTicksOnFakeStore(rejection: RejectionClass, db: DatabaseSync, { order, sweep: Sweep, product }: FakeSupervisorTicks): FakeTick {
   const now = (): Date => new Date()
-  const lifts = new Sweep(db, now, waitLiftPartsOnFakeStore(rejection, db, now, product))
+  const lifts = new Sweep(now, waitLiftPartsOnFakeStore(rejection, db, now, product))
   return { step: () => [...order.step(), ...lifts.step()] }
 }
 
@@ -266,7 +279,7 @@ export interface FakeShardTermProduct {
 
 export function shardTermTickOnFakeStore(rejection: RejectionClass, db: DatabaseSync, { term: Term, shards, actor, prefix, termEnd, ...product }: FakeShardTermProduct): FakeTick {
   const store = new BusFakeStore(db, rejection)
-  const standing: Parameters<typeof closeStandingWaits>[0] = { events: (_db, query) => store.events(query), cards: () => ({ closedWaitIds: () => closedWaitsIn(db) }), closeOwnerWait: (_db, ...closing) => ownerWaitClosedOn(store, ...closing) }
+  const standing: Parameters<typeof closeStandingWaits>[0] = { events: query => store.events(query), closedWaitIds: () => closedWaitsIn(db), closeOwnerWait: (...closing) => ownerWaitClosedOn(store, ...closing) }
   const askedTexts = (): string[] => store.events({ types: [OWNER_WAIT_OPENED], actorPrefix: actor }).map(opened => String(opened.data?.text ?? ''))
   const reads = shardReadsOnFakeStore(rejection)
   const retire = (id: string, now: Date): void => void store.append(shards.windowShardEnded(SHARD_EXPIRED, actor, id, now))
@@ -281,7 +294,7 @@ export function shardTermTickOnFakeStore(rejection: RejectionClass, db: Database
     noticed: id => askedTexts().some(text => product.namesNoticeOf(text, id)),
     ...(termEnd === undefined ? {} : { termEnd: { ended: termEnd.ended, ready: termEnd.ready, asked: since => askedTexts().some(text => termEnd.namesTermEndOf(text, since)) } }),
     ask: (wait, now, expiring, closingOlder) => store.within(() => {
-      termEnd?.closeStandingWaits(standing, db, now, actor, closingOlder)
+      termEnd?.closeStandingWaits(standing, now, actor, closingOlder)
       if (expiring !== null)
         retire(expiring, now)
       return ownerWaitOpenedOn(store, closedWaitsIn(db), now.toISOString(), actor, { need: 'command', ...wait, lift: FAKE_OWNER_ANSWER_LIFT })
@@ -315,7 +328,7 @@ function mergeSeenOn({ gh }: FakeMergesProduct, ask: MergeAsk, caller: GhCaller)
 export function mergeReadingPartsOnFakeStore(rejection: RejectionClass, db: DatabaseSync, caller: GhCaller, product: FakeMergesProduct): MergeReadingParts {
   const store = new BusFakeStore(db, rejection)
   return {
-    bus: { events: (_db, query) => store.events(query), cards: product.cardsOf, inTransaction: (_db, work) => store.within(work) },
+    waits: { events: query => store.events(query), closedWaitIds: () => product.cardsOf(db).closedWaitIds(), inTransaction: work => store.within(work) },
     unendedCards: () => [...product.cardsOf(db).cardsWithAState()].flatMap(([card, state]) => STATES_THAT_HAVE_NOT_ENDED.includes(state) ? [card] : []),
     branchOf: card => product.branchOf(db, card),
     mergeOnGitHub: ask => mergeSeenOn(product, ask, caller),

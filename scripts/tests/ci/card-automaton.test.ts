@@ -1,5 +1,5 @@
 import type { CardAutomaton, CardCondition, ConditionSelection, NodeCandidates } from '../../ci/card-automaton.js'
-import type { derivedQueues } from '../../supervisor/derive-queues.js'
+import type { QueuePass } from '../../core/repositories/queue-repository.js'
 import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,7 +11,6 @@ import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
@@ -20,7 +19,7 @@ import { closeCandidatesOf } from '../bus/close-detection.js'
 import { cardBody } from '../bus/github-fake.js'
 import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench, taskRowOnTheFake } from '../bus/merge-bench.js'
-import { decisionReadsOnTheCard, decisionsAt, MERGE_SOURCE, mergeCandidatesOf, QUEUES, RULES } from '../bus/merge-detection.js'
+import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, queuesOnTheFake } from '../bus/merge-detection.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
 import { WITNESS_SOURCE } from '../bus/witness-detection.js'
@@ -31,16 +30,16 @@ const openOwnerWait = LAUNCH_BUS.ownerWait
 const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const NAMED_QUEUE_SOURCES = namedQueueSourcesOnFake({
-  noCardTree: noCardTreeSource(QUEUES, prs),
+  noCardTree: noCardTreeSource(queuesOnTheFake),
   witness: WITNESS_SOURCE,
   merge: MERGE_SOURCE,
-  downgradeParked: downgradeParkedSource(QUEUES, prs),
-  dueAgain: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]),
+  downgradeParked: downgradeParkedSource(queuesOnTheFake),
+  dueAgain: dueAgainSource(queuesOnTheFake, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]),
   update: UPDATE_SOURCE,
-  causeGone: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))),
-  stopNoLongerHolds: stopNoLongerHoldsSource(QUEUES, prs, stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`, cardBusOnTheFake),
-  settle: settleSource(QUEUES, prs, cardBusOnTheFake),
-  restart: restartSource(prs, RULES),
+  causeGone: causeGoneSource(queuesOnTheFake, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))),
+  stopNoLongerHolds: stopNoLongerHoldsSource(queuesOnTheFake, stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`),
+  settle: settleSource(queuesOnTheFake),
+  restart: restartSource(queuesOnTheFake, candidatesOnTheFake),
   answer: ANSWER_QUEUE_SOURCE,
   launch: LAUNCH_SOURCE,
 })
@@ -51,8 +50,8 @@ const nodeCandidates = nodeCandidatesOnFakeStore(Rejection, {
   unendedStarts: db => unendedStarts(LEASE_HOLDER_READS, db),
 })
 
-function queuePass(): Parameters<typeof derivedQueues>[2] {
-  return { queues: QUEUES, prs, sources: NAMED_QUEUE_SOURCES.map(named => named.source), mayRequeue: RULES.mayRequeue, decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(db, new Date(ts), work), cardBus: cardBusOnTheFake }
+function queuePass(): Pick<QueuePass, 'sources'> {
+  return { sources: NAMED_QUEUE_SOURCES.map(named => named.source) }
 }
 
 const SYNTHETIC: CardAutomaton = {

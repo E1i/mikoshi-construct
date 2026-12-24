@@ -25,8 +25,8 @@ import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reportBusOnFakeStore, REVIEW_INSTANCE_FILE, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { projectionsOnTheFake } from './merge-bench.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -42,7 +42,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
 }
 const REVIEW_BG_BUS = reviewBgBusOf(TICK_BUS.supervisor, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, REPORTED_PROJECTIONS, REVIEW_READS).problems)
 

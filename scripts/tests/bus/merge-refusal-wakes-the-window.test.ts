@@ -100,8 +100,8 @@ function raised(made: MergeBench): Alarm[] {
 }
 
 function swept(made: MergeBench): string[] {
-  const { bus } = waitLiftPartsOnFakeStore(Rejection, made.db, made.clock.now, SWEEP)
-  return new AlarmClears(made.db, bus, WAIT_LIFT_ACTOR).step(made.clock.now().toISOString())
+  const { waits } = waitLiftPartsOnFakeStore(Rejection, made.db, made.clock.now, SWEEP)
+  return new AlarmClears(waits, WAIT_LIFT_ACTOR).step(made.clock.now().toISOString())
 }
 
 function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[]): MergeBench {

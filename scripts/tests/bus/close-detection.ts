@@ -5,7 +5,7 @@ import { cardClosed, probeClosingCardIds } from '../../nodes/close/close-executo
 import { inCloseScope } from '../../nodes/close/close-worker.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { answerCardBodyOf, decisionRequestsOnFakeStore, detectedOnFakeStore } from './bus-fake.js'
-import { QUEUES, RULES } from './merge-detection.js'
+import { candidatesOnTheFake, QUEUES } from './merge-detection.js'
 
 const CLOSINGS = { eventsOf: decisionRequestsOnFakeStore(Rejection).events }
 
@@ -17,7 +17,7 @@ function probeClosings(db: DatabaseSync): QueuedTask[] {
 }
 
 export function closeCandidatesOf(db: DatabaseSync, ts: string): ReturnType<typeof closeCandidates> {
-  return closeCandidates(db, ts, RULES)
+  return closeCandidates(candidatesOnTheFake(db), ts)
 }
 
 export function detectClose(db: DatabaseSync, clock: () => Date, scope: DetectionScope = {}): void {

@@ -2,8 +2,8 @@ import type { BusCardVersion, BusContract } from '../../core/bus-contract.js'
 import type { CardDecisionReads } from '../../core/card-decisions.js'
 import type { CardBus } from '../../core/card-reads.js'
 import type { MergeRepository, MergeRules } from '../../core/repositories/merge-repository.js'
+import type { CandidateRepository, QueuePass, QueuePassRepository, QueuePort, QueueRules, QueuesOf, ReviewRules } from '../../core/repositories/queue-repository.js'
 import type { ExecutorParts, MergeRepositories } from '../../nodes/merge/merge-executor.js'
-import type { QueueRules } from '../../supervisor/derive-queues.js'
 import type { DetectionScope } from './bus-fake.js'
 import type { FakeMergeExecutorParts } from './fake/merge.js'
 import type { Clock, FakeGitHub } from './github-fake.js'
@@ -17,8 +17,9 @@ import { cardHoldOn } from '../../core/card-hold.js'
 import { cardReadsOf, closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
-import { mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
+import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
+import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { mergeCandidates, mergeSkips, mergeSource, raiseReadyUnmerged } from '../../nodes/merge/merge-candidates.js'
@@ -28,7 +29,7 @@ import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { decidedOnTheCardAfter } from '../../policy/decisions/index.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds } from '../../policy/round-limit-decision.js'
-import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
+import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard, withDecisionsHeldAt } from '../../policy/shards.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { fastLaneOnTheBus } from '../../window/window-prs.js'
@@ -111,6 +112,17 @@ export function cardBusOnTheFake(db: DatabaseSync): CardBus {
       decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
     }),
   }
+}
+
+export const QUEUE_PORT: QueuePort = { queues: QUEUES, prs: { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }, cardBus: cardBusOnTheFake }
+export const queuesOnTheFake: QueuesOf = db => queueRepositoryOf(db, QUEUE_PORT)
+
+export function candidatesOnTheFake(db: DatabaseSync, rules: ReviewRules = RULES): CandidateRepository {
+  return candidateRepositoryOf(db, rules)
+}
+
+export function queuePassOnTheFake(db: DatabaseSync, sources: QueuePass['sources'] = [], mayRequeue: QueuePass['mayRequeue'] = RULES.mayRequeue): QueuePassRepository {
+  return queuePassOf(db, { ...QUEUE_PORT, sources, mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work) })
 }
 
 function mergesOnTheFake(db: DatabaseSync, rules: MergeRules = RULES): MergeRepository {

@@ -8,7 +8,6 @@ import { appendEvent, openBus } from '../../../core/db.js'
 import { events } from '../../../core/events-query.js'
 import { SESSION_HEARTBEAT, TASK_EXPIRED, WORKER_STARTED } from '../../../core/events.js'
 import * as leaseModule from '../../../core/lease.js'
-import * as prReadings from '../../../core/pr-readings.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
@@ -24,11 +23,11 @@ import { restartSource } from '../../../supervisor/derive-queues.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import * as fakeModule from '../bus-fake.js'
 import { cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
+import { candidatesOnTheFake, queuesOnTheFake } from '../merge-detection.js'
 import { answerOf, at, CARD, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NOW, onTheFixedTime, scratchHome, SILENT_MS, START, task } from './shared.js'
 
 export function restartSourceOnTheFake(): ReturnType<typeof restartSource> {
-  return restartSource(prReadings, FAKE_RULES)
+  return restartSource(queuesOnTheFake, candidatesOnTheFake)
 }
 
 export function restartCases(): void {

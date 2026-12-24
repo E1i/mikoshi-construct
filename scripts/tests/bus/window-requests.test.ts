@@ -56,7 +56,7 @@ import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { STALL_MS } = watch
@@ -76,7 +76,7 @@ const TICK_BUS = {
     registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
     return db
   },
-  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(queuePassOnTheFake(db), ts),
   pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
 }
 const recordDecision = (db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void => recordDecisionWith(db, decision, DECISION_EVENT_READS)

@@ -1,10 +1,11 @@
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { OnAConnection } from '../../core/card-wait-rows.js'
 import type { EventType } from '../../core/events.js'
 import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
 import type { Fold, StoredEvent } from '../../core/stored-event.js'
 import type { DecisionEventReads } from '../../policy/decisions/index.js'
-import type { CardWaitParts } from '../../supervisor/card-waits.js'
+import type { CardWaitParts, OwnerWaitParts } from '../../supervisor/card-waits.js'
 import type { StalledCards } from '../../supervisor/stalled-sessions.js'
 import type { HoldingCardTransitions } from './answer-detection.js'
 import type { FakeStoreProjections, Lease } from './bus-fake.js'
@@ -16,9 +17,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
-import { backfillPendingSliceParents, cardOfBranch } from '../../core/card-bodies.js'
+import { backfillPendingSliceParents, cardOfBranch, foldCardBody } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
+import { foldsOver, waitRowsOf } from '../../core/card-wait-rows.js'
 import { CHAINS_PROJECTION } from '../../core/chain.js'
 import { readDeclarations } from '../../core/declarations.js'
 import { CARD_PLANNED, CARD_UNPLANNED, CARD_VERIFIED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED, SHARD_USED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
@@ -27,16 +29,15 @@ import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
 import { ownerWaitCommand } from '../../core/owner-commands.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
-import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
 import { archiveSpentDecisions, decisionFolds } from '../../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
 import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
-import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, ownerWaitFolds, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
+import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, OWNER_WAIT_FOLDS, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
@@ -45,7 +46,7 @@ import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { answerExecutorBusOnFakeStore, busOnFakeStore, closeOpenWaitsOfCardOnFakeStore, decisionRequestsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, LEASE_MS, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
-import { cardBusOnTheFake, contract, decisionReadsOnTheCard, decisionsAt, detectMerge, journalOf, MERGE_EXECUTOR_BUS, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, QUEUES, RULES } from './merge-detection.js'
+import { candidatesOnTheFake, cardBusOnTheFake, contract, decisionReadsOnTheCard, detectMerge, journalOf, MERGE_EXECUTOR_BUS, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview, reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
@@ -176,27 +177,31 @@ export function projectionsOnTheFake(): FakeStoreProjections {
   const roles = rolesProjection(LEASE_MS)
   const tasks = { table: 'tasks', folds: taskFoldsOnFakeStore(Rejection) }
   const cards = cardFolds(contract, PR_STATE)
-  const waitParts: CardWaitParts = {
-    archiveSpentDecisions: db => archiveSpentDecisions(db, decisionReads),
-    prRow: (db, pr) => pullOf(db, pr) ?? undefined,
-    prsOfCard: (db, cardId) => pullsOfCard(db, cardId).map(row => row.pr),
-    cardFolds: cards,
-    amendLeavesTheWidenOfTheWaitUncovered: (db, cardId, waitOpened, amend) => amendLeavesTheWidenOfTheWaitUncoveredOn(cardBusOnTheFake(db), cardId, waitOpened, amend),
-    closeWaitsOfAnEndedCard,
-  }
-  const pulls = followedBy(prFolds({ transitions: { prMerged: cardPrMerged }, fields: PR_FIELDS, cardOfBranch, links: cardBusOnTheFake, closed: closingTheWaitsOfAClosedPr(waitParts) }), cardLinkFolds)
-  const decisions = followedBy(decisionFolds(decisionReads), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
-  const waits = ownerWaitFolds({
-    commandOf: ownerWaitCommand,
-    decisionFolds: decisions,
-    answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, decisionReads),
-    closeWaitsOfAnEndedCard,
-    eventsOf: eventsIn,
-    latestIdOf: (db, type) => contract.latest(db, { types: [type] })?.id ?? null,
+  const waitParts: OnAConnection<CardWaitParts> = db => ({
+    waits: waitRowsOf(db),
+    archiveSpentDecisions: () => archiveSpentDecisions(db, decisionReads),
+    prRow: pr => pullOf(db, pr) ?? undefined,
+    prsOfCard: cardId => pullsOfCard(db, cardId).map(row => row.pr),
+    foldCard: event => cards[event.type]!(db, event),
+    foldCardBody: event => foldCardBody(db, event),
+    amendLeavesTheWidenOfTheWaitUncovered: (cardId, waitOpened, amend) => amendLeavesTheWidenOfTheWaitUncoveredOn(cardBusOnTheFake(db), cardId, waitOpened, amend),
+    closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),
   })
+  const pulls = followedBy(prFolds({ transitions: { prMerged: cardPrMerged }, fields: PR_FIELDS, cardOfBranch, links: cardBusOnTheFake, closed: (db, event) => closeTheWaitsOfAClosedPr(waitParts(db), event) }), cardLinkFolds)
+  const decisions = followedBy(decisionFolds(decisionReads), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
+  const ownerWaitParts: OnAConnection<OwnerWaitParts> = db => ({
+    waits: waitRowsOf(db),
+    commandOf: ownerWaitCommand,
+    foldDecision: event => decisions[event.type]!(db, event),
+    answersOfTheDecisions: eventId => answersOfTheDecisions(db, eventId, decisionReads),
+    closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),
+    eventsOf: query => eventsIn(db, query),
+    latestIdOf: type => contract.latest(db, { types: [type] })?.id ?? null,
+  })
+  const waits = foldsOver(OWNER_WAIT_FOLDS, ownerWaitParts)
   const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
   return {
-    folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, cardWaitFolds(waitParts)],
+    folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, foldsOver(CARD_WAIT_FOLDS, waitParts)],
     incremental: [roles, tasks, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
 }
@@ -220,7 +225,6 @@ function benchBusTick(db: DatabaseSync, gitHub: FakeGitHub, clock: Clock): () =>
   }
 }
 
-const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
 
 export function taskRowOnTheFake(db: DatabaseSync, key: string): { state: string, event_id: number } | undefined {
@@ -228,16 +232,16 @@ export function taskRowOnTheFake(db: DatabaseSync, key: string): { state: string
 }
 
 const QUEUE_SOURCES: readonly BusQueueSource[] = [
-  noCardTreeSource(QUEUES, PRS),
+  noCardTreeSource(queuesOnTheFake),
   WITNESS_SOURCE,
   MERGE_SOURCE,
-  downgradeParkedSource(QUEUES, PRS),
-  dueAgainSource(QUEUES, PRS, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]),
+  downgradeParkedSource(queuesOnTheFake),
+  dueAgainSource(queuesOnTheFake, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]),
   UPDATE_SOURCE,
-  causeGoneSource(QUEUES, PRS, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))),
-  stopNoLongerHoldsSource(QUEUES, PRS, questionAnswered, cardBusOnTheFake),
-  settleSource(QUEUES, PRS, cardBusOnTheFake),
-  restartSource(PRS, RULES),
+  causeGoneSource(queuesOnTheFake, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))),
+  stopNoLongerHoldsSource(queuesOnTheFake, questionAnswered),
+  settleSource(queuesOnTheFake),
+  restartSource(queuesOnTheFake, candidatesOnTheFake),
   ANSWER_QUEUE_SOURCE,
   LAUNCH_SOURCE,
 ]
@@ -245,7 +249,7 @@ const QUEUE_SOURCES: readonly BusQueueSource[] = [
 function queuesDerivedOnTheFake(db: DatabaseSync, ts: string): void {
   if (slicesOf(db).slice(SLICE_PARENTS_BACKFILLED, [], 'last').length === 0)
     backfillPendingSliceParents(contract, db, ts)
-  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: QUEUE_SOURCES, mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+  derivedQueues(queuePassOnTheFake(db, QUEUE_SOURCES), ts)
 }
 
 export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes = NO_NODES): MergeBench {

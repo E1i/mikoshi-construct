@@ -33,7 +33,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventCount, eventsOf, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -55,7 +55,7 @@ const REVIEW_WIRING = {
   supply: { ...nodeSupplyOnFakeStore(CARDS, pullRequests), timers: globalThis },
   declared: REVIEW_NODE,
   scopeOf: reviewWorker.reviewScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(candidatesOnTheFake(db), ts),
   review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
   lineOf: reviewWorker.stepLine,
   gate: refuseAnUncleanShadowReport,
@@ -197,7 +197,7 @@ function keysOf(made: MergeBench, via: 'event' | 'tick'): string[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return reviewCandidates(made.db, made.clock.now().toISOString(), RULES).map(keyOf)
+  return reviewCandidates(candidatesOnTheFake(made.db), made.clock.now().toISOString()).map(keyOf)
 }
 
 function reviewRows(made: MergeBench, pr: number): number {

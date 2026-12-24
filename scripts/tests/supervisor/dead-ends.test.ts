@@ -17,7 +17,7 @@ import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_HELD, CARD_MOVED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
-import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
@@ -34,7 +34,7 @@ import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, FAKE_O
 import { closeCandidatesOf } from '../bus/close-detection.js'
 import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, taskRowOnTheFake } from '../bus/merge-bench.js'
-import { decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, RULES } from '../bus/merge-detection.js'
+import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, queuesOnTheFake } from '../bus/merge-detection.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
 import { WITNESS_SOURCE } from '../bus/witness-detection.js'
@@ -54,19 +54,18 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 
-const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
 const NAMED_QUEUE_SOURCES: readonly { node: string, source: BusQueueSource }[] = [
-  { node: 'answer', source: noCardTreeSource(QUEUES, PRS) },
+  { node: 'answer', source: noCardTreeSource(queuesOnTheFake) },
   { node: 'witness', source: WITNESS_SOURCE },
   { node: 'merge', source: MERGE_SOURCE },
-  { node: 'answer', source: downgradeParkedSource(QUEUES, PRS) },
-  { node: 'merge', source: dueAgainSource(QUEUES, PRS, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]) },
+  { node: 'answer', source: downgradeParkedSource(queuesOnTheFake) },
+  { node: 'merge', source: dueAgainSource(queuesOnTheFake, (db, ts) => [...mergeCandidatesOf(db, ts), ...updateCandidatesOf(db, ts)]) },
   { node: 'update', source: UPDATE_SOURCE },
-  { node: 'review', source: causeGoneSource(QUEUES, PRS, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))) },
-  { node: 'answer', source: stopNoLongerHoldsSource(QUEUES, PRS, questionAnswered, cardBusOnTheFake) },
-  { node: 'window', source: settleSource(QUEUES, PRS, cardBusOnTheFake) },
-  { node: 'restart', source: restartSource(PRS, RULES) },
+  { node: 'review', source: causeGoneSource(queuesOnTheFake, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOf(db, ts), QUEUES.keyOf, key => taskRowOnTheFake(db, key))) },
+  { node: 'answer', source: stopNoLongerHoldsSource(queuesOnTheFake, questionAnswered) },
+  { node: 'window', source: settleSource(queuesOnTheFake) },
+  { node: 'restart', source: restartSource(queuesOnTheFake, candidatesOnTheFake) },
   { node: 'answer', source: ANSWER_QUEUE_SOURCE },
   { node: 'launch', source: LAUNCH_SOURCE },
 ]

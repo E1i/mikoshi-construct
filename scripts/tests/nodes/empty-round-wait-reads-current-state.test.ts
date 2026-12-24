@@ -141,7 +141,7 @@ async function theQueuedRoundsRunNoAnswerSession(card: Card): Promise<string[]> 
 }
 
 function swept(bench: MergeBench): string[] {
-  const lines = new WaitLifts(bench.db, bench.clock.now, waitLiftPartsOnFakeStore(Rejection, bench.db, bench.clock.now, LIFTS)).step()
+  const lines = new WaitLifts(bench.clock.now, waitLiftPartsOnFakeStore(Rejection, bench.db, bench.clock.now, LIFTS)).step()
   bench.tick()
   return lines
 }

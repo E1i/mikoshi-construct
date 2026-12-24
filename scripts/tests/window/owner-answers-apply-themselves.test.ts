@@ -206,8 +206,8 @@ describe('a shard renewal applies itself', () => {
     reduce(w.db, 'pending', busProjections())
     const clock = (): Date => new Date(at(10))
 
-    expect(new WaitLifts(w.db, clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other] }).step()).toEqual([])
-    const lines = new WaitLifts(w.db, clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other, renewal] }).step()
+    expect(new WaitLifts(clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other] }).step()).toEqual([])
+    const lines = new WaitLifts(clock, { ...waitLiftParts(w.db, clock), liveShards: () => [ending, other, renewal] }).step()
     reduce(w.db, 'pending', busProjections())
 
     expect(lines).toEqual(ids.map(id => `${id} ${renewedShardAnswer(renewal)}`))

@@ -27,7 +27,7 @@ const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, ru
 const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
 
 function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
-  return new WaitLifts(db, clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+  return new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
 }
 
 const DEPENDENCY_PR = 1756

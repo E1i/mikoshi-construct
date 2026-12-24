@@ -45,7 +45,6 @@ import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import * as leaseModule from '../../core/lease.js'
 import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import { DERIVE_EVERY_TICKS, eventsIn, ForeignVersion, NODE_CURSORS, nodeProcess, NodeRefused, UNDERSTOOD_NOW } from '../../core/node.js'
-import * as prReadings from '../../core/pr-readings.js'
 import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
 import { setStepStatuses, STATUS_CURSOR } from '../../core/pr-status.js'
 import { PROJECTION_TYPES } from '../../core/projection-types.js'
@@ -98,7 +97,7 @@ import { updateCandidatesOnTheFake, updateCases, updateNodes, updateSourceOnTheF
 import { witnessCases, witnessSourceOnTheFake } from './conformance/witness.js'
 import { Clock } from './github-fake.js'
 import { cardBusOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, projectionsOnTheFake } from './merge-bench.js'
-import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES } from './merge-detection.js'
+import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES, queuesOnTheFake } from './merge-detection.js'
 
 interface Subject {
   append: (event: BusEvent) => boolean
@@ -2698,15 +2697,15 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
   }
 
   const FAKE_SOURCES = fakeModule.namedQueueSourcesOnFake({
-    noCardTree: noCardTreeSource(FAKE_QUEUES, prReadings),
+    noCardTree: noCardTreeSource(queuesOnTheFake),
     witness: witnessSourceOnTheFake(),
     merge: mergeSourceOnTheFake(),
-    downgradeParked: downgradeParkedSource(FAKE_QUEUES, prReadings),
-    dueAgain: dueAgainSource(FAKE_QUEUES, prReadings, (db, ts) => [...mergeCandidatesOnTheFake(db, ts), ...updateCandidatesOnTheFake(db, ts)]),
+    downgradeParked: downgradeParkedSource(queuesOnTheFake),
+    dueAgain: dueAgainSource(queuesOnTheFake, (db, ts) => [...mergeCandidatesOnTheFake(db, ts), ...updateCandidatesOnTheFake(db, ts)]),
     update: updateSourceOnTheFake(),
-    causeGone: causeGoneSource(FAKE_QUEUES, prReadings, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOnTheFake(db, ts), FAKE_QUEUES.keyOf, key => updateTaskRowOnTheFake(db, key))),
-    stopNoLongerHolds: stopNoLongerHoldsSource(FAKE_QUEUES, prReadings, stop => `(${fakeModule.FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`, cardBusOnTheFake),
-    settle: settleSource(FAKE_QUEUES, prReadings, cardBusOnTheFake),
+    causeGone: causeGoneSource(queuesOnTheFake, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidatesOnTheFake(db, ts), FAKE_QUEUES.keyOf, key => updateTaskRowOnTheFake(db, key))),
+    stopNoLongerHolds: stopNoLongerHoldsSource(queuesOnTheFake, stop => `(${fakeModule.FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`),
+    settle: settleSource(queuesOnTheFake),
     restart: restartSourceOnTheFake(),
     answer: answerSourceOnTheFake(),
     launch: launchSourceOnTheFake(),

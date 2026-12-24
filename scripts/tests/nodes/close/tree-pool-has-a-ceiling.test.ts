@@ -23,7 +23,7 @@ import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore } from '../../bus/bus-fake.js'
 import { detectClose } from '../../bus/close-detection.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
-import { RULES } from '../../bus/merge-detection.js'
+import { candidatesOnTheFake } from '../../bus/merge-detection.js'
 
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
@@ -32,7 +32,7 @@ const CLOSE_WIRING = {
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
   bus: CLOSE_BUS,
   executor: CloseExecutor,
   recordEndedTrees,

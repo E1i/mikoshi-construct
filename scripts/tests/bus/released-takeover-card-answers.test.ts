@@ -9,18 +9,16 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
-import { mainsSinceLastMechanics, mergedCards, ofPr, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerSource } from '../../nodes/answer/answer-candidates.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, registerFakeQueueFunctions } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
-import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { queuePassOnTheFake, RULES } from './merge-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const PRS = { all: pullRequests, ofPr, mainsSinceLastMechanics }
 const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const composeBus = composeBusOnFakeStore({
   cardFunctions: (db) => {
@@ -31,7 +29,7 @@ const composeBus = composeBusOnFakeStore({
 })
 
 function deriveAnswers(db: DatabaseSync, ts: string): void {
-  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: [answerSource(ANSWER)], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+  derivedQueues(queuePassOnTheFake(db, [answerSource(ANSWER)]), ts)
 }
 
 const CARD = 1825

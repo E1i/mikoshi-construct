@@ -25,14 +25,14 @@ import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { BOARD_BUS } from './board-on-fake.js'
-import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, releaseWaitBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, choiceWaitBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardEvents } = INTAKE_BUS
 const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
-const CHOICE_WAIT_BUS = releaseWaitBusOnFakeStore(Rejection)
+const CHOICE_WAIT_BUS = choiceWaitBusOnFakeStore(Rejection)
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 

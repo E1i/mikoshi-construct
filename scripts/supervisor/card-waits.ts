@@ -1,14 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { WaitGround } from '../core/bus-contract.js'
 import type { CardBus, CardBusEvent, CardBusEventsQuery, EitherJournal } from '../core/card-reads.js'
-import type { Fold, StoredEvent } from '../core/stored-event.js'
+import type { FoldOver, WaitClosing, WaitRows } from '../core/card-wait-rows.js'
+import type { StoredEvent } from '../core/stored-event.js'
 import { riskOf } from '../../src/card/risk.js'
 import { ownersAuthorityUnder, windowDecisionOf } from '../core/bus-contract.js'
 import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { foldCardBody } from '../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
-import { CLOSED_WAIT, isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, payloadOf, reject, WAIT_ID } from '../core/stored-event.js'
+import { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, payloadOf, reject, WAIT_ID } from '../core/stored-event.js'
 import { cardIdOf, positiveInteger } from '../ports/identifier-shapes.js'
 
 export const ownersAuthorityOver = ownersAuthorityUnder(file => riskOf(file).level)
@@ -18,12 +17,14 @@ export function windowDecisionOfTheCard(ground: WaitGround): string | null {
 }
 
 export interface CardWaitParts {
-  archiveSpentDecisions: (db: DatabaseSync) => void
-  prRow: (db: DatabaseSync, pr: number) => { card_id: number | null } | undefined
-  prsOfCard: (db: DatabaseSync, cardId: number) => readonly number[]
-  cardFolds: Readonly<Record<string, Fold>>
-  amendLeavesTheWidenOfTheWaitUncovered: (db: DatabaseSync, cardId: number, waitOpened: number, amend: number) => boolean
-  closeWaitsOfAnEndedCard: (db: DatabaseSync, cardId: number | null, eventId: number) => void
+  waits: WaitRows
+  archiveSpentDecisions: () => void
+  prRow: (pr: number) => { card_id: number | null } | undefined
+  prsOfCard: (cardId: number) => readonly number[]
+  foldCard: (event: StoredEvent) => void
+  foldCardBody: (event: StoredEvent) => void
+  amendLeavesTheWidenOfTheWaitUncovered: (cardId: number, waitOpened: number, amend: number) => boolean
+  closeWaitsOfAnEndedCard: (cardId: number | null, eventId: number) => void
 }
 
 export const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
@@ -57,12 +58,13 @@ export interface DecisionAnswer {
 }
 
 export interface OwnerWaitParts {
+  waits: WaitRows
   commandOf: (wait: OwnerWaitFacts, asked: string | null) => string
-  decisionFolds: Readonly<Record<string, Fold>>
-  answersOfTheDecisions: (db: DatabaseSync, eventId: number) => readonly DecisionAnswer[]
-  closeWaitsOfAnEndedCard: (db: DatabaseSync, cardId: number | null, eventId: number) => void
-  eventsOf: (db: DatabaseSync, query: CardBusEventsQuery) => CardBusEvent[]
-  latestIdOf: (db: DatabaseSync, type: string) => number | null
+  foldDecision: (event: StoredEvent) => void
+  answersOfTheDecisions: (eventId: number) => readonly DecisionAnswer[]
+  closeWaitsOfAnEndedCard: (cardId: number | null, eventId: number) => void
+  eventsOf: (query: CardBusEventsQuery) => CardBusEvent[]
+  latestIdOf: (type: string) => number | null
 }
 
 const EITHER_JOURNAL: EitherJournal = 'either'
@@ -86,24 +88,16 @@ function refusing(id: string): (why: string) => never {
   return why => reject(`${id} is refused: ${why}`)
 }
 
-interface WaitReason {
-  id: string
-  card: number | null
-  need: string
-  text: string
-  prefix: string
-}
+type WaitReason = Parameters<WaitRows['standingBeside']>[0]
 
-const STANDING_WAIT = `SELECT id, id = ? AS same_id FROM owner_waits WHERE id = ? OR (? IS NOT NULL AND state = '${OPEN_WAIT}' AND card_id = ? AND need = ? AND text = ? AND id LIKE ? || '%') ORDER BY same_id DESC LIMIT 1`
-
-function refusedAsStanding(db: DatabaseSync, reason: WaitReason, refuse: (why: string) => never): void {
-  const standing = db.prepare(STANDING_WAIT).get(reason.id, reason.id, reason.card, reason.card, reason.need, reason.text, reason.prefix) as { id: string, same_id: number } | undefined
-  if (standing === undefined)
+function refusedAsStanding(waits: WaitRows, reason: WaitReason, refuse: (why: string) => never): void {
+  const standing = waits.standingBeside(reason)
+  if (standing === null)
     return
-  refuse(Number(standing.same_id) === 1 ? `${reason.id} is already opened` : `the same reason is already open on card #${reason.card} as ${standing.id}`)
+  refuse(standing.sameId ? `${reason.id} is already opened` : `the same reason is already open on card #${reason.card} as ${standing.id}`)
 }
 
-function foldOwnerWaitOpened(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
+function foldOwnerWaitOpened(parts: OwnerWaitParts, event: StoredEvent): void {
   const payload = payloadOf(event)
   const id = typeof payload.id === 'string' && WAIT_ID.test(payload.id) ? payload.id : reject('id is not Q<N>')
   const refuse = refusing(id)
@@ -116,80 +110,70 @@ function foldOwnerWaitOpened(db: DatabaseSync, event: StoredEvent, parts: OwnerW
     refuse('a command wait names no command')
   if (optional(payload, 'request', positiveInteger) === null && !busNamesTheAction(need, command, pr))
     refuse(`the bus names no owner action for this ${need}: a finding for the backlog, not an owner wait`)
-  refusedAsStanding(db, { id, card, need, text, prefix: 'Q' }, refuse)
-  db.prepare(`INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, answer, opened_at, event_id) VALUES (?, ?, ?, ?, ?, ?, '${OPEN_WAIT}', NULL, ?, ?)`)
-    .run(id, need, text, parts.commandOf({ id, need, card, pr }, command), card, pr, event.ts, event.id)
+  refusedAsStanding(parts.waits, { id, card, need, text, prefix: 'Q' }, refuse)
+  parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr }, command), card, pr }, event)
 }
 
-function refusedOpening(db: DatabaseSync, id: string, parts: OwnerWaitParts): boolean {
-  return parts.eventsOf(db, { types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
+function refusedOpening(id: string, parts: OwnerWaitParts): boolean {
+  return parts.eventsOf({ types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
 }
 
-function foldOwnerWaitClosed(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
+function foldOwnerWaitClosed(parts: OwnerWaitParts, event: StoredEvent): void {
   const payload = payloadOf(event)
   const id = typeof payload.id === 'string' && (WAIT_ID.test(payload.id) || DOWNGRADE_WAIT_ID.test(payload.id)) ? payload.id : reject(`id is not Q<N> or ${DOWNGRADE_WAIT_PREFIX}<N>`)
   const answer = filled(payload.answer) ?? reject('answer is empty')
-  const wait = db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(id) as { state: string } | undefined
-  if (wait === undefined && refusedOpening(db, id, parts))
+  const state = parts.waits.stateOf(id)
+  if (state === null && refusedOpening(id, parts))
     return
-  if (wait === undefined)
+  if (state === null)
     reject(`${id} was never opened`)
-  if (wait.state !== OPEN_WAIT)
+  if (state !== OPEN_WAIT)
     reject(`${id} is already closed`)
-  db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE id = ?`).run(answer, event.id, id)
+  parts.waits.close(id, { answer, event: event.id })
 }
 
 export function downgradeWaitId(eventId: number): string {
   return `${DOWNGRADE_WAIT_PREFIX}${eventId}`
 }
 
-function foldWitnessDowngradeWait(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
+function foldWitnessDowngradeWait(parts: OwnerWaitParts, event: StoredEvent): void {
   const payload = payloadOf(event)
   if (payload.reason !== WITNESS_DOWNGRADE)
     return
-  const cardId = event.card_id ?? reject('a witness downgrade names no card')
+  const card = event.card_id ?? reject('a witness downgrade names no card')
   const actions = Array.isArray(payload.actions) ? payload.actions.map(filled) : []
   if (actions.length === 0 || actions.includes(null))
     reject('a witness downgrade names no action for the owner')
-  const id = downgradeWaitId(event.id)
-  refusedAsStanding(db, { id, card: cardId, need: 'decision', text: actions.join('; '), prefix: DOWNGRADE_WAIT_PREFIX }, refusing(id))
-  db.prepare(`INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, answer, opened_at, event_id) VALUES (?, 'decision', ?, ?, ?, NULL, '${OPEN_WAIT}', NULL, ?, ?)`)
-    .run(id, actions.join('; '), parts.commandOf({ id, need: 'decision', card: cardId, pr: null }, null), cardId, event.ts, event.id)
-  parts.closeWaitsOfAnEndedCard(db, cardId, event.id)
+  const [id, need, text] = [downgradeWaitId(event.id), 'decision', actions.join('; ')]
+  refusedAsStanding(parts.waits, { id, card, need, text, prefix: DOWNGRADE_WAIT_PREFIX }, refusing(id))
+  parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr: null }, null), card, pr: null }, event)
+  parts.closeWaitsOfAnEndedCard(card, event.id)
 }
 
-function waitsOpenedForTheCommands(db: DatabaseSync, commands: readonly string[], parts: OwnerWaitParts): number[] {
+function waitsOpenedForTheCommands(commands: readonly string[], parts: OwnerWaitParts): number[] {
   if (commands.length === 0)
     return []
-  return parts.eventsOf(db, { types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).filter(opened => typeof opened.data?.command === 'string' && commands.includes(opened.data.command)).map(opened => opened.id)
+  return parts.eventsOf({ types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).filter(opened => typeof opened.data?.command === 'string' && commands.includes(opened.data.command)).map(opened => opened.id)
 }
 
-function closeWaitsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
-  for (const decision of parts.answersOfTheDecisions(db, event.id)) {
-    const named = JSON.stringify(decision.named)
-    db.prepare(`
-      UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ?
-      WHERE state = '${OPEN_WAIT}' AND (event_id IN (SELECT value FROM json_each(?)) OR (need IN ('decision', 'command') AND card_id IN (SELECT value FROM json_each(?)) AND (json_array_length(?) = 0 OR id IN (SELECT value FROM json_each(?)))))
-    `).run(decision.answer, event.id, JSON.stringify(waitsOpenedForTheCommands(db, decision.commands, parts)), decision.scope, named, named)
-  }
+function closeWaitsTheDecisionsAnswer(parts: OwnerWaitParts, event: StoredEvent): void {
+  for (const { answer, scope, named, commands } of parts.answersOfTheDecisions(event.id))
+    parts.waits.closeAnswered({ scope, named, openedBy: waitsOpenedForTheCommands(commands, parts) }, { answer, event: event.id })
 }
 
-function foldDecisionClosingWaits(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
-  parts.decisionFolds[event.type]!(db, event)
-  const cutOver = parts.latestIdOf(db, DECISIONS_CUT_OVER)
+function foldDecisionClosingWaits(parts: OwnerWaitParts, event: StoredEvent): void {
+  parts.foldDecision(event)
+  const cutOver = parts.latestIdOf(DECISIONS_CUT_OVER)
   if (cutOver !== null && event.id < cutOver)
-    closeWaitsTheDecisionsAnswer(db, event, parts)
+    closeWaitsTheDecisionsAnswer(parts, event)
 }
 
-export function ownerWaitFolds(parts: OwnerWaitParts): Record<string, Fold> {
-  const decisionClosingWaits: Fold = (db, event) => foldDecisionClosingWaits(db, event, parts)
-  return {
-    [OWNER_WAIT_OPENED]: (db, event) => foldOwnerWaitOpened(db, event, parts),
-    [OWNER_WAIT_CLOSED]: (db, event) => foldOwnerWaitClosed(db, event, parts),
-    [CARD_WAITING]: (db, event) => foldWitnessDowngradeWait(db, event, parts),
-    [DECISION_RECORDED]: decisionClosingWaits,
-    [DECISIONS_IMPORTED]: decisionClosingWaits,
-  }
+export const OWNER_WAIT_FOLDS: Readonly<Record<string, FoldOver<OwnerWaitParts>>> = {
+  [OWNER_WAIT_OPENED]: foldOwnerWaitOpened,
+  [OWNER_WAIT_CLOSED]: foldOwnerWaitClosed,
+  [CARD_WAITING]: foldWitnessDowngradeWait,
+  [DECISION_RECORDED]: foldDecisionClosingWaits,
+  [DECISIONS_IMPORTED]: foldDecisionClosingWaits,
 }
 
 const ENDED_CARD_STATES: ReadonlySet<string | null> = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
@@ -224,10 +208,10 @@ export function closeWaitsOfEndedCardsOn(bus: EndedCardWaitsBus, ts: string): st
   return waits.map(wait => wait.id)
 }
 
-function foldEndingTheWaitsOfAnEndedCard(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
-  parts.cardFolds[event.type]!(db, event)
-  parts.closeWaitsOfAnEndedCard(db, event.card_id, event.id)
-  parts.archiveSpentDecisions(db)
+function foldEndingTheWaitsOfAnEndedCard(parts: CardWaitParts, event: StoredEvent): void {
+  parts.foldCard(event)
+  parts.closeWaitsOfAnEndedCard(event.card_id, event.id)
+  parts.archiveSpentDecisions()
 }
 
 function checkTheChildrenADropNames(event: StoredEvent): void {
@@ -240,72 +224,51 @@ function checkTheChildrenADropNames(event: StoredEvent): void {
     reject('a drop naming children names no reason')
 }
 
-function closeWaitsOnThePrsOfADroppedCard(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
-  if (event.card_id === null)
-    return
-  db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND pr IN (SELECT value FROM json_each(?))
-    AND EXISTS (SELECT 1 FROM cards WHERE card_id = ? AND state = '${DROPPED_CARD}')`)
-    .run(endedCardAnswer(event.card_id, DROPPED_CARD), event.id, JSON.stringify(parts.prsOfCard(db, event.card_id)), event.card_id)
+function closeWaitsOnThePrsOfADroppedCard(parts: CardWaitParts, event: StoredEvent): void {
+  if (event.card_id !== null)
+    parts.waits.closeOnPrsOfTheDroppedCard(event.card_id, parts.prsOfCard(event.card_id), { answer: endedCardAnswer(event.card_id, DROPPED_CARD), event: event.id })
 }
 
-function foldDropNamingItsChildren(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
+function foldDropNamingItsChildren(parts: CardWaitParts, event: StoredEvent): void {
   checkTheChildrenADropNames(event)
-  parts.cardFolds[event.type]!(db, event)
-  parts.closeWaitsOfAnEndedCard(db, event.card_id, event.id)
-  closeWaitsOnThePrsOfADroppedCard(db, event, parts)
-  parts.archiveSpentDecisions(db)
-}
-
-function closeDowngradeWaitsTheAdmissionAnswers(db: DatabaseSync, event: StoredEvent): void {
-  db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ? AND id LIKE '${DOWNGRADE_WAIT_PREFIX}%' AND event_id < ?`)
-    .run(`card #${event.card_id} admitted`, event.id, event.card_id, event.id)
+  parts.foldCard(event)
+  parts.closeWaitsOfAnEndedCard(event.card_id, event.id)
+  closeWaitsOnThePrsOfADroppedCard(parts, event)
+  parts.archiveSpentDecisions()
 }
 
 const AMEND_COMMAND = `${ADMIT_COMMAND} `
-
-function closeAmendWaitsTheAdmissionAnswers(db: DatabaseSync, event: StoredEvent): void {
-  db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ? AND need = 'command' AND substr(command, 1, ?) = ? AND event_id < ?`)
-    .run(`card #${event.card_id} amended`, event.id, event.card_id, AMEND_COMMAND.length, AMEND_COMMAND, event.id)
-}
-
 const SINCE_THE_FIRST_EVENT = 0
 
-function closeDecisionWaitsTheAmendAnswers(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
+function closeDecisionWaitsTheAmendAnswers(parts: CardWaitParts, event: StoredEvent, amended: WaitClosing): void {
   const cardId = event.card_id
   if (!AMENDING_SOURCES.has(payloadOf(event).source) || cardId === null)
     return
-  if (parts.amendLeavesTheWidenOfTheWaitUncovered(db, cardId, SINCE_THE_FIRST_EVENT, event.id))
-    return
-  db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ? AND need = 'decision' AND event_id < ?`)
-    .run(`card #${cardId} amended`, event.id, cardId, event.id)
+  if (!parts.amendLeavesTheWidenOfTheWaitUncovered(cardId, SINCE_THE_FIRST_EVENT, event.id))
+    parts.waits.closeDecisionsBefore(cardId, amended)
 }
 
-function foldAdmittedWithBody(db: DatabaseSync, event: StoredEvent, parts: CardWaitParts): void {
-  parts.cardFolds[CARD_ADMITTED]!(db, event)
-  foldCardBody(db, event)
-  closeDowngradeWaitsTheAdmissionAnswers(db, event)
-  closeAmendWaitsTheAdmissionAnswers(db, event)
-  closeDecisionWaitsTheAmendAnswers(db, event, parts)
+function foldAdmittedWithBody(parts: CardWaitParts, event: StoredEvent): void {
+  const amended = { answer: `card #${event.card_id} amended`, event: event.id }
+  parts.foldCard(event)
+  parts.foldCardBody(event)
+  parts.waits.closeNamedBefore(event.card_id, DOWNGRADE_WAIT_PREFIX, { answer: `card #${event.card_id} admitted`, event: event.id })
+  parts.waits.closeCommandsBefore(event.card_id, AMEND_COMMAND, amended)
+  closeDecisionWaitsTheAmendAnswers(parts, event, amended)
 }
 
-export function closingTheWaitsOfAClosedPr(parts: CardWaitParts): Fold {
-  return (db, event) => {
-    const pr = event.pr ?? reject(`${event.type} needs a pr`)
-    const merged = payloadOf(event).merged === true
-    db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND need = 'merge' AND pr = ?`)
-      .run(`PR #${pr} ${merged ? 'merged' : 'closed'}`, event.id, pr)
-    parts.closeWaitsOfAnEndedCard(db, parts.prRow(db, pr)?.card_id ?? null, event.id)
-    parts.archiveSpentDecisions(db)
-  }
+export function closeTheWaitsOfAClosedPr(parts: CardWaitParts, event: StoredEvent): void {
+  const pr = event.pr ?? reject(`${event.type} needs a pr`)
+  const merged = payloadOf(event).merged === true
+  parts.waits.closeMergesOfPr(pr, { answer: `PR #${pr} ${merged ? 'merged' : 'closed'}`, event: event.id })
+  parts.closeWaitsOfAnEndedCard(parts.prRow(pr)?.card_id ?? null, event.id)
+  parts.archiveSpentDecisions()
 }
 
-export function cardWaitFolds(parts: CardWaitParts): Record<string, Fold> {
-  const ending: Fold = (db, event) => foldEndingTheWaitsOfAnEndedCard(db, event, parts)
-  return {
-    [MERGE_DONE]: ending,
-    [CARD_CLOSED]: ending,
-    [CARD_MOVED]: ending,
-    [CARD_DROPPED]: (db, event) => foldDropNamingItsChildren(db, event, parts),
-    [CARD_ADMITTED]: (db, event) => foldAdmittedWithBody(db, event, parts),
-  }
+export const CARD_WAIT_FOLDS: Readonly<Record<string, FoldOver<CardWaitParts>>> = {
+  [MERGE_DONE]: foldEndingTheWaitsOfAnEndedCard,
+  [CARD_CLOSED]: foldEndingTheWaitsOfAnEndedCard,
+  [CARD_MOVED]: foldEndingTheWaitsOfAnEndedCard,
+  [CARD_DROPPED]: foldDropNamingItsChildren,
+  [CARD_ADMITTED]: foldAdmittedWithBody,
 }

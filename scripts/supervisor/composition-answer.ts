@@ -1,12 +1,13 @@
 import type { ContinuationReads } from '../core/card-decisions.js'
 import type { QueueSource } from '../core/queue.js'
+import type { QueuePort } from '../core/repositories/queue-repository.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
-import type { QueueBus } from './derive-queues.js'
 import { ANSWER_BUS_PARTS } from '../core/bus-adapter.js'
 import { ownerQuestionAnswered } from '../core/bus-readings.js'
 import { withDecidedContinuations } from '../core/card-decisions.js'
 import { events } from '../core/events-query.js'
 import * as prs from '../core/pr-readings.js'
+import { queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import * as tasks from '../core/tasks-query.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
 import { cardTree } from '../ports/worktree-home.js'
@@ -26,16 +27,16 @@ export const CONTINUATION_READS: ContinuationReads = {
 
 export const answerParts = (shared: Omit<AnswerParts, 'answered' | 'continuations'>): AnswerParts => ({ ...shared, answered: ownerQuestionAnswered, continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATION_READS) })
 
-export function noCardTreeRow(queues: QueueBus): QueueSource {
-  return noCardTreeSource(queues, prs)
+export function noCardTreeRow(port: QueuePort): QueueSource {
+  return noCardTreeSource(db => queueRepositoryOf(db, port))
 }
 
-export function downgradeParkedRow(queues: QueueBus): QueueSource {
-  return downgradeParkedSource(queues, prs)
+export function downgradeParkedRow(port: QueuePort): QueueSource {
+  return downgradeParkedSource(db => queueRepositoryOf(db, port))
 }
 
-export function stopNoLongerHoldsRow(queues: QueueBus, cardBus: Parameters<typeof stopNoLongerHoldsSource>[3]): QueueSource {
-  return stopNoLongerHoldsSource(queues, prs, ownerQuestionAnswered, cardBus)
+export function stopNoLongerHoldsRow(port: QueuePort): QueueSource {
+  return stopNoLongerHoldsSource(db => queueRepositoryOf(db, port), ownerQuestionAnswered)
 }
 
 export function answerQueueRow(parts: AnswerParts): QueueSource {

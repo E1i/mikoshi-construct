@@ -1,5 +1,5 @@
+import type { QueuePass } from '../../core/repositories/queue-repository.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
-import type { QueuePass } from '../../supervisor/derive-queues.js'
 import type { Lease, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,27 +7,25 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
-import { mainsSinceLastMechanics, ofPr, all as pullRequests } from '../../core/pr-readings.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { QUEUE_ACTOR, QUEUED, Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { withDecisionsHeldAt } from '../../policy/shards.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASED, runWithdrawLegacyOnFakeStore, STALE_ADMISSION, STOPPED } from './bus-fake.js'
-import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
-import { decisionsAt, QUEUES } from './merge-detection.js'
+import { cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { queuePassOnTheFake } from './merge-detection.js'
 
 const { replacingAdmission } = LAUNCH_BUS
 const { appendEvent, appendedAndReduced, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
 const runWithdrawLegacy = runWithdrawLegacyOnFakeStore({ open: openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(LAUNCH_BUS, db, ts), reason: LEGACY_REASON })
-const QUEUE_PASS: Omit<QueuePass, 'sources' | 'mayRequeue'> = { queues: QUEUES, prs: { all: pullRequests, ofPr, mainsSinceLastMechanics }, decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(db, new Date(ts), work), cardBus: cardBusOnTheFake }
 
 type QueueSource = QueuePass['sources'][number]
 type RequeueRow = ReturnType<NonNullable<QueueSource['requeue']>>[number]
 
 function deriveQueues(db: DatabaseSync, ts: string, sources: readonly QueueSource[], mayRequeue: QueuePass['mayRequeue']): void {
-  derivedQueues(db, ts, { ...QUEUE_PASS, sources, mayRequeue })
+  derivedQueues(queuePassOnTheFake(db, sources, mayRequeue), ts)
 }
 
 const TS = '2026-10-19T09:00:00.000Z'

@@ -24,7 +24,7 @@ import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampO
 import { detectClose } from './close-detection.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { candidatesOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -34,7 +34,7 @@ const CLOSE_WIRING = {
   supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
   declared: CLOSE_NODE,
   scopeOf: closeScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(candidatesOnTheFake(db), ts),
   bus: closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds }),
   executor: CloseExecutor,
   recordEndedTrees,

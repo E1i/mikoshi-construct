@@ -26,11 +26,11 @@ import { CLOSE_BUS } from '../../../supervisor/composition.js'
 import { closeCandidates } from '../../../supervisor/derive-queues.js'
 import * as fakeModule from '../bus-fake.js'
 import { cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, mergeBench } from '../merge-bench.js'
-import { RULES as FAKE_RULES } from '../merge-detection.js'
+import { candidatesOnTheFake } from '../merge-detection.js'
 import { ACTOR, at, CARD, event, HEAD, onPr, onTheFixedTime, OTHER_HEAD, scratchHome, SILENT_MS } from './shared.js'
 
 export function closeCandidatesOnTheFake(db: DatabaseSync, ts: string): ReturnType<typeof closeCandidates> {
-  return closeCandidates(db, ts, FAKE_RULES)
+  return closeCandidates(candidatesOnTheFake(db), ts)
 }
 
 export function closeNodes(): NodeOnBothBuses {
@@ -50,7 +50,7 @@ export function closeCases(): void {
       supply: fakeModule.nodeSupplyOnFakeStore(MERGE_CARDS, pullRequests),
       declared: CLOSE_NODE,
       scopeOf: closeScopeOf,
-      candidates: (db, ts) => closeCandidates(db, ts, FAKE_RULES),
+      candidates: (db, ts) => closeCandidates(candidatesOnTheFake(db), ts),
       bus: FAKE_CLOSE,
       executor: CloseExecutor,
       recordEndedTrees,

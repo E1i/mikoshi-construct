@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ReviewRules } from '../../core/repositories/queue-repository.js'
 import type { DetectionScope } from './bus-fake.js'
 import type { NodeBench } from './merge-detection.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -10,7 +11,7 @@ import { decisionsOnTheCard, inReviewScope } from '../../nodes/review/review-wor
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { detectedOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, RULES } from './merge-detection.js'
+import { BUS_CONTRACT, candidatesOnTheFake } from './merge-detection.js'
 
 export { AMEND_KEEPS_CHANGES, REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
 
@@ -29,8 +30,8 @@ export function earlierVerdictOf(db: DatabaseSync, lease: Parameters<typeof earl
   return earlierVerdict(REVIEW_EXECUTOR_BUS, db, lease)
 }
 
-export function reviewCandidatesOf(db: DatabaseSync, ts: string, rules: Parameters<typeof reviewCandidates>[2] = RULES): ReturnType<typeof reviewCandidates> {
-  return reviewCandidates(db, ts, rules)
+export function reviewCandidatesOf(db: DatabaseSync, ts: string, rules?: ReviewRules): ReturnType<typeof reviewCandidates> {
+  return reviewCandidates(candidatesOnTheFake(db, rules), ts)
 }
 
 export function detectReview(bench: Pick<NodeBench, 'db' | 'gitHub' | 'clock'>, scope: DetectionScope = {}): void {
