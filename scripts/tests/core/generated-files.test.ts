@@ -13,8 +13,9 @@ import { catalogDocumentReads, catalogModules, catalogTests, writeCatalog } from
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
+import { MAY_USE_KIND, MODULES_KIND } from '../../core/declarations.js'
 import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
+import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
 import { readLayerMap, recordsOf } from '../../core/layer-map.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
@@ -149,7 +150,8 @@ describe('the one list of generated files', () => {
     const manifest = sharedAppendFiles(REPO_ROOT)
     const derived = orderDeclarationsAt(REPO_ROOT).derived
     expect(SHARED_APPEND_PATHS).toEqual([...REBUILT_ON_UPDATE.map(row => row.path), ...APPEND_ONLY_LOGS])
-    expect([...SHARED_APPEND_PATHS, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
+    expect(manifest).toEqual(expect.arrayContaining([...ROW_REGISTRIES]))
+    expect([...SHARED_APPEND_PATHS, ...ROW_REGISTRIES, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
     expect(SHARED_APPEND_PATHS.filter(file => !manifest.includes(file)).filter(file => !derived.includes(file))).toEqual([])
     expect(derived.every(file => isRebuiltOnUpdate(file))).toBe(true)
   })
@@ -160,6 +162,15 @@ describe('the one list of generated files', () => {
       expect(rebuildsOf([log])).toEqual([])
     }
     expect(isRebuiltOnUpdate(GENERATED_FILES.factory.path)).toBe(true)
+  })
+
+  it('a row registry is one of the two folders of declarations the modules are read from, and is never rebuilt on an update', () => {
+    expect(ROW_REGISTRIES).toEqual([MODULES_KIND, MAY_USE_KIND].map(kind => `declarations/${kind}/**`))
+    expect(isRowRegistry('declarations/modules/ports.json')).toBe(true)
+    expect(isRowRegistry('declarations/may-use/ui.json')).toBe(true)
+    expect(isRowRegistry('declarations/modules-of-old/ports.json')).toBe(false)
+    expect(isRowRegistry('declarations/generated/factory.json')).toBe(false)
+    expect(isRebuiltOnUpdate('declarations/modules/ports.json')).toBe(false)
   })
 
   it('every file in the concept folder of the factory contract is rebuilt by contract:update, and a file beside the folder is not', () => {
