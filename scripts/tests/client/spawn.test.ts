@@ -155,7 +155,7 @@ function answerOf(kind: 'start' | 'resume'): (spot: Spot) => Promise<Spawned> {
   return async (spot) => {
     const dir = path.join(spot.root, 'answers')
     const runs: AnswerRun[] = []
-    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null).spawn
+    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null, process.env).spawn
     const answerer = claudeAnswerer(dir, {
       client: claudeClient,
       cardText: () => 'the card',

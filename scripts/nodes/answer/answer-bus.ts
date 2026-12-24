@@ -1,15 +1,9 @@
-import type { BusCardTransitions, BusContract } from '../../core/bus-contract.js'
-import type { AnswerBusFile, AnswerRoundBus, AnswerSourceBus } from '../../core/repositories/answer-repository.js'
+import type { AnswerBusFile, AnswerRoundBus, AnswerRoundCards } from '../../core/repositories/answer-repository.js'
 import type { ShardReads } from '../../policy/shards.js'
-
-export type DowngradeWaitOpen = 'downgrade_wait_open'
 
 export interface AnswerBus extends AnswerRoundBus, Pick<ShardReads, 'unendedWindowShardRows' | 'unspentShardRows'> {
   timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string) => boolean
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
-  downgradeWaitOpen: DowngradeWaitOpen
-  reviewRounds: number
-  failuresToStop: number
 }
 
 export interface AnswerChildren {
@@ -22,8 +16,6 @@ export interface AnswererBus extends AnswerBusFile, Pick<AnswerBus, 'appendEvent
   childLog: (busPath: string, identity: (pid: number) => { pid: number, pgid: number, lstart: string } | null, env: NodeJS.ProcessEnv) => AnswerChildren
 }
 
-export interface AnswerCards extends BusCardTransitions {
+export interface HoldingCardTransitions extends AnswerRoundCards {
   bus: AnswerBus
 }
-
-export type ScopeBus = BusContract & Pick<AnswerSourceBus, 'cardsOf'>

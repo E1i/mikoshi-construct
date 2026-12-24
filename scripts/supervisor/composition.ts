@@ -80,6 +80,7 @@ import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, mergeCandidateRows, onTheHead as onTheReviewedHead, openCandidates, queueTask, queueTaskWithin, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
+import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { rolesProjection } from '../core/roles.js'
@@ -99,7 +100,7 @@ import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
 import { cardAllowancesIn } from '../policy/touch-scope.js'
-import { cardTreeReading, realCardTrees } from '../ports/card-tree.js'
+import { cardTreeReading, realCardTrees, recordedTreeOf } from '../ports/card-tree.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { execGh, isMerged, mergedPullRequestsOfBranch, mergeOfTheCard, pullRequestState } from '../ports/gh.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
@@ -341,7 +342,7 @@ export function cardAllowances(db: DatabaseSync): (cardId: number) => string[] {
   return cardId => cardAllowancesIn(new BusDecisions(db), cardId)
 }
 
-export function derivedHolds(db: DatabaseSync, readTree: (db: DatabaseSync, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(BUS_CONTRACT, bus, cardId, realCardTrees(cardTree))): DerivedHolds {
+export function derivedHolds(db: DatabaseSync, readTree: (db: DatabaseSync, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree))): DerivedHolds {
   return derivedHoldsUnder(cardAllowances(db), cardId => readTree(db, cardId))
 }
 

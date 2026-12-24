@@ -1,7 +1,15 @@
-import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
+import type { AnswerRoundBus } from '../../core/repositories/answer-repository.js'
+import type { AmendedStop } from '../../nodes/answer/answer-executor.js'
+import { answerPullReadsOf, answerScopeReadsOf } from '../../core/repositories/answer-repository.js'
+import { answerToResumeAfterAmend as answerToResumeOver } from '../../nodes/answer/answer-executor.js'
 import { draftHoldOf as draftHoldOn, openPrOfCard as openPrOn } from '../../nodes/answer/answer-source.js'
 
 type Connection = Parameters<typeof answerPullReadsOf>[0]
+type ResumeBus = Parameters<typeof answerScopeReadsOf>[1] & Pick<AnswerRoundBus, 'latestAnswerOf'>
+
+export function answerToResumeAfterAmend(bus: ResumeBus, db: Connection, cardId: number, stop: AmendedStop, delta: string | null): ReturnType<typeof answerToResumeOver> {
+  return answerToResumeOver({ ...answerScopeReadsOf(db, bus), latestAnswerOf: card => bus.latestAnswerOf(db, card) }, cardId, stop, delta)
+}
 
 export const draftHoldOf = (db: Connection, cardId: number): string | null => draftHoldOn(answerPullReadsOf(db), cardId)
 export const openPrOfCard = (db: Connection, cardId: number): number | null => openPrOn(answerPullReadsOf(db), cardId)
@@ -23,7 +31,7 @@ export { isOwnerMoveRequest, OWNER_MOVE_REQUESTS, ownerMoveCommand, ownerMoveOf,
 export type { LaunchBinding, LaunchReads } from '../../core/repositories/launch-repository.js'
 export { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, type OwnerWaitNeed, payloadOf, QUEUE_ACTOR, QUEUED, type StoredEvent, type WaitLift, WITHDRAWN } from '../../core/stored-event.js'
 export { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
-export { type AmendedStop, answerToResumeAfterAmend } from '../../nodes/answer/answer-executor.js'
+export type { AmendedStop } from '../../nodes/answer/answer-executor.js'
 export { launchWaitsOf, layLanes, repositoryLanes } from '../../nodes/launch/lane-assign.js'
 export type { DryRunRecord } from '../../nodes/review/dry-run-record.js'
 export type { CloseOutcome, CloseRequest } from '../../nodes/review/pr-close.js'

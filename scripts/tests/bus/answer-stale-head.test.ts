@@ -1,7 +1,8 @@
-import type { AnswerNodeParts, AnswerStep } from '../../nodes/answer/answer-worker.js'
+import type { AnswerStep } from '../../nodes/answer/answer-worker.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'
+import type { AnswerNodePartsOnTheBus } from './fake/answer.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -14,13 +15,12 @@ import { headOf, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { answerCandidatesOf } from './answer-detection.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { AnswerNodeOnFakeStore, busOnFakeStore, nodeSupplyOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from './merge-bench.js'
@@ -77,7 +77,7 @@ function reviewedCard() {
   made.tick()
   const answerer = vi.fn<Answerer>(async () => ({ session: SESSION, resumed: true, before: REVIEWED, after: REVIEWED, owner: null }))
   const cardTrees: CardTreeTools = { home: path.join(trees, 'worktrees'), exists: existsSync, branchOf: () => `feat/card-${CARD}`, recreate: () => {}, bringTo: () => {} }
-  const parts: AnswerNodeParts = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, session: 'node-1', cardText: () => null, mode: 'live', env: {}, trees: cardTrees }
+  const parts: AnswerNodePartsOnTheBus = { liveSession: () => null, silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, session: 'node-1', cardText: () => null, mode: 'live', env: {}, trees: cardTrees }
   return {
     made,
     answerer,

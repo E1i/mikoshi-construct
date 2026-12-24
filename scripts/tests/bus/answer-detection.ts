@@ -1,23 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AnswerReadPort, AnswerRules } from '../../core/repositories/answer-repository.js'
-import type { AnswerBus } from '../../nodes/answer/answer-bus.js'
+import type { AnswerReadPort, AnswerRounds, AnswerRules } from '../../core/repositories/answer-repository.js'
+import type { AnswerBus, HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
-import type { AnswerParts as AnswerExecutorParts } from '../../nodes/answer/answer-executor.js'
 import type { StalledBus } from '../../supervisor/stalled-sessions.js'
+import type { ExecutorPartsOnTheBus } from './fake/answer.js'
 import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
-import { answerReadingsOf, answerRepositoryOf } from '../../core/repositories/answer-repository.js'
+import { answerReadingsOf, answerRepositoryOf, answerRoundsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates, answerSource } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { decisionRecordedAfter } from '../../policy/decisions/index.js'
-import { cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
+import { activeDecisionsShard, cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
+import { realCardTrees } from '../../ports/card-tree.js'
 import { answerExecutorBusOnFakeStore, answerPartsOnFakeStore } from './bus-fake.js'
 import { cardBusOnTheFake, journalOf, MERGE_EXECUTOR_BUS, RULES } from './merge-detection.js'
 
-export type { HoldingCardTransitions } from '../../nodes/answer/answer-executor.js'
+export type { HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 
 const EXECUTOR_BUS = answerExecutorBusOnFakeStore(Rejection, MERGE_EXECUTOR_BUS, db => cardReadsOf(db, journalOf(db)))
 const ANSWER_READS: AnswerReadPort = { ...EXECUTOR_BUS, decisionsInForceAt, cardDecisionLines, decisionRecordedAfter }
@@ -36,6 +37,16 @@ export function answerCandidatesOf(db: DatabaseSync, ts: string, parts: AnswerPa
 
 export const ANSWER_QUEUE_SOURCE = answerSource(ANSWER_PARTS)
 
-export function answerExecutorOf(parts: AnswerExecutorParts): AnswerExecutor {
-  return new AnswerExecutor(parts)
+export function answerRoundsOnTheFake(db: DatabaseSync, cards: HoldingCardTransitions): AnswerRounds {
+  return answerRoundsOf(db, { cards, decisionsShardAt: (on, now) => activeDecisionsShard(on, cards.bus, now) })
+}
+
+export class AnswerExecutorOnTheFake extends AnswerExecutor {
+  constructor({ db, cards, trees = realCardTrees(cards.bus.cardTree), ...parts }: ExecutorPartsOnTheBus) {
+    super({ ...parts, trees, answers: answerRoundsOnTheFake(db, cards) })
+  }
+}
+
+export function answerExecutorOf(parts: ExecutorPartsOnTheBus): AnswerExecutor {
+  return new AnswerExecutorOnTheFake(parts)
 }

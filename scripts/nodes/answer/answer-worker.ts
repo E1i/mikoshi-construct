@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Priority } from '../../../src/card/parking.js'
 import type { BusAfterFailure } from '../../core/bus-contract.js'
 import type { NOT_MINE } from '../../core/card-automaton.js'
@@ -62,7 +61,6 @@ export const AMEND_NOT_FOLDED = 'amend_not_folded'
 export type AnswerStep = AnswerOutcome | { kind: 'denied', taskKey: string, denial: NotMineDenial | StaleHeadDenial, next: BusAfterFailure } | { kind: 'faulted', taskKey: string, detail: string }
 
 export interface AnswerNodeParts {
-  db: DatabaseSync
   answerer: Answerer
   ownerMerges: () => string
   clock: () => Date
