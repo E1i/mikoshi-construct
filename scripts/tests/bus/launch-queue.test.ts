@@ -29,7 +29,7 @@ import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { cardCommand, killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
+import { killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { LAUNCH_LIMIT_MINUTES, LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
@@ -943,10 +943,6 @@ describe('the launch queue', () => {
     bench.close()
   })
 
-  it('a launch pins the card mode the way relaunch pins the Operator mode', () => {
-    expect(cardCommand('claude')).toBe('claude --permission-mode dontAsk')
-  })
-
   it('a launch worker started from an auto window starts the card session in dontAsk', async () => {
     const root = tempRoot()
     const stub = stubClaude(root)
@@ -961,7 +957,7 @@ describe('the launch queue', () => {
     const settings = /^--permission-mode dontAsk --setting-sources project,local --settings (\{.*\}) --tools Read,Edit,Write,Bash,Grep,Glob --disable-slash-commands --strict-mcp-config -p --session-id session-934$/.exec(args!)?.[1]
     expect(JSON.parse(settings ?? 'null')).toEqual({
       sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
-      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf('launch', tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
+      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf({ secondClientProbe: true }, tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

@@ -27,7 +27,7 @@ export function clientInvocation(adapter: ClientAdapter, spec: SessionSpec): Inv
   return invocation
 }
 
-const NOTHING_ASKED: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
+const NOTHING_ASKED: SessionPolicy = { form: 'headless', profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false, narrowedTools: false, userInstructions: true, resumable: false, secondClientProbe: false }
 
 const NO_SESSION: SessionSpec = { kind: 'start', role: 'review', session: '', cwd: '', prompt: '', addDirs: [], pick: { model: null }, policy: NOTHING_ASKED }
 

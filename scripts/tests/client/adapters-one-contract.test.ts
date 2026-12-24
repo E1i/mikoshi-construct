@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { policyOf } from '../../policy/role-contract.js'
 import { CLIENT_ENV_PREFIXES, clientHome, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { claudeClient } from './claude-client.js'
@@ -12,7 +13,7 @@ const SESSION = 'sess-1642'
 const PROMPT = 'Review this change.'
 const STDERR_TEXT = 'the client could not start'
 const CODEX_W1 = path.join(import.meta.dirname, 'fixtures', 'codex-w1.jsonl')
-const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }
+const CLIENT_DEFAULT: SessionPolicy = { ...policyOf('review'), mcpOff: false }
 
 interface Spot {
   root: string

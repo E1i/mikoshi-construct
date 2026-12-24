@@ -934,6 +934,7 @@
     "scripts/tests/cli/board-waits-tabs.test.ts",
     "scripts/tests/cli/projected-board.ts",
     "scripts/tests/client/adapters-one-contract.test.ts",
+    "scripts/tests/client/claude-carries-out-the-contract.test.ts",
     "scripts/tests/client/claude-client.ts",
     "scripts/tests/client/claude-window.ts",
     "scripts/tests/client/codex-guarantees.test.ts",
