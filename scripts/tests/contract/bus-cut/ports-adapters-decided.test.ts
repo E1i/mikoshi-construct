@@ -34,7 +34,7 @@ const DECLARED_IN_SESSION = ['scripts/ports/result.ts']
 const COMPOSITION_ROOTS_IN_PORTS = ['scripts/ports/netwatch.ts', 'scripts/ports/task-start.ts']
 
 const NODE_TO_ADAPTER = [
-  ['scripts/nodes/review/reviewer.ts', 'scripts/ports/git.ts'],
+  ['scripts/nodes/review/review-trees.ts', 'scripts/ports/git.ts'],
   ['scripts/nodes/answer/answerer.ts', 'scripts/ports/client/contract.ts'],
   ['scripts/ladder/verdict.ts', CONTOUR_READER],
 ] as const

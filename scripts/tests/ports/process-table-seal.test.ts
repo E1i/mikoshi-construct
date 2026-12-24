@@ -126,7 +126,7 @@ describe('the seal of the process table', () => {
     expect(recordedInTheKnownList().has(listedCaller)).toBe(true)
     expect(judgesByThePort(judgingListedCaller, known)).toEqual([listedCaller])
 
-    const killCaller = 'scripts/nodes/review/reviewer.ts'
+    const killCaller = 'scripts/nodes/review/review-session.ts'
     const ownProbe = 'export function alive(pid: number): boolean {\n  try {\n    process.kill(pid, 0)\n    return true\n  }\n  catch {\n    return false\n  }\n}\n'
     const probingKillCaller = `${sources.get(killCaller)}\n${ownProbe}`
     expect(knownLivenessSites(REPO_ROOT).some(site => site.file === killCaller && site.kind === 'kill')).toBe(true)
