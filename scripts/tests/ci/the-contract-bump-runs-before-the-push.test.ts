@@ -1,6 +1,6 @@
-import type { SpawnSyncReturns } from 'node:child_process'
 import type { Graph } from '../../ci/layers.js'
 import type { Git, PrepushParts } from '../../ci/prepush.js'
+import type { ProgramResult } from '../../ports/child-process.js'
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,7 +17,7 @@ const PRINT_TEST = 'scripts/tests/notes/print.test.ts'
 const HEAD = 'e'.repeat(40)
 const TAG = 'v0.1.0'
 const BUMP_FLAGS = CONTRACT_BUMP_ARGS.slice(CONTRACT_BUMP_ARGS.indexOf('contract:bump') + 1)
-const LINT_RED: SpawnSyncReturns<string> = exited(1, 'lint said no')
+const LINT_RED: ProgramResult = exited(1, 'lint said no')
 
 const roots: string[] = []
 
@@ -65,18 +65,18 @@ function changedContract(atTag: (surface: Record<string, unknown>) => void = (su
   return root
 }
 
-function exited(status: number | null, stderr = '', rest: Partial<SpawnSyncReturns<string>> = {}): SpawnSyncReturns<string> {
-  return { pid: 1, output: [], stdout: '', stderr, status, signal: null, ...rest }
+function exited(exitCode: number | null, errors = '', rest: Partial<ProgramResult> = {}): ProgramResult {
+  return { exitCode, signal: null, startError: null, runError: null, output: '', errors, ...rest }
 }
 
-function bumpOf(root: string): SpawnSyncReturns<string> {
+function bumpOf(root: string): ProgramResult {
   const said: string[] = []
   vi.spyOn(console, 'error').mockImplementation(line => void said.push(String(line)))
   vi.spyOn(console, 'warn').mockImplementation(line => void said.push(String(line)))
   return exited(bump([...BUMP_FLAGS], root), said.join('\n'))
 }
 
-async function gateWith(contractBump: () => SpawnSyncReturns<string>, overrides: Partial<PrepushParts> = {}): Promise<{ code: number, output: string, order: string[] }> {
+async function gateWith(contractBump: () => ProgramResult, overrides: Partial<PrepushParts> = {}): Promise<{ code: number, output: string, order: string[] }> {
   const lines: string[] = []
   const order: string[] = []
   const read: Git = (args) => {
@@ -175,7 +175,7 @@ describe('the pre-push runs contract:bump after lint and before the tests', () =
   })
 
   it('a command that did not start or was killed is a broken gate, not a red change', async () => {
-    const unstarted = await gateWith(() => exited(null, '', { error: new Error('spawnSync pnpm ENOENT') }))
+    const unstarted = await gateWith(() => exited(null, '', { startError: { code: 'ENOENT', message: 'spawnSync pnpm ENOENT' } }))
     expect(unstarted.output).toContain('finding: the pre-push test command is broken: contract:bump did not start: spawnSync pnpm ENOENT')
     expect(unstarted.code).toBe(2)
     const killed = await gateWith(() => exited(null, '', { signal: 'SIGTERM' }))
@@ -190,7 +190,7 @@ describe('the pre-push runs contract:bump after lint and before the tests', () =
     vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`)
     const run = processParts(async step => step(), { open: noBus, openReadOnly: noBus, appendEvent: noBus, events: noBus }).contractBump?.()
 
-    expect(run?.stdout.trim()).toBe('--silent contract:bump --recorded-base')
-    expect(run?.status).toBe(UNCHECKED_EXIT)
+    expect(run?.output.trim()).toBe('--silent contract:bump --recorded-base')
+    expect(run?.exitCode).toBe(UNCHECKED_EXIT)
   })
 })

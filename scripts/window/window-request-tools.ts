@@ -3,10 +3,10 @@ import type { PushPolicy } from '../../src/commands/attach/record.js'
 import type { CloseBus } from '../nodes/review/pr-close.js'
 import type { ReopenBus } from '../nodes/review/pr-reopen.js'
 import type { RerunBus } from '../nodes/review/pr-rerun.js'
+import type { Programs } from '../ports/child-process.js'
 import type { GitHub, GitHubPut } from '../ports/github.js'
 import type { CardBodiesBus, RequestBusReads } from './requests/context.js'
 import type { CardTask, RequestTools } from './requests/request.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import { busDirOf } from '../core/bus-path.js'
@@ -21,6 +21,7 @@ import { PrCloser } from '../nodes/review/pr-close.js'
 import { PrReopener } from '../nodes/review/pr-reopen.js'
 import { CiRerunner, PrBodyFileAppender } from '../nodes/review/pr-rerun.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../policy/decisions/projection.js'
+import { outputOf, processPrograms } from '../ports/child-process.js'
 import { processGit, readThroughPort } from '../ports/git.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../ports/github.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../ports/session.js'
@@ -72,7 +73,7 @@ function causeHoldsIn(bus: RequestToolsBus, db: DatabaseSync, repo: string, tree
   }
 }
 
-export function realRequestTools(bus: RequestToolsBus, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: Parameters<typeof decisionsSettlerOfBus>[3], decisionReads: Parameters<typeof decisionsSettlerOfBus>[4]): RequestTools {
+export function realRequestTools(bus: RequestToolsBus, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: Parameters<typeof decisionsSettlerOfBus>[3], decisionReads: Parameters<typeof decisionsSettlerOfBus>[4], programs: Programs = processPrograms): RequestTools {
   const gitHub = ghApi(repo)
   const patch = ghApiPatch(repo)
   const pushPolicy = (): PushPolicy => pushPolicyOf(readThroughPort, repo)
@@ -86,7 +87,7 @@ export function realRequestTools(bus: RequestToolsBus, db: DatabaseSync, busPath
     treeOf,
     exists: existsSync,
     cutTree: (branch, cardLine) => {
-      execFileSync('pnpm', ['--silent', 'task:start', branch, '--card', cardLine], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      outputOf('pnpm', ['--silent', 'task:start', branch, '--card', cardLine], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } }, programs)
     },
     dryRunOf: dryRunIn(dryRunReviewsDir(busDirOf(busPath))),
     addDecision: decisionsAdderOfBus(db, busPath, () => new Date(), decisionReads),
