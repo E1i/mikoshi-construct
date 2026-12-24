@@ -21,7 +21,7 @@ import { boardRequestOf, busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeSto
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
   isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),

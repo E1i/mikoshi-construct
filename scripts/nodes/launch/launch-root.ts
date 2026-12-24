@@ -150,7 +150,7 @@ export interface LaunchRun {
 export function runWithdrawLegacy(busPath: string, clock: () => Date): number {
   const db = LAUNCH_BUS.open(busPath)
   try {
-    const keys = withdrawLegacyLaunchTasks(LAUNCH_BUS, db, clock().toISOString())
+    const keys = withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), clock().toISOString())
     for (const key of keys)
       console.log(`${PREFIX}${key}: withdrawn (${LEGACY_REASON}); nothing started`)
     console.log(`${PREFIX}${keys.length} withdrawn`)

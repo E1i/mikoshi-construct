@@ -26,7 +26,7 @@ import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf
 const { appendEvent, completeTask, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const ANSWER_BUS = cardTransitions().bus
-const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS, db, card) }
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
 
 const PR = 2210
 const CARD = PR + 100

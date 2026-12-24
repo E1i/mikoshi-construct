@@ -40,14 +40,14 @@ class CycleLanes {
   admit(id: number, depends: readonly number[], priority: string | null = null): this {
     const text = cardText(id, depends, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [...depends], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     this.lay()
     return this
   }
 
   lay(): number {
     reduce(this.db, 'pending', projectionsOnTheFake())
-    const laid = layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
+    const laid = layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'policy')
     reduce(this.db, 'pending', projectionsOnTheFake())
     return laid
   }

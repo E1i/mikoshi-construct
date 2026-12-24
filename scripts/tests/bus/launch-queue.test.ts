@@ -261,7 +261,7 @@ describe('the launch queue', () => {
     const admitted = runAdmit({ file, dir: process.cwd(), dryRun: false, autoConfirm: true, parkingRoot: parking, contourMap: path.join(root, 'contour-map.json'), decisions: new InMemoryDecisions([]), events: busCardEvents(bench.db), cardStates: () => cardStatesOfTheBus(bench.db), admissions: busCardAdmissions(bench.db) })
     expect(admitted.status).toBe('admitted')
     expect(eventsOf(bench.db, 'card.waiting')).toEqual([{ depends: [900, 901], code: 'depends', detail: expect.stringContaining('#900, #901 not merged, the bus lifts it by') }])
-    const candidate = (): boolean => launchCandidates(LAUNCH_BUS, bench.db, () => false).some(each => each.cardId === 1124)
+    const candidate = (): boolean => launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).some(each => each.cardId === 1124)
     const launchQueued = (): boolean => bench.db.prepare(`SELECT 1 FROM tasks WHERE queue = 'launch' AND card_id = 1124 AND state = 'queued'`).get() !== undefined
     bench.tick()
     expect([candidate(), launchQueued()]).toEqual([false, false])
@@ -308,8 +308,8 @@ describe('the launch queue', () => {
     bench.tick()
 
     expect(taskState(bench.db, launch(915))).toBeUndefined()
-    expect(launchableCard(LAUNCH_BUS, bench.db, 915)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(each => each.cardId)).not.toContain(915)
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 915)).toBeNull()
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).map(each => each.cardId)).not.toContain(915)
     expect(taskState(bench.db, launch(916))).toMatchObject({ state: 'queued' })
     bench.close()
   })
@@ -359,7 +359,7 @@ describe('the launch queue', () => {
     bench.admitTouching(1502, 'lane-1', ['apps/api/src/orders/**', ...shared])
     bench.admitTouching(1503, 'lane-1', ['apps/api/src/billing/**', ...shared])
     bench.admitTouching(1504, 'lane-1', ['apps/api/src/billing/invoice.ts', 'apps/api/src/app.ts'])
-    layLanes(LAUNCH_BUS, bench.db, 3, bench.clock.now().toISOString(), 'policy')
+    layLanes(LAUNCH_BUS.launches(bench.db), 3, bench.clock.now().toISOString(), 'policy')
     bench.tick()
 
     const cards = [1501, 1502, 1503]
@@ -466,7 +466,7 @@ describe('the launch queue', () => {
     const cards = result.status === 'written' ? result.cards : []
     expect(existsSync(parking)).toBe(false)
     bench.tick()
-    layLanes(LAUNCH_BUS, bench.db, 3, bench.clock.now().toISOString(), 'worker:launch:test')
+    layLanes(LAUNCH_BUS.launches(bench.db), 3, bench.clock.now().toISOString(), 'worker:launch:test')
     bench.tick()
     const bodies = cards.map(card => bench.db.prepare('SELECT text, lane FROM card_bodies WHERE card_id = ?').get(card.id) as { text: string, lane: string | null })
     expect(bodies.map(body => body.lane)).toEqual(cards.map(() => null))
@@ -547,7 +547,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1290, 1087)
     bench.gitHub.close(1087, false)
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
 
     readmitted(bench, 1290)
     expect(taskState(bench.db, launch(1290, 'again-1290'))).toMatchObject({ state: 'queued' })
@@ -560,7 +560,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1229, 1064)
 
     readmitted(bench, 1229)
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     expect(taskState(bench.db, launch(1229, 'again-1229'))).toBeUndefined()
     bench.close()
   })
@@ -588,7 +588,7 @@ describe('the launch queue', () => {
     bench.tick()
     expect(taskState(bench.db, launch(neighbour))).toBeUndefined()
     readmitted(bench, cardId)
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toBeNull()
     expect(taskState(bench.db, launch(cardId, `again-${cardId}`))).toBeUndefined()
   }
 
@@ -604,7 +604,7 @@ describe('the launch queue', () => {
     bench.tick()
     expect(taskState(bench.db, launch(1321))).toMatchObject({ state: 'queued' })
     readmitted(bench, 1320)
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1320)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1320)).toBeNull()
     expect(taskState(bench.db, launch(1320, 'again-1320'))).toBeUndefined()
     bench.close()
   })
@@ -662,8 +662,8 @@ describe('the launch queue', () => {
     const beatAt = Date.parse('2026-10-01T00:00:00.000Z')
     recordHeartbeatOn(heartbeats, bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
 
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS)).toEqual([])
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
 
     bench.tick()
     expect(taskState(bench.db, launch(1160, 'again-1160'))).toMatchObject({ state: 'queued' })
@@ -676,7 +676,7 @@ describe('the launch queue', () => {
     mkdirSync(tree)
     stoppedInTree(bench, 1161, tree, 'ladder')
 
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => Date.parse('2026-10-01T00:00:00.000Z'))).toEqual([{ cardId: 1161, generation: 'again-1161' }])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => Date.parse('2026-10-01T00:00:00.000Z'))).toEqual([{ cardId: 1161, generation: 'again-1161' }])
     bench.close()
   })
 
@@ -745,7 +745,7 @@ describe('the launch queue', () => {
     expect(held.spawned).toEqual([])
     expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', paths: ['scripts/core/report.ts'] })
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     bench.close()
   })
 
@@ -1030,7 +1030,7 @@ describe('the launch queue', () => {
     expect(eventsOf(bench.db, CARD_SESSION_ENDED)).toEqual([expect.objectContaining({ session: 's-947', stopped: true })])
     expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining(FENCED_SESSION) })])
     expect(eventsOf(bench.db, CARD_ADMITTED).at(-1)).toMatchObject({ lane: 'lane-a', contour: 'cheap', admission: `${FENCED_SESSION}:${CARD_STARTED}:racing-947` })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 947)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 947)).not.toBeNull()
     bench.close()
   })
 
@@ -1087,7 +1087,7 @@ describe('the launch queue', () => {
     requeuedAfterFaultStop(bench, 1185, null)
 
     expect(taskState(bench.db, launch(1185))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1185)).toEqual({ lane: 'lane-card-1185', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1185)).toEqual({ lane: 'lane-card-1185', contour: 'cheap' })
     bench.close()
   })
 
@@ -1096,8 +1096,8 @@ describe('the launch queue', () => {
     requeuedAfterFaultStop(bench, 1186, { reason: 'question.owner', detail: 'which lane' })
 
     expect(taskState(bench.db, launch(1186))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1186)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1186)).toBeNull()
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     bench.close()
   })
 

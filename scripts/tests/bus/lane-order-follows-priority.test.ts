@@ -45,7 +45,7 @@ class Lanes {
     const text = cardText(id, touches, shape)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: shape.depends ?? [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), this.count, TS, 'worker:launch:s1', id)
     return this.lay()
   }
 
@@ -59,14 +59,14 @@ class Lanes {
 
   lay(): this {
     reduce(this.db, 'pending', projectionsOnTheFake())
-    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), this.count, TS, 'policy')
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   laid(): number {
     reduce(this.db, 'pending', projectionsOnTheFake())
-    const count = layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
+    const count = layLanes(LAUNCH_BUS.launches(this.db), this.count, TS, 'policy')
     reduce(this.db, 'pending', projectionsOnTheFake())
     return count
   }
@@ -86,7 +86,7 @@ class Lanes {
   }
 
   launchable(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false).map(candidate => candidate.cardId)
   }
 
   private append(type: string, id: number): this {

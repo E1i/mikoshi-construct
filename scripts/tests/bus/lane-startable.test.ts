@@ -61,13 +61,13 @@ class Bench {
   admit(id: number, { touches = `src/card-${id}.ts`, who = 'shift', depends = [], dedupe = 'first' }: AdmitOptions = {}): this {
     const text = cardText(id, touches, who, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${dedupe}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, TS, 'policy')
+    assignMovedLane(LAUNCH_BUS.launches(this.db), id, lane, LANES, TS, 'policy')
     return this
   }
 
@@ -89,11 +89,11 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
   }
 
   holds(): StartableHold[] {
-    return plannedStalls(LAUNCH_BUS, this.db, Date.parse(TS), () => false, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(card => card.hold)
+    return plannedStalls(LAUNCH_BUS.launches(this.db), Date.parse(TS), () => false, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(card => card.hold)
   }
 
   linesAfter(minutes: number): string[] {
@@ -215,8 +215,8 @@ describe('a card the bus will not start takes no position in a lane', () => {
     const bench = new Bench().admit(1, { who: 'window' }).admit(2, { who: 'window' }).admit(3, { who: 'window' }).admit(4).admit(5)
     expect(new Set([LAUNCH_BUS.currentLane(bench.db, 4), LAUNCH_BUS.currentLane(bench.db, 5)]).size).toBe(2)
     expect(LAUNCH_BUS.currentLane(bench.db, 4)).toBe('lane-1')
-    expect(layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])).toBe(0)
-    expect(layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])).toBe(0)
+    expect(layLanes(LAUNCH_BUS.launches(bench.db), LANES, TS, 'policy', null, [])).toBe(0)
+    expect(layLanes(LAUNCH_BUS.launches(bench.db), LANES, TS, 'policy', null, [])).toBe(0)
   })
 })
 

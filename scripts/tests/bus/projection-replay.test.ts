@@ -61,7 +61,7 @@ function liveTasks(): DatabaseSync {
   releaseTask(db, cardTransitions(), at(20), leaseNext(db, pullRequests(db), at(20), 'launch', ACTOR)!, 'drain')
   leaseNext(db, pullRequests(db), at(30), 'launch', ACTOR)
   expireLeases(db, cardTransitions(), at(31 + LEASE_MS), SILENT_MS)
-  withdrawLegacyLaunchTasks(LAUNCH_BUS, db, at(40 + LEASE_MS))
+  withdrawLegacyLaunchTasks(LAUNCH_BUS.launches(db), at(40 + LEASE_MS))
   return db
 }
 

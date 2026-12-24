@@ -44,15 +44,15 @@ class Bench {
     const text = cardText(id, touches, depends)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, LAUNCH_ACTOR, id)
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, LAUNCH_ACTOR, id)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   move(id: number, lane: string): this {
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
-    assignMovedLane(LAUNCH_BUS, this.db, id, lane, this.lanes, TS, LAUNCH_ACTOR)
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, LAUNCH_ACTOR, id)
+    assignMovedLane(LAUNCH_BUS.launches(this.db), id, lane, this.lanes, TS, LAUNCH_ACTOR)
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, LAUNCH_ACTOR, id)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -89,7 +89,7 @@ class Bench {
   }
 
   lay(): this {
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, 'policy')
     return this
   }
 
@@ -98,7 +98,7 @@ class Bench {
   }
 
   launchable(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, undefined, undefined, undefined, () => this.lanes + MOVE_ROOM).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, undefined, undefined, undefined, () => this.lanes + MOVE_ROOM).map(candidate => candidate.cardId)
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {

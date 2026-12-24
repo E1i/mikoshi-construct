@@ -79,7 +79,7 @@ function passwdLookupFailed(): Error {
 function launchGate(made: MergeBench): HostGate {
   const dir = mkdtempSync(path.join(tmpdir(), 'host-vitals-machine-'))
   roots.push(dir)
-  return new HostGate(LAUNCH_BUS, made.db, new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
+  return new HostGate(LAUNCH_BUS.launches(made.db), new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
 }
 
 const beat = (made: MergeBench, busy: number, thermal: ThermalLevel = 'nominal'): boolean => recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(busy, thermal)))

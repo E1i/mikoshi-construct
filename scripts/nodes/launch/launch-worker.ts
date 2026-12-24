@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusLease } from '../../core/bus-contract.js'
 import type { MachineClaimant, MachineSessions } from '../../core/machine-sessions.js'
+import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
@@ -36,7 +37,7 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedStopReason, sessionWrittenPart } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
-import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, ruledOnTheAsked, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, ruledOnTheAsked, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { cardEventReader, continuedAndRecorded, LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
@@ -59,7 +60,7 @@ const runsOnUntilTheOwnerStops = (cardId: number): string => `the session runs o
 export type PidAlive = (pid: number) => boolean
 
 const recordedPidLivesIn = (pid: number, pidAlive: PidAlive): boolean => Number.isInteger(pid) && pid > 0 && pidAlive(pid)
-const ownerMovedSince = (bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean => commandRanSince(bus, db, cardId, ownerMoveCommand(move, cardId), since)
+const ownerMovedSince = (bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean => commandRanSince(bus.launches(db), cardId, ownerMoveCommand(move, cardId), since)
 
 export interface WaitStep {
   kind: 'waiting'
@@ -116,8 +117,8 @@ function anyEvent(bus: LaunchBus, db: DatabaseSync, query: LaunchEventsQuery): b
   return bus.events(db, { ...query, limit: 1 }).length > 0
 }
 
-const runningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus, db, state => state === RUNNING_CARD)
-const outOfRunningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus, db, (state, start) => !NOT_OUT_OF_RUNNING.has(state) && !anyEvent(bus, db, { card: start.card_id!, since: start.id, types: SESSION_CLOSES }))
+const runningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus.launches(db), state => state === RUNNING_CARD)
+const outOfRunningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus.launches(db), (state, start) => !NOT_OUT_OF_RUNNING.has(state) && !anyEvent(bus, db, { card: start.card_id!, since: start.id, types: SESSION_CLOSES }))
 
 export const LAUNCH_START_MINUTES = 10
 const LAUNCH_START_MS = LAUNCH_START_MINUTES * 60_000
@@ -184,6 +185,7 @@ export interface LaunchNodeSelf {
 
 export class LaunchDuty {
   private readonly db: DatabaseSync
+  private readonly launches: LaunchRepository
   private readonly actor: string
   private readonly executor: LaunchExecutor
   private readonly starters: Partial<Record<Contour, CardStarter>>
@@ -196,6 +198,7 @@ export class LaunchDuty {
 
   constructor(private readonly bus: LaunchBus & { heartbeats: Parameters<typeof lastHeartbeatOn>[0] }, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchNodeParts) {
     this.db = launchParts.db
+    this.launches = bus.launches(this.db)
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, bus, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
     this.starters = { cheap: launchParts.starter, ladder: launchParts.ladder }
@@ -203,7 +206,7 @@ export class LaunchDuty {
     this.pidAlive = launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true)
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
     this.machine = launchParts.machine ?? machineSessions(isAlive)
-    this.host = new HostGate(bus, this.db, this.machine, this.actor, () => this.ts(), launchParts.thermal)
+    this.host = new HostGate(this.launches, this.machine, this.actor, () => this.ts(), launchParts.thermal)
     this.usageLimitedUntil = launchParts.usageLimitedUntil ?? (card => usageLimitResetOf(clientTranscript(launchParts.env, card.worktree, card.session)))
   }
 
@@ -262,7 +265,7 @@ export class LaunchDuty {
   }
 
   private continuationWanted(cardId: number): boolean {
-    const mayStart = this.usageLimitResetPending() === null && cardHoldOn(holdsOfTheLaunch(this.bus, this.db), cardId) === null
+    const mayStart = this.usageLimitResetPending() === null && cardHoldOn(this.launches.holds(), cardId) === null
     return mayStart && runningStarts(this.bus, this.db).some(start => start.card_id === cardId && !ownerMovedSince(this.bus, this.db, cardId, 'stop', start.id) && [startedCardOf(start.payload)].some(card => card !== null && this.endedWithoutPullRequest(start, card)))
   }
 
@@ -531,7 +534,7 @@ export class LaunchDuty {
   }
 
   private continueSession(start: RunningStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start)): boolean {
-    if (waitHeldAtTheExit(this.bus, this.db, this.ts(), this.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || bodyNotFoldedYet(this.bus, this.db, start.card_id) || this.usageLimitResetPending() !== null)
+    if (waitHeldAtTheExit(this.launches, this.ts(), this.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || bodyNotFoldedYet(this.bus, this.db, start.card_id) || this.usageLimitResetPending() !== null)
       return false
     if (ownerMovedSince(this.bus, this.db, start.card_id, 'stop', start.id))
       return this.stopContinuation(start, OWNER_STOP_CAUSE, `${exited}; the owner stopped the card, so no session continues from it`)
@@ -623,7 +626,7 @@ export class LaunchDuty {
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, session: SessionStart, asked: AskedQuestions, refusal: string | null): boolean {
-    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => ruledOnTheAsked(this.bus, this.db, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, paths)))
+    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => ruledOnTheAsked(this.launches, start.card_id, card.worktree, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, paths)))
     const { widened, outside, dropped, admission } = ruled(askedPathsOf(asked))
     const { continuer } = this.launchParts
     const left = leftAfterTheWidening(asked, ruled)
@@ -649,12 +652,12 @@ export class LaunchDuty {
     }
     const { continuer } = this.launchParts
     if (continuer === undefined)
-      return stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) < SESSION_DEATH_CAP ? this.relaunchOnItsTree(start, card, detail) : this.stopContinuation(start, 'continuation-refused', `${detail}; no continuer is wired, so the session is not retried`)
+      return stopsWithCode(this.launches, start.card_id, PREPUSH_TIMEOUT) < SESSION_DEATH_CAP ? this.relaunchOnItsTree(start, card, detail) : this.stopContinuation(start, 'continuation-refused', `${detail}; no continuer is wired, so the session is not retried`)
     return this.continueSession(start, card, continuer, detail)
   }
 
   private relaunchOnItsTree(start: RunningStart, card: StartedCard, why: string): boolean {
-    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with every red outside the change (D-441(2)), and the bus opened no pull request from its tree; its launch task is queued again on ${card.worktree} as it stands, relaunch ${stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT) + 1} of ${SESSION_DEATH_CAP}: ${why}`
+    const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with every red outside the change (D-441(2)), and the bus opened no pull request from its tree; its launch task is queued again on ${card.worktree} as it stands, relaunch ${stopsWithCode(this.launches, start.card_id, PREPUSH_TIMEOUT) + 1} of ${SESSION_DEATH_CAP}: ${why}`
     const admission = `${PREPUSH_TIMEOUT}:${start.dedupe_key}`
     return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
@@ -704,23 +707,23 @@ export class LaunchDuty {
   }
 
   executes(): boolean { return this.launchParts.mode === 'live' }
-  leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.bus, this.db) }
-  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.bus, this.db), queued: startableCards(this.bus, this.db, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.launches) }
+  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.launches), queued: startableCards(this.launches, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
 
   candidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.bus, this.db)
+      return launchTasks(this.launches)
     if (this.host.held() !== null)
       return []
     const ts = this.ts()
-    layLanes(this.bus, this.db, this.lanes(), ts, this.actor)
-    return launchTasks(this.bus, this.db, laneOverlapRecorder(this.bus, this.db, ts, this.actor), this.host.launchHost(this.lanes))
+    layLanes(this.launches, this.lanes(), ts, this.actor)
+    return launchTasks(this.launches, laneOverlapRecorder(this.launches, ts, this.actor), this.host.launchHost(this.lanes))
   }
 
   derivedCandidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.bus, this.db)
-    return this.host.blocks() ? [] : launchTasks(this.bus, this.db, undefined, this.host.launchHost(this.lanes))
+      return launchTasks(this.launches)
+    return this.host.blocks() ? [] : launchTasks(this.launches, undefined, this.host.launchHost(this.lanes))
   }
 
   handle(held: BusLease): LaunchStep {
@@ -728,9 +731,9 @@ export class LaunchDuty {
     if (bodyNotFoldedYet(this.bus, this.db, lease.cardId))
       return this.self.waitOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
     const ownerSaid = ownerMovedSince(this.bus, this.db, lease.cardId, 'launch')
-    if (!ownerSaid && cardHoldOn(holdsOfTheLaunch(this.bus, this.db), lease.cardId) !== null)
+    if (!ownerSaid && cardHoldOn(this.launches.holds(), lease.cardId) !== null)
       return this.self.waitOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
-    const stop = ownerSaid ? null : heldSessionStop(this.bus, this.db, lease.cardId)
+    const stop = ownerSaid ? null : heldSessionStop(this.launches, lease.cardId)
     if (stop !== null) {
       console.log(`${LAUNCH_LOG_PREFIX}${lease.taskKey}: ${heldStopLine(lease.cardId, stop)}`)
       return this.self.waitOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
@@ -743,7 +746,7 @@ export class LaunchDuty {
       return this.self.waitOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     if (!ownerSaid)
       this.stopOverdue()
-    const hold = ownerSaid ? null : startHold(this.bus, this.db, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
+    const hold = ownerSaid ? null : startHold(this.launches, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
     if (hold !== null)
       return this.self.waitOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     const claimant = this.machineClaimant(lease.cardId)
