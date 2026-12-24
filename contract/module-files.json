@@ -1450,6 +1450,7 @@
     "scripts/tests/nodes/answer-holds-no-connection.test.ts",
     "scripts/tests/nodes/answer-readings-hold-no-connection.test.ts",
     "scripts/tests/nodes/answer-reads-the-question-record.test.ts",
+    "scripts/tests/nodes/answer/answer-executor-split.test.ts",
     "scripts/tests/nodes/answer/answer-head-unresolved-import.test.ts",
     "scripts/tests/nodes/answer/answer-leaves-no-probe-file.test.ts",
     "scripts/tests/nodes/answer/answer-per-changes-verdict.test.ts",
@@ -2238,6 +2239,7 @@
     "src/model/write.ts"
   ],
   "node-answer": [
+    "scripts/nodes/answer/amended-stop.ts",
     "scripts/nodes/answer/answer-action.ts",
     "scripts/nodes/answer/answer-bus.ts",
     "scripts/nodes/answer/answer-candidates.ts",
@@ -2247,6 +2249,7 @@
     "scripts/nodes/answer/answer-worker.ts",
     "scripts/nodes/answer/answered-stop-route.ts",
     "scripts/nodes/answer/answerer.ts",
+    "scripts/nodes/answer/carried-tree.ts",
     "scripts/nodes/answer/concept-scope.ts",
     "scripts/nodes/answer/derived-refusal.ts",
     "scripts/nodes/answer/duties/client.ts",
