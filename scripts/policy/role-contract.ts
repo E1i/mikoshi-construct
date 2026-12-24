@@ -132,7 +132,7 @@ export const ROLE_CONTRACTS: Readonly<Record<Role, RoleContract>> = {
     accepts: [CARD],
     returns: [BUS_VERDICT],
     decides: [],
-    instruction: [REVIEW_AGENT, factoryFile('nodes/review/reviewer.ts'), factoryFile('nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
+    instruction: [REVIEW_AGENT, factoryFile('nodes/review/review-prompt.ts'), factoryFile('nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', factoryFile('nodes/review/review-depth.ts'), factoryFile('nodes/review/reachability.ts'), factoryFile('ci/card-runs.ts')],
   },
   ladder: {
     contract: ROLE_CONTRACT,

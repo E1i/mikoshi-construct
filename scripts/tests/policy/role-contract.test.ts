@@ -20,7 +20,7 @@ import { claudeAnswerer, ownerQuestionPath, proofsPath } from '../../nodes/answe
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { reviewSession } from '../../nodes/review/reviewer.js'
+import { reviewSession } from '../../nodes/review/review-session.js'
 import { endedSubagentStampOf, instructionShaOf, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
@@ -87,7 +87,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   review: {
     accepts: ['card'],
     returns: ['bus-verdict'],
-    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
+    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/review-prompt.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
   },
   ladder: {
     accepts: ['card', 'brief'],
