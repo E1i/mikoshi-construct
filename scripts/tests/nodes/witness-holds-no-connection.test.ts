@@ -51,6 +51,7 @@ function executorInMemory({ status = 0, cards = {} }: { status?: number, cards?:
       ...cards,
     },
     tasks,
+    env: {},
     clock: () => NOW,
     trees: { baseOf: async () => Promise.reject(new Error('no network')), withTree: async (_base, run) => run(TREE) },
     shell: async (_command, _cwd, _timeoutMs, started): Promise<TimedShellResult> => {
