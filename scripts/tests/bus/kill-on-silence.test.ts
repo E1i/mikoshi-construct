@@ -17,7 +17,9 @@ import { Rejection } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { LAUNCH_LIMIT_MINUTES, LaunchDuty, NO_HEARTBEAT_CAUSE, TIME_LIMIT_CAUSE } from '../../nodes/launch/launch-worker.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, osDescendants, raiseCeilingAlarm, REVIEW_AT_CEILING, reviewSession, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { osDescendants, raiseCeilingAlarm, REVIEW_AT_CEILING, reviewSession } from '../../nodes/review/review-session.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
@@ -150,7 +152,7 @@ describe('a live session is warned on silence or over time and only the owner st
     expect(eventsOf(db, BOARD_ALARM)).toHaveLength(2)
     expect(eventsOf(db, TASK_FAILED).map(payload => payload.next)).toEqual(['queued'])
 
-    expect(Object.keys(reviewSession('/repo', '/reviews', 's-1', again, fullReview('plan')))).not.toContain('ceilingMs')
+    expect(Object.keys(reviewSession('/repo', '/reviews', 's-1', again, fullReview('plan'), {}))).not.toContain('ceilingMs')
     const dir = mkdtempSync(path.join(tmpdir(), 'kill-on-silence-ceiling-'))
     cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
     const tools: TreeTools = { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: again.head!, status: [] }) }
@@ -173,7 +175,7 @@ describe('a live session is warned on silence or over time and only the owner st
       verdictPollMs: 10,
       ceilingMs: 20,
       atCeiling: (leased, session) => {
-        raiseCeilingAlarm(BUS_CONTRACT, db, new Date().toISOString(), leased, session)
+        raiseCeilingAlarm(event => BUS_CONTRACT.appendEvent(db, event), new Date().toISOString(), leased, session)
         ceilingAlarmed()
       },
     }, pastTheCeiling)(again, fullReview('plan'))

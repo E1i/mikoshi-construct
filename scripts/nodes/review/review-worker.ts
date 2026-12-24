@@ -27,7 +27,7 @@ import { prOf } from '../../ports/identifier-shapes.js'
 import { plannerProcess, REVIEW_PLAN_FLAG } from '../../ports/review-planner.js'
 import { busVisualSources, busWidenedPaths, catalogOfTheBus, gitReviewPlanner } from './depth-sources.js'
 import { dryRunReviewsDir } from './dry-run-record.js'
-import { PREFIX } from './reviewer.js'
+import { PREFIX } from './review-session.js'
 
 export { earlierVerdict, planned, recordLeftovers, REVIEW_ROUNDS_SPENT, ROUND_LIMIT_REACHED, roundLimitLine, SPAWNS_NO_SESSION } from './review-executor.js'
 export type { Step }
