@@ -1479,6 +1479,7 @@
     "scripts/tests/nodes/node-environment-enters-through-the-root.test.ts",
     "scripts/tests/nodes/node-laws.test.ts",
     "scripts/tests/nodes/nodes-push-on-a-red-that-is-not-the-cards.test.ts",
+    "scripts/tests/nodes/nodes-start-through-the-port.test.ts",
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",
     "scripts/tests/nodes/question-report.ts",

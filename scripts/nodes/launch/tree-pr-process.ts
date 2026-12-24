@@ -2,11 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusCatalog } from '../../ci/card-runs.js'
 import type { BusContract, BusEventsWhere } from '../../core/bus-contract.js'
 import type { CardEventReads } from '../../core/card-reads.js'
+import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
 import type { ReportCollection } from './report-collect.js'
 import type { OwnerWaitOpener, Refusal, RefusalReason, TreeCard, TreePr, TreePrPorts } from './tree-pr.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
@@ -24,6 +24,7 @@ import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
+import { processPrograms } from '../../ports/child-process.js'
 import { clientInvocation, sessionEnv, withAccountToken } from '../../ports/session.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
@@ -187,7 +188,7 @@ function cardTextOf(bus: Pick<TreePrBus, 'cardReads'>, db: DatabaseSync, cardId:
   return cardContract(db, cardReadsOf(db, bus.cardReads(db)), cardId)?.text ?? null
 }
 
-export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: string, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000): TreePrCliPorts['resume'] {
+export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: string, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000, programs: Programs = processPrograms): TreePrCliPorts['resume'] {
   return (cardId, worktree, prompt) => {
     if (!existsSync(busPath))
       return false
@@ -204,8 +205,8 @@ export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: str
     if (session === undefined)
       return false
     const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) })
-    const run = spawnSync(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, process.env, cardId)), ...invocation.env }, stdio: ['ignore', 'inherit', 'inherit'], timeout: ceilingMs, killSignal: 'SIGKILL' })
-    return run.error === undefined && run.status === 0
+    const { exitCode, startError, runError } = programs.runInTerminal(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, process.env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal: 'SIGKILL' })
+    return startError === null && runError === null && exitCode === 0
   }
 }
 

@@ -1,4 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
@@ -6,7 +7,6 @@ import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, Queu
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
-import { spawn } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -17,6 +17,7 @@ import { messageOf } from '../../core/errors.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { processPrograms } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
@@ -405,20 +406,20 @@ export function killQuietly(target: number): void {
   catch {}
 }
 
-export function spawnDetached(run: DetachedSpawn): number {
+export function spawnDetached(run: DetachedSpawn, programs: Programs = processPrograms): number {
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {
-    const child = spawn(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, stdio: ['pipe', fd, fd] })
-    child.on('error', () => {})
-    if (run.ended !== undefined)
-      child.on('exit', run.ended)
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(run.input)
-    child.unref()
-    if (child.pid === undefined)
+    const { pid, input, exited } = programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd })
+    if (pid === null)
       throw new Error(`${run.command} did not start`)
-    return child.pid
+    void (async () => {
+      const { exitCode, signal } = await exited
+      run.ended?.(exitCode, signal as NodeJS.Signals | null)
+    })()
+    input?.on('error', () => {})
+    input?.end(run.input)
+    return pid
   }
   finally {
     closeSync(fd)

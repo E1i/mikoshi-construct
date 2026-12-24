@@ -77,6 +77,32 @@ describe('the real form of the port', () => {
     expect(processPrograms.runInTerminal(NODE, script('process.kill(process.pid, "SIGKILL")'))).toEqual({ ...ENDED_WELL, exitCode: null, signal: 'SIGKILL' })
   })
 
+  it('a program run in the terminal ends at its time limit and may be given no input', () => {
+    expect(processPrograms.runInTerminal(NODE, script(STAYS_ALIVE), { timeoutMs: 300, endSignal: 'SIGKILL' })).toMatchObject({ exitCode: null, signal: 'SIGKILL', startError: null, runError: { code: 'ETIMEDOUT' } })
+    const inputIsTheNullDevice = script('const fs = require("node:fs"); process.exit(fs.fstatSync(0).rdev === fs.statSync("/dev/null").rdev ? 0 : 5)')
+    expect(processPrograms.runInTerminal(NODE, inputIsTheNullDevice, { input: 'dropped' })).toEqual(ENDED_WELL)
+  })
+
+  it('a program has exited before its end when a child of its own still holds its output', async () => {
+    const leavesAChild = 'const child = require("node:child_process").spawn(process.execPath, ["--eval", "setInterval(() => {}, 1000)"], { detached: true, stdio: ["ignore", "inherit", "ignore"] }); process.stdout.write(String(child.pid), () => process.exit(6))'
+    const started = processPrograms.start(NODE, script(leavesAChild))
+    let ended = false
+    void started.ended.then(() => {
+      ended = true
+    })
+    const firstWords = new Promise<string>(resolve => started.output!.once('data', chunk => resolve(String(chunk))))
+    started.errors!.resume()
+    const child = Number(await firstWords)
+    try {
+      await expect(started.exited).resolves.toEqual({ ...ENDED_WELL, exitCode: 6 })
+      expect(ended).toBe(false)
+    }
+    finally {
+      process.kill(child, 'SIGKILL')
+    }
+    await expect(started.ended).resolves.toEqual({ ...ENDED_WELL, exitCode: 6 })
+  })
+
   it('a started program is a handle with its pid, its streams and its end', async () => {
     const started = processPrograms.start(NODE, script('process.stdin.on("data", d => process.stdout.write(process.pid + " " + d)); process.stderr.write("warned")'), { input: 'piped' })
     started.input!.end('given')

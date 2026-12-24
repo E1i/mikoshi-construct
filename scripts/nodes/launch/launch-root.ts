@@ -3,6 +3,7 @@ import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { BusLease } from '../../core/bus-contract.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
+import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
@@ -12,7 +13,6 @@ import type { CardStarter, QueuedLaunch, StartedCard } from './launch-executor.j
 import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
 import type { LaunchNodeParts, LaunchStep, SessionStart } from './launch-worker.js'
 import type { TreeFile } from './session-journal.js'
-import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -35,6 +35,7 @@ import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
 import { cardDecisionLines } from '../../policy/shards.js'
+import { outputOf, processPrograms } from '../../ports/child-process.js'
 import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { carryTranscript, clientLastSteps, clientTranscript } from '../../ports/client/claude/transcript.js'
 import { loadedCodeSha, processGit } from '../../ports/git.js'
@@ -338,13 +339,13 @@ export class CutTreeOrigins {
   }
 }
 
-export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, bodyOf: CardBodyReader = () => null, cardSessions: (cardId: number) => string[] = () => [], installed: string | null = installedPackage(), busPath: string = busPathOf(env, os.homedir(), repo), prepare: TreePreparer = prepareTree, origins: CutTreeOrigins = new CutTreeOrigins(), decisionsOf: (cardId: number) => string[] = () => []): StarterPorts {
+export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, bodyOf: CardBodyReader = () => null, cardSessions: (cardId: number) => string[] = () => [], installed: string | null = installedPackage(), busPath: string = busPathOf(env, os.homedir(), repo), prepare: TreePreparer = prepareTree, origins: CutTreeOrigins = new CutTreeOrigins(), decisionsOf: (cardId: number) => string[] = () => [], programs: Programs = processPrograms): StarterPorts {
   const taskStart = taskStartCommand(installed)
   return {
     client,
     read: bodyOf,
     cut: (task) => {
-      const output = execFileSync(taskStart.file, [...taskStart.args, task.branch, '--card', task.card.line], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      const output = outputOf(taskStart.file, [...taskStart.args, task.branch, '--card', task.card.line], { cwd: repo, env: { ...env, [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } }, programs)
       const worktree = LAUNCH_BUS.cardTree(env, busPath, String(task.card.id))
       origins.note(worktree, output)
       return worktree
@@ -354,7 +355,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
       const unprepared = readyForSession(detached.cwd, prepare)
       if (unprepared !== null)
         console.error(`${PREFIX}card session in ${detached.cwd}: ${unprepared}`)
-      return spawnDetached(detached)
+      return spawnDetached(detached, programs)
     },
     pgidOf: psPgid,
     kill: killQuietly,

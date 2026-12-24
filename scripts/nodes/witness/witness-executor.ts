@@ -1,14 +1,13 @@
-import type { ChildProcess } from 'node:child_process'
 import type { CardScope } from '../../../src/commands/test-runner.js'
 import type { ServeRecord } from '../../../src/presets/index.js'
 import type { BusAfterFailure, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusLease } from '../../core/bus-contract.js'
 import type { VERIFICATION_WORDS } from '../../core/verification.js'
 import type { WitnessSubject, WitnessVerdict } from '../../policy/policy.js'
+import type { Programs, StartedProgram } from '../../ports/child-process.js'
 import type { KilledLauncher, LauncherAsk } from '../../ports/tree-publish.js'
 import type { BaseRun, ReplacementField, Witness } from '../../ports/witnesses.js'
 import type { GitAsync, ShellResult } from '../../ports/worktree.js'
 import type { QueuedWitness } from './witness-candidates.js'
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -16,6 +15,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
+import { processPrograms } from '../../ports/child-process.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { killedByTheHost } from '../../ports/host-fault.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
@@ -53,39 +53,42 @@ const GROUP_RUNNER = [
   `})`,
 ].join('\n')
 
-export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void): Promise<TimedShellResult> {
+function signalQuietly(target: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(target, signal)
+  }
+  catch {}
+}
+
+export async function realTimedShell(command: string, cwd: string, timeoutMs: number, started?: (pid: number) => void, programs: Programs = processPrograms): Promise<TimedShellResult> {
   const limitMs = Math.max(1, Math.floor(timeoutMs))
-  return new Promise((resolve) => {
-    const startedAt = performance.now()
-    let ranMs = 0
-    const runner = spawn(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    const output = { stdout: '', stderr: '', overBuffer: false, unspawned: false }
-    const kill = (): void => {
-      runner.kill('SIGKILL')
-    }
-    const deadline = setTimeout(kill, timeoutMs + GROUP_KILL_GRACE_MS)
-    for (const stream of ['stdout', 'stderr'] as const) {
-      runner[stream].setEncoding('utf8')
-      runner[stream].on('data', (chunk: string) => {
-        output[stream] += chunk
-        output.overBuffer ||= output[stream].length > SHELL_BUFFER
-        if (output.overBuffer)
-          kill()
-      })
-    }
-    runner.on('error', () => {
-      output.unspawned = true
+  const startedAt = performance.now()
+  const { pid, output, errors, exited, ended } = programs.start(process.execPath, ['-e', GROUP_RUNNER, String(limitMs), command], { cwd, env: witnessEnv(), detached: true, output: 'piped', errors: 'piped' })
+  const said = { output: '', errors: '' }
+  let overBuffer = false
+  let running = true
+  const kill = (): void => {
+    if (running && pid !== null)
+      signalQuietly(pid, 'SIGKILL')
+  }
+  const deadline = setTimeout(kill, timeoutMs + GROUP_KILL_GRACE_MS)
+  for (const [name, stream] of [['output', output], ['errors', errors]] as const) {
+    stream?.setEncoding('utf8')
+    stream?.on('data', (chunk: string) => {
+      said[name] += chunk
+      overBuffer ||= said[name].length > SHELL_BUFFER
+      if (overBuffer)
+        kill()
     })
-    runner.on('exit', () => {
-      ranMs = performance.now() - startedAt
-    })
-    runner.on('close', (code, signal) => {
-      clearTimeout(deadline)
-      resolve({ status: output.overBuffer || output.unspawned ? null : code, output: `${output.stdout}${output.stderr}`, signal, timedOut: (signal === 'SIGKILL' && ranMs >= limitMs) || output.overBuffer })
-    })
-    if (runner.pid !== undefined)
-      started?.(runner.pid)
-  })
+  }
+  if (pid !== null)
+    started?.(pid)
+  await exited
+  running = false
+  const ranMs = performance.now() - startedAt
+  const { exitCode, signal } = await ended
+  clearTimeout(deadline)
+  return { status: overBuffer ? null : exitCode, output: `${said.output}${said.errors}`, signal, timedOut: (signal === 'SIGKILL' && ranMs >= limitMs) || overBuffer }
 }
 
 export interface WitnessTrees {
@@ -157,6 +160,7 @@ export interface WitnessParts extends WitnessBindings {
   shell: TimedShell
   log: (line: string) => void
   identity?: IdentityReader
+  programs?: Programs
 }
 
 export const UNFIT = 'unfit'
@@ -274,28 +278,23 @@ async function answers(url: string): Promise<boolean> {
 }
 
 interface RunningServer {
-  child: ChildProcess
-  stopped: Promise<void>
+  program: StartedProgram
   exited: () => boolean
   stderr: () => string
 }
 
-function startServer(command: string, cwd: string): RunningServer {
-  const child = spawn('bash', ['-c', command], { cwd, env: witnessEnv(), detached: true, stdio: ['ignore', 'ignore', 'pipe'] })
+function startServer(command: string, cwd: string, programs: Programs): RunningServer {
+  const program = programs.start('bash', ['-c', command], { cwd, env: witnessEnv(), detached: true, errors: 'piped' })
   let exited = false
   let stderr = ''
-  child.stderr?.on('data', (chunk) => {
+  program.errors?.on('data', (chunk) => {
     stderr = `${stderr}${String(chunk)}`.slice(-SERVE_STDERR_TAIL)
   })
-  const stopped = new Promise<void>((resolve) => {
-    const settle = (): void => {
-      exited = true
-      resolve()
-    }
-    child.once('error', settle)
-    child.once('exit', settle)
-  })
-  return { child, stopped, exited: () => exited, stderr: () => stderr.trim() }
+  void (async () => {
+    await program.exited
+    exited = true
+  })()
+  return { program, exited: () => exited, stderr: () => stderr.trim() }
 }
 
 async function notAnswering(server: RunningServer, serve: ServeRecord, patienceMs: number): Promise<string | null> {
@@ -310,20 +309,16 @@ async function notAnswering(server: RunningServer, serve: ServeRecord, patienceM
   return `${serve.url} did not answer within ${patienceMs} ms of the serve command "${serve.command}" starting`
 }
 
-function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (child.pid === undefined)
-    return
-  try {
-    process.kill(-child.pid, signal)
-  }
-  catch {}
+function signalGroup({ pid }: StartedProgram, signal: NodeJS.Signals): void {
+  if (pid !== null)
+    signalQuietly(-pid, signal)
 }
 
-async function stopServer(server: RunningServer): Promise<void> {
-  signalGroup(server.child, 'SIGTERM')
-  await Promise.race([server.stopped, sleep(SERVE_STOP_GRACE_MS)])
-  signalGroup(server.child, 'SIGKILL')
-  server.child.stderr?.destroy()
+async function stopServer({ program }: RunningServer): Promise<void> {
+  signalGroup(program, 'SIGTERM')
+  await Promise.race([program.exited, sleep(SERVE_STOP_GRACE_MS)])
+  signalGroup(program, 'SIGKILL')
+  program.errors?.destroy()
 }
 
 export const EXCERPT_LINES = 20
@@ -599,7 +594,7 @@ export class WitnessExecutor {
     const patienceMs = Math.min(serve.readyTimeoutMs, leftOf(command))
     if (await answers(serve.url))
       throw new ServeAddressTaken(serve.url)
-    const server = startServer(serve.command, cwd)
+    const server = startServer(serve.command, cwd, this.parts.programs ?? processPrograms)
     try {
       const notReady = await notAnswering(server, serve, patienceMs)
       if (notReady === null)

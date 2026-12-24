@@ -35,6 +35,12 @@ export interface RunOptions extends ProgramPlace {
   outputLimit?: number
 }
 
+export interface TerminalOptions extends ProgramPlace {
+  input?: 'terminal' | 'dropped'
+  timeoutMs?: number
+  endSignal?: 'SIGTERM' | 'SIGKILL'
+}
+
 export type StreamTarget = 'piped' | 'dropped' | 'terminal' | number
 
 export interface StartOptions extends ProgramPlace {
@@ -50,12 +56,13 @@ export interface StartedProgram {
   input: Writable | null
   output: Readable | null
   errors: Readable | null
+  exited: Promise<ProgramEnd>
   ended: Promise<ProgramEnd>
 }
 
 export interface Programs {
   run: (program: string, args: readonly string[], options?: RunOptions) => ProgramResult
-  runInTerminal: (program: string, args: readonly string[], options?: ProgramPlace) => ProgramEnd
+  runInTerminal: (program: string, args: readonly string[], options?: TerminalOptions) => ProgramEnd
   start: (program: string, args: readonly string[], options?: StartOptions) => StartedProgram
 }
 
@@ -79,7 +86,7 @@ function notStarted(error: unknown): ProgramEnd {
 }
 
 function neverStarted(ended: Promise<ProgramEnd>): StartedProgram {
-  return { pid: null, input: null, output: null, errors: null, ended }
+  return { pid: null, input: null, output: null, errors: null, exited: ended, ended }
 }
 
 function streamMode(target: StreamTarget): 'pipe' | 'ignore' | 'inherit' | number {
@@ -108,25 +115,27 @@ export const processPrograms: Programs = {
       process.stderr.write(result.errors)
     return result
   },
-  runInTerminal(program, args, { cwd, env } = {}) {
-    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: 'inherit' }))
+  runInTerminal(program, args, { cwd, env, input = 'terminal', timeoutMs, endSignal } = {}) {
+    return endOf(spawnSync(program, args, { cwd, env, encoding: 'utf8', stdio: [STREAM_MODES[input], 'inherit', 'inherit'], timeout: timeoutMs, killSignal: endSignal }))
   },
   start(program, args, options = {}) {
     const { cwd, env, detached = false, stopOn } = options
     try {
       const child = spawn(program, args, { cwd, env, detached, stdio: streamTargets(options).map(streamMode), signal: stopOn })
-      const ended = new Promise<ProgramEnd>((resolve) => {
+      const endOn = async (event: 'exit' | 'close'): Promise<ProgramEnd> => new Promise((resolve) => {
         child.on('error', (error) => {
           if (child.pid === undefined)
             resolve(notStarted(error))
         })
-        child.once('close', (exitCode, signal) => resolve({ exitCode, signal, startError: null, runError: null }))
+        child.once(event, (exitCode: number | null, signal: string | null) => resolve({ exitCode, signal, startError: null, runError: null }))
       })
+      const exited = endOn('exit')
+      const ended = endOn('close')
       if (child.pid === undefined)
         return neverStarted(ended)
       if (detached)
         child.unref()
-      return { pid: child.pid, input: child.stdin, output: child.stdout, errors: child.stderr, ended }
+      return { pid: child.pid, input: child.stdin, output: child.stdout, errors: child.stderr, exited, ended }
     }
     catch (error) {
       return neverStarted(Promise.resolve(notStarted(error)))
@@ -146,7 +155,7 @@ export function outputOf(program: string, args: readonly string[], options: RunO
 
 export type ProgramCall
   = | { form: 'run', program: string, args: string[], options: RunOptions }
-    | { form: 'runInTerminal', program: string, args: string[], options: ProgramPlace }
+    | { form: 'runInTerminal', program: string, args: string[], options: TerminalOptions }
     | { form: 'start', program: string, args: string[], options: StartOptions }
 
 export type ProgramAnswer = Partial<ProgramResult>
@@ -160,7 +169,7 @@ export class InMemoryPrograms implements Programs {
     return this.answered({ form: 'run', program, args: [...args], options })
   }
 
-  runInTerminal(program: string, args: readonly string[], options: ProgramPlace = {}): ProgramEnd {
+  runInTerminal(program: string, args: readonly string[], options: TerminalOptions = {}): ProgramEnd {
     const { output: _, errors: __, ...end } = this.answered({ form: 'runInTerminal', program, args: [...args], options })
     return end
   }
@@ -176,6 +185,7 @@ export class InMemoryPrograms implements Programs {
       input: inputTarget === 'piped' ? new PassThrough() : null,
       output: outputTarget === 'piped' ? Readable.from([output]) : null,
       errors: errorsTarget === 'piped' ? Readable.from([errors]) : null,
+      exited: ended,
       ended,
     }
   }

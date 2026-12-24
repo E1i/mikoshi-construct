@@ -65,7 +65,7 @@ function heldProgram(): Held {
     end = signal => resolve({ exitCode: null, signal, startError: null, runError: null })
   })
   const programs: Programs = new InMemoryPrograms()
-  programs.start = () => ({ pid: CHILD_PID, input: null, output: null, errors: null, ended })
+  programs.start = () => ({ pid: CHILD_PID, input: null, output: null, errors: null, exited: ended, ended })
   return { programs, end: signal => end(signal) }
 }
 

@@ -1,12 +1,13 @@
+import type { Programs } from '../../ports/child-process.js'
 import type { GhPort } from '../../ports/gh.js'
 import type { GitHub } from '../../ports/github.js'
-import { spawn } from 'node:child_process'
 import { mkdirSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { MACHINE_SMOKE_FILE, machineDir, machineFileOf } from '../../core/machine-sessions.js'
 import { VERSION_BRANCH } from '../../policy/version-branch.js'
+import { processPrograms } from '../../ports/child-process.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { readThroughPort } from '../../ports/git.js'
@@ -355,16 +356,14 @@ export function smokeLogOf(head: string): string {
   return path.join(tmpdir(), LOG_DIRECTORY, `consumer-smoke-${head.slice(0, SHORT_HEAD)}.log`)
 }
 
-function detachedStart(cwd: string, env: NodeJS.ProcessEnv, originOf: OriginOf): SmokeStart {
+function detachedStart(cwd: string, env: NodeJS.ProcessEnv, originOf: OriginOf, programs: Programs): SmokeStart {
   return (head, setting) => {
     const command = smokeCommand(head, setting, checkoutRepository(cwd, originOf), path.resolve(cwd))
     const log = smokeLogOf(head)
     mkdirSync(path.dirname(log), { recursive: true })
     const fd = openSync(log, 'a')
-    const child = spawn(command.file, command.args, { cwd, env, detached: true, stdio: ['ignore', fd, fd] })
-    child.on('error', () => {})
-    child.unref()
-    if (child.pid === undefined)
+    const { pid } = programs.start(command.file, command.args, { cwd, env, detached: true, output: fd, errors: fd })
+    if (pid === null)
       throw new Error(`${CONSUMER_SMOKE_SCRIPT} did not start on ${head}`)
   }
 }
@@ -386,6 +385,6 @@ export function ghFailedJobsRerun(cwd: string, port: GhPort = PROCESS_GH_PORT): 
   }
 }
 
-export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env, originOf), rerun: ghFailedJobsRerun(cwd, port), now: Date.now })
+export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin, programs: Programs = processPrograms): VersionSmoke {
+  return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env, originOf, programs), rerun: ghFailedJobsRerun(cwd, port), now: Date.now })
 }
