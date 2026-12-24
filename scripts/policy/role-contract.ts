@@ -228,6 +228,7 @@ export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolic
   const { writes, ...rights } = ROLE_CONTRACTS[role].rights
   return {
     ...rights,
+    writesTree: writes.includes('tree'),
     gateCommands: rights.profile === 'sandboxed' ? place.gateCommands ?? [] : [],
     writePaths: writes.flatMap(write => write === 'tree' ? [] : place.files?.[write] ?? []),
     tools: place.tools,
