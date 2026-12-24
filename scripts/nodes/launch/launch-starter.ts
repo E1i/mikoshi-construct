@@ -1,5 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
+import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
@@ -47,7 +47,7 @@ export interface StarterPorts {
   pgidOf: (pid: number) => number
   kill: (target: number) => void
   uuid: () => string
-  envOf: (cardId: number) => NodeJS.ProcessEnv
+  envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
   prompt: (task: ShiftTask, places: PromptPlaces) => string
   changedPaths: (worktree: string) => string[]
   readReport: (file: string) => string | null
@@ -297,7 +297,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
-        env: { ...launchEnv(this.ports.envOf(card.cardId)), ...client.env },
+        env: { ...launchEnv(this.ports.envOf(card.cardId, stamp)), ...client.env },
         input: client.input,
         log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
         ended,

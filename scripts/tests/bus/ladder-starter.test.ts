@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { roleStampOf } from '../../policy/role-contract.js'
+import { heartbeatEnv, heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const CARD = 9401
@@ -44,7 +45,7 @@ function starterFor(step: LadderStep, options: { tree?: string | null, parked?: 
     },
     kill: target => killed.push(target),
     uuid: () => 'sess-1',
-    envOf: () => ({}),
+    envOf: (cardId, stamp) => heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp),
     prompt: task => task.body,
     changedPaths: () => [],
     readReport: () => null,
@@ -93,6 +94,7 @@ describe('the ladder starter chains', () => {
     expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(run.input).toContain('body of the brief step')
     expect(start).toMatchObject({ card: { input: { prompt: run.input, stamp: roleStampOf('ladder') } } })
+    expect(heartbeatOf(run.env, 'sess-1')?.stamp).toEqual(roleStampOf('ladder'))
   })
 
   it('the launch chain only launches the Ghost in the known tree and never cuts', () => {
@@ -104,6 +106,7 @@ describe('the ladder starter chains', () => {
     expect(spawned[0]!.args[1]).toBe(`printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(spawned[0]!.input).toBe('')
     expect(start).not.toHaveProperty('card.input')
+    expect(spawned[0]!.env).not.toHaveProperty(ROLE_STAMP_VARIABLE)
     expect(spawned[0]!.args.slice(2)).toEqual(['shift', '-p', '--session-id', 'sess-1'])
   })
 

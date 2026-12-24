@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { MachineGate } from '../../core/machine-sessions.js'
-import type { ClientAdapter, ReportedGauges, SessionReading } from '../../ports/client/contract.js'
+import type { ClientAdapter, ReportedGauges, RoleStamp, SessionReading } from '../../ports/client/contract.js'
 import type { GitCommand } from '../../ports/git.js'
 import type { ProcessRow, ProcessTable } from '../../ports/process-table.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
@@ -458,7 +458,7 @@ export interface ReviewStart {
   verdictPollMs?: number
   children?: ReviewChildLog
   atCeiling?: (lease: Lease, session: string) => void
-  began?: (lease: Lease, session: string) => void
+  began?: (lease: Lease, session: string, stamp: RoleStamp) => void
   ceilingMs?: number
 }
 
@@ -469,17 +469,17 @@ export function missedBeganLine(session: string, error: unknown): string {
   return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function recordReviewSessionBegan(bus: AppendBus, db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges): boolean {
-  return bus.appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...reportedGauges(gauges) }, legacy: false })
+export function recordReviewSessionBegan(bus: AppendBus, db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges, stamp: RoleStamp): boolean {
+  return bus.appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })
 }
 
 export function reviewSessionGauges(client: Pick<ClientAdapter, 'readBudget'> | null, cwd: string, session: string): ReportedGauges {
   return client === null ? { ...UNREAD_GAUGES } : readGauges(() => client.readBudget({ session, cwd, stdoutPath: null }))
 }
 
-function announceBegan(start: ReviewStart, lease: Lease, session: string): void {
+function announceBegan(start: ReviewStart, lease: Lease, session: string, stamp: RoleStamp): void {
   try {
-    start.began?.(lease, session)
+    start.began?.(lease, session, stamp)
   }
   catch (error) {
     console.error(missedBeganLine(session, error))
@@ -671,9 +671,9 @@ function renewedWhileHeld(bus: ReviewStartBus, busPath: string, now: () => numbe
 
 export function realReviewStart(bus: ReviewStartBus, busPath: string = bus.defaultPath(), client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
   const write = bus.busWriteAt(busPath)
-  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(bus, busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new bus.ChildLog(write, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => write(db => raiseCeilingAlarm(bus, db, new Date().toISOString(), lease, session)), began: (lease, session) => {
+  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(bus, busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new bus.ChildLog(write, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => write(db => raiseCeilingAlarm(bus, db, new Date().toISOString(), lease, session)), began: (lease, session, stamp) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
-    write(db => recordReviewSessionBegan(bus, db, new Date().toISOString(), lease, session, gauges))
+    write(db => recordReviewSessionBegan(bus, db, new Date().toISOString(), lease, session, gauges, stamp))
   } }
 }
 
@@ -722,7 +722,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
       const before = trees.state(tree)
       if (before.status.length > 0)
         throw new Error(`the review tree ${tree} is not clean before the review: ${before.status.join('; ')}`)
-      announceBegan(start, lease, session)
+      announceBegan(start, lease, session, stamp)
       const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session), beatMs, error => console.error(missedBeatLine(session, error)))
       const after = trees.state(tree)
       const mutated = mutatedPaths(before, after)

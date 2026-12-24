@@ -1,5 +1,5 @@
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
-import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { ClientAdapter, Role, RoleStamp } from '../../ports/client/contract.js'
 import type { Heartbeat, HeldLease, LastHeartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { SessionGauges } from '../../window/eddies-measure.js'
 import type { Lease } from './bus-fake.js'
@@ -16,10 +16,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { cardFields } from '../../intake/card-contract.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
 import { recordReviewSessionBegan, reviewSession, reviewSessionGauges } from '../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { measuredSpent } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { busSessionPulseOn, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeatOn, lastProcessBeatsOn, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, STEP_VARIABLE, stillSilent } from '../../supervisor/heartbeat.js'
+import { busSessionPulseOn, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeatOn, lastProcessBeatsOn, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeatOn, recordProcessHeartbeatOn, ROLE_STAMP_VARIABLE, runHeartbeatOn, STEP_VARIABLE, stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { cardGauges } from '../../window/window-heartbeat.js'
@@ -438,6 +439,65 @@ describe('the PostToolUse hook starts the heartbeat CLI only in a session of a c
   })
 })
 
+const REVIEW_STAMP: RoleStamp = { role: 'review', role_version: 3, instruction_sha: 'c'.repeat(64) }
+const STAMP_KEYS = ['role', 'role_version', 'instruction_sha', 'instruction_unread']
+
+function stampsBeaten(file: string): Record<string, unknown>[] {
+  return heartbeatPayloads(file).map(payload => Object.fromEntries(Object.entries(payload).filter(([key]) => STAMP_KEYS.includes(key))))
+}
+
+describe('a session beat names its role contract', () => {
+  const LAUNCH = { cardId: 1110, pr: null, head: null, queue: 'launch' } as const
+
+  function beatOf(env: NodeJS.ProcessEnv): Record<string, unknown> {
+    const { db, file } = bus()
+    db.close()
+    const { home, root } = emptyClientHome()
+    expect(runHeartbeat(claudeClient, env, 'session-1', file, () => new Date(START), home, root)).toBe(0)
+    return stampsBeaten(file)[0]!
+  }
+
+  it('a beat of a card session carries the role stamp the session was started with', () => {
+    const read: RoleStamp = { role: 'launch', role_version: 900, instruction_sha: 'd'.repeat(64) }
+    const unread: RoleStamp = { role: 'ladder', role_version: 901, instruction_unread: 'the file is missing' }
+    expect(beatOf(heartbeatEnv(LAUNCH, read))).toEqual(read)
+    expect(beatOf(heartbeatEnv(LAUNCH, unread))).toEqual(unread)
+  })
+
+  it('an environment with no stamp, or one that is no stamp, gives a beat with no stamp', () => {
+    expect(heartbeatEnv(LAUNCH)).not.toHaveProperty(ROLE_STAMP_VARIABLE)
+    expect(beatOf(heartbeatEnv(LAUNCH))).toEqual({})
+    const broken = ['', '{', 'null', '7', '{"role_version":1,"instruction_sha":"d"}', '{"role":"nobody","role_version":1,"instruction_sha":"d"}', '{"role":"toString","role_version":1,"instruction_sha":"d"}', '{"role":"launch","role_version":"1","instruction_sha":"d"}', '{"role":"launch","role_version":1}', '{"role":"launch","role_version":1,"instruction_sha":2}']
+    for (const text of broken)
+      expect(heartbeatOf({ ...heartbeatEnv(LAUNCH), [ROLE_STAMP_VARIABLE]: text }, 'session-1'), text).not.toHaveProperty('stamp')
+  })
+
+  it('every beat of an answer or a review session carries one role stamp', () => {
+    const { db, file } = bus()
+    const review = reviewLease(db)
+    const answer = leaseWhileFree(db, at(0), { queue: 'answer', cardId: 1111 }, 'worker:answer:node-1', 1)!
+    const merge = leaseWhileFree(db, at(0), { queue: 'merge', cardId: 1112, pr: 941, head: HEAD }, 'worker:merge:node-1', 1)!
+    db.close()
+    let taken = 0
+    let ticks = 0
+    const stampOf = (role: Role): RoleStamp => ({ role, role_version: ++taken, instruction_sha: `sha-${taken}` })
+    const pulse = busSessionPulseOn(HEARTBEAT_BUS, file, () => new Date(at(++ticks)), () => ({}), stampOf)
+    const beats: [Lease, string][] = [[review, 's-1'], [answer, 's-2'], [review, 's-1'], [answer, 's-2'], [merge, 's-3'], [{ ...answer, leaseGen: answer.leaseGen + 1 }, 's-2'], [review, 's-4']]
+    for (const [lease, session] of beats)
+      pulse(lease, session)
+    const stamp = (role: Role, version: number): RoleStamp => ({ role, role_version: version, instruction_sha: `sha-${version}` })
+    expect(stampsBeaten(file)).toEqual([stamp('review', 1), stamp('answer', 2), stamp('review', 1), stamp('answer', 2), {}, stamp('answer', 3), stamp('review', 4)])
+  })
+
+  it('the pulse the bus wires takes the stamp of the role contract in force', () => {
+    const { db, file } = bus()
+    const review = reviewLease(db)
+    db.close()
+    busSessionPulse(file, () => new Date(START), () => ({}))(review, 'reviewer-1')
+    expect(stampsBeaten(file)).toEqual([roleStampOf('review')])
+  })
+})
+
 const REPLY_MODEL = 'claude-opus-5-5'
 
 function replyLine(requestId: string, input: number, cacheWrite: number): string {
@@ -473,8 +533,8 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root, transcript } = sessionTree('reviewer-1', [replyLine('r1', 2_000, 30_000)])
     const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1')
     expect(gauges).toEqual({ model: REPLY_MODEL, spent: measuredSpent(root, transcript) })
-    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges)).toBe(true)
-    expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, model: REPLY_MODEL, spent: gauges.spent })
+    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges, REVIEW_STAMP)).toBe(true)
+    expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, ...REVIEW_STAMP, model: REPLY_MODEL, spent: gauges.spent })
     db.close()
   })
 
@@ -504,7 +564,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root } = emptyClientHome()
     for (const client of [null, codexAdapter, claudeClient])
       expect(reviewSessionGauges(client, root, 'reviewer-none')).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
-    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'))
+    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'), REVIEW_STAMP)
     expect(reviewBeganPayload(db)).toMatchObject({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
     db.close()
   })
