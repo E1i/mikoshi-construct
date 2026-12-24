@@ -44,7 +44,7 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/nodes/answer/duties/client.ts#spawnClient': { reason: CLIENT },
   'scripts/nodes/launch/tree-pr-process.ts#claudeResume': { reason: CLIENT },
   'scripts/ports/session.ts#spawnSession': { reason: CLIENT },
-  'scripts/release/consumer-smoke.ts#spawnInvocation': { reason: CLIENT },
+  'scripts/release/smoke-client.ts#spawnInvocation': { reason: CLIENT },
   'scripts/ports/child-process.ts#run': { reason: PORT },
   'scripts/ports/child-process.ts#runInTerminal': { reason: PORT },
   'scripts/ports/child-process.ts#start': { reason: PORT },
