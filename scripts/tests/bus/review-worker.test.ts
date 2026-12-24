@@ -11,7 +11,7 @@ import type { SpawnSessionParams } from '../../ports/session.js'
 import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { Lease } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -34,6 +34,7 @@ import { recordLeftovers, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nod
 import * as reviewWorker from '../../nodes/review/review-worker.js'
 import { BUS_FINDINGS_LINE, claudeReviewer, GIT_TREE_TOOLS, realReviewStart, ReviewFailed, reviewPrompt, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { classify } from '../../policy/morse/rules.js'
+import { instructionShaOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
 import { withinTouches } from '../../policy/touch-scope.js'
 import { GhBudgetWindow, GhFailed, ghPort } from '../../ports/gh.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
@@ -1028,6 +1029,24 @@ describe('review worker', () => {
     expect(await worker(reviewer).step()).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(await worker(silent).step()).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(events(db, 'review.recorded').map(payload => [payload.cache_w, payload.cache_r])).toEqual([[12_000, 340_000], [null, null]])
+    db.close()
+  })
+
+  it('review.recorded names the version of the review contract and the hash of its instruction', async () => {
+    const { db, gitHub, tick, worker } = setUp()
+    const { repo, head } = oneCommitRepo(roots.at(-1)!)
+    const dir = path.join(roots.at(-1)!, 'reviews')
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    })
+    gitHub.open({ number: 963, head })
+    tick()
+
+    expect(await worker(reviewer).step()).toMatchObject({ kind: 'recorded', verdict: 'pass' })
+    const [recorded] = events(db, 'review.recorded')
+    expect(recorded).toMatchObject({ role: 'review', role_version: ROLE_CONTRACTS.review.version, instruction_sha: instructionShaOf('review', file => readFileSync(file, 'utf8')) })
+    expect(recorded).not.toHaveProperty('instruction_unread')
     db.close()
   })
 

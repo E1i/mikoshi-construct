@@ -1,5 +1,7 @@
 export type Role = 'launch' | 'answer' | 'review' | 'ladder' | 'ghost' | 'window'
 
+export type RoleStamp = { role: Role, role_version: number } & ({ instruction_sha: string } | { instruction_unread: string })
+
 export type SessionTool = 'web' | 'skills' | 'agents'
 
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'

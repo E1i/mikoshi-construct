@@ -16,7 +16,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { BOARD_ALARM, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
-import { policyOf } from '../../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
@@ -695,6 +695,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
     const { tree, verdictPath, ...params } = reviewSession(trees.repo, trees.dir, session, lease, plan, process.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
+    const stamp = roleStampOf('review')
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)
     const held: HeldTree = { path: tree, release: () => trees.release(tree) }
@@ -730,7 +731,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
         throw new Error(`the review tree ${tree} changed outside the review session ${session}, whose transcript has no command that writes: ${mutated.slice(0, 5).join(', ')}${mutated.length > 5 ? `, and ${mutated.length - 5} more` : ''}; a node fault, not a changes verdict`)
       const model = reading.model ?? undefined
       const cache: CacheTokens = { cache_w: reading.usage?.cacheWrite ?? null, cache_r: reading.usage?.cached ?? null }
-      return { ...review, ...withoutPassOnMutation(review, mutated), model, cache, tree: { ...held, origin, before, after, mutated }, input: { prompt: params.prompt } }
+      return { ...review, ...withoutPassOnMutation(review, mutated), model, cache, tree: { ...held, origin, before, after, mutated }, input: { prompt: params.prompt, stamp } }
     }
     catch (error) {
       if (!trees.holds(tree))
