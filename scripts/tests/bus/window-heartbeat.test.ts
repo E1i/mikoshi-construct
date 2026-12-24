@@ -1,6 +1,7 @@
+import type { RoleStamp } from '../../ports/client/contract.js'
 import type { WindowLook, WindowSession } from '../../window/window-heartbeat.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -12,9 +13,11 @@ import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
-import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { runSession } from '../../window/loop.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
@@ -391,5 +394,68 @@ describe('what the window beat sees of the window session', () => {
   it('a window with no transcript sees no crawler and no skill, and an unset core is left out', () => {
     const { home, root } = windowTree()
     expect(lookAtWindow({ session: 'w-2', mode: 'loop', root }, {}, home)).toEqual({ crawlers: [], skills: [] })
+  })
+})
+
+describe('the role stamp of a window beat', () => {
+  function scratch(): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'role-stamp-'))
+    roots.push(dir)
+    return dir
+  }
+
+  async function envTheLoopGives(dir: string, stampOf?: () => RoleStamp): Promise<NodeJS.ProcessEnv> {
+    const seen = path.join(dir, 'seen')
+    const command = `sh -c 'printf "%s" "$${LOADED_ROLE_VARIABLE}" > ${seen}'`
+    expect(await runSession(command, undefined, path.join(dir, 'request'), process.env, 20, stampOf)).toEqual({ code: 0, signal: null })
+    return { [LOADED_ROLE_VARIABLE]: readFileSync(seen, 'utf8') }
+  }
+
+  function beatOf(dir: string, env: NodeJS.ProcessEnv): Record<string, unknown> {
+    const file = busFile()
+    windowBeat(WINDOW_SESSION_BUS, file, { session: 'w-1', mode: 'loop', root: dir }, env, () => START, () => ({}), () => {}, seen => lookAtWindow(seen, env, dir))()
+    const db = openBus(file)
+    try {
+      return JSON.parse((db.prepare('SELECT payload FROM events WHERE type = ?').get(WINDOW_HEARTBEAT) as { payload: string }).payload) as Record<string, unknown>
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  const unstamped = (dir: string): Record<string, unknown> => ({ session: 'w-1', mode: 'loop', root: dir, crawlers: [], skills: [] })
+
+  it('a window beat carries the role stamp the loop started the window with', async () => {
+    const dir = scratch()
+    expect(beatOf(dir, await envTheLoopGives(dir))).toEqual({ ...unstamped(dir), ...roleStampOf('window') })
+  })
+
+  it('an instruction changed under a live window does not change the stamp of its beats', async () => {
+    const dir = scratch()
+    const instruction = path.join(dir, 'instruction.md')
+    const stampNow = (): RoleStamp => roleStampOf('window', () => readFileSync(instruction, 'utf8'))
+    writeFileSync(instruction, 'the loaded text')
+    const loaded = stampNow()
+    const live = await envTheLoopGives(dir, stampNow)
+    expect(beatOf(dir, live)).toMatchObject(loaded)
+
+    writeFileSync(instruction, 'the changed text')
+    expect(stampNow()).not.toEqual(loaded)
+    expect(beatOf(dir, live)).toMatchObject(loaded)
+    expect(beatOf(dir, await envTheLoopGives(dir, stampNow))).toMatchObject(stampNow())
+  })
+
+  it('a beat names the reason when the loop could not read the instruction', async () => {
+    const dir = scratch()
+    const unread = roleStampOf('window', () => null)
+    expect(unread).toHaveProperty('instruction_unread')
+    expect(beatOf(dir, await envTheLoopGives(dir, () => unread))).toEqual({ ...unstamped(dir), ...unread })
+  })
+
+  it('a window started without the loop, or with a variable that holds no stamp of the window, beats without a stamp', () => {
+    const dir = scratch()
+    expect(beatOf(dir, {})).toEqual(unstamped(dir))
+    for (const text of ['', 'junk', 'null', '7', '{"role":"window","role_version":1}', '{"role":"window","role_version":"1","instruction_sha":"a"}', '{"role":"launch","role_version":1,"instruction_sha":"a"}'])
+      expect(beatOf(dir, { [LOADED_ROLE_VARIABLE]: text }), text).toEqual(unstamped(dir))
   })
 })
