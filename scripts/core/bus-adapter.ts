@@ -7,7 +7,7 @@ import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
 import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
 import { cardTree, cardTreeRoots } from '../ports/worktree-home.js'
-import { archivedCardOf, archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
+import { archivedCardOf, archivedInState, BusArchive, convertBusAtStart, endAfterTheWaitOpened, withArchivedCards, withArchivedStates } from './archive.js'
 import { ghostLines, ghostLinesText } from './bus-history.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { BusRead } from './bus-read/index.js'
@@ -226,6 +226,8 @@ export const SUPERVISOR_DB: Omit<BusSupervisorDb<unknown>, 'reduce' | 'reducedTh
   lockedText: DATABASE_LOCKED,
   reviewProcess: nodeProcess('review'),
 }
+
+export const ARCHIVE_READINGS = { endAfterTheWaitOpened, withArchivedStates } as const
 
 export function appendedAndFolded(db: DatabaseSync, event: BusEvent): boolean {
   const appended = appendEvent(db, event)
