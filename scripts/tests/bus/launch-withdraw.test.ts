@@ -270,7 +270,7 @@ function launchOfAnEarlierAdmission(readmitBefore: boolean) {
     if (readmitBefore)
       readmit()
     const starter = new ReadmittingStarter(readmitBefore ? undefined : readmit)
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: {}, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const outcome = executor.launch(lease)
     return {
       lease,

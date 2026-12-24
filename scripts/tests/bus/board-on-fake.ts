@@ -6,7 +6,7 @@ import { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import { printBoard } from '../../cli/board-page.js'
 import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
+import { ownerWaitingOverlaps, plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
 import { currentDecisions } from '../../policy/decisions/index.js'
 import { boardPageBusOnFakeStore } from './bus-fake.js'
 import { LAUNCH_BUS } from './merge-bench.js'
@@ -20,6 +20,7 @@ export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
   launch: {
     planned: (db, nowMs) => plannedStalls(LAUNCH_BUS.launches(db), nowMs),
     released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS.launches(db), nowMs),
+    ownerWaiting: (db, nowMs) => ownerWaitingOverlaps(LAUNCH_BUS.launches(db), nowMs),
   },
   contract,
   openReadOnly: contract.openReadOnly,

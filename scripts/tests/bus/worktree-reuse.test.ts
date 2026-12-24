@@ -339,7 +339,7 @@ describe('a requeued card relaunched on the tree it holds', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'client-stub', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'client-stub', treePr: 'tree-pr' }, ports, {})
     return { start: starter.start({ cardId: FIRST, lane: 'lane-a', continueIn: { worktree: tree, base: held } }), bodies }
   }
 

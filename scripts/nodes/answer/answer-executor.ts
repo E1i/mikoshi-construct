@@ -1,78 +1,58 @@
-import type { BusEventDraft as BusEvent, BusCarriedTree as CarriedTree, WindowDecisionOf } from '../../core/bus-contract.js'
-import type { QueueTaskRow } from '../../core/card-hold.js'
-import type { AnswerCardReads, AnswerRounds, AnswerScopeReads } from '../../core/repositories/answer-repository.js'
+import type { BusEventDraft as BusEvent, WindowDecisionOf } from '../../core/bus-contract.js'
+import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
 import type { WaitLift } from '../../core/stored-event.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
-import type { TwinTree } from '../../policy/touch-scope.js'
-import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeMain } from '../../ports/main-merge.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { AdmittedScope, AnswerSource, CardSession, Lease } from './answer-source.js'
 import type { Answered, Answerer, StepSeconds } from './answerer.js'
+import type { CarriedTreeParts } from './carried-tree.js'
 import type { CardConcept } from './concept-scope.js'
 import type { AnswerDenial, Answering, AnswerOutcome, AnswerTechnicalReason, CardPaths, DecidedRound, ShardDecider, StrandedAnswer, TreeMerge, TreePublishing, Widened } from './duties/index.js'
-import type { TreeOwned, TreePushPolicy } from './duties/tree.js'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../../src/card/risk.js'
 import { unreadableTreeQuestion } from '../../core/bus-questions.js'
 import { answersWithdrawnByAClosedHoldOn, holdRecheckAt, LIVE_SESSION_IN_THE_TREE, queueAgainOn } from '../../core/card-hold.js'
 import { messageOf } from '../../core/errors.js'
-import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, CARD_STOPPED, declaredPart, GATE_RUN, POLICY_DENIED, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
-import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
-import { objectOrEmpty, QUEUED } from '../../core/stored-event.js'
+import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
 import { pathsOutsideTheClosure } from '../../intake/bus-intake.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { growthAsked, mayBeWidened } from '../../policy/session-question.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
-import { isRegisteredDerived, pathsIn, pathsOutside, refusedTwinAnswer } from '../../policy/touch-scope.js'
 import { ownerGlobs } from '../../policy/widening.js'
-import { cardTreeOf, cardTreeReading, CardTreeRefused, recordedTreeOf } from '../../ports/card-tree.js'
 import { conflictingCardOf, mainKeptInTheTree } from '../../ports/main-merge.js'
 import { sessionReadiness } from '../../ports/prepare-tree.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
-import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { CONCEPT_RULES, isNewFile } from '../launch/tree-pr-widening.js'
+import { closeWaitOfAWidenStopTheAmendLifted } from './amended-stop.js'
 import { askedText, pathsSettledByWidening, windowStop } from './answer-questions.js'
-import { admittedScopeOf, carriedTreeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
-import { answerCommitMessage, AnswerOutsideTouches, CardTreeGone, followedEvent, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
+import { admittedScopeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
+import { AnswerOutsideTouches, CardTreeGone, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
+import { CardTreeCarrier, derivedAtTheBranchBase, inHead } from './carried-tree.js'
 import { CONCEPT_WIDENING_REASON, conceptWidening } from './concept-scope.js'
 import { ratchetRefusal, refusalRepeatedLine, REFUSED_GROWTH_REPEATED, refusedAgain } from './derived-refusal.js'
-import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
-import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
+import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { outsideTouchesStopOf, questionWidenOf } from './twin-widen.js'
 
-export interface AnswerParts {
-  answers: AnswerRounds
+export interface AnswerParts extends CarriedTreeParts {
   answerer: Answerer
   ownerMerges: () => string
   clock: () => Date
-  silentMs: number
   shardDecider?: ShardDecider
-  trees: CardTreeTools
   treeMerge?: (card: CardSession) => TreeMerge
   isolation?: IsolationReader
   prompts?: string
   dirty?: (card: CardSession) => boolean
-  liveSession: (card: CardSession) => string | null
   prepare?: TreePreparer
   ready?: typeof sessionReadiness
   publishing?: TreePublishing
   mergeMain?: (tree: string) => MergeMain
-  changedInTheTree?: (card: CardSession) => string[]
   localHead?: (card: CardSession) => string | null
-  treeState?: (card: CardSession, prHead: string) => CarriedTree | null
-  ownTree?: (card: CardSession, prHead: string, policy: TreePushPolicy, cardBody: string | null) => TreeOwned
-  pushPolicy?: (card: CardSession) => TreePushPolicy
   allowances?: (cardId: number) => readonly string[]
-  twins?: AnswerTwins
   windowDecision?: WindowDecisionOf
 }
-
-export const CARRIED_TREE = 'carried-tree'
-
-const KEPT_WITHOUT_A_KNOWN_POLICY: TreePushPolicy = 'none'
 
 const REENTRY_SOURCES: ReadonlySet<AnswerSource['kind']> = new Set(['ci'])
 
@@ -122,76 +102,6 @@ function ownersEvenUnderTheDecision(paths: readonly string[]): string | undefine
 
 export function questionAskedTwiceLine(cardId: number, question: string): string {
   return `card #${cardId} asks twice in a row, its answer session repeating the question its ${QUESTION_AGENT} stop already carried; another answer round would ask it again, so the card waits for the owner: ${question}`
-}
-
-export function derivedAtTheBranchBase(worktree: string, file: string): boolean {
-  if (!isRegisteredDerived(file))
-    return false
-  try {
-    const base = treeGit(worktree, ['merge-base', `origin/${MAIN_BRANCH}`, 'HEAD']).trim()
-    return treeGit(worktree, ['diff', '--name-only', base, '--', file]).trim() === ''
-  }
-  catch {
-    return false
-  }
-}
-
-export function derivedRefusalNote(refused: readonly string[]): string {
-  const derived = refused.filter(isRegisteredDerived)
-  return derived.length === 0 ? '' : `${derived.join(', ')} ${derived.length === 1 ? 'is a derived file' : 'are derived files'} that the touches never widen to: the rerun of the generator did not reproduce the change, or the change grows the file, and growth is the owner's (D-592); `
-}
-
-export const REGENERATED_TWIN = 'regenerated-twin'
-
-export interface AnswerTwins {
-  tree: (card: CardSession, cardId: number) => TwinTree
-  commit: (card: CardSession, lease: Lease) => string | null
-}
-
-function inHead(worktree: string, file: string): boolean {
-  return inRef(worktree, 'HEAD', file)
-}
-
-function inRef(worktree: string, ref: string, file: string): boolean {
-  try {
-    treeGit(worktree, ['cat-file', '-e', `${ref}:${file}`])
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
-export function gitTwins(answers: AnswerCardReads & Pick<AnswerRounds, 'bodyOf'>, trees: CardTreeTools): AnswerTwins {
-  return {
-    tree: (card, cardId) => ({
-      drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),
-      reading: () => cardTreeReading(recordedTreeOf(answers), cardId, trees),
-      write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),
-    }),
-    commit: (card, lease) => {
-      refuseUnselectedInTree(card.worktree, answers.bodyOf(lease.cardId))
-      try {
-        treeGit(card.worktree, ['add', '-A'])
-        treeGit(card.worktree, ['commit', '-q', '-m', answerCommitMessage(lease)])
-        treeGit(card.worktree, ['push', '-q', '-u', 'origin', `HEAD:refs/heads/${card.branch}`])
-        return localHead(card)
-      }
-      catch (error) {
-        console.error(`${PREFIX}card #${lease.cardId}: the regenerated twin was not pushed: ${messageOf(error)}`)
-        return null
-      }
-    },
-  }
-}
-
-export function restStopLine(refusal: string, twins: readonly string[], rest: readonly string[]): string {
-  return `${refusal}; the bus dropped and regenerated the derived ${twins.join(', ')} in the card tree, which opens no owner wait; the refused changes to ${rest.join(', ')} stay uncommitted in the card tree until the touches are widened or the changes are dropped`
-}
-
-export function twinUnconvergedLine(cardId: number, twins: readonly string[], sources: readonly string[], why: string): string {
-  const source = sources.length === 0 ? 'no changed source of it lies outside the touches, so the window fixes the generator run in the card tree' : `the source ${sources.join(', ')} lies outside the touches, so the window widens the touches to it or drops that change`
-  return `card #${cardId}: the answer left changes to the derived ${twins.join(', ')}; the bus dropped them and reran the generator, which does not reproduce the file (${why}); ${source} (D-592)`
 }
 
 export function findingsGivenByAReview(source: Answering | null): string[] {
@@ -249,6 +159,7 @@ export function strandedUnpublishedLine(cardId: number, stranded: StrandedAnswer
 export class AnswerExecutor {
   private readonly answers: AnswerRounds
   private readonly outcomes: AnswerOutcomes
+  private readonly carrier: CardTreeCarrier
   private readonly sources: AnswerSources
   private readonly publishing: AnswerPublishing
   private readonly questions: OwnerQuestions
@@ -256,6 +167,7 @@ export class AnswerExecutor {
   constructor(private readonly parts: AnswerParts) {
     const paths: CardPaths = { ownerBoundary: ownersEvenUnderTheDecision, reserved: (scope, asked) => this.ruled(scope, asked).outside, ...(parts.windowDecision === undefined ? {} : { windowDecision: parts.windowDecision }) }
     this.outcomes = new AnswerOutcomes(parts, paths)
+    this.carrier = new CardTreeCarrier(parts, this.outcomes)
     this.answers = parts.answers
     this.sources = new AnswerSources({ answers: this.answers, clock: parts.clock })
     this.publishing = new AnswerPublishing(parts, this.outcomes)
@@ -275,7 +187,7 @@ export class AnswerExecutor {
       if (this.answers.cards().downgradeWaitOpenOn(lease.cardId))
         return this.outcomes.denied(lease, { kind: 'technical', reason: this.answers.downgradeWaitOpen, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
       closeWaitOfAWidenStopTheAmendLifted(this.answers, () => this.ts(), lease.actor, lease.cardId)
-      const owned = this.ownedCarriedTree(lease)
+      const owned = this.carrier.owned(lease)
       if (owned !== null)
         return owned
       const stranded = lease.pr === null && lease.head !== null ? strandedAnswerOf(this.answers, lease.cardId, lease.head) : null
@@ -303,7 +215,7 @@ export class AnswerExecutor {
           widened = { reason, event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: sources, admission: scope.admission, detail: source.detail }) }
         }
       }
-      const card = this.tree(lease)
+      const card = this.carrier.tree(lease)
       if (card === null)
         return this.outcomes.denied(lease, { kind: 'technical', reason: 'no_card_tree', detail: `card #${lease.cardId} has no card.started, no start line with a worktree and a branch, and no open pull request` })
       if ('kind' in card)
@@ -328,7 +240,7 @@ export class AnswerExecutor {
         free = this.freePathsAsked(lease, card, answered)
       }
       if ('kind' in answered)
-        return this.refusedOrDenied(lease, answered, widened, card)
+        return this.carrier.refusedOrDenied(lease, answered, widened, card)
       if (free.length > 0)
         return this.outcomes.stopped(lease, 'fault', `continuation-limit: card #${lease.cardId} answer session ${answered.session} still asks about ${free.join(', ')}, which the bus widened; ${ANSWER_RESTARTS} of ${ANSWER_RESTARTS} continuations used (D-104)${answered.owner === null ? '' : `: ${askedText(answered.owner)}`}`, { code: 'continuation-limit' }, widened === null ? [] : [widened.event])
       const outside = this.stoppedOutsideTheTouches(lease, widened, card, answered)
@@ -346,7 +258,7 @@ export class AnswerExecutor {
   }
 
   private republished(lease: Lease, stranded: StrandedAnswer): AnswerOutcome {
-    const card = this.tree(lease)
+    const card = this.carrier.tree(lease)
     if (card === null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'no_card_tree', detail: `card #${lease.cardId} was answered at ${stranded.to} with no pull request, and has no tree to publish it from` })
     if ('kind' in card)
@@ -360,17 +272,6 @@ export class AnswerExecutor {
     return this.publishing.published(lease, REPUBLISHED, card, answered, 0, []) ?? this.outcomes.ownersStop(lease, strandedUnpublishedLine(lease.cardId, stranded, card))
   }
 
-  private changedIn(card: CardSession | undefined): ReadonlySet<string> {
-    if (card === undefined)
-      return new Set()
-    try {
-      return new Set((this.parts.changedInTheTree ?? pendingPathsOf)(card))
-    }
-    catch {
-      return new Set()
-    }
-  }
-
   private stoppedOutsideTheTouches(lease: Lease, widened: Widened | null, card: CardSession, answered: Answered): AnswerOutcome | null {
     if (!endedOnContextWarn(answered))
       return null
@@ -380,7 +281,7 @@ export class AnswerExecutor {
       return null
     const outside = outsideTouchesStopOf(asked)
     if (outside.kind === 'regenerate')
-      return this.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${question.text}`, widened, card)
+      return this.carrier.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${question.text}`, widened, card)
     const widening = this.outcomes.windowWidens(lease, question)
     const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${widening.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${question.text}`
     return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { ...windowStop(question, widening) }, widened === null ? [] : [widened.event])
@@ -389,7 +290,7 @@ export class AnswerExecutor {
   private freePathsAsked(lease: Lease, card: CardSession, answered: Answered | AnswerDenial): string[] {
     if ('kind' in answered || answered.owner === null || answered.noViolationFreePath === true || !leftNoNewHead(answered) || this.answers.onAnOldCardBody(lease))
       return []
-    const [outside, changed] = [this.outsideTouchesOf(lease), this.changedIn(card)]
+    const [outside, changed] = [this.outsideTouchesOf(lease), this.carrier.changedIn(card)]
     const inTheTree = (file: string): boolean => changed.has(file) || inHead(card.worktree, file) || isNewFile(card.worktree, file)
     return pathsSettledByWidening(answered.owner, (paths) => {
       const { widened, outside: reserved } = this.ruled(admittedScopeOf(this.answers, lease.cardId), outside(paths))
@@ -402,11 +303,6 @@ export class AnswerExecutor {
     const event: BusEvent = { ...this.outcomes.event(lease, SCOPE_WIDENED, { paths, admission, detail: CONCEPT_WIDENING_REASON }), dedupeKey: `${SCOPE_WIDENED}:question:${lease.taskKey}:${lease.leaseGen}:${round}` }
     this.answers.append(event)
     return { event: before?.event ?? event, reason: `${paths.join(', ')}, ${CONCEPT_WIDENING_REASON}` }
-  }
-
-  private twinOnlyStop(lease: Lease, twins: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome {
-    return this.twinRegenerated(lease, twins, refusal, widened, card)
-      ?? this.outcomes.ownersStop(lease, `${refusal}; ${derivedRefusalNote(twins)}the changes stay uncommitted in the card tree until they are dropped`, widened === null ? [] : [widened.event])
   }
 
   private withdrawnUnderTheHold(lease: Lease, hold: string): AnswerOutcome {
@@ -441,17 +337,6 @@ export class AnswerExecutor {
     if (held !== null)
       return { kind: 'waiting', taskKey: lease.taskKey, wait: held, detail: `${detail}; no owner wait opens, its lift ${held} already holds` }
     return { kind: 'waiting', taskKey: lease.taskKey, wait: this.answers.openOwnerWait(this.ts(), lease.actor, ask), detail }
-  }
-
-  private tree(lease: Lease): CardSession | AnswerDenial | null {
-    try {
-      return cardTreeOf(recordedTreeOf(this.answers), lease.cardId, this.parts.trees)
-    }
-    catch (error) {
-      if (error instanceof CardTreeRefused)
-        return { kind: 'technical', reason: 'answer_failed', detail: error.message }
-      return { kind: 'technical', reason: 'answer_failed', detail: `the tree of card #${lease.cardId} could not be recreated: ${messageOf(error)}` }
-    }
   }
 
   private async session(lease: Lease, source: AnswerSource, widened: Widened | null, card: CardSession, fresh: boolean, leased: number, prove: readonly string[]): Promise<Answered | AnswerDenial> {
@@ -537,89 +422,6 @@ export class AnswerExecutor {
     return [{ ...this.outcomes.event(lease, SCOPE_WIDENED, { paths, admission: scope.admission, detail: CONCEPT_WIDENING_REASON }), dedupeKey: `${SCOPE_WIDENED}:concept:${lease.taskKey}:${lease.leaseGen}` }]
   }
 
-  private returnedWithTheTree(lease: Lease, denial: AnswerDenial, card: CardSession): AnswerOutcome | null {
-    const tree = denial.reason === 'answer_failed' && lease.head !== null ? (this.parts.treeState ?? carriedTreeState)(card, lease.head) : null
-    if (tree === null || (tree.localCommits.length === 0 && !tree.dirty))
-      return null
-    const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${tree.localCommits.length === 1 ? '' : 's'}${tree.dirty ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`
-    if (this.answers.cutByRestart(lease)) {
-      this.answers.releaseTask(this.ts(), lease, this.answers.restartCut, [], tree)
-      return { kind: 'denied', taskKey: lease.taskKey, denial: { ...denial, detail: carried }, next: QUEUED }
-    }
-    const denialEvent: BusEvent = { ...this.outcomes.event(lease, POLICY_DENIED, { command: 'answer', ...denial, detail: carried }), actor: 'policy' }
-    const next = this.answers.failTask(this.ts(), lease, { reason: denial.reason, withdraw: false, tree }, this.parts.silentMs, [denialEvent])
-    return { kind: 'denied', taskKey: lease.taskKey, denial: { ...denial, detail: carried }, next }
-  }
-
-  private ownedCarriedTree(lease: Lease): AnswerOutcome | null {
-    if (lease.head === null || carriedTreeOf(this.answers, lease.cardId) === null)
-      return null
-    const card = this.tree(lease)
-    if (card === null || 'kind' in card || this.parts.liveSession(card) !== null)
-      return null
-    let owned: TreeOwned
-    try {
-      owned = (this.parts.ownTree ?? ownCarriedTree)(card, lease.head, this.parts.pushPolicy?.(card) ?? KEPT_WITHOUT_A_KNOWN_POLICY, this.answers.bodyOf(lease.cardId))
-    }
-    catch (error) {
-      console.error(`${PREFIX}card #${lease.cardId}: the returned tree is not owned: ${messageOf(error)}`)
-      return null
-    }
-    console.log(`${PREFIX}card #${lease.cardId}: the answer owns the returned tree ${card.worktree}: ${owned.kind} at ${owned.head}${owned.kind === 'unselected' ? `; the bus pushed nothing and the answer session takes the tree: ${unselectedWitnessesLine(owned.unselected)}` : ''}`)
-    if (owned.kind !== 'pushed')
-      return null
-    const payload = { session: card.session, worktree: card.worktree, source: CARRIED_TREE, from: lease.head, to: owned.head }
-    this.answers.completeTask(this.ts(), lease, [this.outcomes.event(lease, CARD_ANSWERED, payload)])
-    return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head: owned.head }
-  }
-
-  private refusedOrDenied(lease: Lease, denial: AnswerDenial, widened: Widened | null, card?: CardSession): AnswerOutcome {
-    const returned = card === undefined ? null : this.returnedWithTheTree(lease, denial, card)
-    if (returned !== null)
-      return returned
-    if (denial.reason !== 'outside_touches')
-      return this.outcomes.denied(lease, denial)
-    const twin = card === undefined ? null : this.twinRegenerated(lease, pathsIn(denial.detail), denial.detail, widened, card)
-    if (twin !== null)
-      return twin
-    return this.outcomes.ownersStop(lease, `${denial.detail}; ${derivedRefusalNote(pathsIn(denial.detail))}the refused changes stay uncommitted in the card tree until the touches are widened or the changes are dropped`, widened === null ? [] : [widened.event], undefined, this.refusedPathsToWiden(denial.detail))
-  }
-
-  private twinRegenerated(lease: Lease, refused: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome | null {
-    const admitted = admittedScopeOf(this.answers, lease.cardId)
-    if (admitted === null)
-      return null
-    const twins = this.parts.twins ?? gitTwins(this.answers, this.parts.trees)
-    const answer = refusedTwinAnswer(refused, admitted, twins.tree(card, lease.cardId), [...this.changedIn(card)])
-    const scopeEvents = widened === null ? [] : [widened.event]
-    if (answer.kind === 'owner')
-      return null
-    if (answer.kind === 'window')
-      return this.outcomes.stopped(lease, QUESTION_AGENT, twinUnconvergedLine(lease.cardId, answer.twins, answer.sources, answer.detail), answer.sources.length === 0 ? {} : { widen: answer.sources }, scopeEvents)
-    const derived = answer.files
-    if (answer.rest.length > 0)
-      return this.outcomes.ownersStop(lease, restStopLine(refusal, derived, answer.rest), scopeEvents, undefined, this.refusedPathsToWiden(refusal))
-    let head: string | null
-    try {
-      head = twins.commit(card, lease)
-    }
-    catch (error) {
-      if (!(error instanceof WitnessUnselected))
-        throw error
-      return this.outcomes.denied(lease, { kind: 'technical', reason: 'answer_failed', detail: `card #${lease.cardId}: the bus regenerated ${derived.join(', ')} in ${card.worktree} and committed nothing: ${error.message}; the answer goes again over that tree` })
-    }
-    if (head === null)
-      return this.outcomes.denied(lease, { kind: 'technical', reason: 'answer_failed', detail: `card #${lease.cardId}: the bus regenerated ${derived.join(', ')} in ${card.worktree} and could not commit and push it; the answer goes again over that tree` })
-    const payload = { session: card.session, worktree: card.worktree, source: REGENERATED_TWIN, from: lease.head, to: head, regenerated: derived }
-    this.answers.completeTask(this.ts(), lease, [...scopeEvents, followedEvent(lease, derived, this.ts()), this.outcomes.event(lease, CARD_ANSWERED, payload)])
-    return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head }
-  }
-
-  private refusedPathsToWiden(refusal: string): string[] {
-    const refused = pathsIn(refusal)
-    return this.outcomes.namesAnOwnerPath(refused) ? [] : refused.filter(file => !isRegisteredDerived(file))
-  }
-
   private leftWorkWithoutAGate(card: CardSession, answered: Answered): boolean {
     if (answered.owner !== null || answered.gateDecision !== null || !leftNoNewHead(answered))
       return false
@@ -679,7 +481,7 @@ export class AnswerExecutor {
   private decidedRound(lease: Lease, widened: Widened | null, card: CardSession, prove: readonly string[]): DecidedRound {
     return {
       run: async source => this.session(lease, source, widened, card, false, this.parts.clock().getTime(), prove),
-      refusedOrDenied: denial => this.refusedOrDenied(lease, denial, widened),
+      refusedOrDenied: denial => this.carrier.refusedOrDenied(lease, denial, widened),
       settled: async (source, answered) => this.settled(lease, source, widened, card, answered, 0, prove),
       dirty: () => this.dirty(card),
     }
@@ -694,47 +496,4 @@ function answersQueuedAfterALateRelease(answers: AnswerRounds, ts: string, cardI
   const missed = answersWithdrawnByAClosedHoldOn(holds, cardId, release.id)
   missed.forEach(task => queueAgainOn(holds, ts, task, release.request, `${CARD_RELEASED}-${release.id}`))
   return missed.map(task => task.task_key)
-}
-
-export function closeWaitOfAWidenStopTheAmendLifted(answers: AnswerScopeReads & Pick<AnswerRounds, 'latestWidenStopOf' | 'closeLiftedWaits'>, ts: () => string, actor: string, cardId: number): string[] {
-  const stop = answers.latestWidenStopOf(cardId)
-  const scope = admittedScopeOf(answers, cardId)
-  if (stop === null || scope === null || scope.admission <= stop.id)
-    return []
-  if (pathsOutside(scope.touches, scope.creates, stop.widen).length > 0)
-    return []
-  return answers.closeLiftedWaits(ts, actor, cardId, {
-    stop: stop.id,
-    text: `card #${cardId} asks: ${String(stop.detail)}`,
-    answer: `the amend admitted as event ${scope.admission} covers ${stop.widen.join(', ')}, the paths stop ${stop.id} refused`,
-  })
-}
-
-export interface AmendedStop {
-  id: number
-  payload: string
-}
-
-function touchesAfterAmend(admitted: readonly string[], delta: string | null): Set<string> {
-  const touches = new Set(admitted)
-  for (const entry of (delta ?? '').split(',').map(each => each.trim()).filter(each => each !== '')) {
-    if (entry.startsWith('-'))
-      touches.delete(entry.slice(1))
-    else
-      touches.add(entry.replace(/^\+/, ''))
-  }
-  return touches
-}
-
-export function answerToResumeAfterAmend(answers: AnswerScopeReads & Pick<AnswerRounds, 'latestAnswerOf'>, cardId: number, stop: AmendedStop, delta: string | null): QueueTaskRow | string {
-  const asked = declaredPart(CARD_STOPPED, objectOrEmpty(stop.payload)).widen
-  const widen = Array.isArray(asked) ? asked.filter((each): each is string => typeof each === 'string') : []
-  const scope = admittedScopeOf(answers, cardId)
-  const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches ?? [], delta)], scope?.creates ?? [], widen)
-  if (widen.length === 0 || uncovered.length > 0)
-    return `the stop ${stop.id} stays: card #${cardId} waits for ${widen.length === 0 ? 'the owner\'s answer to its question' : `touches that cover ${uncovered.join(', ')}`}, lifted by the owner's decision with --card #${cardId} or an amend`
-  const task = answers.latestAnswerOf(cardId)
-  if (task === null)
-    return `the stop ${stop.id} is settled and card #${cardId} has no answer task to resume: it waits for the bus to derive one from its pull request, or for the window's takeover`
-  return task.state === QUEUED || task.state === LEASED ? `the answer ${task.task_key} is ${task.state} already` : task
 }

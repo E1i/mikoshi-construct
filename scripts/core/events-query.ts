@@ -1,5 +1,6 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { StoredEvent } from './stored-event.js'
+import { REBUILD_RULES_MARK } from './bus-readings.js'
 import { CARD_ADMITTED, CARD_RELEASED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
 import { payloadOf, Rejection } from './stored-event.js'
 
@@ -244,7 +245,7 @@ const EVENT_ROWS_UNINDEXED = `SELECT ${ROW_COLUMNS} FROM events NOT INDEXED WHER
 const DUPLICATE_KEY_UNINDEXED = 'SELECT dedupe_key FROM events NOT INDEXED GROUP BY dedupe_key HAVING count(*) > 1 LIMIT 1'
 export const EVENTS_COUNT_UNINDEXED = 'SELECT count(*) FROM events NOT INDEXED;'
 const EVENTS_SINCE = 'SELECT count(*) AS events, count(DISTINCT card_id) AS cards FROM events WHERE ts >= ?'
-const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_watermarks ORDER BY projection'
+const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_watermarks WHERE projection <> ? ORDER BY projection'
 const PROCESS_BEATS = 'SELECT process, ts FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process'
 
 export function lastEventId(db: DatabaseSync): number {
@@ -279,7 +280,7 @@ export interface WatermarkRow {
 }
 
 export function watermarkRows(db: DatabaseSync): WatermarkRow[] {
-  return db.prepare(WATERMARK_ROWS).all() as unknown as WatermarkRow[]
+  return db.prepare(WATERMARK_ROWS).all(REBUILD_RULES_MARK) as unknown as WatermarkRow[]
 }
 
 export interface ProcessBeatRow {

@@ -1,11 +1,12 @@
 import type { CardStart, CardStarter, ChildExit, QueuedCard, QueuedLaunch, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { DetachedSpawn, SessionContinuer, StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts, LaunchStep } from '../../nodes/launch/launch-worker.js'
+import type { LaunchStep } from '../../nodes/launch/launch-worker.js'
 import type { NextCardDecision } from '../../nodes/launch/overlap.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { Lease } from './bus-fake.js'
+import type { LaunchNodeParts } from './fake/launch.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -454,7 +455,7 @@ describe('the launch node', () => {
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED) as { prompt_sha: string, prompt_path: string, input?: unknown }[]
@@ -479,7 +480,7 @@ describe('the launch node', () => {
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED)
@@ -1087,7 +1088,7 @@ describe('the launch node', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
     const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     return { node, spawned, live }
@@ -1835,7 +1836,7 @@ describe('what a launched session left behind', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
     const from: StartedCard = { session: 'sess-first', worktree: '/trees/mc-1123', branch: 'feat/a-card', base: 'b'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }
 
     const begun = starter.continueFrom({ cardId: 1123, lane: 'lane-a' }, from)
@@ -2101,7 +2102,7 @@ describe('the launch node picks the next card when one ends', () => {
         return carries
       },
     }
-    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports), spawned, carried }
+    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports, process.env), spawned, carried }
   }
 
   function startedOf(start: CardStart): StartedCard {

@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
@@ -159,7 +160,7 @@ function heldTree(changed: string[], overrides: Partial<StarterPorts> = {}): { s
     freshen: () => ({ kind: 'kept', why: 'the fake tree is not a git tree' }),
     ...overrides,
   }
-  const starter = new ShiftCardStarter({ launchDir: LAUNCH_DIR, claude: 'claude', treePr: 'true' }, ports)
+  const starter = new ShiftCardStarter({ launchDir: LAUNCH_DIR, claude: 'claude', treePr: 'true' }, ports, process.env)
   const from: StartedCard = { session: SESSION, worktree: TREE, branch: `feat/card-${CARD}`, base: 'a'.repeat(40), pid: 1, pgid: 1, contour: 'cheap' }
   return {
     start: () => starter.continueFrom({ cardId: CARD, lane: 'lane-1' }, from),
@@ -598,7 +599,7 @@ function launchOnContract(touches: string[], ownerPlan: { path: string, plan: st
     treeFile: () => null,
     admissionOf: () => ({ closure: [], ownerPlan }),
   }
-  const start = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports).start({ cardId: SANDBOX_CARD, lane: null })
+  const start = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports, {}).start({ cardId: SANDBOX_CARD, lane: null })
   const denial = start.kind === 'refused' ? start.denial : null
   return { started: start.kind, reason: denial?.reason ?? null, detail: denial?.detail ?? null, ...seen }
 }
@@ -676,8 +677,8 @@ function launchOnTheBus(closure: string[], ownerPlan: OwnerPlanned[]) {
     treeFile: () => null,
     admissionOf: busAdmission(bench.busPath),
   }
-  const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports)
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomyDisk, isolation: fullySandboxed })
+  const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports, {})
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: {}, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomyDisk, isolation: fullySandboxed })
   const text = admittedCardText(cardId)
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'netwatch', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), closure, ownerPlan }, legacy: false })
   bench.tick()

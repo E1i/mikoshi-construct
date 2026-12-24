@@ -14,7 +14,7 @@ import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
 import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
-import { plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
+import { ownerWaitingOverlaps, plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
 import { currentDecisions, decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 
 export const BOARD_BUS = boardBusBindingOf(busReadings)
@@ -38,6 +38,7 @@ export const launchesOf: LaunchBinding['launches'] = db => launchRepositoryOf(db
 export const LAUNCH_STALLS: LaunchStalls = {
   planned: (db, nowMs) => plannedStalls(launchesOf(db), nowMs),
   released: (db, nowMs) => questionReleasedOverlaps(launchesOf(db), nowMs),
+  ownerWaiting: (db, nowMs) => ownerWaitingOverlaps(launchesOf(db), nowMs),
 }
 
 export const BOARD_PAGE_BUS: BoardPageBus = {

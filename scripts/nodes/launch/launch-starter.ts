@@ -93,7 +93,7 @@ export function launchArgv(session: { command: string, treePr: string, cardId: n
   return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
 
-export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
   return withAccountToken(onBus, launching)
@@ -138,7 +138,7 @@ interface SessionTree {
 }
 
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
-  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts) {}
+  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts, private readonly launching: NodeJS.ProcessEnv) {}
 
   start(card: QueuedCard, ended?: ChildExit): CardStart {
     if (card.continueIn !== undefined)
@@ -298,7 +298,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
-        env: { ...launchEnv(this.ports.envOf(card.cardId, stamp)), ...client.env },
+        env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
         input: client.input,
         log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
         ended,

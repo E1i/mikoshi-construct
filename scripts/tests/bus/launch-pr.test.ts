@@ -141,6 +141,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
       readTranscript: () => null,
       treeFile: () => null,
     },
+    env,
   )
   return { origin, worktree, ghArgs, log: path.join(launchDir, `log-${CARD_ID}.txt`), start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
 }

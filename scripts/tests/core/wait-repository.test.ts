@@ -132,6 +132,19 @@ describe('the rows of the waits the folds write', () => {
     expect(rows.stateOf('Q2')).toBeNull()
   })
 
+  it('the open waits are listed in the order they opened, without the closed ones', () => {
+    const { rows } = boundRepository()
+    openWait(rows, 'Q3', 3, { card: null, pr: PR })
+    openWait(rows, 'Q2', 2)
+    openWait(rows, 'Q1', 1)
+    rows.close('Q1', { answer: 'answered', event: 1 })
+
+    expect(rows.openNow().map(row => ({ ...row }))).toEqual([
+      { id: 'Q2', card: CARD, pr: null, openedAt: TS, event: 2 },
+      { id: 'Q3', card: null, pr: PR, openedAt: TS, event: 3 },
+    ])
+  })
+
   it('closing a wait by its id writes the answer and the event and leaves the other waits open', () => {
     const { db, rows } = boundRepository()
     openWait(rows, 'Q1', 1)

@@ -7,7 +7,7 @@ import { AMEND_SOURCE } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, REJECTED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ADMIT_COMMAND } from '../../core/owner-commands.js'
 import { CLOSED_WAIT, OPEN_WAIT } from '../../core/stored-event.js'
-import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, closeWaitsOfEndedCardsOn, OWNER_WAIT_FOLDS } from '../../supervisor/card-waits.js'
+import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, closeWaitsOfEndedCardsOn, closeWaitsOpenedBeforeTheEndOn, OWNER_WAIT_FOLDS } from '../../supervisor/card-waits.js'
 
 const TS = '2026-12-24T10:00:00.000Z'
 const CARD = 7
@@ -24,6 +24,7 @@ function rowsInMemory(states: Readonly<Record<string, string>> = {}, standing: R
     standingBeside: vi.fn<WaitRows['standingBeside']>(() => standing),
     open: vi.fn<WaitRows['open']>(),
     stateOf: vi.fn<WaitRows['stateOf']>(id => states[id] ?? null),
+    openNow: vi.fn<WaitRows['openNow']>(() => []),
     close: vi.fn<WaitRows['close']>(),
     closeAnswered: vi.fn<WaitRows['closeAnswered']>(),
     closeOnPrsOfTheDroppedCard: vi.fn<WaitRows['closeOnPrsOfTheDroppedCard']>(),
@@ -43,6 +44,8 @@ function ownerParts(waits = rowsInMemory(), journal: readonly Partial<CardBusEve
     closeWaitsOfAnEndedCard: vi.fn<OwnerWaitParts['closeWaitsOfAnEndedCard']>(),
     eventsOf: vi.fn<OwnerWaitParts['eventsOf']>(({ types, keys, limit }) => journal.filter(each => types?.includes(each.type!) === true && (keys === undefined || keys.includes(each.dedupe_key!))).slice(0, limit) as CardBusEvent[]),
     latestIdOf: vi.fn<OwnerWaitParts['latestIdOf']>(type => type === DECISIONS_CUT_OVER ? cutOver : null),
+    endAfterTheWaitOpened: vi.fn<OwnerWaitParts['endAfterTheWaitOpened']>(() => null),
+    waitClosedBefore: vi.fn<OwnerWaitParts['waitClosedBefore']>(() => false),
   }
 }
 
@@ -110,6 +113,34 @@ describe('the folds of the owner waits work over rows that have no database behi
     expect(() => foldOwner(OWNER_WAIT_CLOSED, answered)).toThrow('Q1 was never opened')
     expect(() => foldOwner(OWNER_WAIT_CLOSED, { ...answered, answer: '' })).toThrow('answer is empty')
     expect(() => foldOwner(OWNER_WAIT_CLOSED, { ...answered, id: 'X1' })).toThrow('id is not Q<N> or W<N>')
+  })
+
+  it('a wait whose card or pull request ended after it opened is closed by its own opening, and its recorded closing is taken after that', () => {
+    const parts = ownerParts()
+    parts.endAfterTheWaitOpened.mockReturnValue(`card #${CARD} dropped`)
+    foldOwner(OWNER_WAIT_OPENED, { ...asked, pr: PR }, parts)
+    expect(parts.endAfterTheWaitOpened).toHaveBeenCalledExactlyOnceWith({ card: CARD, pr: PR, openedAt: TS })
+    expect(parts.waits.close).toHaveBeenCalledExactlyOnceWith('Q1', { answer: `card #${CARD} dropped`, event: EVENT })
+    expect(foldOwner(OWNER_WAIT_OPENED, asked).waits.close).not.toHaveBeenCalled()
+
+    const opening = { id: 11, type: OWNER_WAIT_OPENED, dedupe_key: `${OWNER_WAIT_OPENED}:Q1` }
+    const closed = ownerParts(rowsInMemory({ Q1: CLOSED_WAIT }), [opening])
+    closed.waitClosedBefore.mockImplementation((id, eventId) => id === 'Q1' && eventId === opening.id + 1)
+    expect(foldOwner(OWNER_WAIT_CLOSED, { id: 'Q1', answer: 'yes' }, closed).waits.close).toHaveBeenCalledExactlyOnceWith('Q1', { answer: 'yes', event: EVENT })
+    expect(() => foldOwner(OWNER_WAIT_CLOSED, { id: 'Q1', answer: 'yes' }, ownerParts(rowsInMemory({ Q1: CLOSED_WAIT }), [opening]))).toThrow('Q1 is already closed')
+  })
+
+  it('of the open waits only the one that something ended after it opened is closed, on the event that opened it', () => {
+    const parts = ownerParts()
+    parts.waits.openNow.mockReturnValue([
+      { id: 'Q1', card: CARD, pr: PR, openedAt: TS, event: 11 },
+      { id: 'Q2', card: null, pr: null, openedAt: TS, event: 12 },
+    ])
+    parts.endAfterTheWaitOpened.mockImplementation(({ card }) => card === CARD ? `card #${CARD} dropped` : null)
+    closeWaitsOpenedBeforeTheEndOn(parts)
+
+    expect(parts.endAfterTheWaitOpened).toHaveBeenCalledWith({ card: CARD, pr: PR, openedAt: TS })
+    expect(parts.waits.close).toHaveBeenCalledExactlyOnceWith('Q1', { answer: `card #${CARD} dropped`, event: 11 })
   })
 
   it('the closing of a wait whose opening was refused is passed over', () => {

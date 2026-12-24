@@ -386,6 +386,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/answer/answer-worker.ts`,
     `${FACTORY_ROOT}/ports/card-tree.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-executor.ts`,
+    `${FACTORY_ROOT}/nodes/answer/amended-stop.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-candidates.ts`,
     `${FACTORY_ROOT}/nodes/answer/answered-stop-route.ts`,
     `${FACTORY_ROOT}/nodes/answer/duties/source.ts`,
@@ -400,6 +401,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/lane-assign.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-candidates.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-starter.ts`,
+    `${FACTORY_ROOT}/nodes/launch/owner-waiting-pr.ts`,
   ],
   'node-merge': [
     `${FACTORY_ROOT}/nodes/merge/merge-worker.ts`,
