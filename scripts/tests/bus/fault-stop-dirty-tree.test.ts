@@ -69,20 +69,20 @@ describe('the way back of a card stopped by fault', () => {
 
     expect(requeued(bench, 1731, DIRTY, true)).toMatchObject([{ kind: 'done', detail: expect.stringContaining(`${CONTINUED_FROM_THE_TREE}: ${DIRTY}`) }])
     expect(taskState(bench.db, launchKey(1731))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1731)).toEqual({ lane: 'lane-card-1731', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1731)).toEqual({ lane: 'lane-card-1731', contour: 'cheap' })
   })
 
   it('a fault stopped card with a clean tree is relaunched by requeue as before', () => {
     const bench = faultStopped(1732)
 
     expect(requeued(bench, 1732, null, false)).toMatchObject([{ kind: 'done' }])
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1732)).toEqual({ lane: 'lane-card-1732', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1732)).toEqual({ lane: 'lane-card-1732', contour: 'cheap' })
   })
 
   it('keep_tree does not pass a cause other than the dirty tree', () => {
     const bench = faultStopped(1733)
 
     expect(requeued(bench, 1733, 'feat/card-1733 is checked out at /elsewhere', true)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('is checked out at /elsewhere') }])
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1733)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1733)).toBeNull()
   })
 })

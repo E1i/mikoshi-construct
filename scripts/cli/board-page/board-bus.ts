@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { LaunchBinding, LaunchPort } from '../../core/repositories/launch-repository.js'
 import type { LaunchStalls } from '../board-warnings.js'
 import type { BoardPageBus } from './bus-port.js'
 import type { CursorReads } from './sections.js'
@@ -11,9 +12,10 @@ import { BUS_VERSION } from '../../core/bus-version.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, openBoardBeatWriter, openBus, recordBoardBeat } from '../../core/db.js'
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
+import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
-import { currentDecisions } from '../../policy/decisions/index.js'
+import { currentDecisions, decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 
 export const BOARD_BUS = boardBusBindingOf(busReadings)
 
@@ -29,9 +31,13 @@ export function cursorReadsOf(db: DatabaseSync): CursorReads {
   }
 }
 
+const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions, decisionRecordedAfter }
+
+export const launchesOf: LaunchBinding['launches'] = db => launchRepositoryOf(db, LAUNCH_PORT)
+
 export const LAUNCH_STALLS: LaunchStalls = {
-  planned: (db, nowMs) => plannedStalls(LAUNCH_BUS_PARTS, db, nowMs),
-  released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS_PARTS, db, nowMs),
+  planned: (db, nowMs) => plannedStalls(launchesOf(db), nowMs),
+  released: (db, nowMs) => questionReleasedOverlaps(launchesOf(db), nowMs),
 }
 
 export const BOARD_PAGE_BUS: BoardPageBus = {

@@ -122,7 +122,7 @@ async function sessionOfACardTouching(touches: readonly string[], ...blocks: rea
   const { dedupe_key: start } = made.db.prepare('SELECT dedupe_key FROM events WHERE type = ?').get(CARD_STARTED) as { dedupe_key: string }
   node.stopOverdue()
   made.tick()
-  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS, made.db, CARD), worktree }
+  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS.launches(made.db), CARD), worktree }
 }
 
 const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { card: CARD, start: START, worktree: TREE })

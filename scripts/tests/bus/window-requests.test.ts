@@ -402,13 +402,13 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('stopped')
     expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toBeNull()
 
     const request = ask(made, { kind: 'requeue', task_key: key })
     expect(made.requests().run()[0]).toMatchObject({ kind: 'done', request })
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('queued')
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toEqual({ lane: 'lane-a', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toEqual({ lane: 'lane-a', contour: 'cheap' })
 
     expect(launchNext()).toMatchObject({ kind: 'started', taskKey: key, card: { session: `s-${cardId}` } })
     bench.tick()

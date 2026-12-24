@@ -49,7 +49,7 @@ const composeBus = composeBusOnFakeStore({
 })
 const SOURCES: Readonly<Record<string, BusQueueSource>> = {
   answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })),
-  launch: launchSource(LAUNCH_BUS),
+  launch: launchSource(LAUNCH_BUS.launches),
 }
 const CANDIDATES: readonly NodeCandidates[] = [
   ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
@@ -73,7 +73,7 @@ function deadEndParts(db: DatabaseSync): DeadEndParts {
 
 function waitLiftsTick(db: DatabaseSync, clock: () => Date, caller: GhCaller): FakeTick {
   const merges = new UnrecordedMerges(clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(bus, cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
-  const lifts = new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+  const lifts = new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS.launches(bus), card) }))
   return { step: () => [...merges.step(), ...lifts.step()] }
 }
 

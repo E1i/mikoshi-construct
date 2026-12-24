@@ -728,7 +728,7 @@ function taskAfterALiftedStop(db: DatabaseSync, stop: LiftedStop): QueuedTask | 
     const head = stop.pr === null ? null : currentHeadOf(db, stop.pr)
     return { queue: 'answer', cardId: stop.card, ...(stop.pr === null ? {} : { pr: stop.pr }), ...(head === null ? {} : { head }), stop: stop.event }
   }
-  const generation = launchGenerationOf(LAUNCH_BUS, db, stop.card)
+  const generation = launchGenerationOf(LAUNCH_BUS.launches(db), stop.card)
   return generation === null ? null : { queue: 'launch', cardId: stop.card, generation }
 }
 

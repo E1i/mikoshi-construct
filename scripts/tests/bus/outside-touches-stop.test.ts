@@ -291,7 +291,7 @@ class SlotBench {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SLOT_TS), () => {}, [], () => 3, ONE_FREE_SLOT).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(SLOT_TS), () => {}, [], () => 3, ONE_FREE_SLOT).map(candidate => candidate.cardId)
   }
 
   private reduced(): this {

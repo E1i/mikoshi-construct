@@ -15,13 +15,14 @@ import { launchableCard, launchCandidates, startableCards } from '../../nodes/la
 import { prObserved } from '../../ports/netwatch.js'
 import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS as LAUNCH_BUS_WITH_NO_ARCHIVE } from './merge-bench.js'
+import { launchBusWithArchive } from './launch-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake } from './merge-bench.js'
 import { cardStandingsOnTheFake as cardStandings } from './run-on-fake.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
-const LAUNCH_BUS = { ...LAUNCH_BUS_WITH_NO_ARCHIVE, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) }
+const LAUNCH_BUS = launchBusWithArchive(ARCHIVE_STORE.archivedInState(existsSync, archivePathOf))
 
 const TS = '2026-11-30T07:17:57.000Z'
 const NOW_MS = Date.parse(TS) + 20 * 60_000
@@ -65,7 +66,7 @@ class Bench {
   admit(id: number, touches: readonly string[]): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -95,7 +96,7 @@ class Bench {
   }
 
   startable(): ReturnType<typeof startableCards> {
-    return startableCards(LAUNCH_BUS, this.db, () => false, () => NOW_MS, [], () => LANES, this.machine())
+    return startableCards(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, [], () => LANES, this.machine())
   }
 
   startableHoldOf(id: number): StartableHold | undefined {
@@ -114,7 +115,7 @@ class Bench {
 
   tick(): { started: number[], skips: string[] } {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW_MS, laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return { started, skips }
@@ -135,7 +136,7 @@ describe('launch does not look at archived cards', () => {
     const live = new Bench().mergedWithoutAClose(MERGED_CARD, MERGED_PR)
 
     expect(live.startable().map(card => card.cardId)).not.toContain(MERGED_CARD)
-    expect(launchableCard(LAUNCH_BUS, live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), MERGED_CARD)).toBeNull()
   })
 
   it('a card the archive store moved out of the live bus is not a launch candidate and gets no unfolded hold', () => {
@@ -146,7 +147,7 @@ describe('launch does not look at archived cards', () => {
 
     expect(ARCHIVE_STORE.archivedCards(archivePathOf(live.busPath))).toEqual([MERGED_CARD])
     expect(live.startableHoldOf(MERGED_CARD)).toBeUndefined()
-    expect(launchableCard(LAUNCH_BUS, live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(live.db), MERGED_CARD)).toBeNull()
     const tick = live.tick()
     expect(tick.started).not.toContain(MERGED_CARD)
     expect(tick.skips.join('\n')).not.toContain(`#${MERGED_CARD}`)

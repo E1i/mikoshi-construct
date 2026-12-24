@@ -58,7 +58,7 @@ class FixtureBus {
   admit(id: number, touches: string, depends: number[] = []): this {
     const text = cardText(id, touches, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.settle()
   }
 
@@ -73,14 +73,14 @@ class FixtureBus {
   }
 
   tick(): this {
-    launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
+    launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   private settle(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
