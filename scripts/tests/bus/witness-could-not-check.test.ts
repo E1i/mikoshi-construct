@@ -12,6 +12,7 @@ import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { realTimedShell } from '../../nodes/witness/witness-executor.js'
@@ -20,6 +21,7 @@ import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { greenWitnesses as greenWitnessesOn } from '../../release/evidence.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerPartsOnFakeStore, BusFakeStore, composeBusOnFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from './bus-fake.js'
+import { CLOSE_BUS } from './close-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake } from './merge-bench.js'
 import { RULES } from './merge-detection.js'
 import { WITNESS_NODE_WIRING, witnessCandidatesOf } from './witness-detection.js'
@@ -40,7 +42,7 @@ const composeBus = composeBusOnFakeStore({
 })
 
 function greenWitnesses(busPath: string): ReturnType<typeof greenWitnessesOn> {
-  return greenWitnessesOn(BUS_CONTRACT, busPath)
+  return greenWitnessesOn(evidenceBusFileOf(CLOSE_BUS, busPath))
 }
 
 const CARD = 1698

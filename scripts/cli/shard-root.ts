@@ -1,6 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ShardDeps, ShardRequest } from '../policy/shard.js'
-import type { BusEvent } from '../ports/bus-shapes.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -37,25 +35,27 @@ export function runShardCli(argv: readonly string[], deps: ShardDeps): number {
   return runShard(shardRequestOf(argv), deps)
 }
 
-function onTheBus<T>(work: (db: DatabaseSync) => T): T {
+type ShardsOnTheBus = Pick<ShardDeps, 'record' | 'activeWindows' | 'inForce'>
+
+function onTheBus<T>(work: (shards: ShardsOnTheBus) => T): T {
   const db = openBus(defaultBusPath())
   try {
-    return work(db)
+    return work({
+      record: event => appendEvent(db, event),
+      activeWindows: now => activeWindowShards(db, { unendedWindowShardRows }, now),
+      inForce: (decisionId, now) => decisionsInForceAt(db, now).some(decision => decision.decisionId === decisionId),
+    })
   }
   finally {
     db.close()
   }
 }
 
-function recordInBus(event: BusEvent): void {
-  onTheBus(db => appendEvent(db, event))
-}
-
 function realDeps(): ShardDeps {
   return {
-    record: recordInBus,
-    activeWindows: now => onTheBus(db => activeWindowShards(db, { unendedWindowShardRows }, now)),
-    inForce: (decisionId, now) => onTheBus(db => decisionsInForceAt(db, now).some(decision => decision.decisionId === decisionId)),
+    record: event => onTheBus(shards => shards.record(event)),
+    activeWindows: now => onTheBus(shards => shards.activeWindows(now)),
+    inForce: (decisionId, now) => onTheBus(shards => shards.inForce(decisionId, now)),
     now: () => new Date(),
     uuid: randomUUID,
     by: () => {
