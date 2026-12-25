@@ -9,6 +9,7 @@ import { runCard } from '../../cli/card.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
+import { cardReadingsAt } from '../../core/repositories/card-readings-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { CONTRACT_FIELDS, CONTRACTS } from '../../intake/card-contract.js'
@@ -20,7 +21,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
-const CARD_PORT = { openReadOnly: BUS_CONTRACT.openReadOnly, chain: BOARD_PAGE_BUS.chain }
+const READINGS = cardReadingsAt({ openReadOnly: BUS_CONTRACT.openReadOnly, chain: BOARD_PAGE_BUS.chain, cardReads: cardBusOnTheFake })
 const USAGE = `usage: ${pnpmCommand('card', '<N>', `(--contract <${CONTRACTS.join('|')}> | --md | --chain)`)}`
 const CARD_ROOT = path.resolve(import.meta.dirname, '../../cli/card-root.ts')
 const ROOT_REQUEST_PARSER = `const CARD_NUMBER = /^#?([1-9]\\d*)$/
@@ -88,7 +89,7 @@ function busWithAdmittedCard(): { bus: string, text: string } {
 function run(bus: string, args: string[]): Ran {
   const out: string[] = []
   const err: string[] = []
-  const code = runCard(cardRequestOf(args, CONTRACTS, USAGE), { bus, port: CARD_PORT, cardReads: cardBusOnTheFake, out: text => out.push(text), err: line => err.push(line) })
+  const code = runCard(cardRequestOf(args, CONTRACTS, USAGE), { bus, readings: READINGS, out: text => out.push(text), err: line => err.push(line) })
   return { code, out: out.join(''), err }
 }
 
@@ -229,7 +230,7 @@ describe('pnpm card reads a card from card_bodies', () => {
     const root = readFileSync(CARD_ROOT, 'utf8')
     expect(root).toContain(ROOT_REQUEST_PARSER)
     expect(root).toContain(`export const USAGE = \`usage: \${pnpmCommand('card', '<N>', \`(--contract <\${CONTRACTS.join('|')}> | --md | --chain)\`)}\``)
-    expect(root).toContain('return card.runCard(cardRequestOf(args), { ...deps, port: { openReadOnly: BUS_CONTRACT.openReadOnly, chain: BUS_CONTRACT } })')
+    expect(root).toContain('return card.runCard(cardRequestOf(args), { ...deps, readings: cardReadingsAt({ openReadOnly: BUS_CONTRACT.openReadOnly, chain: BUS_CONTRACT, cardReads: db => cardReadsOf(db, busCardReads(db)) }) })')
   })
 
   it('an unknown contract is named in the refusal before the usage', () => {

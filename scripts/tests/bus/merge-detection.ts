@@ -19,6 +19,7 @@ import { cardReadsOf, closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
@@ -168,7 +169,7 @@ function mergeRepositoriesOnTheFake({ db, cards, run, silentMs, rules }: MergeEx
     bus,
     merges: mergesOnTheFake(db, rules),
     cards: {
-      contractOf: cardId => cardContract(db, { lastHeartbeat: () => null }, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), { lastHeartbeat: () => null }, cardId),
       holdOn: cardId => cardHoldOn(cards.busOf(db), cardId),
       openQuestionsOf: cardId => bus.openDecisionWaitsOfCard(db, cardId),
       widenedOnTheAdmission: (cardId, admission) => bus.widenedOnTheAdmission(db, cardId, admission),

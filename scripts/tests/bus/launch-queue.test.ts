@@ -1,3 +1,4 @@
+import type { CardBodiesFile } from '../../core/repositories/card-body-repository.js'
 import type { CardStart, CardStarter, LaunchOutcome, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { StarterPlaces, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
@@ -21,6 +22,7 @@ import { busCardDecisions, CARD_DECISIONS_HEADING, withCardDecisions } from '../
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
@@ -63,11 +65,11 @@ const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions())
-const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const bodiesFileAt = (busPath: string): CardBodiesFile => cardBodiesOn(readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)(busPath))
 
 function busStarterPorts(busPath: string): StarterPorts {
   const decisionsOf = busCardDecisions(BUS_CONTRACT.openReadOnly, busPath, cardDecisionLines)
-  return starterPortsOnFakeStore({ client: claudeClient, bodyOf: cardBodyReaderOf(busPortAt(busPath)), header: { text: '', render: renderPrompt, decided: task => withCardDecisions(task, decisionsOf(task.card.id)) } })
+  return starterPortsOnFakeStore({ client: claudeClient, bodyOf: cardBodyReaderOf(bodiesFileAt(busPath)), header: { text: '', render: renderPrompt, decided: task => withCardDecisions(task, decisionsOf(task.card.id)) } })
 }
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
@@ -847,9 +849,9 @@ describe('the launch queue', () => {
     it('the card body reader on a read-only bus port reads the body from a real bus file and returns null without one', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
-      expect(cardBodyReaderOf(busPortAt(busPath))(931)).toBe(BUS_TEXT)
-      expect(cardBodyReaderOf(busPortAt(busPath))(932)).toBeNull()
-      expect(cardBodyReaderOf(busPortAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
+      expect(cardBodyReaderOf(bodiesFileAt(busPath))(931)).toBe(BUS_TEXT)
+      expect(cardBodyReaderOf(bodiesFileAt(busPath))(932)).toBeNull()
+      expect(cardBodyReaderOf(bodiesFileAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
       expect(existsSync(path.join(root, 'no-bus.db'))).toBe(false)
     })
 

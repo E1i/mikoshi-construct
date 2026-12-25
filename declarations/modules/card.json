@@ -29,6 +29,7 @@
     "scripts/core/recorded-answer.ts",
     "scripts/supervisor/card-waits.ts",
     "scripts/core/card-reads.ts",
+    "scripts/core/card-body-reads.ts",
     "scripts/core/card-wait-rows.ts"
   ],
   "exclude": [],

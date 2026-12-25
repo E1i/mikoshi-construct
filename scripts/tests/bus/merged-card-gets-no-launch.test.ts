@@ -18,6 +18,7 @@ import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
@@ -72,7 +73,7 @@ function deadEndParts(db: DatabaseSync): DeadEndParts {
 }
 
 function waitLiftsTick(db: DatabaseSync, clock: () => Date, caller: GhCaller): FakeTick {
-  const merges = new UnrecordedMerges(clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(bus, cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
+  const merges = new UnrecordedMerges(clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(cardBodyReadsOf(bus), cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
   const lifts = new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS.launches(bus), card) }))
   return { step: () => [...merges.step(), ...lifts.step()] }
 }

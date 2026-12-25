@@ -11,6 +11,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/amended-stop.js'
@@ -153,7 +154,7 @@ interface MergeCase {
 function mergeRoom(made: MergeBench, scope: MergeCase): void {
   admit(made, bodyTouching(scope.touches, MERGE_CARD, scope.extra), 'merge-1', MERGE_CARD)
   if (scope.widen !== undefined) {
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, cardBusOnTheFake(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
     if (scope.widen === 'older')
       admit(made, bodyTouching(scope.touches, MERGE_CARD, `${scope.extra ?? ''}release: none\n`), 'merge-2', MERGE_CARD)
   }

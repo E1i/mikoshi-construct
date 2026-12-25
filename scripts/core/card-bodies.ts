@@ -191,6 +191,19 @@ export function cardBodyText(db: DatabaseSync, cardId: number): string | null {
   return (db.prepare(`SELECT text FROM ${CARD_BODIES} WHERE card_id = ?`).get(cardId) as { text: string } | undefined)?.text ?? null
 }
 
+export interface CardDependsRow {
+  card_id: number
+  depends: string | null
+}
+
+export function cardDependsOutside(db: DatabaseSync, states: readonly string[]): CardDependsRow[] {
+  return db.prepare(`
+    SELECT body.card_id, body.depends FROM ${CARD_BODIES} AS body LEFT JOIN cards ON cards.card_id = body.card_id
+    WHERE cards.state IS NULL OR cards.state NOT IN (${states.map(() => '?').join(', ')})
+    ORDER BY body.card_id
+  `).all(...states) as unknown as CardDependsRow[]
+}
+
 export interface AdmittedCardRow {
   admission_event_id: number
   text: string

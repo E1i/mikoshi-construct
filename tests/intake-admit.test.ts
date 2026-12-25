@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
 import { writtenBeforeHistoryEnds } from '../scripts/core/events.js'
+import { cardBodyRepositoryOf } from '../scripts/core/repositories/card-body-repository.js'
 import { taskStartsAt } from '../scripts/core/repositories/task-start-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
@@ -1048,7 +1049,7 @@ describe('construct intake --admit reads the witness fields', () => {
     expect(admitThroughBus(w, backfilled, { decisions: heldIn(decisionsOf(w)) })).toMatchObject({ status: 'admitted', source: 'admit' })
     const db2 = openBus(busOf(w))
     reduce(db2, 'pending', projectionsOnTheFake())
-    const backfill = backfillWitnessFields(INTAKE.bus, db2, '2026-11-04T12:00:00.000Z').backfill
+    const backfill = backfillWitnessFields(cardBodyRepositoryOf(db2, { ...INTAKE.bus, ofPr: () => [] }), '2026-11-04T12:00:00.000Z').backfill
     const shownBefore = witnessFieldsOfCard({ id: 82, witnessFields: [], runs: [], text: latestText(w, backfilled) }, backfill)
     expect(shownBefore).toMatchObject({ witnesses: [{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/board/run.test.ts', test: 'the board runs' }], runs: ['tests/board/**'] })
     const backfilledExport = runExport({ card: '#82', admissions: busCardAdmissions(db2) })

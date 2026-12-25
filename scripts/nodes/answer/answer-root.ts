@@ -20,6 +20,7 @@ import { messageOf } from '../../core/errors.js'
 import { POLICY_DENIED } from '../../core/events.js'
 import { headOf } from '../../core/pr-readings.js'
 import { answerRoundsOf } from '../../core/repositories/answer-repository.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
@@ -100,7 +101,7 @@ export class AnswerNode extends Node<AnswerStep> {
   private withdrawnIfNotMine(lease: Lease): AnswerStep | null {
     try {
       ANSWER_BUS.assertHeld(this.db, lease)
-      const detail = notMine(cardContract(this.db, ANSWER_BUS.cardsOf(this.db), lease.cardId), 'answer')
+      const detail = notMine(cardContract(cardBodyReadsOf(this.db), ANSWER_BUS.cardsOf(this.db), lease.cardId), 'answer')
       if (detail === null)
         return null
       const denial: NotMineDenial = { kind: 'technical', reason: NOT_MINE, detail }

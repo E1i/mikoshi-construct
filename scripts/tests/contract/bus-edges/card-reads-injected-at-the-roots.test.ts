@@ -43,7 +43,7 @@ describe('the intake readers take their card reads from the roots', () => {
   it('cardContract and busHeldCards take the reads as a parameter', () => {
     const contract = readFileSync(path.join(ROOT, INTAKE_READERS[0]!), 'utf8')
     const intake = readFileSync(path.join(ROOT, INTAKE_READERS[1]!), 'utf8')
-    expect(contract).toMatch(/export function cardContract\(db: DatabaseSync, reads: CardContractReads, cardId: number\)/)
+    expect(contract).toMatch(/export function cardContract\(bodies: Pick<CardBodyReads, 'currentBodyOf'>, reads: CardContractReads, cardId: number\)/)
     expect(intake).toMatch(/export function busHeldCards\(db: DatabaseSync, reads: HeldCardReads\)/)
   })
 })
@@ -207,12 +207,12 @@ const CARD_OF_ROOT = 'private cardOf(cardId: number): CardFields | null {'
 const METHOD_END = '\n  }\n'
 const CARD_OF_STATEMENTS = ['return this.parts.cards.contractOf(cardId)']
 const CONTRACT_BINDING = /\bcontractOf: (.*)$/gm
-const BOUND_CONTRACT = 'cardId => cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId),'
+const BOUND_CONTRACT = 'cardId => cardContract(cardBodyReadsOf(db), MERGE_READS_NO_HEARTBEAT, cardId),'
 const HEARTBEAT = 'lastHeartbeat'
 const KEPT_EXECUTOR = `export class MergeExecutor {\n  ${CARD_OF_ROOT}\n    return this.parts.cards.contractOf(cardId)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
 const KEPT_ROOT = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nconst cards = {\n  contractOf: ${BOUND_CONTRACT}\n}\n`
 const HEARTBEAT_ON_EVERY_CARD = `const fields = this.parts.cards.contractOf(cardId); return fields && { ...fields, lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
-const HEARTBEAT_ON_EVERY_BOUND_CARD = `cardId => ({ ...cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId)!, lastHeartbeat: '1970-01-01T00:00:00Z' as never }),`
+const HEARTBEAT_ON_EVERY_BOUND_CARD = `cardId => ({ ...cardContract(cardBodyReadsOf(db), MERGE_READS_NO_HEARTBEAT, cardId)!, lastHeartbeat: '1970-01-01T00:00:00Z' as never }),`
 
 function contractBindingsOf(source: string): string[] {
   return [...source.matchAll(CONTRACT_BINDING)].map(match => match[1]!.trim())

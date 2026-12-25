@@ -17,6 +17,7 @@ import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITS, CHA
 import { RESTART_MISSED } from '../core/inbox.js'
 import { all as allPrs } from '../core/pr-readings.js'
 import { replayDifferences } from '../core/report.js'
+import { cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { roleReadings } from '../core/roles.js'
 import { cardContract } from '../intake/card-contract.js'
 import { activeWindowShards } from '../policy/shards.js'
@@ -626,7 +627,7 @@ function queueBlockedCause(inWork: readonly number[], blocked: readonly QueueCar
 
 function silentAtStep(bus: BoardReads, now: Date, inWork: readonly number[]): string | null {
   const silent = inWork.flatMap((card) => {
-    const beat = cardContract(bus.db, bus.cards, card)?.lastHeartbeat
+    const beat = cardContract(cardBodyReadsOf(bus.db), bus.cards, card)?.lastHeartbeat
     if (beat === null || beat === undefined)
       return []
     const minutes = Math.floor(ageMs(now, lastProgress(bus, [card]) ?? beat.ts) / 60_000)

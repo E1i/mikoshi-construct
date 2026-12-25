@@ -19,6 +19,7 @@ import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '..
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
 import { inboxText } from '../../core/inbox.js'
 import { headOf, all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { importJournal } from '../../intake/import.js'
@@ -66,7 +67,7 @@ const ANSWER_WIRING = {
   executor: AnswerExecutor,
   cards: CARDS,
   contract: BUS_CONTRACT,
-  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
   headOf,
   bodyNotFoldedYet,
   sourceOf: answerSourceOf,

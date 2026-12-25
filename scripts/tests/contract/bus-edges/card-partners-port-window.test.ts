@@ -48,8 +48,8 @@ const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n
 const PUSH_PORT_BOUND_AT_THE_ROOT = /releasingTakeoverOnPush\(busPrFolds\(\), \[PR_OBSERVED, PR_OPENED\], db => new BusRead\(db\), cardBusOfTheBus\)/
 const INBOX_PORT_BOUND_AT_THE_ROOT = /runOwnerInbox\(\{ open: \(\) => openComposedBus\(\), cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS \},/
 const INBOX_READS_THE_PORT_IT_IS_GIVEN = /runInboxOn\(parts\.cardBusOf\(db\), cardId => parts\.prs\.mergedAt\(db, cardId\),/
-const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(busPortAt\(defaultBusPath\(\)\)\)/
-const ROOT_PORT_READ_ONLY = /export function busPortAt\(busPath: string\): BusPort \{\n\s*return readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)/
+const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(cardBodiesOn\(busPortAt\(defaultBusPath\(\)\)\)\)/
+const ROOT_PORT_READ_ONLY = /export function busPortAt\(busPath: string\): BoundReadOnlyBus \{\n\s*return readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)/
 const OPENS_THE_BUS_FOR_WRITING = /\bopenBus\b/
 
 interface PartnerCall {
@@ -100,7 +100,7 @@ describe('the window, owner and cli importers bind the bus port at their roots',
     const sample = [
       `import { cardHoldOf, holdLayersOn, type HoldBus } from '../core/card-hold.js'`,
       `export { queueAgain, queueAgainOn } from './requests/reach.js'`,
-      `import type { BusPort } from '../intake/parking-reads.js'`,
+      `import type { CardBody } from '../intake/parking-reads.js'`,
       `import {\n  parkedDependsOf,\n} from '../intake/parking-reads.js'`,
       `holdLayersOn(context.db, card)`,
       `holdLayersOn(context.holds(), card)`,
