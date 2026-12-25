@@ -18,7 +18,7 @@ const BUS_BLOCK = /'bus':\s*\[([^\]]*)\]/
 const OWNED_PATH = /[`'"]([^`'"]+)[`'"]/g
 const JS_SUFFIX = /\.js$/
 const PREPARED_STATEMENT_ON_THE_BUS = /(?<!this\.)\bdb\.prepare\(/
-const CURSOR_STORE = 'scripts/window/watch-store.ts'
+const CURSOR_REPOSITORY = 'scripts/core/repositories/watch-cursor-repository.ts'
 
 function read(file: string): string {
   return readFileSync(path.join(ROOT, file), 'utf8')
@@ -64,7 +64,7 @@ describe('the window session loop stands off the bus', () => {
     expect(SLICE.flatMap(file => busImportsOf(file, read(file), busPaths).map(target => `${file} -> ${target}`))).toEqual([])
   })
 
-  it('no file of the slice but the cursor store, which prepares on its own database, prepares a statement', () => {
-    expect(SLICE.filter(file => PREPARED_STATEMENT_ON_THE_BUS.test(read(file)))).toEqual([CURSOR_STORE])
+  it('no file of the slice prepares a statement; the cursor repository prepares on its own database', () => {
+    expect([...SLICE, CURSOR_REPOSITORY].filter(file => PREPARED_STATEMENT_ON_THE_BUS.test(read(file)))).toEqual([CURSOR_REPOSITORY])
   })
 })

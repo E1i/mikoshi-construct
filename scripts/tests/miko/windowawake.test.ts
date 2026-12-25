@@ -6,11 +6,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
+import { windowTurnAt } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
-import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { WINDOW_BEAT_MS } from '../../window/window-heartbeat.js'
 import { windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -35,7 +36,7 @@ function ownerQuestionHandoff(): string {
 function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines: string[] } {
   const lines: string[] = []
   const env = { [HANDOFF_DIR_VARIABLE]: dir, CLAUDE_CODE_SESSION_ID: 's-window', [WINDOW_VARIABLE]: TAB_MODE }
-  const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
+  const code = runTurnWatch({ ...realTurnWatchDeps({ turnAt: windowTurnAt(WINDOW_SESSION_BUS), busWorktreeHome: WINDOW_SESSION_BUS.busWorktreeHome }, claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
   return { code, lines }
 }
 

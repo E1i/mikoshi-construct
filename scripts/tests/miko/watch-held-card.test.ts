@@ -5,9 +5,8 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BUS_PULSE, CARD_HELD, CARD_RELEASED, PR_OPENED } from '../../core/events.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
@@ -23,7 +22,7 @@ import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore, windowReques
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
+const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
 const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 

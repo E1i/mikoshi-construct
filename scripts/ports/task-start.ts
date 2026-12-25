@@ -21,6 +21,7 @@ import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '..
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
 import { briefRepositoryOf } from '../core/repositories/brief-repository.js'
+import { windowPullRequestsOf } from '../core/repositories/window-watch-repository.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
 import { STARTER_ACTOR, windowOpenPrs } from '../window/window-prs.js'
 import { SESSION_VARIABLE } from './client/claude/adapter.js'
@@ -91,7 +92,7 @@ function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readon
 function heldByWindow(contract: TaskStartContract, bus: string): number[] {
   const db = contract.open(bus)
   try {
-    return windowOpenPrs(contract.latest, db).map(open => open.pr)
+    return windowOpenPrs(windowPullRequestsOf(db, contract.latest)).map(open => open.pr)
   }
   finally {
     db.close()

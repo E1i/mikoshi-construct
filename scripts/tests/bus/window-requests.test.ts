@@ -19,11 +19,11 @@ import { BUS_DB_VARIABLE, busDirOf, defaultBusPath } from '../../core/bus-path.j
 import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
+import { cardHoldsOf, windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor, technical } from '../../nodes/launch/launch-executor.js'
@@ -71,7 +71,7 @@ const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSy
 const WINDOW_REQUEST_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
 const windowRequestBus = (): typeof WINDOW_REQUEST_BUS => WINDOW_REQUEST_BUS
 const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard: prs.ofCard, prs: windowPrs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs: windowPrs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const TICK_BUS = {
   supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   compose: (db: DatabaseSync): DatabaseSync => {
@@ -1244,7 +1244,7 @@ describe('the window takes the bus contract from the composition root', () => {
     const made = room()
     ask(made, { kind: 'hold', card: CARD, reason: 'the owner holds it' })
     expect(made.requests().run()).toMatchObject([{ kind: 'done' }])
-    const reader = holdsReadBy(WINDOW_SESSION_BUS.busCardReads, made.bench.db)
+    const reader = holdsReadBy(cardHoldsOf(made.bench.db, WINDOW_SESSION_BUS.busCardReads))
     expect(cardHoldOn(reader, CARD)).toBe(`card #${CARD} is held for the owner: the owner holds it`)
     const before = eventsOf(made.bench.db, CARD_RELEASED).length
     const release = { ts: made.bench.clock.now().toISOString(), type: CARD_RELEASED, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_RELEASED}:reader`, payload: {}, legacy: false }
