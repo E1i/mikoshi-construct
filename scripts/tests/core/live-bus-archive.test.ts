@@ -9,6 +9,7 @@ import { busJson, cursorReadsOf, printBoard } from '../../cli/board-root.js'
 import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCardOf, archivedCards, archivedEventsOf, archivedInState, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
+import { REBUILD_RULES } from '../../core/bus-readings.js'
 import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { AMEND_SOURCE, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
@@ -742,7 +743,7 @@ describe('a rebuild of the projections brings nothing ended back', () => {
 
     const first = startedAgain(live)
     expect(setsOf(first)).toEqual(BEFORE_THE_REBUILD)
-    expect(valuesOf(first.db, `SELECT through_event_id FROM projection_watermarks WHERE ${RULES_MARK}`)).toEqual([1])
+    expect(valuesOf(first.db, `SELECT through_event_id FROM projection_watermarks WHERE ${RULES_MARK}`)).toEqual([REBUILD_RULES])
     expect(watermarkRows(first.db).map(row => Number(row.through_event_id)).filter(through => through !== lastEventId(first.db))).toEqual([])
 
     const [dump, last] = [projectionDump(first.db), lastEventId(first.db)]
