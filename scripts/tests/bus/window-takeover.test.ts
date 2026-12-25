@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CLOSED_CARD } from '../../core/card-automaton.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SESSION_HEARTBEAT, WITNESS_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { answerPullReadsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -81,6 +81,10 @@ function startedCard(): Card {
 
 function stopped(made: MergeBench, reason: string, dedupe = 'first'): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${dedupe}`, payload: { reason, detail: `a question on card #${CARD}` }, legacy: false })
+}
+
+function sessionSign(made: MergeBench, type: typeof CARD_CONTINUED | typeof SESSION_HEARTBEAT): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${CARD}`, payload: { session: 'card-session-1' }, legacy: false })
 }
 
 function sessionEnded(made: MergeBench): void {
@@ -269,7 +273,7 @@ describe('a window takeover of a card the bus has no route for', () => {
 
   it('a stop that needs a task waits the named minutes, measured from the last move of the card', () => {
     const { made } = startedCard()
-    stopped(made, 'fault')
+    stopped(made, QUESTION_AGENT)
     made.clock.advance((TAKEOVER_AFTER_MINUTES - 1) * MINUTE)
 
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
@@ -285,10 +289,48 @@ describe('a window takeover of a card the bus has no route for', () => {
     const started = Number((made.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
     made.db.prepare(`INSERT INTO tasks (task_key, queue, card_id, state, event_id) VALUES (?, 'launch', ?, 'done', ?)`).run(`launch:${CARD}:old`, CARD, started)
     made.clock.advance(TAKEOVER_AFTER_MINUTES * MINUTE)
-    stopped(made, 'fault')
+    stopped(made, QUESTION_AGENT)
     made.clock.advance((TAKEOVER_AFTER_MINUTES - 1) * MINUTE)
 
     expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault with no live session and no leased task is taken over at once', () => {
+    const { made } = startedCard()
+    sessionSign(made, SESSION_HEARTBEAT)
+    stopped(made, 'fault')
+    const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
+
+    expect(takeover(made)).toMatchObject({ kind: 'done' })
+    expect(eventsOf(made.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ ground: `the fault stop ${stop} is its latest turn and no session of the card is live after it` })])
+  })
+
+  it('a card stopped on a fault with a live session is refused a takeover inside the minutes', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    sessionSign(made, SESSION_HEARTBEAT)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`under the ${TAKEOVER_AFTER_MINUTES}`) as unknown })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault and continued after it is refused a takeover', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    sessionSign(made, CARD_CONTINUED)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused' })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
+  it('a card stopped on a fault with a leased task is refused a takeover', () => {
+    const { made } = startedCard()
+    stopped(made, 'fault')
+    queueTask(made.db, made.clock.now().toISOString(), { queue: 'answer', cardId: CARD, stop: 1 })
+    leaseAnswer(made)
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('is leased') as unknown })
     expect(heldOrTakenOver(made)).toEqual([])
   })
 

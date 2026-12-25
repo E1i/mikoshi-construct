@@ -1,6 +1,6 @@
 import type { GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { processGit } from './git.js'
@@ -418,6 +418,70 @@ export function freshenCardTree(git: GitRun, worktree: string): FreshTree {
   }
   catch (error) {
     return { kind: 'kept', why: `${worktree} was not brought to origin/main: ${gitMessage(error)}` }
+  }
+}
+
+export interface UnfinishedMerge {
+  startedAt: number
+  conflicted: string[]
+  own: string[]
+}
+
+const MERGE_HEAD = 'MERGE_HEAD'
+const CONFLICTS_LEFT = 1
+const CONFLICT_LABEL = /^(<{7}|\|{7}|>{7}) .*$/gm
+
+function pathsIn(output: string): string[] {
+  return output.split('\0').filter(each => each !== '')
+}
+
+function mergedByGit(git: GitRunner, worktree: string, main: string): { tree: string, conflicted: string[] } {
+  const asked = ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', main]
+  const answered = (output: string): { tree: string, conflicted: string[] } => {
+    const [tree = '', ...conflicted] = pathsIn(output)
+    return { tree, conflicted }
+  }
+  try {
+    return answered(git.read(worktree, asked, { maxBuffer: SHELL_BUFFER }))
+  }
+  catch (error) {
+    const { status, stdout } = error as { status?: unknown, stdout?: unknown }
+    if (status !== CONFLICTS_LEFT || typeof stdout !== 'string')
+      throw error
+    return answered(stdout)
+  }
+}
+
+function leftWithItsMarkers(git: GitRunner, worktree: string, tree: string, file: string): boolean {
+  const unlabelled = (text: string): string => text.replace(CONFLICT_LABEL, '$1')
+  try {
+    const merged = git.readBytes(worktree, ['cat-file', 'blob', `${tree}:${file}`], SHELL_BUFFER).toString('latin1')
+    return unlabelled(merged) === unlabelled(readFileSync(path.join(worktree, file), 'latin1'))
+  }
+  catch {
+    return false
+  }
+}
+
+export function unfinishedMergeOfMain(worktree: string, git: GitRunner = processGit): UnfinishedMerge | null {
+  const listed = (args: string[]): string[] => pathsIn(git.read(worktree, args, { maxBuffer: SHELL_BUFFER }))
+  const differingFrom = (tree: string): Set<string> => new Set(listed(['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', tree]))
+  try {
+    const record = git.read(worktree, ['rev-parse', '--path-format=absolute', '--git-path', MERGE_HEAD]).trim()
+    const heads = readFileSync(record, 'utf8').split('\n').filter(line => line !== '')
+    const main = heads[0]
+    if (main === undefined || heads.length > 1 || !git.succeeds(worktree, ['merge-base', '--is-ancestor', main, 'origin/main']))
+      return null
+    const merged = mergedByGit(git, worktree, main)
+    const [fromMain, fromMerged] = [differingFrom(main), differingFrom(merged.tree)]
+    const untracked = new Set(listed(['ls-files', '--others', '--exclude-standard', '-z']))
+    const withMarkers = new Set(merged.conflicted.filter(file => fromMain.has(file) && leftWithItsMarkers(git, worktree, merged.tree, file)))
+    const own = [...differingFrom('HEAD')].filter(file => !untracked.has(file) && (!fromMain.has(file) || !fromMerged.has(file) || withMarkers.has(file)))
+    const unmerged = listed(['diff', '--name-only', '--diff-filter=U', '-z'])
+    return { startedAt: statSync(record).mtimeMs, conflicted: [...new Set([...unmerged, ...withMarkers])].sort(), own }
+  }
+  catch {
+    return null
   }
 }
 
