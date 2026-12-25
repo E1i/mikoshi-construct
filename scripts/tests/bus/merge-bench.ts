@@ -32,6 +32,7 @@ import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
 import { ownerWaitCommand } from '../../core/owner-commands.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
 import { roundJournalOf, stalledRoundsOf } from '../../core/repositories/round-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
@@ -213,7 +214,7 @@ export function projectionsOnTheFake(): FakeStoreProjections {
     waitClosedBefore: () => false,
   })
   const waits = foldsOver(OWNER_WAIT_FOLDS, ownerWaitParts)
-  const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
+  const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(planRepositoryOf(db, contract), event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })]))
   return {
     folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, foldsOver(CARD_WAIT_FOLDS, waitParts), MUTATION_FOLDS],
     incremental: [roles, tasks, CHAINS_PROJECTION, CARDS_PROJECTION],

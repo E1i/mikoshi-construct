@@ -27,6 +27,9 @@ import type { Queue } from './names.js'
 import type { BusOnFakeStore, StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FileReadsOnFakeStore, StaleReading, StoredCardTask } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, RejectionClass } from './store.js'
+import { goalOf } from '../../../../src/commands/board/goal.js'
+import { windowBoardRepositoryOf, windowCountsOf } from '../../../core/repositories/window-board-repository.js'
+import { activeWindowShards } from '../../../policy/shards.js'
 import { cardJournalOnFakeStore } from './cards.js'
 import { FakeSlices, slicesOnFakeStore } from './contract.js'
 import { decisionRequestsOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
@@ -184,12 +187,14 @@ export function windowBoardReadsOnFakeStore(rejection: RejectionClass, { cardsOf
   return (db) => {
     const store = new BusFakeStore(db, rejection)
     const reads = boardReadsIn(store)
+    const cards = cardsOf(db) as WindowBoardReads['cards']
     return {
       ...reads,
-      db,
-      cards: cardsOf(db) as WindowBoardReads['cards'],
+      ...windowBoardRepositoryOf(db, reads),
+      cards,
       slices: new FakeSlices(store) as unknown as WindowBoardReads['slices'],
-      shardRows: shardReadsOnFakeStore(rejection),
+      goalAt: now => goalOf(db, now, { busReads: () => reads, cardReads: () => cards }),
+      windowShardsAt: now => activeWindowShards(db, shardReadsOnFakeStore(rejection), now),
       lastPer: (key, query) => lastPerKeyIn(store, key, query),
       countOf: query => store.events(query).length,
       latestTs: query => store.events(query).map(event => event.ts).filter(ts => ts !== null).sort().at(-1) ?? null,
@@ -268,7 +273,8 @@ export function handoffReadingsOnFakeStore({ exists, bus, requests, countOf, ask
   return {
     busMerged: (busPath, since) => readOn<MergedReading>(busPath, 'unreadable', (db) => {
       const merged = bus.events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: EITHER_JOURNAL }).map(event => event.card_id!)
-      const [merges, updates] = (['merge', 'update'] as const).map(queue => countOf(bus, db, queue).run.length)
+      const counts = windowCountsOf(db, bus)
+      const [merges, updates] = (['merge', 'update'] as const).map(queue => countOf(counts, queue).run.length)
       return { kind: 'read', cards: [...new Set(merged)].sort((a, b) => a - b), merges: merges!, updates: updates! }
     }),
     busOpenQuestion: (busPath, session, now, question) => readOn<QuestionReading>(busPath, 'unwritable', db => ({ kind: 'read', id: ask(requests, db, now.toISOString(), session, question) })),
