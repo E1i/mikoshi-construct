@@ -170,7 +170,7 @@ function markWindowAgents(window: WindowSession): string | null {
   return agentsMarkOf(window.root ?? process.cwd())
 }
 
-export function windowBeat(open: OpenWindowPresence, busPath: string, window: WindowSession | null, env: NodeJS.ProcessEnv, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = seen => lookAtWindow(seen, env), marker: AgentsMarker = markWindowAgents): () => void {
+export function windowBeat(open: OpenWindowPresence, busPath: string, window: WindowSession | null, env: NodeJS.ProcessEnv, now: () => number, measure: SessionMeasure = session => measureSession(session, env), say: (line: string) => void = line => console.error(line), look: WindowLooker = seen => lookAtWindow(seen, env), marker: AgentsMarker = markWindowAgents): () => void {
   if (window === null)
     return () => {}
   const named = new Set<string>()

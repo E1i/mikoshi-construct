@@ -46,7 +46,6 @@ import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
 import type { LiftedStop, MergeReadingParts, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
-import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
@@ -154,6 +153,7 @@ export { CLOSE_BUS } from './composition-close.js'
 export { LAUNCH_BUS, launchSessionEnv } from './composition-launch.js'
 export { mainOverlapAt, mutationSurvivorsWatch } from './composition-merge.js'
 export { cardSessionMeasure } from './composition-review.js'
+export { WITNESS_BUS, witnessChildIdentity } from './composition-witness.js'
 export type BusConnection = ReturnType<typeof openBus>
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
 export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: BusConnection) => cardReadsOfTheBus(db).cardsWithAState() } as const
@@ -163,7 +163,6 @@ export const ANSWER_BUS = { ...ANSWER_NODE_BUS, heartbeats: SESSION_BUS, cardsOf
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: BusConnection) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
-export const PROCESS_ENVIRONMENT: NodeJS.ProcessEnv = process.env
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const
 export const MERGE_BUS = { ...LIVE_VERDICT_BUS, ...MERGE_NODE_BUS } as const
 export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, ...UPDATE_NODE_BUS } as const
@@ -195,11 +194,11 @@ export interface NodeLiveness {
   silentMs: number
 }
 
-export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
+export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
   return { worker, pid: start.pid, started: start.started, ...instanceOf(env), ...provenIdentity(start, own()) }
 }
 
-export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): boolean {
+export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): boolean {
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`
@@ -290,7 +289,7 @@ function endedCardBusOf(db: BusConnection): EndedCardBus {
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: BusConnection, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
-export { WITNESS_BUS, witnessChildIdentity } from './composition-witness.js'
+export { PROCESS_ENVIRONMENT } from './environment-root.js'
 
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
@@ -302,8 +301,8 @@ export function cardBodiesAt(busPath: string): CardBodyReader {
   return cardBodyReaderOf(cardBodiesOn(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)))
 }
 
-export function cardTreesAt(busPath: string): (cardId: number) => string {
-  return cardId => cardTree(process.env, busPath, String(cardId))
+export function cardTreesAt(busPath: string, env: NodeJS.ProcessEnv): (cardId: number) => string {
+  return cardId => cardTree(env, busPath, String(cardId))
 }
 
 export function cardTransitions(): CardTransitionsOfTheBus {

@@ -19,8 +19,8 @@ function generatedPath(id: string): string {
 }
 
 export const FACTORY_RUNTIME = {
-  busRunEntry: 'scripts/supervisor/run.ts',
-  busSupervisor: 'scripts/supervisor/supervisor.ts',
+  busRunEntry: 'scripts/supervisor/run-root.ts',
+  busSupervisor: 'scripts/supervisor/supervisor-root.ts',
   busWindow: 'scripts/window/window-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.known.json',
   layerMap: generatedPath('layer-map'),

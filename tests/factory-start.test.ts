@@ -37,7 +37,7 @@ const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const PACKAGE_NAME = 'mikoshi-construct'
-const START_ENTRY = 'scripts/supervisor/start.ts'
+const START_ENTRY = 'scripts/supervisor/start-root.ts'
 const PACKED_BESIDE_THE_BUILD = ['package.json', 'README.md', 'LICENSE', 'templates']
 const PACK_TIMEOUT_MS = 300_000
 const LAUNCHED_WITHIN_MS = 10_000
@@ -52,7 +52,7 @@ const SPAWN_BOUNDARY_TEST = 'construct-factory spawns only launchctl and the sup
 const SPAWN_BOUNDARY_SANDBOX_LEVEL = 'none'
 const SPAWNS_LOG = 'spawns.jsonl'
 const NEVER_SPAWNED = ['pnpm', 'git']
-const NOHUP_ENTRIES = ['supervisor.js', 'run.js']
+const NOHUP_ENTRIES = ['supervisor-root.js', 'run-root.js']
 const FRESH_LAUNCHES = [...NOHUP_ENTRIES, ...MODE_WORKERS.window.map(worker => `${path.basename(FACTORY_WORKERS[worker], '.ts')}.js`)]
 const SPAWN_RECORDER = `import childProcess from 'node:child_process'
 import { appendFileSync } from 'node:fs'
@@ -161,21 +161,21 @@ describe('a factory process is launched as the package it runs from', () => {
     expect(launchArgv(BUS_RUN_LAUNCH, null)).toEqual(['nohup', 'pnpm', '--silent', BUS_RUN_LAUNCH.script])
     const installed = installedPackage(`file://${path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'bg.js')}`, () => false)
     expect(installed).toBe(`${REPOSITORY}/`)
-    expect(launchArgv(SUPERVISOR_LAUNCH, installed)).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor.js'), SUPERVISE_FLAG])
+    expect(launchArgv(SUPERVISOR_LAUNCH, installed)).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor-root.js'), SUPERVISE_FLAG])
   })
 
   it('carries the absolute path of its bus as --bus after its own args, so ps reads the bus from the command line', () => {
     expect(launchArgv(BUS_RUN_LAUNCH, null, 'bus.db')).toEqual(['nohup', 'pnpm', '--silent', BUS_RUN_LAUNCH.script, BUS_FLAG, path.resolve('bus.db')])
-    expect(launchArgv(SUPERVISOR_LAUNCH, `${REPOSITORY}/`, '/x/bus.db')).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor.js'), SUPERVISE_FLAG, BUS_FLAG, '/x/bus.db'])
+    expect(launchArgv(SUPERVISOR_LAUNCH, `${REPOSITORY}/`, '/x/bus.db')).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor-root.js'), SUPERVISE_FLAG, BUS_FLAG, '/x/bus.db'])
   })
 
   it('stamps the recorded github account before --bus, and no token', () => {
     const env = { [GH_ACCOUNT_VARIABLE]: 'worker', GH_TOKEN: 'secret' }
-    expect(launchArgv(SUPERVISOR_LAUNCH, `${REPOSITORY}/`, '/x/bus.db', env)).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor.js'), SUPERVISE_FLAG, `--agent-env.${GH_ACCOUNT_VARIABLE}.worker`, BUS_FLAG, '/x/bus.db'])
+    expect(launchArgv(SUPERVISOR_LAUNCH, `${REPOSITORY}/`, '/x/bus.db', env)).toEqual(['nohup', process.execPath, path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor-root.js'), SUPERVISE_FLAG, `--agent-env.${GH_ACCOUNT_VARIABLE}.worker`, BUS_FLAG, '/x/bus.db'])
   })
 
   it('a start stops a running supervisor not stamped with the recorded github account and leaves one that is', async () => {
-    const supervisorOf = (stamp: string): { pid: number, args: string, bus: string } => ({ pid: 4244, args: `node ${path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor.js')} ${SUPERVISE_FLAG}${stamp} ${BUS_FLAG} /x/bus.db`, bus: '/x/bus.db' })
+    const supervisorOf = (stamp: string): { pid: number, args: string, bus: string } => ({ pid: 4244, args: `node ${path.join(REPOSITORY, OUT_DIR, 'scripts', 'supervisor', 'supervisor-root.js')} ${SUPERVISE_FLAG}${stamp} ${BUS_FLAG} /x/bus.db`, bus: '/x/bus.db' })
     const stoppedFrom = async (running: { pid: number, args: string, bus: string }): Promise<number[]> => {
       const stopped: number[] = []
       await startUnderAgentEnv('/x', [SUPERVISOR_LAUNCH], {
@@ -204,6 +204,8 @@ describe('a factory process is launched as the package it runs from', () => {
     expect(carriesMarker(`node --import tsx scripts/supervisor/supervisor.ts ${SUPERVISE_FLAG}`, SUPERVISOR_LAUNCH.markers)).toBe(true)
     expect(carriesMarker(`node /x/${OUT_DIR}/scripts/supervisor/supervisor.js`, SUPERVISOR_LAUNCH.markers)).toBe(false)
     expect(carriesMarker(`node /x/${OUT_DIR}/scripts/supervisor/run.js`, BUS_RUN_LAUNCH.markers)).toBe(true)
+    expect(carriesMarker(`node /x/${OUT_DIR}/scripts/supervisor/supervisor-root.js ${SUPERVISE_FLAG}`, SUPERVISOR_LAUNCH.markers)).toBe(true)
+    expect(carriesMarker(`node /x/${OUT_DIR}/scripts/supervisor/run-root.js`, BUS_RUN_LAUNCH.markers)).toBe(true)
   })
 })
 
@@ -842,8 +844,8 @@ describe('the start command in the published package', () => {
     const launchTail = ` ${BUS_FLAG} ${path.join(packed.root, 'bus.db')}`
     expect(launched.filter(line => !line.endsWith(launchTail))).toEqual([])
     const targets = launched.map(line => line.slice(line.indexOf(' ') + 1, -launchTail.length))
-    expect(targets).toContain(built('run.js'))
-    expect(targets).toContain(`${built('supervisor.js')} ${SUPERVISE_FLAG}`)
+    expect(targets).toContain(built('run-root.js'))
+    expect(targets).toContain(`${built('supervisor-root.js')} ${SUPERVISE_FLAG}`)
     expect(targets.map(target => path.basename(target.split(' ')[0]!)).sort()).toEqual([...FRESH_LAUNCHES].sort())
     expect(targets.filter(target => !target.startsWith(path.join(packed.installed, OUT_DIR)))).toEqual([])
     expect(existsSync(path.join(busDirOf(path.join(packed.root, 'bus.db')), SUPERVISOR_LAUNCH.instanceFile!))).toBe(true)

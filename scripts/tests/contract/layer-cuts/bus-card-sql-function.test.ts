@@ -94,7 +94,7 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--answer', 'go'], setup, NOW, 'test', () => {})).toBe(0)
 
     let passes = 0
-    await runReducerLoop(file, path.join(path.dirname(file), 'home'), 0, () => passes++ === 0, () => {}, () => {})
+    await runReducerLoop(file, path.join(path.dirname(file), 'home'), 0, process.env, () => passes++ === 0, () => {}, () => {})
 
     const outcomes = setup.prepare('SELECT type, payload FROM events WHERE type IN (?, ?)').all(REQUEST_DONE, REQUEST_REFUSED) as { type: string, payload: string }[]
     expect(outcomes).toHaveLength(1)

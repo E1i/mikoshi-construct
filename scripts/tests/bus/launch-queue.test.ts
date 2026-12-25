@@ -649,7 +649,7 @@ describe('the launch queue', () => {
     const tree = path.join(tempRoot(), 'mc-1096')
     mkdirSync(tree)
     stoppedInTree(bench, 1096, tree)
-    recordHeartbeatOn(heartbeats, bench.db, new Date().toISOString(), { card: 1096, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(heartbeats, bench.db, new Date().toISOString(), { card: 1096, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient, process.env))
     bench.tick()
 
     expect(taskState(bench.db, launch(1096, 'again-1096'))).toBeUndefined()
@@ -666,7 +666,7 @@ describe('the launch queue', () => {
     mkdirSync(tree)
     stoppedInTree(bench, 1160, tree)
     const beatAt = Date.parse('2026-10-01T00:00:00.000Z')
-    recordHeartbeatOn(heartbeats, bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(heartbeats, bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient, process.env))
 
     expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS)).toEqual([])
     expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
@@ -1122,7 +1122,7 @@ describe('the launch queue', () => {
       const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode, env: {}, processes, disk: roomy, isolation: sandboxed })
       const advanceToLimitPlus = (offsetMs: number): void => {
         bench.clock.advance(startedAt + LIMIT_MS + offsetMs - bench.clock.now().getTime())
-        recordHeartbeatOn(heartbeats, bench.db, bench.clock.now().toISOString(), { card: 947, pr: null, head: null, step: 'PostToolUse', session: 's-947', lease: null }, measureCardSession(claudeClient))
+        recordHeartbeatOn(heartbeats, bench.db, bench.clock.now().toISOString(), { card: 947, pr: null, head: null, step: 'PostToolUse', session: 's-947', lease: null }, measureCardSession(claudeClient, process.env))
       }
       return { bench, starter, node, advanceToLimitPlus }
     }
