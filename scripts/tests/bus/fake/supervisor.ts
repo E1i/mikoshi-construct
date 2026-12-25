@@ -6,6 +6,8 @@ import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../../co
 import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
+import type { BeatWrites, SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
+import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
 import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
@@ -15,7 +17,6 @@ import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
 import type { DetachedLaunch } from '../../../supervisor/bg.js'
 import type { DeadEndBus, DeadEndEvents } from '../../../supervisor/dead-ends.js'
 import type { SpoolPlaces } from '../../../supervisor/gate-run-spool.js'
-import type { HeartbeatBus } from '../../../supervisor/heartbeat.js'
 import type { ReleaseWaits } from '../../../supervisor/release-waits.js'
 import type { RunBus } from '../../../supervisor/run-process.js'
 import type { namesNoticeOf, namesTermEndOf, ShardTerm, TermEndParts } from '../../../supervisor/shard-term.js'
@@ -27,46 +28,58 @@ import type { StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FakeCloseParts } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, FakeStoreProjections, RejectionClass } from './store.js'
 import { shardTermQuestion, unprovenHolderQuestion } from '../../../core/bus-questions.js'
+import { heartbeatBusOnFakeStore } from './cards.js'
 import { slicesOnFakeStore } from './contract.js'
 import { openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
 import { FakeStaleLease, nodeProcess } from './lease.js'
 import { BOARD_TIMER_PROCESS, CARD_STOPPED, FAKE_BOARD_PERIOD_MS, LEASE_MS, LEASED, LEASES_DRAINING, MAIN_ADVANCED, MERGE_DONE, POLICY, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, QUEUED, RENEW_MS, RESTART_CUT, RETIRED_FIELD, REVIEW_RECORDED, SESSION_HEARTBEAT, STOPPED, TASK_ENQUEUED, TASK_REQUEUED, WITNESS_RECORDED, WORKER_RETIRING } from './names.js'
 import { busOnFakeStore, TaskQueueFake } from './queue.js'
-import { beatsIn, cardStatesIn, cardTreeRootsOnFake, closedWaitsIn, DECISION_RECORDED, FAKE_DATABASE_LOCKED, fakeReviewLaunch, lastPerCardIn, lastPerKeyIn, notOnTheFake, OWNER_WAIT_OPENED, ownerWaitClosedOn, ownerWaitOpenedOn, prClosedAfter, processBeatsIn, reopeningIn, staleReadingIn, taskFoldsOnFakeStore, tasksOf, unclosedOwnerWaitCardsIn, WINDOW_ACTOR } from './readings.js'
+import { beatsIn, cardStatesIn, cardTreeRootsOnFake, closedWaitsIn, DECISION_RECORDED, FAKE_DATABASE_LOCKED, lastPerCardIn, notOnTheFake, OWNER_WAIT_OPENED, ownerWaitClosedOn, ownerWaitOpenedOn, prClosedAfter, processBeatsIn, reopeningIn, staleReadingIn, taskFoldsOnFakeStore, tasksOf, unclosedOwnerWaitCardsIn, WINDOW_ACTOR } from './readings.js'
 import { BusFakeStore, dataOf, EITHER_JOURNAL, FULL_SHA, HEARTBEATS, NODE_CURSORS, OWNER_WAITS_TABLE, PROJECTION_ORDER, storedOf } from './store.js'
 
 function retiringPidsIn(store: BusFakeStore, tasks: TaskQueueFake): Set<number> {
   return new Set(store.journal([WORKER_RETIRING]).filter(event => tasks.holdsALease(String(event.data.worker))).flatMap(event => event.data.pids as number[]))
 }
 
+function workerBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): WorkerBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
+  const { openBus, appendEvent, recordWorkerIdentity, codeHandedSinceStart, workerRetiring, leasesHeldBy, expireLeasesHeldBy, judgeHolders } = busOnFakeStore(Database, rejection)
+  return {
+    openBus,
+    appendEvent,
+    executorModes: ['child', 'inline'],
+    matchingEvents: (db, types, after, through) => storeOf(db).events({ types, since: after, legacy: EITHER_JOURNAL }).filter(event => event.id <= through).map(storedOf),
+    recordWorkerIdentity: (db, ts, identity) => recordWorkerIdentity(db, ts, identity),
+    codeHandedSinceStart,
+    workerRetiring,
+    leasesHeldBy,
+    expireLeasesHeldBy,
+    judgeHolders,
+    cardsWithAState: cardStatesIn,
+    lastStartOfEachCard: (db, types) => lastPerCardIn(storeOf(db), { types, legacy: EITHER_JOURNAL }).map(({ card_id: card, ts }) => ({ card, ts: ts ?? '' })),
+    generationStartedAt: (db, generation) => queueOf(db).generationStartedAt(generation),
+    leasedBy: (db, actor) => queueOf(db).holders().filter(each => each.holder === actor).map(each => each.taskKey),
+    retireHolders: (db, ts, retirement) => queueOf(db).retireHolders(ts, retirement),
+  }
+}
+
 export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, review: DetachedLaunch, defaultBusPath: () => string, cards: SupervisorProcessBus['cards'] = notOnTheFake('the card transitions')): SupervisorProcessBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
-  const { openBus, appendEvent, recordWorkerIdentity, leasesHeldBy, expireLeasesHeldBy, judgeHolders, retireHolders, queueHeldByGeneration } = busOnFakeStore(Database, rejection)
+  const { queueHeldByGeneration } = busOnFakeStore(Database, rejection)
   const { openDrain, closeDrain } = drainsOnFakeStore(rejection)
   return {
     review,
     cards,
     startReviewWorker: notOnTheFake('the review worker'),
     supervisor: {
-      openBus,
-      appendEvent,
+      ...workerBusOnFakeStore(Database, rejection),
       defaultBusPath,
-      recordWorkerIdentity: (db, ts, identity) => recordWorkerIdentity(db, ts, identity),
-      executorModes: ['child', 'inline'],
-      matchingEvents: (db, types, after, through) => storeOf(db).events({ types, since: after, legacy: EITHER_JOURNAL }).filter(event => event.id <= through).map(storedOf),
-      heartbeats: {
-        BY_CARD: 'card_id',
-        lastPer: (db, key, query = {}) => lastPerKeyIn(storeOf(db), key, query as EventsQuery) as ReturnType<SupervisorProcessBus['supervisor']['heartbeats']['lastPer']>,
-        processBeats: db => db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ? ORDER BY process`).all(PROCESS_HEARTBEAT) as { process: string, ts: string }[],
-      },
+      heartbeats: heartbeatBusOnFakeStore(Database, rejection),
       retiringPids: db => retiringPidsIn(storeOf(db), new TaskQueueFake(storeOf(db), {})),
       EITHER_JOURNAL,
       latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
       events: (db, query) => storeOf(db).events(query) as ReturnType<SupervisorProcessBus['supervisor']['events']>,
-      judgeHolders,
-      leasesHeldBy,
-      expireLeasesHeldBy,
-      retireHolders,
       openDrain,
       closeDrain,
       queueHeldByGeneration,
@@ -134,7 +147,7 @@ export interface NetWatchBusOnFakeStore {
   pathsOfTheLastObservation: (previous: ObservationOnTheBus | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
   prClosed: (ts: string, closed: ClosedPrOnTheBus, reopening?: number | null) => BusEvent
   reopeningOf: (db: DatabaseSync) => (pr: number) => number | null
-  heartbeats: Pick<HeartbeatBus, 'appendEvent' | 'recordBeat'>
+  heartbeats: BeatWrites
 }
 
 export interface PrHistoryOnFakeStore {
@@ -417,37 +430,21 @@ export function leaseHolderReadsOnFakeStore(rejection: RejectionClass): Pick<Bus
 }
 
 export interface LeaseHoldersOnFakeStore extends Omit<BusLeaseHolders, 'openReadOnly' | 'defaultBusPath'> {
-  heartbeats: SupervisorProcessBus['supervisor']['heartbeats'] & Pick<HeartbeatBus, 'appendEvent' | 'recordBeat'>
+  heartbeats: SessionBeatBus
 }
 
 export function leaseHoldersOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): LeaseHoldersOnFakeStore {
-  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
-  const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
-  const { openBus, appendEvent, recordWorkerIdentity, codeHandedSinceStart, workerRetiring, expireLeases, expireLeasesHeldBy, judgeHolders, leasesHeldBy, leaseWhileFree, renewLease, completeTask } = busOnFakeStore(Database, rejection)
-  const { executorModes, heartbeats, matchingEvents } = supervisorProcessBusOnFakeStore(Database, rejection, fakeReviewLaunch('', ''), notOnTheFake('the default bus')).supervisor
+  const { expireLeases, leaseWhileFree, renewLease, completeTask } = busOnFakeStore(Database, rejection)
   return {
+    ...workerBusOnFakeStore(Database, rejection),
     ...leaseHolderReadsOnFakeStore(rejection),
-    openBus,
-    executorModes,
-    heartbeats: { ...heartbeats, appendEvent, recordBeat: (db, beat) => storeOf(db).recordBeat(beat) },
-    matchingEvents,
-    recordWorkerIdentity,
-    codeHandedSinceStart,
-    workerRetiring,
+    heartbeats: heartbeatBusOnFakeStore(Database, rejection),
     expireLeases,
-    expireLeasesHeldBy,
-    leasesHeldBy,
     renewMs: RENEW_MS,
     leaseWhileFree: (db, ts, task, actor, slots) => leaseWhileFree(db, ts, task, actor, slots),
     renewLease: (db, ts, lease) => renewLease(db, ts, lease as Lease),
     completeTask: (db, cards, ts, lease, outcome) => completeTask(db, cards, ts, lease as Lease, outcome),
     isStaleLease: error => error instanceof FakeStaleLease,
-    cardsWithAState: cardStatesIn,
-    lastStartOfEachCard: (db, types) => lastPerCardIn(storeOf(db), { types, legacy: EITHER_JOURNAL }).map(({ card_id: card, ts }) => ({ card, ts: ts ?? '' })),
-    judgeHolders,
-    generationStartedAt: (db, generation) => queueOf(db).generationStartedAt(generation),
-    leasedBy: (db, actor) => queueOf(db).holders().filter(each => each.holder === actor).map(each => each.taskKey),
-    retireHolders: (db, ts, retirement) => queueOf(db).retireHolders(ts, retirement),
   }
 }
 

@@ -3,6 +3,7 @@ import type { ShiftGate } from '../../../src/manifest.js'
 import type { BusCatalog } from '../../ci/card-runs.js'
 import type { BusEventDraft as BusEvent } from '../../core/bus-contract.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
+import type { SessionBeatBus } from '../../core/repositories/session-beat-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
@@ -31,6 +32,7 @@ import { TOUCHES_FOLLOWED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
@@ -493,14 +495,14 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
   }
 }
 
-export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv): AnswererTools {
+export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBus }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv): AnswererTools {
   return {
     client,
     env,
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
-    pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client)),
+    pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, () => new Date(), measureCardSession(client)),
     cardText,
     available: card => hasClientTranscript(env, card.worktree, card.session),
     remoteHead,

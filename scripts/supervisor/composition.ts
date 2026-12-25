@@ -83,6 +83,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
+import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { rolesProjection } from '../core/roles.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
@@ -155,6 +156,7 @@ export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, ...UPDATE_NODE_BUS } as const
 export const ROLE_BUS = { ...BUS_CONTRACT, processBeats, signStampsSince, windowActor: WINDOW_ACTOR, ownerAnswerLift: OWNER_ANSWER_LIFT, leaseMs: LEASE_MS, reduceRoles } as const
 export const RESTART_BUS = { ...ROLE_BUS, cardReads: busCardReads, expireLeases, leaseNext, recordWorkerIdentity } as const
 const WAIT_BUS: WaitPort = { events, appendEvent, cards: cardReadsOfTheBus, openOwnerWait, closeOwnerWait, currentHeadOf, headPassed, mergeOfPr, inTransaction, queueTask }
+export const sessionBeatsOfTheBus = (db: DatabaseSync): ReturnType<typeof sessionBeatRepositoryOf> => sessionBeatRepositoryOf(db, SESSION_BUS)
 
 export function waitsOfTheBus(db: DatabaseSync): WaitRepository {
   return waitRepositoryOf(db, WAIT_BUS)
@@ -243,7 +245,7 @@ export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
-    stillSilent: () => stillSilent(SESSION_BUS, db),
+    stillSilent: () => stillSilent(sessionBeatsOfTheBus(db)),
     inGrantOrder: (pulls, orders) => QUEUES.map(queue => ({ queue, waiting: grantOrder(db, pulls, queue, orders[queue]) })),
   }
 }
@@ -307,7 +309,7 @@ export function nodeSupply(): NodeSupply {
   return {
     cards: cardTransitions(),
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
-    recordProcessHeartbeat: (db: DatabaseSync, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[4]) => recordProcessHeartbeatOn(SESSION_BUS, db, ts, name, capacity),
+    recordProcessHeartbeat: (db: DatabaseSync, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
     ...snapshotIdentities(),
@@ -325,7 +327,7 @@ export function clientAdapterOfTheBus(): ClientAdapter {
 }
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): ReturnType<typeof busSessionPulseOn> {
-  return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
+  return busSessionPulseOn(sessionBeatsAt(SESSION_BUS), busPath, clock, measure)
 }
 
 const PLAN_PARTS: PlanParts = { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null }

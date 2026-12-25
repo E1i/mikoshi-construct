@@ -4,7 +4,7 @@ import type { BudgetLine } from '../core/eddies.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ActionOf, EventReads, LeasedRound, UnendedStart } from './expected-time.js'
-import type { HeartbeatBus, LeaseBeat } from './heartbeat.js'
+import type { LeaseBeat } from './heartbeat.js'
 import type { CardEventReader } from './readmission.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
 import type { SessionEndKind } from './undriven-stop.js'
@@ -27,7 +27,7 @@ import { undrivenStop } from './undriven-stop.js'
 type Lease = BusLease<SupervisedQueue>
 
 export interface StalledBus {
-  heartbeats: Pick<HeartbeatBus, 'events'>
+  heartbeats: { events: BusEventsOf }
   appendEvent: BusContract['appendEvent']
   inTransaction: BusInTransaction
   events: BusEventsOf
@@ -93,7 +93,7 @@ function asSqlValue(value: unknown): string | null {
 }
 
 function transcriptBeatsOf(bus: StalledBus, db: DatabaseSync, row: LeasedRow): TranscriptBeat[] {
-  return heartbeatsOfLeaseOn(bus.heartbeats, db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
+  return heartbeatsOfLeaseOn(query => bus.heartbeats.events(db, query), { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
     .map(beat => ({ ts: beat.ts, spent: typeof beat.data?.spent === 'number' ? beat.data.spent : null, subagents: asSqlValue(beat.data?.subagents) }))
 }
 
@@ -458,7 +458,7 @@ export class StalledSessions {
     const leased = leasedAt(this.ports.cards.bus, this.db, row)
     if (leased === null)
       return null
-    const beats = beatsOfLeaseOn(this.ports.cards.bus.heartbeats, this.db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
+    const beats = beatsOfLeaseOn(query => this.ports.cards.bus.heartbeats.events(this.db, query), { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
     const pushed = EXPECTED_TO_PUSH.includes(row.queue) ? pushedAfter(this.ports.cards.bus, this.db, row.card_id, leased.id) : null
     const lease: Lease = { taskKey: row.task_key, queue: row.queue, cardId: Number(row.card_id), pr: row.pr, head: row.head, leaseGen: Number(row.lease_gen), actor: leased.actor as string }
     const session = [...beats].reverse().find(beat => beat.session !== null)?.session ?? null

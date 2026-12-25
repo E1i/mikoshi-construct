@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, HEARTBEATS, leaseHoldersOnFakeStore, RETIRED_FIELD, retirePreviousGenerationOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)

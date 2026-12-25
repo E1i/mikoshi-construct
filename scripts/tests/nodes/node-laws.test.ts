@@ -63,16 +63,17 @@ import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS } from '../../supervisor/composition.js'
-import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS } from '../../supervisor/composition.js'
+import { leaseHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
-import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrain, BusSupervisor, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { gateLines, ranTheGreenGate } from '../bus/gate-stream.js'
@@ -290,7 +291,7 @@ async function lastLeaseLapses(node: LeasingNode, sessionBeats: boolean): Promis
     leaseOf(made.db, ts(), task, actor)
     made.clock.advance(LEASE_MS + MINUTE)
     if (sessionBeats && earlier !== null)
-      recordHeartbeat(made.db, ts(), leaseHeartbeat(earlier, `z7-${node}-session`), () => ({ context: 1000 }))
+      recordHeartbeatOn(SESSION_BUS, made.db, ts(), leaseHeartbeat(earlier, `z7-${node}-session`), () => ({ context: 1000 }))
     made.clock.advance(MINUTE)
     const controller = new AbortController()
     await LAPSING_NODES[node](made, `${node}-node-1`).run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
@@ -322,7 +323,7 @@ function netwatchBeatsBesideItsPulse(): void {
       return gitHub.client(endpoint)
     }
     const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), PR_HISTORY)
-    const beat = (): string | undefined => lastProcessBeats(db).find(each => each.process === NETWATCH_SCRIPT)?.ts
+    const beat = (): string | undefined => lastProcessBeatsOn(SESSION_BUS, db).find(each => each.process === NETWATCH_SCRIPT)?.ts
     netWatch.poll()
     if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())
       throw new Error('a netwatch that cannot reach GitHub left its liveness to the missing pulse alone, with no beat of its own')
