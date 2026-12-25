@@ -58,7 +58,7 @@ export interface DecisionAnswer {
 
 export interface OwnerWaitParts {
   waits: WaitRows
-  commandOf: (wait: OwnerWaitFacts, asked: string | null) => string
+  commandOf?: (wait: OwnerWaitFacts, asked: string | null) => string
   foldDecision: (event: StoredEvent) => void
   answersOfTheDecisions: (eventId: number) => readonly DecisionAnswer[]
   closeWaitsOfAnEndedCard: (cardId: number | null, eventId: number) => void
@@ -108,7 +108,7 @@ function foldOwnerWaitOpened(parts: OwnerWaitParts, event: StoredEvent): void {
   if (optional(payload, 'request', positiveInteger) === null && !busNamesTheAction(need, command, pr))
     refuse(`the bus names no owner action for this ${need}: a finding for the backlog, not an owner wait`)
   refusedAsStanding(parts.waits, { id, card, need, text, prefix: 'Q' }, refuse)
-  parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr }, command), card, pr }, event)
+  parts.waits.open({ id, need, text, command, card, pr }, event)
   const answer = parts.endAfterTheWaitOpened({ card, pr, openedAt: event.ts })
   if (answer !== null)
     parts.waits.close(id, { answer, event: event.id })
@@ -155,7 +155,7 @@ function foldWitnessDowngradeWait(parts: OwnerWaitParts, event: StoredEvent): vo
   if (fresh.length === 0)
     refusedAsStanding(parts.waits, asked[0]!, why => reject(`${asked[0]!.id} is refused: ${why}`))
   for (const { id, need, text } of fresh)
-    parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr: null }, null), card, pr: null }, event)
+    parts.waits.open({ id, need, text, command: null, card, pr: null }, event)
   parts.closeWaitsOfAnEndedCard(card, event.id)
 }
 

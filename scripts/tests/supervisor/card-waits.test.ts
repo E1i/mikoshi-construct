@@ -13,7 +13,6 @@ const TS = '2026-12-24T10:00:00.000Z'
 const CARD = 7
 const PR = 70
 const EVENT = 20
-const DEFAULT_COMMAND = 'the default command'
 
 function event(type: string, payload: Record<string, unknown> = {}, row: Partial<StoredEvent> = {}): StoredEvent {
   return { id: EVENT, ts: TS, type, card_id: CARD, pr: null, head: null, dedupe_key: `${type}:${EVENT}`, payload: JSON.stringify(payload), ...row }
@@ -38,7 +37,6 @@ function rowsInMemory(states: Readonly<Record<string, string>> = {}, standing: R
 function ownerParts(waits = rowsInMemory(), journal: readonly Partial<CardBusEvent>[] = [], cutOver: number | null = null) {
   return {
     waits,
-    commandOf: vi.fn<OwnerWaitParts['commandOf']>((_wait, asked) => asked ?? DEFAULT_COMMAND),
     foldDecision: vi.fn<OwnerWaitParts['foldDecision']>(),
     answersOfTheDecisions: vi.fn<OwnerWaitParts['answersOfTheDecisions']>(() => [{ answer: 'yes', scope: `[${CARD}]`, commands: ['pnpm run x'], named: ['Q1'] }]),
     closeWaitsOfAnEndedCard: vi.fn<OwnerWaitParts['closeWaitsOfAnEndedCard']>(),
@@ -75,12 +73,12 @@ function foldCard(type: string, payload: Record<string, unknown> = {}, parts = c
 describe('the folds of the owner waits work over rows that have no database behind them', () => {
   const asked = { id: 'Q1', need: 'decision', text: ' which one ', card: CARD, request: 3 }
 
-  it('an opened wait is written once with its trimmed text and its command', () => {
-    const { waits, commandOf } = foldOwner(OWNER_WAIT_OPENED, asked)
+  it('an opened wait is written once with its trimmed text and the command that was asked, or none', () => {
+    const { waits } = foldOwner(OWNER_WAIT_OPENED, asked)
 
     expect(waits.standingBeside).toHaveBeenCalledExactlyOnceWith({ id: 'Q1', card: CARD, need: 'decision', text: 'which one', prefix: 'Q' })
-    expect(commandOf).toHaveBeenCalledExactlyOnceWith({ id: 'Q1', need: 'decision', card: CARD, pr: null }, null)
-    expect(waits.open).toHaveBeenCalledExactlyOnceWith({ id: 'Q1', need: 'decision', text: 'which one', command: DEFAULT_COMMAND, card: CARD, pr: null }, event(OWNER_WAIT_OPENED, asked))
+    expect(waits.open).toHaveBeenCalledExactlyOnceWith({ id: 'Q1', need: 'decision', text: 'which one', command: null, card: CARD, pr: null }, event(OWNER_WAIT_OPENED, asked))
+    expect(foldOwner(OWNER_WAIT_OPENED, { ...asked, command: 'pnpm run x' }).waits.open.mock.calls[0]![0].command).toBe('pnpm run x')
   })
 
   it('a wait beside a standing one is refused, naming its own id or the wait that stands', () => {
@@ -158,7 +156,7 @@ describe('the folds of the owner waits work over rows that have no database behi
     const id = `W${EVENT}`
 
     expect(parts.waits.standingBeside).toHaveBeenCalledExactlyOnceWith({ id, card: CARD, need: 'decision', text: 'keep W1; drop W2', prefix: 'W' })
-    expect(parts.waits.open).toHaveBeenCalledExactlyOnceWith({ id, need: 'decision', text: 'keep W1; drop W2', command: DEFAULT_COMMAND, card: CARD, pr: null }, event(CARD_WAITING, downgrade))
+    expect(parts.waits.open).toHaveBeenCalledExactlyOnceWith({ id, need: 'decision', text: 'keep W1; drop W2', command: null, card: CARD, pr: null }, event(CARD_WAITING, downgrade))
     expect(parts.closeWaitsOfAnEndedCard).toHaveBeenCalledExactlyOnceWith(CARD, EVENT)
     expect(foldOwner(CARD_WAITING, { reason: 'other' }).waits.open).not.toHaveBeenCalled()
     for (const actions of [undefined, [], ['keep W1', '']])
