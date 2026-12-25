@@ -13,11 +13,14 @@ import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { pnpmRerun, processGit } from '../../ports/git.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
-import { cardAllowances, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { LAUNCH_BUS } from '../../supervisor/composition.js'
+import { treePrParts } from './launch-root.js'
 import { collectReport } from './report-collect.js'
 import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, claudeResume, runTreePr } from './tree-pr-process.js'
 
-const REAL_BUS: PrOpenedBus = { bus: LAUNCH_BUS, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
+const { trees: TREES, env: ROOT_ENV } = treePrParts()
+
+const REAL_BUS: PrOpenedBus = { bus: TREES, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
 const QUALITY_BUS: QualityBus = { openReadOnly: LAUNCH_BUS.openReadOnly, open: LAUNCH_BUS.open, appendEvent: LAUNCH_BUS.appendEvent, events: LAUNCH_BUS.events }
 
@@ -27,22 +30,22 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
   return {
     git: REAL_GIT,
     rebuild: pnpmRerun,
-    ownerWait: busOwnerWait(REAL_BUS, LAUNCH_BUS.ownerWait),
-    allowances: busAllowances(LAUNCH_BUS, REAL_BUS.busPath, cardAllowances),
-    closedWaitTexts: busClosedWaitTexts(LAUNCH_BUS, REAL_BUS.busPath),
+    ownerWait: busOwnerWait(REAL_BUS),
+    allowances: busAllowances(TREES, REAL_BUS.busPath),
+    closedWaitTexts: busClosedWaitTexts(TREES, REAL_BUS.busPath),
     gh: stdoutOrThrow(execGh),
     pushPolicy: worktree => pushPolicyOf(REAL_GIT, worktree),
-    card: busCardText(LAUNCH_BUS, REAL_BUS.busPath),
+    card: busCardText(TREES, REAL_BUS.busPath),
     opened: busPrOpened(REAL_BUS),
     followed: busTouchesFollowed(REAL_BUS),
-    widened: busScopeWidened(REAL_BUS, LAUNCH_BUS),
+    widened: busScopeWidened(REAL_BUS),
     stopped: busCardStopped(REAL_BUS),
     waited: busCardWaited(REAL_BUS),
-    lastRefusal: busLastRefusal(LAUNCH_BUS, REAL_BUS.busPath),
+    lastRefusal: busLastRefusal(TREES, REAL_BUS.busPath),
     returned: busCardReturned(REAL_BUS),
-    resume: claudeResume(LAUNCH_BUS, client, REAL_BUS.busPath),
+    resume: claudeResume(TREES, client, REAL_BUS.busPath, ROOT_ENV),
     collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved),
-    atContextLine: busAtContextLine(LAUNCH_BUS, REAL_BUS.busPath),
+    atContextLine: busAtContextLine(TREES, REAL_BUS.busPath),
     greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, QUALITY_BUS, REAL_BUS.busPath),
     catalog: () => busCheckCatalog(QUALITY_BUS, REAL_BUS.busPath),
   }
