@@ -376,6 +376,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/commands/intake/bash-syntax.ts',
     'src/commands/intake/check.ts',
     'src/commands/intake/confirm.ts',
+    'src/commands/intake/downgrade-answer.ts',
     'src/commands/intake/draft.ts',
     'src/commands/intake/export.ts',
     'src/commands/intake/facts.ts',
