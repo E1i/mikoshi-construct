@@ -2346,9 +2346,9 @@ A later admission or `--amend` admits a changed field with no decision in four c
 a name the old `test` matches or gains a name where it had none, a named test moves to another file, the
 run gains or loses a `!` with the opposite expectation, or `base` goes from `pass` to `fail`. Any other
 change that leaves no field stating the old result is held as an owner wait: a changed `head`, a `base`
-that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. The wait names the
-witness by card and id, and the decision that lifts it says `разрешить понижение свидетеля #N W1`;
-`#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
+that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. Each weakened witness is a wait of its own, `W<event>` or `W<event>.<n>`
+when several are asked, answered by the number of an option: allow the weaker witness or keep the old one. Words allow nothing, and intake asks no witness again while its answer is in force.
+A decision that says `разрешить понижение свидетеля #N W1` lifts it too; `#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
 `<id>=<the witness field as JSON>`.
 
 **Red on the base is run.** Before a bus-wired run such as `pnpm intake` records a card, every witness

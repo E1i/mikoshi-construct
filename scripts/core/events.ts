@@ -201,7 +201,7 @@ export const EVENT_PAYLOADS = {
   [CARD_TAKEOVER]: ['ground', 'reason', 'request'],
   [CARD_UNPLANNED]: ['card', 'request'],
   [CARD_VERIFIED]: ['actual', 'detail', 'ended', 'override', 'path', 'pr', 'report', 'session', 'sessions', 'sharedBy', 'verification'],
-  [CARD_WAITING]: ['actions', 'amended', 'bodySha', 'code', 'depends', 'detail', 'reason', 'session', 'started', 'step', 'witnesses'],
+  [CARD_WAITING]: ['actions', 'amended', 'bodySha', 'code', 'depends', 'detail', 'questions', 'reason', 'session', 'started', 'step', 'witnesses'],
   [CHAIN_OBSERVED]: ['boundary', 'dir', 'leader', 'parking', 'pid', 'sha', 'state', 'waitingOn'],
   [CHAIN_RESTARTED]: ['dir', 'from', 'from_dir', 'pid', 'to'],
   [CHECKS_MATRIX_EVENT]: ['full', 'killed', 'notRun', 'skipped', 'summary', 'survived'],

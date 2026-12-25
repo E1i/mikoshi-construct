@@ -4,10 +4,11 @@ import type { ChosenAnswer } from './asked-question.js'
 import type { RequestContext } from './context.js'
 import type { Answered, Binding, Move } from './owner-wait-close.js'
 import type { Executed, RequestPayload } from './request.js'
+import { downgradeAskedOn, isDowngradeWait } from '../../core/downgrade-wait.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { writtenGeneralDecision } from './general-decision.js'
-import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, downgradeAskedBy, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
-import { ANSWER_SOURCE, ASKED_SEPARATOR, changesRoundsOf, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
+import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
+import { ANSWER_SOURCE, changesRoundsOf, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
 export type Wait = Omit<OwnerWaitRow, 'state'>
@@ -17,9 +18,7 @@ const CONTINUE_FIXES = 'continue-fixes'
 export const NEEDS_A_DECISION_ANSWERS: ReadonlySet<string> = new Set(['decision', 'command'])
 
 export function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number | null): number | null {
-  if (wait !== null && !NEEDS_A_DECISION_ANSWERS.has(wait.need))
-    return null
-  if (wait !== null && card !== null && downgradeAskedBy(context, wait.id, card) !== null)
+  if (wait !== null && (!NEEDS_A_DECISION_ANSWERS.has(wait.need) || isDowngradeWait(wait.id)))
     return null
   const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
   return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
@@ -120,21 +119,21 @@ function widened(context: RequestContext, choice: CardChoice): Executed {
   return result.done ? told([result.why, commentBound(context, choice)]) : result
 }
 
-function downgradeAllowed(context: RequestContext, choice: CardChoice): Executed {
+function downgradeAnswered(context: RequestContext, choice: CardChoice, recordedAs: (action: string) => string): Executed {
   const { at, id, request, said, chosen } = choice
-  const asked = context.cards.openDecisionWaitsOfCard(at.cardId).flatMap(wait => (downgradeAskedBy(context, wait.id, at.cardId) ?? []).map(action => ({ wait: wait.id, action })))
-  if (asked.length === 0)
-    return left(choice, `${id} stays open: card #${at.cardId} has no open wait on a weaker witness to allow`)
-  const allowed = asked.map(({ action }) => action).join(ASKED_SEPARATOR)
-  const binding = bindingWordsToTheCard(context, at.cardId, `${decisionOnAWait(id, allowed)}${besideTheChoice(chosen)}`)
+  const askedBy = (wait: string): readonly string[] => downgradeAskedOn(query => context.port.events(context.db, query), wait)?.actions ?? []
+  const [action] = askedBy(id)
+  if (action === undefined)
+    return left(choice, `${id} stays open: it asks about no weaker witness`)
+  const binding = bindingWordsToTheCard(context, at.cardId, `${decisionOnAWait(id, recordedAs(action))}${besideTheChoice(chosen)}`)
   if (binding.decision === null)
     return left(choice, `${id} stays open: ${binding.line}`)
-  const others = [...new Set(asked.map(({ wait }) => wait))].filter(wait => wait !== id)
+  const others = context.cards.openDecisionWaitsOfCard(at.cardId).map(wait => wait.id).filter(wait => wait !== id && askedBy(wait).length === 1 && askedBy(wait)[0] === action)
   const within = (): string => {
     const closed = others.filter(wait => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait, said, request))
-    return [`allowed ${allowed}`, binding.line, ...(closed.length === 0 ? [] : [`closed ${closed.join(', ')}`])].join('; ')
+    return [recordedAs(action), binding.line, ...(closed.length === 0 ? [] : [`closed ${closed.join(', ')}`])].join('; ')
   }
-  return closedByTheMove(context, choice, { within, after: () => '' }, () => '')
+  return closedByTheMove(context, choice, { within, after: () => 'the next intake --admit reads it' }, () => '')
 }
 
 function growthAllowed(context: RequestContext, choice: CardChoice): Executed {
@@ -158,27 +157,27 @@ const MOVES_OF_A_CARD: Readonly<Record<Exclude<OptionAction, keyof typeof MOVES_
   'answer': answered,
   'launch': (context, choice) => closedByTheMove(context, choice, launchMove(context, choice.at), () => commentBound(context, choice)),
   'widen': widened,
-  'allow-downgrade': downgradeAllowed,
+  'allow-downgrade': (context, choice) => downgradeAnswered(context, choice, action => action),
   'allow-growth': growthAllowed,
 }
 
 function moved(context: RequestContext, choice: Choice): Executed {
   const { id, request, wait, chosen, words } = choice
   const { action } = chosen.option
-  if (action === undefined)
+  if (action === undefined && !isDowngradeWait(id))
     return closedAndBound(context, choice, () => '')
   if (action === 'keep-open' || action === 'window-takes')
     return MOVES_WITHOUT_A_CARD[action](context, choice)
   if (wait.card_id === null)
-    return left(choice, `${id} stays open: it names no card to ${action}`)
+    return left(choice, `${id} stays open: it names no card to ${action ?? 'keep a witness of'}`)
   const pr = wait.pr ?? openPrOfCard(context.db, wait.card_id)
-  const at: Answered = { id, request, cardId: wait.card_id, wait: { state: OPEN_WAIT, card_id: wait.card_id, need: wait.need, pr }, answer: words, asked: null }
-  return MOVES_OF_A_CARD[action](context, { ...choice, at })
+  const at: Answered = { id, request, cardId: wait.card_id, wait: { state: OPEN_WAIT, card_id: wait.card_id, need: wait.need, pr }, answer: words }
+  return action === undefined ? downgradeAnswered(context, { ...choice, at }, keptAsAsked) : MOVES_OF_A_CARD[action](context, { ...choice, at })
 }
 
-export function answeredByOption(context: RequestContext, request: number, id: string, payload: RequestPayload): Executed | null {
-  const question = askedOnTheWait(context, id)
-  if (question === null)
+export function answeredByOption(context: RequestContext, request: number, id: string | null, payload: RequestPayload): Executed | null {
+  const question = id === null ? null : askedOnTheWait(context, id)
+  if (id === null || question === null)
     return null
   const wait = context.cards.ownerWaitOf(id)
   if (wait === null || wait.state !== OPEN_WAIT)

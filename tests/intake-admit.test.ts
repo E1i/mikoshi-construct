@@ -743,7 +743,7 @@ describe('construct intake --admit holds an amend that lowers an admitted witnes
     expect(exit).toBe(INTAKE_EXIT.waiting)
     expect(lines.join('\n')).toContain(downgradeAction(80, ACCEPTANCE, [ACCEPTANCE]))
     expect(admittedEvents(w)).toBe(1)
-    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: 'разрешить понижение свидетеля #80 W1', card_id: 80, state: 'open', answer: null }])
+    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: `card #80 weakens its witness W1; old: ${ACCEPTANCE}; new: ${INVARIANT}`, card_id: 80, state: 'open', answer: null }])
     expect(admitThroughBus(w, file, { decisions: heldIn(decisionsOf(w)) }).status).toBe('ownerWait')
     expect(ownerWaits(w)).toHaveLength(1)
   })
