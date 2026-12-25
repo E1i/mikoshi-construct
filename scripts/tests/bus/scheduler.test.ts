@@ -16,6 +16,7 @@ import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { runSlot, slotCall, spawnInherited } from '../../cli/slot.js'
 import { TICK_MS } from '../../core/cadence.js'
 import * as prs from '../../core/pr-readings.js'
+import { heavyRunSlotsOf } from '../../core/repositories/bus-run-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
@@ -24,8 +25,9 @@ import { pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTickOn, tickOrLockedOn } from '../../supervisor/run-process.js'
+import { tickOrLockedOn } from '../../supervisor/run-process.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
+import { busTickOver } from './bound-run.js'
 import { busOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, mergeBench } from './merge-bench.js'
@@ -65,12 +67,12 @@ function scratch(): string {
 }
 
 function scheduler(db: DatabaseSync, clock: Clock, session: string, slots: number, extra: Partial<HeavyRunParts> = {}): SlotScheduler {
-  return new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
+  return new SlotScheduler({ records: heavyRunSlotsOf(db, { ...LEASE_HOLDER_BUS, cardTransitions }), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
 }
 
 function openSlots(busPath: string): OpenedSlots {
   const db = LEASE_HOLDER_BUS.openBus(busPath)
-  return { scheduler: run => new SlotScheduler({ ...run, bus: LEASE_HOLDER_BUS, db, cards: cardTransitions() }), close: () => db.close() }
+  return { records: heavyRunSlotsOf(db, { ...LEASE_HOLDER_BUS, cardTransitions }), close: () => db.close() }
 }
 
 function types(db: DatabaseSync): string[] {
@@ -209,7 +211,7 @@ describe('heavy run scheduler', () => {
     const db = openBus(file)
     const clock = new Clock()
     const tickOrLocked = (tick: Parameters<typeof tickOrLockedOn>[1]): string[] => tickOrLockedOn(TICK_BUS, tick)
-    const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, new FakeGitHub().client, clock.now), clock.now)
+    const busTick = busTickOver(TICK_BUS, db, busProjections(), benchNetWatch(db, new FakeGitHub().client, clock.now), clock.now)
     const holder = new DatabaseSync(file)
     db.exec('PRAGMA busy_timeout = 0')
     holder.exec('BEGIN IMMEDIATE')

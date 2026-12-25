@@ -1,12 +1,12 @@
 import type { BusHeavyRun } from '../core/bus-contract.js'
+import type { HeavyRunSlots } from '../core/repositories/bus-run-repository.js'
 import type { Programs } from '../ports/child-process.js'
-import type { HeavyRunParts, SlotScheduler } from '../supervisor/scheduler.js'
 import { constants } from 'node:os'
 import process from 'node:process'
 import { processPrograms } from '../ports/child-process.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
-import { PREFIX, slotsOf } from '../supervisor/scheduler.js'
+import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
 
 export const CARD_FLAG = '--card'
 const SEPARATOR = '--'
@@ -52,7 +52,7 @@ export async function spawnInherited(command: string[], programs: Programs = pro
 }
 
 export interface OpenedSlots {
-  scheduler: (run: Omit<HeavyRunParts, 'bus' | 'db' | 'cards'>) => Pick<SlotScheduler, 'run'>
+  records: HeavyRunSlots
   close: () => void
 }
 
@@ -75,7 +75,7 @@ export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
   }
   const opened = run.openSlots(run.busPath)
   try {
-    const scheduler = opened.scheduler({ clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
+    const scheduler = new SlotScheduler({ records: opened.records, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
     return await scheduler.run({ kind: call.run, cardId: call.cardId, command: async () => run.spawn(call.command) })
   }
   finally {

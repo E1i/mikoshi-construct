@@ -5,6 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
+import { eventsWakerOf } from '../../core/repositories/bus-run-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsNotifier } from '../../supervisor/reducer-loop.js'
@@ -157,7 +158,7 @@ describe('an idle node wakes on new events, not by reading the bus', () => {
     const mark = await markHandedToTheNodeOf(bus.busPath)
     expect(mark()).toBeNull()
     const refused: string[] = []
-    eventsNotifier(STAMP, bus.db, bus.busPath, line => refused.push(line))(17)
+    eventsNotifier(eventsWakerOf(bus.db, STAMP), bus.busPath, line => refused.push(line))(17)
     expect(refused).toEqual([])
     expect(mark()).toBe('17')
     expect(filesNaming(path.dirname(bus.busPath), 17)).toHaveLength(1)

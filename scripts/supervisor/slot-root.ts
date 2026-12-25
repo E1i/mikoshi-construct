@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url'
 import { CARD_FLAG, runSlot, spawnInherited } from '../cli/slot.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { heavyRunSlotsOf } from '../core/repositories/bus-run-repository.js'
 import { cardTransitions, LEASE_HOLDER_BUS, SESSION_BUS } from './composition.js'
-import { SlotScheduler } from './scheduler.js'
 
 const { HEAVY_RUNS, openBus } = SESSION_BUS
 
 function openSlots(busPath: string): OpenedSlots {
   const db = openBus(busPath)
-  return { scheduler: run => new SlotScheduler({ ...run, bus: LEASE_HOLDER_BUS, db, cards: cardTransitions() }), close: () => db.close() }
+  return { records: heavyRunSlotsOf(db, { ...LEASE_HOLDER_BUS, cardTransitions }), close: () => db.close() }
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
