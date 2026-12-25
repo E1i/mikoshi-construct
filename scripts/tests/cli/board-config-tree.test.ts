@@ -1,6 +1,6 @@
 import type { ConfigNow, ConfigReading, ConfigSources, LimitChangeRow, LimitChangesAfter, LimitEventsFrom } from '../../cli/board-page/config-tree.js'
 import type { MachineLimits } from '../../core/machine-sessions.js'
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -181,6 +181,21 @@ describe('the live count of the CONFIG tree', () => {
     expect(busyBySupervisor([lock], null)).toBeNull()
     const html = configCell(reading({ present: true, values: { workers: 4 } }, [], { ...NOW, busy: busyBySupervisor([lock], recorded) }), WORDS)
     expect(rowOf(html, 'workers')).toContain('<b class="cfg-v">4</b><span class="cfg-why">3 busy now</span>')
+  })
+
+  it('counts neither a claim nor a run whose number the supervisor recorded for another process', () => {
+    const claims = machineWithClaims(101, 202)
+    for (const name of readdirSync(claims))
+      utimesSync(path.join(claims, name), at, at)
+    const local = (ms: number) => new Date(at.getTime() + ms).toString()
+    const snapshot = table({ at: at.toISOString(), rows: [{ ...row(101), lstart: local(-60_000) }, { ...row(202), lstart: local(60_000) }, { ...row(303), lstart: local(0) }] })
+    expect(liveBySupervisor(claims, 16, supervisorRecorded(claims, snapshot))).toBe(1)
+    const lock = mkdtempSync(path.join(tmpdir(), 'config-tree-reused-'))
+    const sessions = path.join(lock, 'sessions')
+    mkdirSync(sessions)
+    writeFileSync(path.join(sessions, 'a-101.json'), JSON.stringify({ tree: '/t/a', pid: 101, workers: 3, started: new Date(at.getTime() - 59_500).toISOString() }))
+    writeFileSync(path.join(sessions, 'c-303.json'), JSON.stringify({ tree: '/t/c', pid: 303, workers: 7, started: new Date(at.getTime() - 60_000).toISOString() }))
+    expect(busyBySupervisor([lock], supervisorRecorded(lock, snapshot))).toBe(3)
   })
 
   it('reads no live count when the supervisor wrote no fresh process table', () => {
