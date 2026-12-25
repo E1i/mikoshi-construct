@@ -9,9 +9,10 @@ import { sayToOwnerChannel } from '../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import * as writer from '../../policy/decisions/writer.js'
-import { observedHeadsOnTheBus, roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
+import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, decisionDoorOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { observedHeadsOnTheBus } from './rules-on.js'
 import { pendingRequests, runRequest } from './window-requests-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)

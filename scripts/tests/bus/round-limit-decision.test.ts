@@ -1,5 +1,6 @@
+import type { RoundReview } from '../../core/repositories/rule-repository.js'
 import type { AuthorityRule } from '../../policy/policy.js'
-import type { RecutCard, RecutPlan, RoundReview } from '../../policy/round-limit-decision.js'
+import type { RecutCard, RecutPlan } from '../../policy/round-limit-decision.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,20 +11,22 @@ import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-worker.js'
 import { manualUpdateDone } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { pastRoundLimit, underOwnerDecision } from '../../policy/policy.js'
-import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, observedHeadsOnTheBus, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { complexitySlicesOf, dryRunHoldsAt, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
+import { changesRoundsOf, cleanUpdatesOf, closedByRounds, observedHeadsOnTheBus } from './rules-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
@@ -83,7 +86,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     }
     for (const amend of amends) {
       bench.tick()
-      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+      importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
       bench.tick()
       expect(await worker.step()).toMatchObject({ kind: 'recorded', verdict: 'changes', taskKey: expect.stringContaining(`:card-body-${amend}`) })
     }

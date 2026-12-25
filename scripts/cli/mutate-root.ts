@@ -5,7 +5,9 @@ import { runMain } from 'citty'
 import { createMain } from '../../src/command-tree.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { busIntakePorts } from '../intake/intake-ports.js'
+import { decisionReadsOf } from '../core/repositories/decision-repository.js'
+import { intakeOpenedBy, intakeRepositoryOf } from '../core/repositories/intake-repository.js'
+import { busIntakePorts, INTAKE_BUS } from '../intake/intake-ports.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { BOARD_BUS, launchesOf } from './board-page/board-bus.js'
 import * as mutate from './mutate.js'
@@ -13,13 +15,13 @@ import * as mutate from './mutate.js'
 const MUTATE_SUBCOMMAND = 'mutate'
 
 export function busMutationJudged(busPath: string): MutationJudgedPort {
-  return mutate.busMutationJudged(BUS_CONTRACT, busPath)
+  return mutate.busMutationJudged(intakeOpenedBy(BUS_CONTRACT), busPath)
 }
 
 async function main(): Promise<void> {
   const db = BUS_CONTRACT.open(defaultBusPath())
   try {
-    await runMain(createMain(() => BOARD_BUS, { ...busIntakePorts(db), cardWaits: launchWaitsOf(launchesOf(db)), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
+    await runMain(createMain(() => BOARD_BUS, { ...busIntakePorts({ intake: intakeRepositoryOf(db, INTAKE_BUS), decisions: decisionReadsOf(db) }), cardWaits: launchWaitsOf(launchesOf(db)), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
   }
   finally {
     db.close()

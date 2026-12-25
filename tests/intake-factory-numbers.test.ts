@@ -15,13 +15,12 @@ import { cardBodyReadsOf } from '../scripts/core/repositories/card-body-reposito
 import { recutRecordsOf } from '../scripts/core/repositories/pull-request-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
-import { busHeldCards } from '../scripts/intake/bus-intake.js'
 import { cardContract } from '../scripts/intake/card-contract.js'
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
-import { BusDecisions } from '../scripts/policy/decisions/index.js'
 import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore, intakePortsOnFakeStore, recutBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BusDecisions } from '../scripts/tests/bus/decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../scripts/tests/bus/window-requests-on.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
@@ -32,7 +31,8 @@ import { admittedRecord, INTAKE_EXIT, runIntake } from '../src/commands/intake/i
 import { nextCardNumbers } from '../src/commands/intake/numbers.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
@@ -44,8 +44,8 @@ const NOW = new Date('2026-11-04T10:00:00.000Z')
 const GOAL_FILE = 'src/commands/board/goal.ts'
 const roots: string[] = []
 
-function heldCards(db: DatabaseSync): ReturnType<typeof busHeldCards> {
-  return busHeldCards(db, { cards: cardBusOnTheFake(db), cardIdsInEvents: () => WINDOW_REQUEST_BUS.cardIdsInEvents(db), slicesOf: RECUT_BUS.slicesOf })
+function heldCards(db: DatabaseSync): ReturnType<typeof INTAKE.cardStatesOfTheBus> {
+  return INTAKE.cardStatesOfTheBus(db)
 }
 const buses: DatabaseSync[] = []
 

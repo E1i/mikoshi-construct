@@ -9,12 +9,12 @@ import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, orderAndShardTermTicksOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { benchOrderTick, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake as cardBusOfTheBus, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { decisionsInForceAt } from '../bus/rules-on.js'
 import { requestRepositoryOn } from '../bus/window-requests-on.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

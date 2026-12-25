@@ -15,6 +15,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as legacy from '../../intake/import.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
@@ -23,7 +24,6 @@ import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
 import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewPrompt } from '../../nodes/review/review-prompt.js'
-import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -35,6 +35,7 @@ import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench } from './merge-bench.js'
 import { mergeCandidatesOf } from './merge-detection.js'
 import { AMEND_KEEPS_CHANGES, earlierVerdictOf, REVIEW_NODE_WIRING, REVIEW_RULES_VERSION } from './review-detection.js'
+import { changesRoundsOf } from './rules-on.js'
 import { witnessCandidatesOf } from './witness-detection.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
@@ -74,7 +75,7 @@ function reviewBus(): ReviewBench {
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {
-  legacy.importJournal(IMPORT_BUS, db, journal)
+  legacy.importJournal(intakeWritesOf(db, IMPORT_BUS), journal)
 }
 
 function memoryBus(): DatabaseSync {

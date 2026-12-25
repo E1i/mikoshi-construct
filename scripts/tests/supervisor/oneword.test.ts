@@ -6,23 +6,26 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { foldsOver } from '../../core/card-wait-rows.js'
 import { OWNER_WAIT_OPENED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { ghostProtocolWord } from '../../core/owner-commands.js'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { MERGE_QUEUE } from '../../nodes/merge/merge-executor.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { decisionFolds } from '../../policy/decisions/index.js'
+import { DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { activeWindowShards, decisionsInForceAt, windowShardEnded } from '../../policy/shards.js'
+import { windowShardEnded } from '../../policy/shards.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { activeWindowShards, decisionsInForceAt } from '../bus/rules-on.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)
@@ -30,7 +33,7 @@ const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 
 function decisionProjections(): FakeStoreProjections {
-  return { folds: [decisionFolds(DECISION_READS)], incremental: [] }
+  return { folds: [foldsOver(DECISION_FOLDS, db => decisionRepositoryOf(db, DECISION_READS))], incremental: [] }
 }
 
 const NOW = new Date('2026-10-29T12:00:00.000Z')
@@ -78,7 +81,7 @@ function bench(decisionsUnreadable = false): Bench {
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, DECISION_READS),
+      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
       decisionsText: busDecisionsText(busDb),
     },
   }

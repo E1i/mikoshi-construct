@@ -21,12 +21,13 @@ import { busOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore, shardTermTickO
 import { sha } from '../bus/github-fake.js'
 import { projectionsOnTheFake as busProjections, cardBusOnTheFake, eventsOf, LAUNCH_BUS } from '../bus/merge-bench.js'
 import { QUEUES } from '../bus/merge-detection.js'
+import * as rulesOn from '../bus/rules-on.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)
 const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 const RENEWAL = shardRenewalCommand(shards.WINDOW_SHARD_HOURS, FACTORY_MODES[1])
-const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: shards.decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: rulesOn.decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
 const SUPERVISOR = path.resolve(import.meta.dirname, '../../supervisor')
 
 const MINUTE_MS = 60_000
@@ -109,14 +110,14 @@ class Factory {
   }
 
   private lifts(now: Date): WaitLifts {
-    return new WaitLifts(() => now, { ...waitLiftPartsOnFakeStore(Rejection, this.db, () => now, LIFTS), liveShards: () => shards.activeWindowShards(this.db, RULE_READS, now) })
+    return new WaitLifts(() => now, { ...waitLiftPartsOnFakeStore(Rejection, this.db, () => now, LIFTS), liveShards: () => rulesOn.activeWindowShards(this.db, RULE_READS, now) })
   }
 
   private supervisorStarted(): { step: () => string[] } {
     return shardTermTickOnFakeStore(Rejection, this.db, {
       term: ShardTerm,
       namesNoticeOf,
-      shards,
+      shards: { ...rulesOn, windowShardEnded: shards.windowShardEnded },
       actor: SHARD_TERM_ACTOR,
       noticeHours: shards.SHARD_NOTICE_HOURS,
       renewal: RENEWAL,

@@ -20,7 +20,6 @@ import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionHeadWatch, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
-import { recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
@@ -28,7 +27,8 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
 import { catalogIn } from '../ci/catalog-in.js'
-import { busOnFakeStore, keyOf, MergeNodeOnFakeStore, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, MergeNodeOnFakeStore, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
 import { detectMerge, FAST_LANE_STATUS, MERGE_NODE_WIRING, MERGE_QUEUE, mergeCandidatesOf, mergeExecutorOf, mergeSkipsOf, NO_FAST_LANE, raiseReadyUnmergedOf, READY_UNMERGED_AFTER_MS, RULES } from './merge-detection.js'
@@ -59,7 +59,7 @@ const UPDATE_WIRING = {
 }
 
 function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
-  recordDecisionWith(db, decision, { appendEvent })
+  recordDecisionWith(db, decision, decisionEventReadsOnFakeStore(DatabaseSync, Rejection))
 }
 
 const benches: MergeBench[] = []

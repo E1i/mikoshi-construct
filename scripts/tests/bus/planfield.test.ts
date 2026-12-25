@@ -11,9 +11,9 @@ import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 import { runRequest, WindowRequests } from './window-requests-on.js'
 
@@ -22,7 +22,7 @@ const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, ca
 const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
-  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
   run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
   refused: (line) => {
     process.stderr.write(`${line}\n`)

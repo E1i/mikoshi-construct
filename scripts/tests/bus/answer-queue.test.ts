@@ -20,6 +20,7 @@ import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, C
 import { inboxText } from '../../core/inbox.js'
 import { headOf, all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { importJournal } from '../../intake/import.js'
@@ -30,9 +31,8 @@ import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine,
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
-import { recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
 import { roleStampOf } from '../../policy/role-contract.js'
-import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/transcript.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -42,8 +42,10 @@ import { writtenQuestion } from '../nodes/question-report.js'
 import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { stillSilent } from './bound-supervisor.js'
 import { answerCardBodyOf, AnswerNodeOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState, WINDOW_BOARD_PARTS } from './merge-bench.js'
+import { cardDecisionLines } from './rules-on.js'
 
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -150,7 +152,7 @@ function answerBench(storesPrompts = false) {
     startLine: (line: Record<string, unknown>): void => {
       if (typeof line.worktree === 'string')
         mkdirSync(line.worktree, { recursive: true })
-      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
+      importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
     },
     question: (cardId: number, pr?: number, head?: string): string => {
       const { stop } = bench.db.prepare(`SELECT max(id) AS stop FROM events WHERE type = '${CARD_STOPPED}' AND card_id = ?`).get(cardId) as { stop: number }

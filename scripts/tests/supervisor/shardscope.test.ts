@@ -5,12 +5,14 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ghostProtocolWord } from '../../core/owner-commands.js'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
-import { activeDecisionsShard, activeWindowShards, DECISIONS_SCOPE } from '../../policy/shards.js'
+import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
+import { activeDecisionsShard, activeWindowShards } from '../bus/rules-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)
@@ -51,7 +53,7 @@ function bench(): { parts: ModeParts, onBus: <T>(read: (db: DatabaseSync) => T) 
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, DECISION_READS),
+      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
       decisionsText: busDecisionsText(busDb),
     },
   }

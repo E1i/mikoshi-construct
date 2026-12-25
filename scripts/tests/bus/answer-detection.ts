@@ -12,11 +12,11 @@ import { answerReadingsOf, answerRepositoryOf, answerRoundsOf } from '../../core
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates, answerSource } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { decisionRecordedAfter } from '../../policy/decisions/index.js'
-import { activeDecisionsShard, cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
 import { realCardTrees } from '../../ports/card-tree.js'
 import { answerExecutorBusOnFakeStore, answerPartsOnFakeStore } from './bus-fake.js'
+import { decisionRecordedAfter } from './decisions-on.js'
 import { cardBusOnTheFake, journalOf, MERGE_EXECUTOR_BUS, RULES } from './merge-detection.js'
+import { activeDecisionsShard, cardDecisionLines, decisionsInForceAt } from './rules-on.js'
 
 export type { HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 

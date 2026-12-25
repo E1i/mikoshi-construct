@@ -13,8 +13,8 @@ import { replayDifferences } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, reportBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -178,7 +178,7 @@ describe('the admitted body intake and launch read back from card_bodies', () =>
     admit(w)
     withBus(w, (db) => {
       expect(cardBodyText(db, 90)).toBeNull()
-      expect(busCardAdmissions(db)(90)).toEqual({ ...intake.intakeAdmissions(INTAKE.bus, db).at(-1), text: readFileSync(w.file, 'utf8') })
+      expect(busCardAdmissions(db)(90)).toEqual({ ...intake.intakeAdmissions(INTAKE.repositoryOf(db)).at(-1), text: readFileSync(w.file, 'utf8') })
     })
   })
 
@@ -199,7 +199,7 @@ describe('the admitted body intake and launch read back from card_bodies', () =>
     withBus(w, (db) => {
       appendEvent(db, { ts: '2026-10-13T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:s1', cardId: 90, pr: null, head: null, dedupeKey: 'textless', payload: { card: CARD, lane: 'lane-7', bodySha: 'b', confirmation: 'none', source: 'admit' }, legacy: false })
       const admission = busCardAdmissions(db)(90)
-      expect(admission).toEqual(intake.intakeAdmissions(INTAKE.bus, db).at(-1))
+      expect(admission).toEqual(intake.intakeAdmissions(INTAKE.repositoryOf(db)).at(-1))
       expect(admission).not.toHaveProperty('text')
     })
   })

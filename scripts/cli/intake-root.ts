@@ -1,6 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusPorts } from '../../src/command-tree.js'
-import type { IntakeAdmission } from '../intake/bus-intake.js'
+import type { IntakeRepository, IntakeWrites } from '../core/repositories/intake-repository.js'
 import type { LimitEvent } from '../window/requests/limit.js'
 import type { SessionOwner } from '../window/window-heartbeat.js'
 import { existsSync, realpathSync } from 'node:fs'
@@ -19,11 +18,12 @@ import { unendedWindowShardRows } from '../core/events-query.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
+import { decisionReadsOf } from '../core/repositories/decision-repository.js'
+import { intakeOpenedBy, intakeRepositoryOf, intakeWritesOf } from '../core/repositories/intake-repository.js'
+import { windowShardRulesOf } from '../core/repositories/rule-repository.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
-import * as intake from '../intake/bus-intake.js'
-import { OPEN_A_RELEASE, RELEASE_FLAG } from '../intake/bus-intake.js'
+import { busCardAdmissions, isOpenRelease, OPEN_A_RELEASE, RELEASE_FLAG } from '../intake/bus-intake.js'
 import * as ports from '../intake/intake-ports.js'
-import { busCardAdmissions } from '../intake/intake-ports.js'
 import * as run from '../intake/intake.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
@@ -44,44 +44,41 @@ const EXPORT_FLAG = '--export'
 const PLAIN_FLAG = '--plain'
 const JOHNNY_FLAG = '--johnny'
 
-export const busLadderRun = run.busLadderRun(BUS_CONTRACT)
+type BusConnection = ReturnType<typeof BUS_CONTRACT.open>
 
-export function intakeAdmissions(db: DatabaseSync): IntakeAdmission[] {
-  return intake.intakeAdmissions(BUS_CONTRACT, db)
+export const busLadderRun = run.busLadderRun(intakeOpenedBy(BUS_CONTRACT))
+
+function intakeOf(db: BusConnection): IntakeRepository {
+  return intakeRepositoryOf(db, ports.INTAKE_BUS)
 }
 
-export function busIntakeAdmissions(busPath: string): IntakeAdmission[] {
-  return intake.busIntakeAdmissions(BUS_CONTRACT, busPath)
-}
-
-export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/intake-ports.js'
-
-export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  const intakePorts = ports.busIntakePorts(db, session, release, declarationsRoot)
+export function busIntakePorts(db: BusConnection, session?: string, release?: string, declarationsRoot?: string, intake: IntakeRepository = intakeOf(db)): BusPorts {
+  const intakePorts = ports.busIntakePorts({ intake, decisions: decisionReadsOf(db) }, session, release, declarationsRoot)
   const baseWitnesses = ports.baseWitnessesOn({ stopGroup: signal, log: line => process.stderr.write(`${line}\n`) })
   return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db)), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
-export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
-  return run.windowShardOfRun({ unendedWindowShardRows }, client, db, env, now)
+export function windowShardOfRun(client: SessionOwner, db: BusConnection, env: NodeJS.ProcessEnv, now: Date): string | null {
+  return run.windowShardOfRun(windowShardRulesOf(db, { unendedWindowShardRows }), client, env, now)
 }
 
-export async function runBusIntake(db: DatabaseSync, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {
+export async function runBusIntake(db: BusConnection, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {
+  const intake = intakeOf(db)
   const exportAt = argv.indexOf(EXPORT_FLAG)
   if (exportAt !== -1) {
     const ui = createUi(resolveTheme({ plain: argv.includes(PLAIN_FLAG), johnny: argv.includes(JOHNNY_FLAG) }))
-    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(db) }), text => process.stdout.write(text))
+    process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))
     return
   }
   const releaseAt = argv.indexOf(RELEASE_FLAG)
   const release = releaseAt === -1 ? undefined : argv[releaseAt + 1] ?? ''
-  if (release !== undefined && !intake.isOpenRelease(BUS_CONTRACT, db, release)) {
+  if (release !== undefined && !isOpenRelease(intake, release)) {
     process.stderr.write(`Refused: ${RELEASE_FLAG} ${release} names no open release in the bus; open it with ${OPEN_A_RELEASE} first. Nothing was admitted.\n`)
     process.exitCode = 1
     return
   }
   const rest = releaseAt === -1 ? argv : [...argv.slice(0, releaseAt), ...argv.slice(releaseAt + 2)]
-  await runMain(createMain(() => BOARD_BUS, busIntakePorts(db, session, release, declarationsRoot)), { rawArgs: [INTAKE_SUBCOMMAND, ...rest] })
+  await runMain(createMain(() => BOARD_BUS, busIntakePorts(db, session, release, declarationsRoot, intake)), { rawArgs: [INTAKE_SUBCOMMAND, ...rest] })
 }
 
 function refused(message: string): null {
@@ -112,16 +109,16 @@ async function runRunRecord(argv: readonly string[]): Promise<void> {
   await runMain(createMain(() => BOARD_BUS, { ladderRun: busLadderRun }), { rawArgs: [...argv] })
 }
 
-function limitEventOn(db: DatabaseSync): (event: LimitEvent) => void {
+function limitEventOn(intake: IntakeWrites): (event: LimitEvent) => void {
   return (event) => {
-    BUS_CONTRACT.appendEvent(db, { ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
+    intake.append({ ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
   }
 }
 
-export async function runLimitOn(db: DatabaseSync, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+export async function runLimitOn(intake: IntakeWrites, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const client = claudeAdapterWith({ shiftSettings, settingsFlag })
   const inSession = windowSessionOf(client, env) !== null || tabWindowOf(client, env) !== null
-  const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(db) })
+  const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(intake) })
   await runMain(createMain(() => BOARD_BUS, { machineLimit }), { rawArgs: [...argv] })
 }
 
@@ -131,7 +128,7 @@ async function runLimit(argv: readonly string[]): Promise<void> {
     return
   const db = BUS_CONTRACT.open(busPath)
   try {
-    await runLimitOn(db, argv)
+    await runLimitOn(intakeWritesOf(db, BUS_CONTRACT), argv)
   }
   finally {
     db.close()

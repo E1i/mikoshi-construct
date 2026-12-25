@@ -3,12 +3,13 @@ import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS, taskKey } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, LAUNCH_BUS, liveBench, ownerInbox, projectionsOnTheFake, spendReviewRounds, taskState } from './merge-bench.js'
 
@@ -52,7 +53,7 @@ describe('the merge executor', () => {
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
     const lease = bench.lease()!
-    importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+    importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
     bench.tick()
     const review = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')!
 

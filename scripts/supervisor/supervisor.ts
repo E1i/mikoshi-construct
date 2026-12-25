@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { snapshotPathOf } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
 import { shadowReading } from '../core/report.js'
+import { decisionReadsOf } from '../core/repositories/decision-repository.js'
 import { sessionBeatRepositoryOf } from '../core/repositories/session-beat-repository.js'
 import { busFileOf, supervisorOpenersOf, supervisorRepositoryOf, withOpened } from '../core/repositories/supervisor-repository.js'
 import { sessionEndRepositoryOf } from '../core/repositories/window-request-repository.js'
@@ -74,7 +75,7 @@ type Rest<F> = F extends (bus: never, ...rest: infer R) => unknown ? R : never
 const { openBus, defaultBusPath, reviewProcess } = SUPERVISOR_BUS
 const SUPERVISOR_PORT: SupervisorPort = { ...SUPERVISOR_BUS, shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems }
 const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(
-  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), inForceDecisions), cards: cardTransitions },
+  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), db => inForceDecisions(decisionReadsOf(db))), cards: cardTransitions },
   reviewBgBusOf(supervisorOpenersOf({ ...SUPERVISOR_BUS, ...SUPERVISOR_PORT }), reviewProcess, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS),
   reviewLaunch,
 )
@@ -104,7 +105,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
   })
   const processes = withoutRetiringOn(records, everyProcess, () => nodes.held())
   const start = (launch: DetachedLaunch): BgResult => nodes.started(launch, starts.node(launch, busDir, generationEnv(generation, env), processes))
-  const wanted = (): DetachedLaunch[] => nodes.held() ? [] : wantedLaunches(busDir, reviewOfTheBus, inForceDecisions(db))
+  const wanted = (): DetachedLaunch[] => nodes.held() ? [] : wantedLaunches(busDir, reviewOfTheBus, inForceDecisions(decisionReadsOf(db)))
   recordOwnStart(db, 'supervisor', env)
   foreignBusLines(groupedPsList(table)(), ownPackage()).concat(retiredRowsLines(PREFIX, SUPERVISOR_BUS.retirePreviousGeneration(db, ownStart().started, new Date().toISOString(), pid => !recordedPidLives(pid)))).forEach(line => console.log(line))
   recordStartedOn(records, new Date().toISOString(), code, line => console.log(line))

@@ -3,9 +3,9 @@ import type { OnAConnection } from '../../core/card-wait-rows.js'
 import type { EventType } from '../../core/events.js'
 import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
+import type { DecisionPort, DecisionRepository } from '../../core/repositories/decision-repository.js'
 import type { RoundJournal, StalledRoundCards, StalledRounds } from '../../core/repositories/round-repository.js'
 import type { Fold, StoredEvent } from '../../core/stored-event.js'
-import type { DecisionEventReads } from '../../policy/decisions/index.js'
 import type { CardWaitParts, OwnerWaitParts } from '../../supervisor/card-waits.js'
 import type { HoldingCardTransitions } from './answer-detection.js'
 import type { FakeStoreProjections, Lease } from './bus-fake.js'
@@ -33,15 +33,15 @@ import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
 import { ownerWaitCommand } from '../../core/owner-commands.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
 import { roundJournalOf, stalledRoundsOf } from '../../core/repositories/round-repository.js'
 import { windowBoardRepositoryOf } from '../../core/repositories/window-board-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
-import { archiveSpentDecisions, decisionFolds } from '../../policy/decisions/index.js'
+import { archiveSpentDecisions, DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
-import { activeWindowShards } from '../../policy/shards.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
 import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
 import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, OWNER_WAIT_FOLDS, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
@@ -56,6 +56,7 @@ import { LAUNCH_SOURCE } from './launch-detection.js'
 import { candidatesOnTheFake, cardBusOnTheFake, contract, decisionReadsOnTheCard, detectMerge, journalOf, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview, reviewCandidatesOf } from './review-detection.js'
+import { activeWindowShards } from './rules-on.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
 import { WITNESS_SOURCE } from './witness-detection.js'
 
@@ -140,7 +141,7 @@ const NETWATCH_ACTOR = 'netwatch'
 
 type Folds = Record<string, Fold>
 
-const decisionReads: DecisionEventReads = {
+const decisionReads: DecisionPort = {
   actorOf: (db, eventId) => contract.byId(db, eventId)?.actor ?? null,
   projectedBefore: (db, eventId) => eventsIn(db, { types: [DECISIONS_PROJECTED], legacy: 'either', limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
   expiredDecisionIds: db => eventsIn(db, { types: [DECISION_EXPIRED], legacy: 'either' }).map(event => event.data?.decision_id),
@@ -152,8 +153,9 @@ const decisionReads: DecisionEventReads = {
   netwatch: NETWATCH_ACTOR,
   cardStates: db => new Map(cardReadsOf(db, journalOf(db)).cardsWithTheirLines().map(card => [card.id, card.state] as const)),
   reducePending: (db, projections) => void reduce(db, 'pending', projections),
-  openBus,
 }
+
+const decisionsOnTheFake = (db: DatabaseSync): DecisionRepository => decisionRepositoryOf(db, decisionReads)
 
 function followedBy(first: Folds, second: Folds): Folds {
   const joined = Object.entries(second).map(([type, fold]): [string, Fold] => [type, (db, event) => {
@@ -179,7 +181,7 @@ const cardLinkFolds: Folds = {
 }
 
 function releaseTheCardsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent): void {
-  for (const answer of answersOfTheDecisions(db, event.id, decisionReads))
+  for (const answer of answersOfTheDecisions(decisionsOnTheFake(db), event.id))
     cardsAnswered(contract, db, JSON.parse(answer.scope) as number[], answer.named, event.id, PR_STATE)
 }
 
@@ -196,7 +198,7 @@ export function projectionsOnTheFake(): FakeStoreProjections {
   const cards = cardFolds(contract, PR_STATE)
   const waitParts: OnAConnection<CardWaitParts> = db => ({
     waits: waitRowsOf(db),
-    archiveSpentDecisions: () => archiveSpentDecisions(db, decisionReads),
+    archiveSpentDecisions: () => archiveSpentDecisions(decisionsOnTheFake(db)),
     prRow: pr => pullOf(db, pr) ?? undefined,
     prsOfCard: cardId => pullsOfCard(db, cardId).map(row => row.pr),
     foldCard: event => cards[event.type]!(db, event),
@@ -205,12 +207,12 @@ export function projectionsOnTheFake(): FakeStoreProjections {
     closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),
   })
   const pulls = followedBy(prFolds({ transitions: { prMerged: cardPrMerged }, fields: PR_FIELDS, cardOfBranch, links: cardBusOnTheFake, closed: (db, event) => closeTheWaitsOfAClosedPr(waitParts(db), event) }), cardLinkFolds)
-  const decisions = followedBy(decisionFolds(decisionReads), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
+  const decisions = followedBy(foldsOver(DECISION_FOLDS, decisionsOnTheFake), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
   const ownerWaitParts: OnAConnection<OwnerWaitParts> = db => ({
     waits: waitRowsOf(db),
     commandOf: ownerWaitCommand,
     foldDecision: event => decisions[event.type]!(db, event),
-    answersOfTheDecisions: eventId => answersOfTheDecisions(db, eventId, decisionReads),
+    answersOfTheDecisions: eventId => answersOfTheDecisions(decisionsOnTheFake(db), eventId),
     closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),
     eventsOf: query => eventsIn(db, query),
     latestIdOf: type => contract.latest(db, { types: [type] })?.id ?? null,

@@ -15,7 +15,7 @@ import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../c
 import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { GREEN, RED, UNCHECKED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
+import { GREEN, RED, UNCHECKED } from '../../policy/witness-denial.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { greenWitnesses as greenWitnessesOn } from '../../release/evidence.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -23,6 +23,7 @@ import { answerCandidatesOf } from './answer-detection.js'
 import { BusFakeStore, composeBusOnFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from './bus-fake.js'
 import { CLOSE_BUS } from './close-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake } from './merge-bench.js'
+import { witnessDenial, witnessRecordOf, witnessSubjectOf } from './rules-on.js'
 import { WITNESS_NODE_WIRING, witnessCandidatesOf } from './witness-detection.js'
 
 const RULE_READS = BUS_CONTRACT

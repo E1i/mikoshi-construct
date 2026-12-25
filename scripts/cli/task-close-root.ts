@@ -1,6 +1,6 @@
 import type { CostBus } from '../../src/commands/cost/bus.js'
 import type { TaskCloseDeps } from '../nodes/close/task-close.js'
-import type { WitnessDenial } from '../policy/policy.js'
+import type { WitnessDenial } from '../policy/witness-denial.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -16,9 +16,10 @@ import { defaultBusPath } from '../core/db.js'
 import { ghInRepositoryOf } from '../core/places.js'
 import { headOf } from '../core/pr-readings.js'
 import { closeBusFileOf } from '../core/repositories/close-repository.js'
+import { witnessRecordRulesOf } from '../core/repositories/rule-repository.js'
 import { openIssueOf, prBodyOf, prCardOf, realpathOrSelf, runTaskClose } from '../nodes/close/task-close.js'
 import { defaultDecisionsFile } from '../policy/decisions/read.js'
-import { closeWitnessDenial } from '../policy/policy.js'
+import { closeWitnessDenial } from '../policy/witness-denial.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { execGh } from '../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -35,7 +36,7 @@ function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
   const bus = closeBusFileOf(CLOSE_BUS, busPath)
   return {
     bus,
-    witnessDenial: (cardId, pr) => CLOSE_BUS.readOnlyPortAt(busPath)<WitnessDenial | null>(null, db => closeWitnessDenial(db, CLOSE_BUS, cardId, pr, headOf(db, pr))),
+    witnessDenial: (cardId, pr) => CLOSE_BUS.readOnlyPortAt(busPath)<WitnessDenial | null>(null, db => closeWitnessDenial(witnessRecordRulesOf(db, CLOSE_BUS), cardId, pr, headOf(db, pr))),
     cwd: process.cwd(),
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => new Date(),

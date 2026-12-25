@@ -9,6 +9,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED, TASK_SUPERSEDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as legacy from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -58,7 +59,7 @@ function setUp(): SetUp {
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {
-  legacy.importJournal(IMPORT_BUS, db, journal)
+  legacy.importJournal(intakeWritesOf(db, IMPORT_BUS), journal)
 }
 
 function onDisk(): string {

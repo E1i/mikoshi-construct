@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -72,7 +73,7 @@ function startedByLaunch(bench: Bench, tree: string): void {
 
 function startedByShiftChain(bench: Bench, tree: string): void {
   const ts = bench.clock.now().toISOString()
-  importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
+  importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
 }
 
 function deletedAfter(start: (bench: Bench, tree: string) => void): (bench: Bench, tree: string, repo: string) => void {

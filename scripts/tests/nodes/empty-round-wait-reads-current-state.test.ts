@@ -15,7 +15,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
-import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
@@ -23,6 +23,7 @@ import { AnswerExecutorOnTheFake as AnswerExecutor } from '../bus/answer-detecti
 import { busOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+import { decisionsInForceAt } from '../bus/rules-on.js'
 
 const { appendEvent, completeTask, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)

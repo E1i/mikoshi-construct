@@ -22,6 +22,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
 import { shadowReading } from '../../core/report.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
@@ -133,7 +134,7 @@ function sparingLiveLeases(busPath: string, tools: TreeTools): TreeTools {
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {
-  importJournalOn(IMPORT_BUS, db, journal)
+  importJournalOn(intakeWritesOf(db, IMPORT_BUS), journal)
 }
 
 function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {

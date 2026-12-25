@@ -11,10 +11,10 @@ import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED, TASK_COMPLETED, UPDATE_DONE } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { closedByRounds } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, liveBench } from './merge-bench.js'
+import { closedByRounds } from './rules-on.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)

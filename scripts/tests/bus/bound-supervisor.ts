@@ -10,7 +10,6 @@ import type { SupervisorProcessBusOnFakeStore } from './fake/supervisor.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { supervisorOpenersOf, supervisorRepositoryOf, withOpened } from '../../core/repositories/supervisor-repository.js'
 import { workerRepositoryOf, workersAt } from '../../core/repositories/worker-repository.js'
-import { inForceDecisions } from '../../policy/decisions/index.js'
 import * as lease from '../../supervisor/executor-lease.js'
 import * as handover from '../../supervisor/generation-handover.js'
 import * as heartbeat from '../../supervisor/heartbeat.js'
@@ -22,6 +21,7 @@ import * as supervising from '../../supervisor/supervisor-process.js'
 import * as subagentTick from '../../supervisor/window-subagent-tick.js'
 import * as keeper from '../../supervisor/worker-keeper.js'
 import { recordWindowSubagent } from './bound-window.js'
+import { inForceDecisions } from './decisions-on.js'
 
 export type BeatsBus = Pick<SessionBeatPort, 'lastPer' | 'BY_CARD' | 'processBeats'>
 

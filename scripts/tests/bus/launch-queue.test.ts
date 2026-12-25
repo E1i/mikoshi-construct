@@ -23,6 +23,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDE
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
@@ -38,9 +39,7 @@ import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { LAUNCH_LIMIT_MINUTES } from '../../nodes/launch/session-stops.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
-import { cardDecisionLines } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -54,7 +53,9 @@ import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, FAILURES_TO_STOP, fakeReviewLaunch, intakeOnFakeStore, LaunchNodeOnFakeStore, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, starterPortsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { cardDecisionLines } from './rules-on.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -504,7 +505,7 @@ describe('the launch queue', () => {
     bench.admit(916, 'lane-b')
     bench.admit(917, 'lane-c')
     bench.admit(918, 'lane-d')
-    importJournalOn(IMPORT_BUS, bench.db, [
+    importJournalOn(intakeWritesOf(bench.db, IMPORT_BUS), [
       JSON.stringify({ event: 'path', task: '916', path: 'cheap', started: '2026-10-01T05:00:00Z', branch: 'feat/card-916', ts: '2026-10-01T05:00:00Z' }),
       JSON.stringify({ event: 'merge', task: '917', pr: 817, by: 'eli', commit: 'abc', ts: '2026-10-01T06:00:00Z' }),
     ].join('\n'))
@@ -864,7 +865,7 @@ describe('the launch queue', () => {
 
     it('the launch root hands its ports the bodies, the sessions and the decisions of the bus path it is given', () => {
       const root = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
-      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath)')
+      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId, now) => cardDecisionLines(rulesOf(db).decisions, cardId, now))), admissionOf: busAdmission(busPath)')
       expect(root).toContain('read: bodyOf,')
       expect(root).toContain('prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places)')
     })
@@ -1259,7 +1260,7 @@ describe('the intake journal admits no card', () => {
   it('an intake admit line in the journal imports as a legacy line and queues no launch', () => {
     const bench = launchBench()
     const line = JSON.stringify({ event: 'intake', task: '970', card: '#970 card-970 [implement/netwatch/S/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: 'body1', source: 'admit', ts: '2026-10-10T13:01:00.000Z' })
-    expect(importJournalOn(IMPORT_BUS, bench.db, line)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalOn(intakeWritesOf(bench.db, IMPORT_BUS), line)).toEqual({ imported: 1, present: 0, unreadable: [] })
     bench.tick()
 
     expect(eventsOf(bench.db, CARD_ADMITTED)).toEqual([])

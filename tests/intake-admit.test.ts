@@ -19,11 +19,11 @@ import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/wi
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
-import { BusDecisions, recordDecision } from '../scripts/policy/decisions/index.js'
-import { cardWitnessesOf } from '../scripts/policy/policy.js'
+import { cardWitnessesOf } from '../scripts/policy/witness-denial.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
 import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BusDecisions, recordDecision } from '../scripts/tests/bus/decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { createMain } from '../src/command-tree.js'
@@ -45,7 +45,7 @@ const { busCardAdmissions, busCardEvents } = INTAKE
 const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
-  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
   run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
   refused: (line) => {
     process.stderr.write(`${line}\n`)

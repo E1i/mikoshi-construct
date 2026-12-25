@@ -3,13 +3,16 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cardFolds, cardPrMerged } from '../../core/card-automaton.js'
+import { foldsOver } from '../../core/card-wait-rows.js'
 import { CARD_STOPPED, PR_OBSERVED, QUESTION_OWNER } from '../../core/events.js'
 import { prFolds } from '../../core/pr-folds.js'
 import { ofPr } from '../../core/pr-readings.js'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { decisionFolds, recordDecision } from '../../policy/decisions/index.js'
+import { DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { recordDecision } from '../bus/decisions-on.js'
 import { cardBusOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { contract } from '../bus/merge-detection.js'
 
@@ -67,7 +70,7 @@ describe('the card folds are sequenced by the composition, not written by the pr
   it('the decision folds alone leaves a QUESTION_OWNER stop unreleased', () => {
     const bus = newBus()
     stoppedOnTheOwnerThenDecided(bus)
-    bus.reduce('rebuild', { folds: [cardFoldsAlone, decisionFolds(decisionReads)], incremental: [] })
+    bus.reduce('rebuild', { folds: [cardFoldsAlone, foldsOver(DECISION_FOLDS, db => decisionRepositoryOf(db, decisionReads))], incremental: [] })
     expect(bus.db.prepare('SELECT decision_id FROM decisions').all().map(row => ({ ...row }))).toEqual([{ decision_id: DECISION }])
     expect(cardOf(bus, STOPPED_CARD)?.state).toBe('stopped')
   })

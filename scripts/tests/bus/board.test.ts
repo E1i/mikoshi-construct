@@ -24,6 +24,7 @@ import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
 import * as prs from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
@@ -92,7 +93,7 @@ function runBoardCli(busPath: string, args: readonly string[] = []): number {
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {
-  importJournalOn(IMPORT_BUS, db, journal)
+  importJournalOn(intakeWritesOf(db, IMPORT_BUS), journal)
 }
 
 function answerLeaseOrder(db: DatabaseSync, cardText: CardText): ReturnType<typeof answerLeaseOrderAmong> {

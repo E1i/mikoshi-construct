@@ -31,7 +31,7 @@ import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake
 import { MERGE_NODE_WIRING } from './merge-detection.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
-const { bus: INTAKE_BUS, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { repositoryOf } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const MERGE_WIRING = {
   rejection: Rejection,
@@ -149,7 +149,7 @@ function fixture(world: World): { bench: MergeBench, launchDir: string, watch: (
     latestRuns: () => ({ kind: 'read', value: world.runs.map(databaseId => ({ databaseId, headSha: HEAD })) }),
     shards: () => ({ kind: 'ran' }),
     measure: run => driftOfRun(downloadOf(world), gitHub, run),
-    ledger: new BusWeightsRecompute({ bus: INTAKE_BUS, cardStates: cardStatesOfTheBus, db: bench.db, gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
+    ledger: new BusWeightsRecompute({ intake: repositoryOf(bench.db), gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
   })
   return { bench, launchDir, watch }
 }
@@ -160,7 +160,7 @@ const WATCH_OF_THE_COMPOSITION = [
   'const jobs = ci.jobsOfRun(run.databaseId)',
   `return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)`,
   'measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run)',
-  'cardStates: cardStatesOfTheBus, db, gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text)',
+  'intake: intakeRepositoryOf(db, INTAKE_BUS), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text)',
 ]
 
 function functionOf(file: string, name: string): string {
@@ -176,7 +176,7 @@ function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: DatabaseSync) 
       return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)
     },
     measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run),
-    ledger: new BusWeightsRecompute({ bus: INTAKE_BUS, cardStates: cardStatesOfTheBus, db, gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
+    ledger: new BusWeightsRecompute({ intake: repositoryOf(db), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
   })
 }
 

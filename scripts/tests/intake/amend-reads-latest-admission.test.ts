@@ -11,8 +11,8 @@ import { admittedBodyText, cardBodyText } from '../../core/card-bodies.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore } from '../bus/bus-fake.js'
+import { BusDecisions } from '../bus/decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })

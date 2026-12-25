@@ -1,24 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Witness } from '../ports/witnesses.js'
 import type { InForceDecision } from './decisions/index.js'
 import type { ImportBinding, PatchSide } from './port-starts.js'
 import { readBodyCard } from '../../src/card/grammar.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
-import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
-import { isChangeWitness, ownerPathsOf } from '../../src/commands/intake/check.js'
+import { ownerPathsOf } from '../../src/commands/intake/check.js'
 import { WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
 import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
-import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText } from './port-starts.js'
+import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText, unpairedCalls } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
-import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
+import { DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
 import { VERSION_BRANCH } from './version-branch.js'
-
-export { VERSION_BRANCH }
 
 export const OWNER_MERGES = 'architecture/owner-merges.md'
 export const RELEASE_KIND = 'release'
@@ -191,6 +185,7 @@ interface CommandCall {
   line: string
   at?: number
   inCode?: boolean
+  start?: string
 }
 
 function callKey(call: CommandCall): string {
@@ -279,23 +274,16 @@ function childProcessImportsOn(hunks: readonly string[], side: PatchSide): Comma
   return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function unpairedCalls<Call>(calls: readonly Call[], others: readonly Call[], keyOf: (call: Call) => string): Call[] {
-  const held = new Map<string, number>()
-  for (const other of others)
-    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
-  return calls.filter((call) => {
-    const left = held.get(keyOf(call)) ?? 0
-    held.set(keyOf(call), left - 1)
-    return left <= 0
-  })
-}
-
 function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
   const otherSide = side === '+' ? '-' : '+'
   const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
   const callsOn = (at: PatchSide): CommandCall[] => [...hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at))), ...portStartsOn(hunks, at)]
-  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...unpairedCalls(callsOn(side), callsOn(otherSide), callKey)]
+  const [own, other] = [callsOn(side), callsOn(otherSide)]
+  const startOf = (call: CommandCall): string => call.start ?? callKey(call)
+  const unchangedKey = (call: CommandCall): string => `${callKey(call)}\u0000${startOf(call)}`
+  const edited = unpairedCalls(unpairedCalls(own, other, unchangedKey), unpairedCalls(other, own, unchangedKey), startOf)
+  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...edited]
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
@@ -612,154 +600,4 @@ export function underOwnerDecision(verdict: MergeVerdict, decisionId: number, pr
   if (verdict.kind === 'denied' && !YIELDS_TO_THE_OWNER_DECISION.has(verdict.rule))
     return verdict
   return pastRoundLimit(verdict.detail, decisionId, pr, head)
-}
-
-export const WITNESS_REASON = 'witness'
-export const GREEN = 'green'
-export const RED = 'red'
-export const UNCHECKED = 'unchecked'
-
-const CREATES_LINE = /^creates:(.*)$/m
-const BACKTICKED = /`([^`]+)`/g
-const EXITS_ONE_ON_HEAD_ZERO_ON_BASE = /\bexits 1 on (?:the )?head,? and (?:exits )?0 on (?:the )?(?:base|main)\b/i
-const NEGATION = /^!\s+/
-
-export type WitnessVerdict = typeof GREEN | typeof RED | typeof UNCHECKED
-
-const STORED_VERDICTS: ReadonlySet<unknown> = new Set([GREEN, RED, UNCHECKED])
-
-function storedVerdict(stored: unknown): WitnessVerdict {
-  return STORED_VERDICTS.has(stored) ? stored as WitnessVerdict : RED
-}
-
-export interface CardWitnesses {
-  acceptance: Witness[]
-  invariants: Witness[]
-}
-
-export interface WitnessSubject extends CardWitnesses {
-  cardId: number
-  cardBody: string
-  creates: string[]
-}
-
-export function cardCreatesOf(body: string): string[] {
-  return createdPaths((CREATES_LINE.exec(body)?.[1] ?? '').split(',').map(entry => entry.trim()).filter(entry => entry !== ''))
-}
-
-export interface WitnessRecord {
-  verdict: WitnessVerdict
-  base: string
-  detail: string
-}
-
-export interface WitnessReads {
-  ofCard: (db: DatabaseSync, cardId: number, query: { types: readonly string[], head?: string, newestFirst: true }) => readonly { data: Record<string, unknown> | null }[]
-  mergeRecordOf: (db: DatabaseSync, pr: number) => Record<string, unknown> | null
-}
-type CardEventReads = Pick<WitnessReads, 'ofCard'>
-
-function commandsOf(item: string): string[] {
-  return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')
-}
-
-function failsOnHeadPassesOnBase(item: string): boolean {
-  return EXITS_ONE_ON_HEAD_ZERO_ON_BASE.test(item.replace(BACKTICKED, ''))
-}
-
-function negated(commands: readonly string[]): string {
-  const [only] = commands
-  if (commands.length === 1 && NEGATION.test(only!))
-    return only!.replace(NEGATION, '')
-  return commands.length === 1 ? `! ${only!}` : `! { ${commands.join(' && ')}; }`
-}
-
-export function cardWitnessesOf(body: string): CardWitnesses {
-  const judged = judgedFieldWitnessesOf(body)
-  if (judged !== null)
-    return judged
-  const items = witnessesOf(body).filter(item => commandsOf(item).length > 0)
-  const byExit = items.filter(failsOnHeadPassesOnBase)
-  const rest = items.filter(item => !byExit.includes(item))
-  return {
-    acceptance: [
-      ...rest.filter(isChangeWitness).map(item => ({ criterion: item, command: commandsOf(item).join(' && ') })),
-      ...byExit.map(item => ({ criterion: item, command: negated(commandsOf(item)) })),
-    ],
-    invariants: rest.filter(item => !isChangeWitness(item)).flatMap(item => commandsOf(item).map(command => ({ criterion: item, command }))),
-  }
-}
-
-function latestAdmissionWithText(db: DatabaseSync, reads: CardEventReads, cardId: number): { bodySha: string, text: string } | null {
-  for (const { data } of reads.ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
-    if (typeof data?.bodySha === 'string' && typeof data.text === 'string')
-      return { bodySha: data.bodySha, text: data.text }
-  }
-  return null
-}
-
-export function witnessSubjectOf(db: DatabaseSync, reads: CardEventReads, cardId: number): WitnessSubject | null {
-  const admission = latestAdmissionWithText(db, reads, cardId)
-  if (admission === null)
-    return null
-  const witnesses = cardWitnessesOf(admission.text)
-  return witnesses.acceptance.length + witnesses.invariants.length === 0 ? null : { cardId, cardBody: admission.bodySha, creates: cardCreatesOf(admission.text), ...witnesses }
-}
-
-export function cardWitnessRunsOf(db: DatabaseSync, reads: CardEventReads, cardId: number): string[] {
-  const subject = witnessSubjectOf(db, reads, cardId)
-  return subject === null ? [] : [...subject.acceptance, ...subject.invariants].map(witness => witness.command)
-}
-
-export interface WitnessDenial {
-  detail: string
-  base: string | null
-}
-
-export function witnessRecordOf(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
-  const payload = reads.ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
-    .map(row => row.data ?? {})
-    .find(data => data.cardBody === cardBody && (base === null || data.base === base))
-  if (payload === undefined)
-    return null
-  return { verdict: storedVerdict(payload.verdict), base: String(payload.base ?? ''), detail: String(payload.detail ?? '') }
-}
-
-function recordDenial(db: DatabaseSync, reads: CardEventReads, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
-  const record = witnessRecordOf(db, reads, subject.cardId, head, base, subject.cardBody)
-  const where = base === null ? '' : ` on the base ${base}`
-  if (record === null)
-    return { detail: `no ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head}${where} under card body ${subject.cardBody}: the witness node has not run every card witness red on the base and green on this head`, base }
-  if (record.verdict === UNCHECKED)
-    return { detail: `the ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head} on the base ${record.base} under card body ${subject.cardBody} could not check, so nothing passed: ${record.detail}`, base }
-  if (record.verdict !== GREEN)
-    return { detail: `the ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head} on the base ${record.base} under card body ${subject.cardBody} is red: ${record.detail}`, base }
-  return null
-}
-
-function noHeld(cardId: number, what: 'head' | 'base'): WitnessDenial {
-  return { detail: `card #${cardId} declares witnesses and the task names no ${what} to hold a witness record for`, base: null }
-}
-
-export function witnessDenial(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, reads, cardId)
-  if (subject === null)
-    return null
-  if (head === null)
-    return noHeld(cardId, 'head')
-  if (base === null)
-    return noHeld(cardId, 'base')
-  return recordDenial(db, reads, subject, head, base)
-}
-
-export function closeWitnessDenial(db: DatabaseSync, reads: WitnessReads, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, reads, cardId)
-  if (subject === null)
-    return null
-  if (head === null)
-    return noHeld(cardId, 'head')
-  const merge = pr === null ? null : reads.mergeRecordOf(db, pr)
-  if (merge === null)
-    return recordDenial(db, reads, subject, head, null)
-  return typeof merge.witnessBase === 'string' ? recordDenial(db, reads, subject, head, merge.witnessBase) : null
 }

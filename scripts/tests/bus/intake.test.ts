@@ -18,13 +18,14 @@ import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AG
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { BOARD_BUS } from './board-on-fake.js'
-import { busOnFakeStore, choiceWaitBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
@@ -32,7 +33,6 @@ const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardEvents } = INTAKE_BUS
 const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
-const CHOICE_WAIT_BUS = choiceWaitBusOnFakeStore(Rejection)
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
@@ -336,7 +336,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     mkdirSync(path.dirname(w.journal), { recursive: true })
     writeFileSync(w.journal, `${JSON.stringify({ event: 'intake', task: '90', card: CARD, confirmation: 'none', corrections: [], bodySha: bodySha(readFileSync(file, 'utf8')), source: 'admit', ts: NOW.toISOString() })}\n`)
     const db = openBus(w.bus)
-    expect(importJournalFile(IMPORT_BUS, db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalFile(intakeWritesOf(db, IMPORT_BUS), w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
     db.close()
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED)).toHaveLength(1)
   })
@@ -410,10 +410,10 @@ describe('the owner wait of a draft with open choices', () => {
   it('is one wait for a decision, lifted by the owner\'s answer, and the same draft run again opens no second', () => {
     const db = openBus(world().bus)
     try {
-      const first = intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', NOW, 's1')
-      expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
+      const first = intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of a, b', NOW, 's1')
+      expect(intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
       expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', question: expect.objectContaining({ kind: 'intake-choice', text: 'the draft of a, b' }) as unknown, command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
-      expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of c', NOW)).not.toBe(first)
+      expect(intake.openChoicesWait(INTAKE_BUS.repositoryOf(db), 'the draft of c', NOW)).not.toBe(first)
       expect(asked(db)).toHaveLength(2)
     }
     finally {
