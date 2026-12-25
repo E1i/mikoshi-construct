@@ -47,7 +47,7 @@ import { FRESH_MS } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
-import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitText } from './board-page/bus-panel.js'
+import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitHtml } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
 import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_SCROLL, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
@@ -55,6 +55,7 @@ import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, fil
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { PAGE_SCRIPTS } from './board-page/page-scripts.js'
 import { POPOVER_PLACEMENT_SCRIPT } from './board-page/popover-placement.js'
+import { questionLines } from './board-page/question-options.js'
 import { queueTreeHtml } from './board-page/queue-tree.js'
 import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
@@ -326,7 +327,7 @@ function goalSlot(facts: BusFacts): string {
 }
 
 function waitItem(wait: OwnerWait, page: BoardPage): string {
-  const inner = `<span class="kind">${WAIT_NEEDS[wait.need]}</span><span class="what">${escaped(waitText(wait))}</span>`
+  const inner = `<span class="kind">${WAIT_NEEDS[wait.need]}</span><span class="what">${waitHtml(wait)}</span>`
   return wait.card !== null && page.details.has(wait.card) ? `<button type="button" class="ask"${opener(cardDialog(wait.card))}>${inner}${OPEN_HINT}</button>` : `<span class="ask" data-static>${inner}</span>`
 }
 
@@ -617,7 +618,7 @@ function boardText(bus: BoardPageBus, busPath: string, now: Date, handoffFile: s
   const db = bus.openReadOnly(busPath)
   try {
     if (format !== 'html')
-      return format === 'json' ? busJson(bus, db, now, liveOnly) : `${screenLines(overheadBusFacts(bus.board, db, now), PLAIN_LORE, false, ownerHoldsOf(bus, db)).join('\n')}\n`
+      return format === 'json' ? busJson(bus, db, now, liveOnly) : `${screenLines(overheadBusFacts(bus.board, db, now), PLAIN_LORE, false, ownerHoldsOf(bus, db), questionLines).join('\n')}\n`
     return renderBoard(boardPageOf(bus, db, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
   }
   finally {

@@ -24,7 +24,7 @@ const TREE_TAKES_THE_BUS_AS_A_PARAMETER = /export function createMain\(boardBus:
 const TREE_HANDS_THE_BUS_TO_COST_AND_DOCTOR = /const doctor = doctorCommand\(boardBus\)\s+const cost = costCommand\(boardBus\)/
 const BOARD_BUS_BOUND_AT_THE_ROOT = /export const BOARD_BUS = boardBusBindingOf\(busReadings\)/
 const LIVENESS_BUS_BOUND_AT_THE_ROOT = /export const LIVENESS_BUS = BOARD_BUS\.readOnly/
-const TREE_RECEIVES_THE_BOUND_BUS = /export const main = createMain\(\(\) => BOARD_BUS\)/
+const TREE_RECEIVES_THE_BOUND_BUS = /export const main = createMain\(\(\) => BOARD_BUS, \{ questionLines \}\)/
 
 function textOf(file: string): string {
   return readFileSync(path.join(ROOT, file), 'utf8')
