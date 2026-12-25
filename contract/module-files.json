@@ -1536,6 +1536,7 @@
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
     "scripts/tests/nodes/merge-holds-no-connection.test.ts",
+    "scripts/tests/nodes/merge/merge-mutations.test.ts",
     "scripts/tests/nodes/merge/mutation-survivors.test.ts",
     "scripts/tests/nodes/merge/unchecked-mutations.test.ts",
     "scripts/tests/nodes/node-base-holds-no-connection.test.ts",
