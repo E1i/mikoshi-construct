@@ -39,7 +39,7 @@ import { composeBusTickOn } from '../../supervisor/run-process.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { watchedOn } from './bound-netwatch.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeCandidatesOf } from './close-detection.js'
@@ -379,7 +379,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: 1 })
     clock.advance(TICK_MS)
     expect(busTick.run()?.poll.kind).toBe('ticked')
-    const board = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS)
+    const board = boardProjection(boardOnTheFake(db), busPath, TICK_MS)
     board.project(clock.now())
     expect(projectedScript(board.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)).toContain('card #1091 fell')
     db.close()

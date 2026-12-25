@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusCard, BusFacts, BusService, CardsAtStage } from '../../src/commands/board/bus.js'
 import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/board/goal.js'
 import type { OwnerWait } from '../../src/commands/board/index.js'
@@ -10,7 +9,7 @@ import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
 import type { BoardSnapshot, Handoff } from './board-page/bus-panel.js'
-import type { BoardDecisions, BoardPageBus } from './board-page/bus-port.js'
+import type { BoardDecisions, BoardPageFile, BoardPageRepository } from './board-page/bus-port.js'
 import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
@@ -22,15 +21,12 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { Worker } from 'node:worker_threads'
-import { latestCardEvents } from '../../src/commands/board/bus-lanes.js'
-import { boardFacts, openTasks } from '../../src/commands/board/bus.js'
-import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
-import { glanceBus } from '../../src/commands/board/index.js'
+import { DROPPED, droppedLine, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { CARD_STAGES } from '../../src/commands/board/live-view.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally } from '../../src/commands/board/screens.js'
 import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'
-import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
+import { clientTranscriptReader, readTranscript } from '../../src/commands/liveness.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
 import { checkCatalogOf } from '../ci/card-runs.js'
@@ -40,12 +36,6 @@ import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusLineOf } from '../core/handoff-status.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
-import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
-import { cardBodyReadsOf, cardWitnessReadsOf } from '../core/repositories/card-body-repository.js'
-import { checkCatalogReadsOf } from '../core/repositories/check-catalog-repository.js'
-import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
-import { roundReadsOf } from '../core/repositories/round-repository.js'
-import { planCardReadsOf } from '../core/repositories/window-board-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
@@ -171,28 +161,29 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
   }
 }
 
-function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
-  const prs = bus.board.cardReads(db).linkedPrs()
-  const bodies = cardBodyReadsOf(db)
-  const witnesses = cardWitnessReadsOf(db, bus.chain)
+function cardDetails(board: BoardPageRepository, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
+  const cards = board.cards()
+  const prs = cards.linkedPrs()
+  const bodies = board.bodies()
+  const witnesses = board.witnesses()
   const backfill = recordedWitnessFieldsBackfill(witnesses)
-  const catalog = checkCatalogOf(checkCatalogReadsOf(db))
+  const catalog = checkCatalogOf(board.catalog())
   const map = readLayerMap()
-  const chainReads = cardChainReadsOf(db, bus.chain)
+  const chainReads = board.chains()
   return new Map(facts.cards.map((card): [number, CardDetail] => {
     const reused = kept(card.id)
     if (reused !== undefined)
       return [card.id, reused]
-    const contract = cardContract(bodies, bus.board.cardReads(db), card.id)
+    const contract = cardContract(bodies, cards, card.id)
     const pr = prs.get(card.id) ?? null
-    const witnessTable = witnessTableOf(witnesses, contract, pr, number => headOf(db, number), backfill)
+    const witnessTable = witnessTableOf(witnesses, contract, pr, board.headOf, backfill)
     const named = witnessTable?.runs ?? contract?.runs ?? []
     const runs = contract === null
       ? null
       : SETTLED_STAGES.includes(card.stage)
         ? { full: null, groups: [], paths: writtenEntries(named, contract.masks) }
         : runsReadingOf(contract.touches, named, contract.masks, catalog, map)
-    return [card.id, { contract, chain: cardChain(chainReads, card.id, prsOfCard(db, card.id).map(row => row.pr)), pr, witnessTable, runs }]
+    return [card.id, { contract, chain: cardChain(chainReads, card.id, board.pullRequestsOfCard(card.id)), pr, witnessTable, runs }]
   }))
 }
 
@@ -202,13 +193,13 @@ function cardLineOf(limits: EddiesLimits, task: string, facts: Pick<BusFacts, 'c
   return line === null ? limits : { contextLimit: line, warnRatio: 1 }
 }
 
-function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, rounds: Pick<RoundReads, 'sessionOfCard'>, service: BusService, cardLine: string | null, samples: () => readonly RoundSample[], transcripts: TranscriptReader): SessionView {
+function sessionViewOf(board: BoardPageRepository, rounds: Pick<RoundReads, 'sessionOfCard'>, service: BusService, cardLine: string | null, samples: () => readonly RoundSample[], transcripts: TranscriptReader): SessionView {
   const card = Number(CARD_TASK.exec(service.task)?.[1])
-  const slices: EventSlices = (type, fields, from, last) => bus.slices(db, { card, from }, type, fields, last ? 'last' : 'all')
+  const slices: EventSlices = (type, fields, from, last) => board.slices({ card, from }, type, fields, last ? 'last' : 'all')
   if (SESSIONLESS_ROLES.has(service.role))
     return nodeViewOf(slices, service.role)
   const session = cardSessionOf(rounds, card)
-  const lease = bus.slices(db, { card }, TASK_LEASED, ['queue'], 'last')[0]
+  const lease = board.slices({ card }, TASK_LEASED, ['queue'], 'last')[0]
   const kind = ROUND_QUEUES[service.role]
   const expected = kind === undefined ? null : expectedMinutes(samples(), kind, shapeOf(cardLine))
   const sessionId = service.session ?? session?.session ?? null
@@ -217,12 +208,12 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, rounds: Pick<RoundRe
   return { startedAt: lease?.ts ?? session?.startedAt ?? null, expectedMs: expected === null ? null : expected * MINUTE_MS, steps, terminal: terminalOf(text, transcript => readTranscript(transcript).actions) }
 }
 
-function sessionViewsOf(bus: BoardPageBus, db: DatabaseSync, facts: Pick<BusFacts, 'services' | 'cards'>, transcripts: TranscriptReader = clientTranscriptReader): Map<string, SessionView> {
-  const rounds = roundReadsOf(db, bus.rounds)
+function sessionViewsOf(board: BoardPageRepository, facts: Pick<BusFacts, 'services' | 'cards'>, transcripts: TranscriptReader = clientTranscriptReader): Map<string, SessionView> {
+  const rounds = board.rounds()
   let samples: readonly RoundSample[] | null = null
   const measured = (): readonly RoundSample[] => samples ??= roundSamples(rounds)
   const lineOf = (task: string): string | null => facts.cards.find(card => `#${card.id}` === task)?.line ?? null
-  return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(bus, db, rounds, service, lineOf(service.task), measured, transcripts)]))
+  return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(board, rounds, service, lineOf(service.task), measured, transcripts)]))
 }
 
 function contextBar(service: BusService, gauges: Gauges, limits: EddiesLimits, facts: Pick<BusFacts, 'cards'>): string {
@@ -524,11 +515,11 @@ export function boardDataScript(data: Omit<BoardData, 'slots'> & { slots: Partia
   return `${BOARD_DATA_PREFIX}${JSON.stringify(data)}\n`
 }
 
-export function busJson(bus: BoardPageBus, db: DatabaseSync, now: Date, liveOnly = false): string {
-  const facts = bus.withArchivedCards(boardFacts(bus.board, db, now), db)
-  const prs = bus.board.cardReads(db).linkedPrs()
-  const events = latestCardEvents(bus.board, db, EVENTS_PER_CARD)
-  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: openTasks(bus.board, db) }, null, 2)}\n`
+export function busJson(board: BoardPageRepository, now: Date, liveOnly = false): string {
+  const facts = board.withArchivedCards(board.facts(now))
+  const prs = board.cards().linkedPrs()
+  const events = board.cardEvents(EVENTS_PER_CARD)
+  return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: board.openTasks() }, null, 2)}\n`
 }
 
 export function renderBoard(page: BoardPage): string {
@@ -562,11 +553,11 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
   return contexts.flatMap(session => boardWarnings({ ...quiet, ...(session.who === WINDOW_ROLE ? limits : cardLineOf(limits, session.who, facts)), contexts: [session] }))
 }
 
-function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
-  const all = bus.withArchivedCards(overheadBusFacts(bus.board, db, now), db)
+function boardPageOf(board: BoardPageRepository, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
+  const all = board.withArchivedCards(overheadBusFacts(board, now))
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
-  const liveness = factoryLiveness(busPath, now.getTime(), bus.board.readOnly).state
-  const gauges = windowGauges(bus.slices(db, {}, WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])
+  const liveness = board.liveness(busPath, now.getTime())
+  const gauges = windowGauges(board.slices({}, WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])
   const sources: GaugeSources = { windowGauges: gauges === null ? null : { context: positive(gauges.context), spent: positive(gauges.spent), model: gauges.model } }
   const limits = readEddiesLimits(eddiesFile)
   return {
@@ -582,30 +573,30 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
       ...boardWarnings({
         ...limits,
         contexts: [],
-        openPrs: openPrCountOf(bus.board, db),
+        openPrs: openPrCountOf(board),
         openPrLimit: openPrLimitOf(process.env),
         ownerWaits: facts.waits.length,
-        stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, bus.launch, db, now))],
+        stalls: [...stallLines(board, facts.pulse, now), ...planned(() => plannedStallLines(board, now))],
         savingOff: savingOff(process.env, main),
-        stalePasses: stalePassCountOf(bus.board, db),
+        stalePasses: stalePassCountOf(board),
       }),
     ],
-    details: cardDetails(bus, db, facts, kept),
-    config: machineConfig(undefined, busLimitChanges((from, type, fields) => bus.slices(db, { from }, type, fields, 'all'))),
-    sessions: sessionViewsOf(bus, db, facts),
-    decisions: bus.decisions(db),
+    details: cardDetails(board, facts, kept),
+    config: machineConfig(undefined, busLimitChanges((from, type, fields) => board.slices({ from }, type, fields, 'all'))),
+    sessions: sessionViewsOf(board, facts),
+    decisions: board.decisions(),
     handoff: tokens.counted(readHandoff(handoffFile)),
     repository: readRepositoryUrl(),
     tickMs,
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
-    held: ownerHoldsOf(bus, db),
-    buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), file => glanceBus(file, bus.board.glance)),
-    busVersion: bus.version,
+    held: ownerHoldsOf(board),
+    buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), board.glance),
+    busVersion: board.version,
   }
 }
 
-function ownerHoldsOf(bus: BoardPageBus, db: DatabaseSync): Map<number, string> {
-  return bus.board.ownerHolds(db, outsideTouchesStopsReadBy(bus.heldCardReads, db, bus.slices(db, {}, CARD_STOPPED, ['code', 'paths'], 'all')))
+function ownerHoldsOf(board: BoardPageRepository): Map<number, string> {
+  return board.ownerHolds(outsideTouchesStopsReadBy(board.holds(), board.slices({}, CARD_STOPPED, ['code', 'paths'], 'all')))
 }
 
 export function writeBoardPage(file: string, html: string, files: BoardFiles = DISK_FILES): void {
@@ -627,19 +618,19 @@ function mainUpToDateOfThisRepository(): MainUpToDate {
   return new MainUpToDate(ghApi(process.cwd()), Date.now)
 }
 
-function boardText(bus: BoardPageBus, busPath: string, now: Date, handoffFile: string, format: BoardFormat, eddiesFile: string, liveOnly: boolean): string {
-  const db = bus.openReadOnly(busPath)
+function boardText(bus: BoardPageFile, busPath: string, now: Date, handoffFile: string, format: BoardFormat, eddiesFile: string, liveOnly: boolean): string {
+  const board = bus.open(busPath)
   try {
     if (format !== 'html')
-      return format === 'json' ? busJson(bus, db, now, liveOnly) : `${screenLines(overheadBusFacts(bus.board, db, now), PLAIN_LORE, false, ownerHoldsOf(bus, db), questionLines).join('\n')}\n`
-    return renderBoard(boardPageOf(bus, db, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
+      return format === 'json' ? busJson(board, now, liveOnly) : `${screenLines(overheadBusFacts(board, now), PLAIN_LORE, false, ownerHoldsOf(board), questionLines).join('\n')}\n`
+    return renderBoard(boardPageOf(board, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
   }
   finally {
-    db.close()
+    board.close()
   }
 }
 
-export function printBoard(bus: BoardPageBus, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = false): number {
+export function printBoard(bus: BoardPageFile, busPath: string, now: Date, write: (text: string) => void, handoffFile: string = HANDOFF_FILE, format: BoardFormat = 'text', eddiesFile: string = EDDIES_FILE, liveOnly = false): number {
   let text: string
   try {
     text = boardText(bus, busPath, now, handoffFile, format, eddiesFile, liveOnly)
@@ -653,19 +644,19 @@ export function printBoard(bus: BoardPageBus, busPath: string, now: Date, write:
   return 0
 }
 
-export function exportedPlan(bus: BoardPageBus, db: DatabaseSync, release: string, now: Date): string | null {
-  const goal = goalOf(db, now, bus.board)
+export function exportedPlan(board: BoardPageRepository, release: string, now: Date): string | null {
+  const goal = board.goal(now)
   const plan = goal?.plans.find(open => open.id === release)
-  if (goal === null || goal === undefined || plan === undefined)
+  if (goal === null || plan === undefined)
     return null
   const sections = EXPORT_ORDER.map(mark => ({ heading: MARK_WORDS[mark], cards: plan.cards.filter(card => card.mark === mark).map(card => card.card) }))
-  return planMarkdown(planCardReadsOf(db, bus.board), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
+  return planMarkdown(board.planCards(), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
 }
 
-export function printPlan(bus: BoardPageBus, busPath: string, release: string, now: Date, write: (text: string) => void): number {
-  const db = bus.openReadOnly(busPath)
+export function printPlan(bus: BoardPageFile, busPath: string, release: string, now: Date, write: (text: string) => void): number {
+  const board = bus.open(busPath)
   try {
-    const text = exportedPlan(bus, db, release, now)
+    const text = exportedPlan(board, release, now)
     if (text === null) {
       console.error(`${PREFIX}release ${release} is not open in the bus`)
       return 1
@@ -674,11 +665,11 @@ export function printPlan(bus: BoardPageBus, busPath: string, release: string, n
     return 0
   }
   finally {
-    db.close()
+    board.close()
   }
 }
 
-export function runBoardCli(bus: BoardPageBus, busPath: string, request: BoardRequest): number {
+export function runBoardCli(bus: BoardPageFile, busPath: string, request: BoardRequest): number {
   if (!existsSync(busPath)) {
     console.error(`${PREFIX}no bus database at ${busPath}`)
     return 1
@@ -698,11 +689,11 @@ export function runBoardCli(bus: BoardPageBus, busPath: string, request: BoardRe
 
 export interface BoardProjection { file: string, dataFile: string, project: (now: Date) => void }
 
-export function boardProjection(bus: BoardPageBus, db: DatabaseSync, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
+export function boardProjection(board: BoardPageRepository, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
   const [dir, file, dataFile] = [boardDirectoryOf(busPath), path.join(boardDirectoryOf(busPath), BOARD_FILE), path.join(boardDirectoryOf(busPath), BOARD_DATA_FILE)]
   const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
   const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
-  const [cursor, cards, sections, dialogFiles, tokens] = [new BuildCursor(bus.cursorReads(db), viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS), new HandoffTokens(promptTokens)]
+  const [cursor, cards, sections, dialogFiles, tokens] = [new BuildCursor(board.cursor(), viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS), new HandoffTokens(promptTokens)]
   let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {}, dialogs: {} }
   return {
     file,
@@ -711,7 +702,7 @@ export function boardProjection(bus: BoardPageBus, db: DatabaseSync, busPath: st
       try {
         const plan = cursor.plan(now.getTime())
         if (plan.kind !== 'none') {
-          const page = boardPageOf(bus, db, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
+          const page = boardPageOf(board, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
           const made = new Map<number, string>()
           const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
           const data = boardData(page)
@@ -740,9 +731,9 @@ const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-root.ts', import.meta.url)
 export interface ReadOnlyBoard { projection: BoardProjection, close: () => void }
 export interface BoardBeatWriter { record: (ts: string) => boolean, staleTicks: number }
 
-export function readOnlyBoardProjection(bus: BoardPageBus, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => () => void = () => () => {}): ReadOnlyBoard {
-  const [db, beats] = [bus.openReadOnly(busPath), bus.openBeats(busPath)]
-  return { projection: boardProjection(bus, db, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), beat({ record: ts => beats.record(ts), staleTicks: bus.staleTicks }), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE))), close: () => [db, beats].forEach(open => open.close()) }
+export function readOnlyBoardProjection(bus: BoardPageFile, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => () => void = () => () => {}): ReadOnlyBoard {
+  const [board, beats] = [bus.open(busPath), bus.openBeats(busPath)]
+  return { projection: boardProjection(board, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), beat({ record: ts => beats.record(ts), staleTicks: bus.staleTicks }), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE))), close: () => [board, beats].forEach(open => open.close()) }
 }
 
 export interface StartedBoardTimer { file: string, dataFile: string, stop: () => Promise<void> }

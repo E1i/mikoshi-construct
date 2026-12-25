@@ -8,7 +8,7 @@ import { boardProjection } from '../../cli/board-page.js'
 import { BOARD_STAMP_FILE, BuildCursor, FULL_BUILD_MS, SERVICE_SCAN_LIMIT } from '../../cli/board-page/sections.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_PULSE, NETWATCH_SKIPPED, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore, decisionRequestsOnFakeStore } from '../bus/bus-fake.js'
 
 const { cursorReads: cursorReadsOf, periodMs: BOARD_TIMER_PERIOD_MS } = BOARD_PAGE_BUS
@@ -80,7 +80,7 @@ describe('service events never reproject the board', () => {
   it('a minute of heartbeats, NetWatch ticks and reducer bookkeeping with no viewer writes no board file', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
+    const projection = boardProjection(boardOnTheFake(db), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'), undefined, undefined, () => false)
     projection.project(new Date(NOW_MS))
     const afterStart = files.renamed.length
     for (let ms = BOARD_TIMER_PERIOD_MS; ms <= 2 * FULL_BUILD_MS; ms += BOARD_TIMER_PERIOD_MS) {
@@ -94,7 +94,7 @@ describe('service events never reproject the board', () => {
   it('while viewed, service events between full builds rewrite neither board-data.js nor a section, only the stamp', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const projection = boardProjection(boardOnTheFake(db), busPath, BOARD_TIMER_PERIOD_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
     const stampFile = path.join(path.dirname(busPath), BOARD_STAMP_FILE)
     projection.project(new Date(NOW_MS))
     const afterStart = files.renamed.length

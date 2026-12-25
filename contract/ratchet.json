@@ -1,5 +1,5 @@
 {
-  "debt:db:scripts/cli": 9,
+  "debt:db:scripts/cli": 3,
   "debt:db:scripts/intake": 4,
   "debt:db:scripts/policy": 7,
   "debt:db:scripts/supervisor": 6,

@@ -13,11 +13,10 @@ import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, liveLanes, SkipLog } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, NodeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { latestAssignment } = LAUNCH_BUS
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -111,7 +110,7 @@ class Bench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   loggedSkips(): string[] {
