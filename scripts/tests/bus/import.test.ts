@@ -1,13 +1,19 @@
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { importJournal, importJournalFile } from '../../cli/import-root.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { openBus } from '../../core/db.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
+import { importJournal, importJournalFile } from '../../intake/import.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 
+const IMPORT_ROOT = path.join(import.meta.dirname, '../../cli/import-root.ts')
 const HEAD = '29342d7559e14412b73d1d5d6dd216363cfc07c0'
 const roots: string[] = []
 
@@ -42,19 +48,19 @@ function rows(db: ReturnType<typeof openBus>): Record<string, unknown>[] {
 describe('the one-time journal import', () => {
   it('the journal imports once as legacy events and a second import adds nothing', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
-    expect(importJournal(db, JOURNAL)).toEqual({ imported: 6, present: 0, unreadable: [7] })
+    expect(importJournal(intakeWritesOf(db, BUS_CONTRACT), JOURNAL)).toEqual({ imported: 6, present: 0, unreadable: [7] })
     const first = db.prepare('SELECT * FROM events ORDER BY id').all()
     expect(first.every(row => row.legacy === 1 && row.actor === null)).toBe(true)
-    expect(importJournal(db, JOURNAL)).toEqual({ imported: 0, present: 6, unreadable: [7] })
+    expect(importJournal(intakeWritesOf(db, BUS_CONTRACT), JOURNAL)).toEqual({ imported: 0, present: 6, unreadable: [7] })
     expect(db.prepare('SELECT * FROM events ORDER BY id').all()).toEqual(first)
     db.close()
   })
 
   it('imports a journal that grew since the last import by its new lines only', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
-    importJournal(db, JOURNAL)
+    importJournal(intakeWritesOf(db, BUS_CONTRACT), JOURNAL)
     const grown = `${JOURNAL}${JSON.stringify({ event: 'note', text: 'prose' })}\n`
-    expect(importJournal(db, grown)).toEqual({ imported: 1, present: 6, unreadable: [7] })
+    expect(importJournal(intakeWritesOf(db, BUS_CONTRACT), grown)).toEqual({ imported: 1, present: 6, unreadable: [7] })
     db.close()
   })
 
@@ -64,15 +70,15 @@ describe('the one-time journal import', () => {
     writeFileSync(journal, JOURNAL)
     const before = readFileSync(journal)
     const db = openBus(path.join(root, 'bus.db'))
-    importJournal(db, readFileSync(journal, 'utf8'))
-    importJournal(db, readFileSync(journal, 'utf8'))
+    importJournal(intakeWritesOf(db, BUS_CONTRACT), readFileSync(journal, 'utf8'))
+    importJournal(intakeWritesOf(db, BUS_CONTRACT), readFileSync(journal, 'utf8'))
     db.close()
     expect(readFileSync(journal).equals(before)).toBe(true)
   })
 
   it('a card given as slug, number or object imports as one integer card_id', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
-    importJournal(db, JOURNAL)
+    importJournal(intakeWritesOf(db, BUS_CONTRACT), JOURNAL)
     expect(rows(db)).toEqual([
       { type: 'path', actor: null, card_id: 681, pr: null, head: null, legacy: 1 },
       { type: 'merge', actor: null, card_id: 681, pr: 690, head: null, legacy: 1 },
@@ -86,9 +92,26 @@ describe('the one-time journal import', () => {
 
   it('keeps each journal line verbatim as the payload', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
-    importJournal(db, JOURNAL)
+    importJournal(intakeWritesOf(db, BUS_CONTRACT), JOURNAL)
     const payloads = db.prepare('SELECT payload FROM events ORDER BY id').all().map(row => row.payload)
     expect(payloads).toEqual(JOURNAL.split('\n').slice(0, 6))
+    db.close()
+  })
+})
+
+describe('the import command', () => {
+  it('opens the bus it names, imports the journal once and says what was already present', () => {
+    const root = realpathSync(newRoot())
+    writeFileSync(path.join(root, 'ghosts.jsonl'), JOURNAL)
+    const busPath = path.join(root, 'bus.db')
+    const run = (): string => {
+      const { stdout, stderr } = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), IMPORT_ROOT], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, [HANDOFF_DIR_VARIABLE]: root, [BUS_DB_VARIABLE]: busPath } })
+      return `${stdout}${stderr}`
+    }
+    expect(run()).toContain('imported 6, already present 0, unreadable 1 (lines 7)')
+    expect(run()).toContain('imported 0, already present 6, unreadable 1 (lines 7)')
+    const db = openBus(busPath)
+    expect(rows(db)).toHaveLength(6)
     db.close()
   })
 })
@@ -101,7 +124,7 @@ describe('the tick after the one-time import', () => {
     vi.stubEnv(HANDOFF_DIR_VARIABLE, root)
     const busPath = path.join(root, 'bus.db')
     const db = openBus(busPath)
-    expect(importJournalFile(db, journal)).toMatchObject({ imported: 6 })
+    expect(importJournalFile(intakeWritesOf(db, BUS_CONTRACT), journal)).toMatchObject({ imported: 6 })
     appendFileSync(journal, `${JSON.stringify({ event: 'merge', task: '682', pr: 691, commit: 'c0ffee', ts: '2026-10-04T11:00:00.000Z' })}\n`)
     const clock = new Clock()
     const { busTick } = composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, root)

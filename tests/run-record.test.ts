@@ -4,10 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
+import { intakeOpenedBy } from '../scripts/core/repositories/intake-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import { busLadderRun } from '../scripts/intake/intake.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { LEDGER_FILE } from '../src/commands/cost/ledger.js'
 import { printRunRecord, RUN_RECORD_EXIT, runRecord } from '../src/commands/run-record.js'
 import { createUi } from '../src/ui/console.js'
@@ -15,7 +16,8 @@ import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
-const LADDER_RUN = busLadderRun({ open: openBus, appendEvent })
+const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
+const LADDER_RUN = busLadderRun(intakeOpenedBy({ open: openBus, appendEvent, inTransaction }))
 
 const NOW = new Date('2026-11-10T12:00:00.000Z')
 const RECORD = { run: 'wf_1', at: '2026-11-10T11:00:00.000Z', task: 'a task', effort: 'low', status: 'done', rung: 'low', attempts: [{ rung: 1, effort: 'low', outcome: 'passed', reason: '' }], agents: 1, tokens: 10, toolUses: 2, seconds: 30 }

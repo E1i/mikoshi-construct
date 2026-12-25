@@ -55,6 +55,7 @@ import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
 import { eventsWakerOf } from '../../core/repositories/bus-run-repository.js'
+import { intakeRepositoryOf } from '../../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { roundReadsOf } from '../../core/repositories/round-repository.js'
 import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
@@ -64,6 +65,7 @@ import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
 import * as intakeModule from '../../intake/bus-intake.js'
+import { INTAKE_BUS } from '../../intake/intake-ports.js'
 import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -2156,7 +2158,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
   const FAKE_INTAKE_PORTS = fakeModule.intakePortsOnFakeStore(FAKE_INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: launchWaitsOnTheFake })
   const fakeIntakeRun = fakeModule.runBusIntakeOnFakeStore({
     ports: FAKE_INTAKE_PORTS,
-    isOpen: (db, release) => intakeModule.isOpenRelease(FAKE_INTAKE.bus, db, release),
+    isOpen: (db, release) => intakeModule.isOpenRelease(FAKE_INTAKE.repositoryOf(db), release),
     run: (ports, rawArgs) => runMain(createMain(() => FAKE_BOARD.board, ports), { rawArgs }),
     refused: (line) => {
       process.stderr.write(`${line}\n`)
@@ -2223,8 +2225,8 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     }
     const last = afterEveryStep(
       steps,
-      db => [read(busIntakePorts(db) as Required<BusPorts>, intakeModule.isOpenRelease(REAL_CONTRACT, db, RELEASE)), Object.fromEntries(cardStatesOfTheBus(db))],
-      db => [read(FAKE_INTAKE_PORTS(db), intakeModule.isOpenRelease(FAKE_INTAKE.bus, db, RELEASE)), Object.fromEntries(FAKE_INTAKE.cardStatesOfTheBus(db))],
+      db => [read(busIntakePorts(db) as Required<BusPorts>, intakeModule.isOpenRelease(intakeRepositoryOf(db, INTAKE_BUS), RELEASE)), Object.fromEntries(cardStatesOfTheBus(db))],
+      db => [read(FAKE_INTAKE_PORTS(db), intakeModule.isOpenRelease(FAKE_INTAKE.repositoryOf(db), RELEASE)), Object.fromEntries(FAKE_INTAKE.cardStatesOfTheBus(db))],
     )
     expect(last).toEqual([
       { admissions: [expect.objectContaining({ task: String(CARD), text: 'Make it.' }), null, null], history: [expect.objectContaining({ card: 8 })], states: expect.objectContaining({ [CARD]: expect.any(String), 3: 'held' }), foreign: [90, 91], isOpen: true },

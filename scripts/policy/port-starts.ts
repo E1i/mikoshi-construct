@@ -10,6 +10,12 @@ export interface PortStart {
   text: string
   line: string
   at: number
+  start: string
+}
+
+interface StartReading {
+  end: number
+  expressions: readonly [program: string, args: string] | null
 }
 
 interface PortNames {
@@ -28,6 +34,10 @@ const START_METHODS: ReadonlySet<string> = new Set(['run', 'runInTerminal', 'sta
 const CALLED_PATH = /(?<![\w$#.])(?<lead>\.{0,3})(?<path>[\w$#]+(?:\s*[?!]?\.\s*[\w$#]+)*)\s*(?:\?\.\s*)?\(/g
 const NOT_CODE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|(?<![^\n])[ \t]*\*[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*(?:`|$)/g
 const HUNK_HEADER = /^@@ -(?<before>\d+)(?:,\d+)? \+(?<after>\d+)/
+const KEY_SEPARATOR = '\u0000'
+const LEFT_AFTER_TEXT = /["'`/]/
+const LINE_READ_AS_COMMENT = /^\s*\*/m
+const PLAIN_SUBSTITUTION = /\$\{(?:[^{}`'"/]|'[^'\\\n{}`]*'|"[^"\\\n{}`]*")*\}/g
 
 export function sideText(hunk: string, side: PatchSide): string {
   return hunk.split('\n').filter(line => line[0] === ' ' || line[0] === side).map(line => line.slice(1)).join('\n')
@@ -95,21 +105,92 @@ function startsProgram(lead: string, path: string, names: PortNames): boolean {
   return (lead !== '.' && names.functions.has(path)) || (receiver !== undefined && START_METHODS.has(method) && names.receivers.has(receiver))
 }
 
+function argumentEndsFrom(code: string, open: number): { ends: number[], close: number | null } {
+  const ends: number[] = []
+  let depth = 0
+  for (let index = open; index < code.length; index += 1) {
+    const char = code[index]!
+    if ('([{'.includes(char))
+      depth += 1
+    else if (')]}'.includes(char))
+      depth -= 1
+    if (depth < 0)
+      return { ends: [...ends, index], close: index }
+    if (depth === 0 && char === ',')
+      ends.push(index)
+  }
+  return { ends, close: null }
+}
+
+function bracketsAreCertain(text: string, code: string): boolean {
+  const templates = [...text.matchAll(NOT_CODE)].map(([held]) => held).filter(held => held.startsWith('`'))
+  return !LEFT_AFTER_TEXT.test(code) && !LINE_READ_AS_COMMENT.test(text) && !templates.some(held => held.replace(PLAIN_SUBSTITUTION, '').includes('${'))
+}
+
+function withoutIndentation(expression: string): string {
+  return expression.includes('`') ? expression.trim() : expression.split('\n').map(line => line.trim()).join('\n').trim()
+}
+
+function startReadingFrom(text: string, code: string, open: number): StartReading {
+  const { ends, close } = argumentEndsFrom(code, open)
+  const certainTo = (end: number): boolean => bracketsAreCertain(text.slice(open, end), code.slice(open, end))
+  const programEnd = ends[0]
+  const end = ends[1] ?? close
+  if (programEnd === undefined || end === null || !certainTo(end))
+    return { end: text.length, expressions: null }
+  const read = code.slice(open, end)
+  if (read.includes('<') || read.trimStart().startsWith('...'))
+    return { end: close !== null && certainTo(close) ? close : text.length, expressions: null }
+  return { end, expressions: [withoutIndentation(text.slice(open, programEnd)), withoutIndentation(text.slice(programEnd + 1, end))] }
+}
+
+function opensAndClosesAsOften(line: string): boolean {
+  return line.split('(').length === line.split(')').length
+}
+
+function mentionReadingFrom(text: string, from: number, open: number): StartReading {
+  const line = text.slice(from).split('\n', 1)[0]!
+  return { end: line.split('(').length > line.split(')').length ? text.length : open, expressions: null }
+}
+
 function startsInHunk(hunk: string, side: PatchSide, names: PortNames): PortStart[] {
   const header = HUNK_HEADER.exec(hunk)?.groups
   const first = Number(side === '+' ? header?.after : header?.before)
-  const marks = hunk.split('\n').map(line => line[0]).filter(mark => mark === ' ' || mark === side)
+  const marks = hunk.split('\n').map(line => line[0])
+  const shown = marks.flatMap((mark, index) => mark === ' ' || mark === side ? [index] : [])
   const text = sideText(hunk, side)
+  const code = codeLinesOf(text).join('\n')
   const lines = text.split('\n')
   const lineAt = (index: number): number => text.slice(0, index).split('\n').length - 1
+  const changedBetween = (from: number, to: number): boolean => marks.slice(shown[from], shown[to]! + 1).some(mark => mark === '+' || mark === '-')
   return [...text.matchAll(CALLED_PATH)].flatMap((match) => {
     const { lead, path } = match.groups as { lead: string, path: string }
-    const from = lineAt(match.index)
-    const to = lineAt(match.index + match[0].length)
-    if (!marks.slice(from, to + 1).includes(side) || !startsProgram(lead, path.replace(/[\s?!]/g, ''), names))
+    const callee = path.replace(/[\s?!]/g, '')
+    if (!startsProgram(lead, callee, names))
       return []
-    const held = lines.slice(from, to + 1).map(line => line.trim()).join(' ')
-    return [{ form: PORT_START, text: held, line: held, at: first + from }]
+    const open = match.index + match[0].length
+    const from = lineAt(match.index)
+    const to = lineAt(open)
+    const inCode = code[open - 1] === '('
+    const { end, expressions } = inCode ? startReadingFrom(text, code, open) : mentionReadingFrom(text, match.index, open)
+    if (!changedBetween(from, lineAt(end)))
+      return []
+    const linesTo = (last: number): string => lines.slice(from, last + 1).map(line => line.trim()).join(' ')
+    const held = linesTo(to)
+    const line = expressions === null ? linesTo(lineAt(end)) : held
+    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])
+    return [{ form: PORT_START, text: held, line, at: first + from, start: [PORT_START, callee.split('.').at(-1)!, ...pairedBy].join(KEY_SEPARATOR) }]
+  })
+}
+
+export function unpairedCalls<Call>(calls: readonly Call[], others: readonly Call[], keyOf: (call: Call) => string): Call[] {
+  const held = new Map<string, number>()
+  for (const other of others)
+    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
+  return calls.filter((call) => {
+    const left = held.get(keyOf(call)) ?? 0
+    held.set(keyOf(call), left - 1)
+    return left <= 0
   })
 }
 

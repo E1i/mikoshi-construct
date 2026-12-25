@@ -8,7 +8,7 @@ import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.j
 import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
-import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText } from './port-starts.js'
+import { codeLinesOf, importBindingsOf, importClausesOf, PORT_START, portStartsOn, sideText, unpairedCalls } from './port-starts.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
@@ -185,6 +185,7 @@ interface CommandCall {
   line: string
   at?: number
   inCode?: boolean
+  start?: string
 }
 
 function callKey(call: CommandCall): string {
@@ -273,23 +274,16 @@ function childProcessImportsOn(hunks: readonly string[], side: PatchSide): Comma
   return [...named, ...bare.map(() => ({ form: CHILD_PROCESS_IMPORT, text: SIDE_EFFECT_IMPORT, line: SIDE_EFFECT_IMPORT }))]
 }
 
-function unpairedCalls<Call>(calls: readonly Call[], others: readonly Call[], keyOf: (call: Call) => string): Call[] {
-  const held = new Map<string, number>()
-  for (const other of others)
-    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
-  return calls.filter((call) => {
-    const left = held.get(keyOf(call)) ?? 0
-    held.set(keyOf(call), left - 1)
-    return left <= 0
-  })
-}
-
 function unpairedInFile(patch: string, side: PatchSide): CommandCall[] {
   const hunks = patch.split(HUNK_START).filter(hunk => hunk.startsWith('@@'))
   const otherSide = side === '+' ? '-' : '+'
   const importedOnOther = new Set(childProcessImportsOn(hunks, otherSide).map(({ text }) => text))
   const callsOn = (at: PatchSide): CommandCall[] => [...hunks.flatMap(hunk => callsOnSide(hunk, at, childProcessBindingsOn(hunks, at))), ...portStartsOn(hunks, at)]
-  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...unpairedCalls(callsOn(side), callsOn(otherSide), callKey)]
+  const [own, other] = [callsOn(side), callsOn(otherSide)]
+  const startOf = (call: CommandCall): string => call.start ?? callKey(call)
+  const unchangedKey = (call: CommandCall): string => `${callKey(call)}\u0000${startOf(call)}`
+  const edited = unpairedCalls(unpairedCalls(own, other, unchangedKey), unpairedCalls(other, own, unchangedKey), startOf)
+  return [...childProcessImportsOn(hunks, side).filter(({ text }) => !importedOnOther.has(text)), ...edited]
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {

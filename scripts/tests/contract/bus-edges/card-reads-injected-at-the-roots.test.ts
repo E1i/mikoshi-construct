@@ -44,17 +44,21 @@ describe('the intake readers take their card reads from the roots', () => {
     const contract = readFileSync(path.join(ROOT, INTAKE_READERS[0]!), 'utf8')
     const intake = readFileSync(path.join(ROOT, INTAKE_READERS[1]!), 'utf8')
     expect(contract).toMatch(/export function cardContract\(bodies: Pick<CardBodyReads, 'currentBodyOf'>, reads: CardContractReads, cardId: number\)/)
-    expect(intake).toMatch(/export function busHeldCards\(db: DatabaseSync, reads: HeldCardReads\)/)
+    expect(intake).toMatch(/export function busHeldCards\(intake: HeldCardReads\)/)
   })
 })
 
+const INTAKE_PORTS = 'scripts/intake/intake-ports.ts'
+const INTAKE_REPOSITORY = 'scripts/core/repositories/intake-repository.ts'
 const HELD_CARD_ROOTS = [
-  { file: 'scripts/intake/intake-ports.ts', root: 'function heldCardsOf(db: DatabaseSync): CardsOfTheBus {' },
-  { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: BusConnection): CardsOfTheBus {' },
+  { file: INTAKE_PORTS, root: 'export function busIntakePorts(', read: 'busHeldCards(intake)' },
+  { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: BusConnection): CardsOfTheBus {', read: 'busHeldCards(intakeRepositoryOf(db, INTAKE_BUS))' },
 ]
-const BINDS_EVERY_EVENT_CARD = 'cardIdsInEvents: () => cardIdsInEvents(db)'
-const EVERY_EVENT_CARD = '() => cardIdsInEvents(db)'
+const REPOSITORY_ROOT = 'export function intakeRepositoryOf('
+const EVERY_EVENT_CARD = '() => port.cardIdsInEvents(db)'
 const EVENT_CARD_BINDING = /\bcardIdsInEvents:([^,}]*)[,}]/g
+const PORT_BINDINGS = /\bconst INTAKE_BUS = \{ (.*) \}$/m
+const WHOLE_READ = 'cardIdsInEvents'
 const EVENTS_QUERY_IMPORT = /import\s*\{[^}]*\bcardIdsInEvents\b[^}]*\}\s*from\s*'\.\.\/core\/events-query\.js'/
 const FUNCTION_END = '\n}\n'
 
@@ -70,8 +74,11 @@ function bodyOf(source: string, root: string): string {
   return source.slice(start, end === -1 ? source.length : end)
 }
 
-const INTAKE_PORTS_ROOT = 'export function busIntakePorts(db: DatabaseSync'
-const THROUGH_THE_ROOT = '() => heldCardsOf(db)'
+function portBindingsOf(source: string): string[] {
+  return PORT_BINDINGS.exec(source)?.[1]?.split(', ') ?? []
+}
+
+const THROUGH_THE_REPOSITORY = '() => busHeldCards(intake)'
 const HELD_CARD_CALL = /\bbusHeldCards\(/g
 const CARD_STATE_BINDING = /\bcardStates:([^,}]*)[,}]/g
 
@@ -91,35 +98,35 @@ function cardStateBindingsOf(source: string): string[] {
 
 describe('the roots bind the cards held only in events to the bus', () => {
   it('the body reader keeps a root to its own function', () => {
-    const sample = `function other(db) {\n  return x\n}\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => [] })\n}\nfunction after() {\n  ${BINDS_EVERY_EVENT_CARD}\n}\n`
-    expect(bodyOf(sample, HELD_CARD_ROOTS[0]!.root)).not.toContain(BINDS_EVERY_EVENT_CARD)
+    const sample = `function other(db) {\n  return x\n}\n${REPOSITORY_ROOT}db, port) {\n  return { cardIdsInEvents: () => [] }\n}\nfunction after() {\n  return { cardIdsInEvents: ${EVERY_EVENT_CARD} }\n}\n`
+    expect(eventCardBindingsOf(bodyOf(sample, REPOSITORY_ROOT))).toEqual(['() => []'])
     expect(bodyOf(sample, 'function missing(')).toBe('')
   })
 
   it('the binding reader returns the whole bound value, so a narrowed list differs from every event card', () => {
     const narrowings = [
-      `busHeldCards(db, { cardIdsInEvents: () => cardIdsInEvents(db).slice(1) })`,
-      `busHeldCards(db, { cards: reads, cardIdsInEvents: () => cardIdsInEvents(db).filter(() => false) })`,
-      `busHeldCards(db, { cardIdsInEvents: () => [] })`,
+      `return { cardIdsInEvents: () => port.cardIdsInEvents(db).slice(1) }`,
+      `return { cardsWithTheirLines: reads, cardIdsInEvents: () => port.cardIdsInEvents(db).filter(() => false) }`,
+      `return { cardIdsInEvents: () => [] }`,
     ]
     for (const narrowed of narrowings)
       expect(eventCardBindingsOf(narrowed)).not.toEqual([EVERY_EVENT_CARD])
-    expect(eventCardBindingsOf(`busHeldCards(db, { cards: reads, cardIdsInEvents: () => cardIdsInEvents(db) })`)).toEqual([EVERY_EVENT_CARD])
+    expect(eventCardBindingsOf(`return { cardsWithTheirLines: reads, cardIdsInEvents: ${EVERY_EVENT_CARD} }`)).toEqual([EVERY_EVENT_CARD])
+    expect(portBindingsOf(`export const INTAKE_BUS = { ...BUS_CONTRACT, cardIdsInEvents: db => cardIdsInEvents(db).slice(1) }\n`)).toEqual(['...BUS_CONTRACT', 'cardIdsInEvents: db => cardIdsInEvents(db).slice(1)'])
   })
 
-  it.each(HELD_CARD_ROOTS)('$file binds cardIdsInEvents to every card id the events hold', ({ file, root }) => {
-    const source = readFileSync(path.join(ROOT, file), 'utf8')
-    const body = bodyOf(source, root)
-    expect(body).toContain('busHeldCards(db, {')
-    expect(eventCardBindingsOf(body)).toEqual([EVERY_EVENT_CARD])
-    expect(source).toMatch(EVENTS_QUERY_IMPORT)
+  it('the port of the intake binds cardIdsInEvents to every card id the events hold, and the repository hands it on whole', () => {
+    const ports = readFileSync(path.join(ROOT, INTAKE_PORTS), 'utf8')
+    expect(portBindingsOf(ports)).toContain(WHOLE_READ)
+    expect(ports).toMatch(EVENTS_QUERY_IMPORT)
+    expect(eventCardBindingsOf(bodyOf(readFileSync(path.join(ROOT, INTAKE_REPOSITORY), 'utf8'), REPOSITORY_ROOT))).toEqual([EVERY_EVENT_CARD])
   })
 
   it('the call counter sees a held-cards read that bypasses the root, and not the import', () => {
-    const bypassing = `import { busHeldCards } from './bus-intake.js'\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => cardIdsInEvents(db) })\n}\nexport function busIntakePorts(db: DatabaseSync): BusPorts {\n  return { cardStates: () => busHeldCards(db, { cards: cardReadsOf(db, busCardReads(db)), cardIdsInEvents: () => [] }) }\n}\n`
+    const bypassing = `import { busHeldCards } from './bus-intake.js'\nfunction heldCardsOf(intake: IntakeRepository): CardsOfTheBus {\n  return busHeldCards(intake)\n}\nexport function busIntakePorts({ intake }: IntakeRepositories): BusPorts {\n  return { cardStates: () => busHeldCards({ ...intake, cardIdsInEvents: () => [] }) }\n}\n`
     expect(heldCardCallsOf(bypassing)).toBe(2)
     expect(heldCardCallsOf(bodyOf(bypassing, HELD_CARD_ROOTS[0]!.root))).toBe(1)
-    expect(cardStateBindingsOf(bypassing)).toEqual([`() => busHeldCards(db`])
+    expect(cardStateBindingsOf(bypassing)).not.toEqual([THROUGH_THE_REPOSITORY])
   })
 
   it('the reference counter sees busHeldCards called through a comma expression or an alias, and not in the import', () => {
@@ -129,19 +136,16 @@ describe('the roots bind the cards held only in events to the bus', () => {
     expect(referencesOutsideImports(`${imported}const read = busHeldCards\n`, 'busHeldCards')).toBe(2)
   })
 
-  it.each(HELD_CARD_ROOTS)('$file reads the held cards only through its root', ({ file, root }) => {
+  it.each(HELD_CARD_ROOTS)('$file reads the held cards only through its root', ({ file, root, read }) => {
     const source = readFileSync(path.join(ROOT, file), 'utf8')
+    expect(bodyOf(source, root)).toContain(read)
     expect(heldCardCallsOf(bodyOf(source, root))).toBe(1)
     expect(heldCardCallsOf(source)).toBe(1)
     expect(referencesOutsideImports(source, 'busHeldCards')).toBe(1)
   })
 
-  it('every card-state port busIntakePorts hands out goes through heldCardsOf', () => {
-    const source = readFileSync(path.join(ROOT, HELD_CARD_ROOTS[0]!.file), 'utf8')
-    const ports = bodyOf(source, INTAKE_PORTS_ROOT)
-    expect(ports).not.toBe('')
-    expect(cardStateBindingsOf(ports)).toEqual([THROUGH_THE_ROOT])
-    expect(cardStateBindingsOf(source)).toEqual([THROUGH_THE_ROOT])
+  it('every card-state port busIntakePorts hands out reads the whole repository', () => {
+    expect(cardStateBindingsOf(readFileSync(path.join(ROOT, INTAKE_PORTS), 'utf8'))).toEqual([THROUGH_THE_REPOSITORY])
   })
 })
 
