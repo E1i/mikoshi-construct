@@ -1,5 +1,5 @@
 import type { BusCardTransitions } from '../../core/bus-contract.js'
-import type { ReviewReader, ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
+import type { ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
 import type { GitHub } from '../../ports/github.js'
 import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
@@ -31,7 +31,7 @@ import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifie
 import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
-import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
@@ -66,17 +66,9 @@ export function reviewsOf(db: BusConnection, cards: BusCardTransitions = cardTra
   return reviewRepositoryOf(db, { ...REVIEW_BUS, ...READ_PORT, cards })
 }
 
-export function reviewReader(busPath: string): ReviewReader {
-  return reviewReaderAt(READ_PORT, busPath)
-}
-
 function executorOf({ db, ...parts }: WorkerParts<BusConnection>, reviews: ReviewRepository): ReviewExecutor {
   const reviewer: ExecutorParts['reviewer'] = (lease, plan, card, proven) => parts.reviewer(lease, plan, reviews.bodyOfKey(lease, card ?? null), proven, decisionsOnTheCard(reviews, lease.cardId, parts.clock(), lease.pr))
   return new ReviewExecutor({ ...parts, reviewer, reviews, verdicts: pullRequestRepositoryOf(db, REVIEW_BUS), requiredCheck: () => requiredCheckAt() })
-}
-
-export function reviewPlannerAt(busPath: string, cwd: string): ReviewPlanner {
-  return busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReader(busPath), treeOf: cardId => REVIEW_BUS.cardTree(process.env, busPath, String(cardId)) }, cardBodiesAt(busPath), cwd)
 }
 
 const { Node } = REVIEW_BUS
@@ -180,7 +172,7 @@ export function sparingLiveLeases(busPath: string, tools: TreeTools = GIT_TREE_T
   return {
     ...tools,
     worktrees: (repo) => {
-      const live = reviewReader(busPath)(new Set<string>(), reviews => reviews.sessionsUnderLiveLeases())
+      const live = reviewReaderAt(REVIEW_BUS, busPath)(new Set<string>(), reviews => reviews.sessionsUnderLiveLeases())
       return tools.worktrees(repo).filter(tree => !live.has(path.basename(tree)))
     },
   }
@@ -285,7 +277,7 @@ async function main(): Promise<number> {
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
     reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
-    plan: reviewPlannerAt(busPath, cwd),
+    plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
     slots: nodeSupply().slotsOf('review', process.env),

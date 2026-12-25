@@ -108,7 +108,7 @@ export interface ReviewPort extends ReviewReadPort, ReviewTaskBus {
   cards: BusCardTransitions
 }
 
-export interface ReviewReadings {
+export interface ReviewSourceReadings {
   treeLeft: string
   reviewRounds: number
   append: (event: BusEventDraft) => boolean
@@ -117,11 +117,7 @@ export interface ReviewReadings {
   inputOfKey: (key: string) => ReviewKeyInput | undefined
   verdictsOn: (pr: number, query?: { head?: string, newestFirst?: boolean }) => BusEventRow[]
   roundsOf: (pr: number) => readonly ReviewRound[]
-  changesRoundsOf: (pr: number, next?: ReviewRound) => number
-  bodiesOwnerAmendedFor: (pr: number) => ReadonlySet<string>
   roundExtendedOn: (cardId: number) => boolean
-  decisionsShardActive: (now: Date) => boolean
-  decisionsInForceAt: (now: Date) => readonly ReviewDecision[]
   bodyOf: (cardId: number) => string | null
   bodyOfKey: (lease: Pick<BusLease, 'taskKey' | 'cardId'>, held: string | null) => string | null
   latestAdmissionWithBody: (cardId: number) => number | null
@@ -133,6 +129,13 @@ export interface ReviewReadings {
   sessionsUnderLiveLeases: () => Set<string>
 }
 
+export interface ReviewReadings extends ReviewSourceReadings {
+  changesRoundsOf: (pr: number, next?: ReviewRound) => number
+  bodiesOwnerAmendedFor: (pr: number) => ReadonlySet<string>
+  decisionsShardActive: (now: Date) => boolean
+  decisionsInForceAt: (now: Date) => readonly ReviewDecision[]
+}
+
 export interface ReviewRepository extends ReviewReadings {
   completeTask: (ts: string, lease: ReviewLease, outcome: BusEventDraft[]) => void
   failTask: (ts: string, lease: ReviewLease, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
@@ -142,7 +145,7 @@ export interface ReviewRepository extends ReviewReadings {
   openOwnerWait: (ts: string, actor: string, ask: RoundLimitAsk) => string
 }
 
-export type ReviewReader = <T>(absent: T, read: (reviews: ReviewReadings) => T) => T
+export type ReviewReader = <T>(absent: T, read: (reviews: ReviewSourceReadings) => T) => T
 
 type BusWrite = <T>(write: (db: DatabaseSync) => T) => T
 
@@ -191,7 +194,7 @@ function widenedOnTheLatestAdmission(card: ReviewSlices): string[] {
   return card.slice(SCOPE_WIDENED, ['paths', 'admission']).filter(event => event.fields.admission === admission).flatMap(event => pathsOf(event.fields.paths))
 }
 
-function witnessGreenOnHead(port: ReviewReadPort, card: ReviewSlices, { taskKey, head }: Pick<BusLease, 'taskKey' | 'head'>): boolean {
+function witnessGreenOnHead(port: ReviewSourceBus, card: ReviewSlices, { taskKey, head }: Pick<BusLease, 'taskKey' | 'head'>): boolean {
   if (head === null)
     return false
   const latest = card.slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === head).at(-1)
@@ -201,7 +204,7 @@ function witnessGreenOnHead(port: ReviewReadPort, card: ReviewSlices, { taskKey,
   return cardBody === null || latest.fields.cardBody === cardBody
 }
 
-function bodyOfKey(db: DatabaseSync, port: ReviewReadPort, { taskKey, cardId }: Pick<BusLease, 'taskKey' | 'cardId'>, held: string | null): string | null {
+function bodyOfKey(db: DatabaseSync, port: ReviewSourceBus, { taskKey, cardId }: Pick<BusLease, 'taskKey' | 'cardId'>, held: string | null): string | null {
   const named = port.reviewInputOfKey(taskKey)?.cardBody ?? null
   if (named === null)
     return held
@@ -226,7 +229,7 @@ function unstartedCardsFiledBy(slices: ReviewSlices, { actor, source, parent }: 
   return [...filed.values()].filter(({ card }) => !hasLeftTheQueue(slices.where({ card }))).sort((a, b) => a.card - b.card)
 }
 
-function sessionsUnderLiveLeases(db: DatabaseSync, port: ReviewReadPort): Set<string> {
+function sessionsUnderLiveLeases(db: DatabaseSync, port: ReviewSourceBus): Set<string> {
   const leases = port.tasksOfQueue(db, REVIEW_QUEUE).filter(task => task.state === port.LEASED)
   const sessions = leases.flatMap(lease => port.events(db, { keyPrefix: `${SESSION_HEARTBEAT}:${lease.card_id}:`, task: lease.task_key })
     .filter(beat => beat.data?.lease_gen === lease.lease_gen)
@@ -234,8 +237,7 @@ function sessionsUnderLiveLeases(db: DatabaseSync, port: ReviewReadPort): Set<st
   return new Set(sessions.flatMap(session => typeof session === 'string' ? [session] : []))
 }
 
-export function reviewReadingsOf(db: DatabaseSync, port: ReviewReadPort): ReviewReadings {
-  const { rules } = port
+function sourceReadingsOf(db: DatabaseSync, port: ReviewSourceBus): ReviewSourceReadings {
   const ofCard = (card: number): ReviewSlices => port.slicesOf(db).where({ card })
   return {
     treeLeft: port.TREE_LEFT,
@@ -246,11 +248,7 @@ export function reviewReadingsOf(db: DatabaseSync, port: ReviewReadPort): Review
     inputOfKey: key => port.reviewInputOfKey(key),
     verdictsOn: (pr, query = {}) => port.events(db, { ...query, types: [REVIEW_RECORDED], pr }),
     roundsOf: pr => port.reviewsOfPr(db, pr),
-    changesRoundsOf: (pr, next) => rules.changesRoundsOf(db, pr, next),
-    bodiesOwnerAmendedFor: pr => rules.bodiesOwnerAmendedFor(db, pr),
     roundExtendedOn: cardId => port.latest(db, { types: [ROUND_EXTENDED], card: cardId }) !== null,
-    decisionsShardActive: now => rules.decisionsShardActive(db, now),
-    decisionsInForceAt: now => rules.decisionsInForceAt(db, now),
     bodyOf: cardId => cardBodyText(db, cardId),
     bodyOfKey: (lease, held) => bodyOfKey(db, port, lease, held),
     latestAdmissionWithBody: cardId => latestAdmissionWithBody(ofCard(cardId)),
@@ -260,6 +258,17 @@ export function reviewReadingsOf(db: DatabaseSync, port: ReviewReadPort): Review
     alarmsKeyed: keyPrefix => port.events(db, { types: [BOARD_ALARM], keyPrefix, legacy: EITHER_JOURNAL }),
     alarmsCleared: () => port.events(db, { types: [BOARD_ALARM_CLEARED], legacy: EITHER_JOURNAL }),
     sessionsUnderLiveLeases: () => sessionsUnderLiveLeases(db, port),
+  }
+}
+
+export function reviewReadingsOf(db: DatabaseSync, port: ReviewReadPort): ReviewReadings {
+  const { rules } = port
+  return {
+    ...sourceReadingsOf(db, port),
+    changesRoundsOf: (pr, next) => rules.changesRoundsOf(db, pr, next),
+    bodiesOwnerAmendedFor: pr => rules.bodiesOwnerAmendedFor(db, pr),
+    decisionsShardActive: now => rules.decisionsShardActive(db, now),
+    decisionsInForceAt: now => rules.decisionsInForceAt(db, now),
   }
 }
 
@@ -276,13 +285,13 @@ export function reviewRepositoryOf(db: DatabaseSync, port: ReviewPort): ReviewRe
   }
 }
 
-export function reviewReaderAt(port: ReviewReadPort, busPath: string): ReviewReader {
+export function reviewReaderAt(port: ReviewSourceBus, busPath: string): ReviewReader {
   return (absent, read) => {
     if (!existsSync(busPath))
       return absent
     const db = port.openReadOnly(busPath)
     try {
-      return read(reviewReadingsOf(db, port))
+      return read(sourceReadingsOf(db, port))
     }
     finally {
       db.close()

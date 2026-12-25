@@ -1,6 +1,12 @@
+import type { ReviewPlanner } from './review-depth.js'
 import process from 'node:process'
-import { REVIEW_BUS } from '../../supervisor/composition.js'
-import { reviewPlannerAt } from './review-root.js'
-import { planLeaseOnStdin } from './review-worker.js'
+import { reviewReaderAt } from '../../core/repositories/review-repository.js'
+import { cardBodiesAt, cardTreesAt, REVIEW_BUS } from '../../supervisor/composition.js'
+import { busReviewPlanner, planLeaseOnStdin } from './review-worker.js'
 
-process.exitCode = await planLeaseOnStdin(() => reviewPlannerAt(REVIEW_BUS.defaultPath(), process.cwd()), process.argv.slice(2))
+function plannerOfTheBus(): ReviewPlanner {
+  const busPath = REVIEW_BUS.defaultPath()
+  return busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath) }, cardBodiesAt(busPath), process.cwd())
+}
+
+process.exitCode = await planLeaseOnStdin(plannerOfTheBus, process.argv.slice(2))

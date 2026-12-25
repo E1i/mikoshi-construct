@@ -155,7 +155,7 @@ describe('the review repository', () => {
   it('a reader answers with the absent value when there is no bus and with the reading when there is one', () => {
     const { made, record } = bench()
     record(CARD_ADMITTED, 'first', { payload: admission('the first text', 'body-1') })
-    const latest = (reviews: ReviewReadings): number | null => reviews.latestAdmissionWithBody(CARD)
+    const latest = (reviews: Pick<ReviewReadings, 'latestAdmissionWithBody'>): number | null => reviews.latestAdmissionWithBody(CARD)
 
     expect(reviewReaderOnTheFake('/nowhere/bus.db')<number | null>(-1, latest)).toBe(-1)
     expect(reviewReaderOnTheFake(made.busPath)<number | null>(-1, latest)).toBeGreaterThan(0)

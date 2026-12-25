@@ -284,6 +284,10 @@ export function cardBodiesAt(busPath: string): CardBodyReader {
   return cardBodyReaderOf(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly))
 }
 
+export function cardTreesAt(busPath: string): (cardId: number) => string {
+  return cardId => cardTree(process.env, busPath, String(cardId))
+}
+
 export function cardTransitions(): CardTransitionsOfTheBus {
   return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event), busOf: cardBusOfTheBus }
 }
