@@ -15,15 +15,15 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf, touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { watchedOn } from './bound-netwatch.js'
 import { lastProcessBeatsOn } from './bound-supervisor.js'
-import { busOnFakeStore, heartbeatBusOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, heartbeatBusOnFakeStore, netWatchBusOnFakeStore } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, MERGER, REPO, sha } from './github-fake.js'
 import { projectionsOnTheFake as busProjections } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -42,7 +42,7 @@ function setUp(): { db: ReturnType<typeof openBus>, gitHub: FakeGitHub, clock: C
 }
 
 function realNetWatch(db: DatabaseSync, client: GitHub, clock: () => Date, process: string = RUN_SCRIPT): NetWatch {
-  return new NetWatch(NETWATCH_BUS, db, client, clock, process, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
+  return new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), client, clock, process, () => requiredCheckOf(readAttachRecord))
 }
 
 function events(db: ReturnType<typeof openBus>, type: string): { pr: number | null, card_id: number | null, head: string | null, dedupe_key: string, payload: Record<string, unknown> }[] {

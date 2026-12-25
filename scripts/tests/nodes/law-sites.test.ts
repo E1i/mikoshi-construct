@@ -30,15 +30,15 @@ import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { BUS_ALIVE_MS, STALL_MS, stalledOf } from '../../window/watch.js'
 import { printBoardOnTheFake } from '../bus/board-on-fake.js'
-import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, prHistoryOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { updateCandidatesOf } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 
@@ -136,7 +136,7 @@ function abandonedReadAsRerun(): void {
       return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } } : check) } }
     }
     registerFakeQueueFunctions(Rejection, db, mergedCards)
-    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
+    const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord))
     const tick = (): void => {
       netWatch.poll()
       reduce(db, 'pending', projectionsOnTheFake())

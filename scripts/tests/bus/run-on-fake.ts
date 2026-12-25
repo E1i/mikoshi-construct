@@ -19,7 +19,8 @@ import { cardStandingsOn, composeBusTickOn } from '../../supervisor/run-process.
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, prHistoryOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { watchedOn } from './bound-netwatch.js'
+import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 
@@ -27,8 +28,7 @@ const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, prs.all)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all)
 
 export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   compose: (db) => {
@@ -51,7 +51,7 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
     }),
     relaunchesOnItsAnswer,
   }),
-  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckOf(readAttachRecord), PR_HISTORY),
+  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub, clock, name, () => requiredCheckOf(readAttachRecord)),
   pollLine: poll => pollLine(poll as Poll),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),
 })

@@ -41,6 +41,7 @@ import { statusLineOf } from '../core/handoff-status.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
+import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
@@ -171,6 +172,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
   const backfill = recordedWitnessFieldsBackfill(bus.chain, db)
   const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   const map = readLayerMap()
+  const chainReads = cardChainReadsOf(db, bus.chain)
   return new Map(facts.cards.map((card): [number, CardDetail] => {
     const reused = kept(card.id)
     if (reused !== undefined)
@@ -184,7 +186,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
       : SETTLED_STAGES.includes(card.stage)
         ? { full: null, groups: [], paths: writtenEntries(named, contract.masks) }
         : runsReadingOf(contract.touches, named, contract.masks, catalog, map)
-    return [card.id, { contract, chain: cardChain(bus.chain, db, card.id, prsOfCard(db, card.id).map(row => row.pr)), pr, witnessTable, runs }]
+    return [card.id, { contract, chain: cardChain(chainReads, card.id, prsOfCard(db, card.id).map(row => row.pr)), pr, witnessTable, runs }]
   }))
 }
 

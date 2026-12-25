@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { FakeArchiveStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
@@ -74,7 +75,7 @@ function world(journalLines: object[]): { root: string, repo: string, deps: Task
   git(repo, ['commit', '-q', '-m', 'world'])
   git(repo, ['push', '-q', 'origin', 'main'])
   const deps: TaskStartDeps = {
-    contract: TASK_START_CONTRACT,
+    starts: taskStartsAt(TASK_START_CONTRACT),
     flags: TASK_START_FLAGS,
     cwd: repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),

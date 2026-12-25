@@ -12,12 +12,12 @@ import { Rejection } from '../../../core/stored-event.js'
 import { NetWatch } from '../../../ports/netwatch.js'
 import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES, requiredCheckOf } from '../../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../../supervisor/bg.js'
-import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from '../bus-fake.js'
+import { watchedOn } from '../bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, REPO, sha } from '../github-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -34,7 +34,7 @@ function setUp(client?: (gitHub: FakeGitHub) => GitHub): { db: Bus, gitHub: Fake
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  const netWatch = new NetWatch(NETWATCH_BUS, db, client === undefined ? gitHub.client : client(gitHub), clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
+  const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), client === undefined ? gitHub.client : client(gitHub), clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord))
   netWatch.poll()
   return { db, gitHub, clock, netWatch, tick: () => {
     clock.advance(TICK_MS)

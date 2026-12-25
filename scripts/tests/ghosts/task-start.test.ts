@@ -10,6 +10,7 @@ import { bodySha, bodyShaWithoutTouches } from '../../../src/commands/intake/con
 import { realDeps } from '../../cli/task-start.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
 import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { slotsOf } from '../../supervisor/scheduler.js'
@@ -98,7 +99,7 @@ function newWorld(files: Record<string, string> = {}): World {
 
 function depsOf(world: World, session: string | null = SESSION, installs: [string, string[]][] = []): TaskStartDeps {
   return {
-    contract: TASK_START_BUS,
+    starts: taskStartsAt(TASK_START_BUS),
     flags: TASK_START_FLAGS,
     cwd: world.repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),

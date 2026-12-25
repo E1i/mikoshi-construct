@@ -1,4 +1,5 @@
-import type { TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
+import type { TaskStartPort } from '../core/repositories/task-start-repository.js'
+import type { TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { TaskStartResult } from '../ports/task-start.js'
 import { existsSync } from 'node:fs'
@@ -7,6 +8,7 @@ import { terminalStyle } from '../../src/ui/signal.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { busAdmittedBodies } from '../core/card-bodies.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { taskStartsAt } from '../core/repositories/task-start-repository.js'
 import { clientCwdsOf } from '../ports/process-table.js'
 import { liveSessionHolds } from '../ports/session-liveness.js'
 import { windowModeOf } from '../ports/session.js'
@@ -14,7 +16,7 @@ import { flagValue, gitIn, refuse, runTaskStart, WINDOW_LIMIT_SLOTS } from '../p
 import { pnpmInstall } from '../ports/worktree.js'
 import { slotsOf } from '../supervisor/scheduler.js'
 
-export interface TaskStartBus extends TaskStartContract {
+export interface TaskStartBus extends TaskStartPort {
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
 }
 
@@ -23,7 +25,7 @@ const CARD_ID = /^#(\d+)\s/
 export function realDeps(bus: TaskStartBus, flags: TaskStartFlags, client: ClientAdapter): TaskStartDeps {
   const cwds = clientCwdsOf(client.processes)
   return {
-    contract: bus,
+    starts: taskStartsAt(bus),
     flags,
     cwd: process.cwd(),
     git: gitIn,

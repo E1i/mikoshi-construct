@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
 import { writtenBeforeHistoryEnds } from '../scripts/core/events.js'
+import { taskStartsAt } from '../scripts/core/repositories/task-start-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
@@ -175,7 +176,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: TASK_START_CONTRACT,
+    starts: taskStartsAt(TASK_START_CONTRACT),
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {
