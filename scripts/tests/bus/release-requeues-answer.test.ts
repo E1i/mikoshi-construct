@@ -11,11 +11,12 @@ import { CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPE
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

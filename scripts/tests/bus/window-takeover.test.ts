@@ -20,12 +20,13 @@ import { recordDecision } from '../../policy/decisions/index.js'
 import { closedPrOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
+import { requestOf, TAKEOVER_AFTER_MINUTES } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

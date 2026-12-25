@@ -33,7 +33,7 @@ export function ownerMoveExecutor(kind: OwnerMoveRequest, moved: (asked: OwnerMo
     const outcome = moved({ context, request, payload, cardId: cardId!, ts })
     if (!outcome.done)
       return { done: false, why: `${outcome.why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` }
-    context.port.appendEvent(context.db, { ts, type: COMMAND_EXECUTED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${COMMAND_EXECUTED}:${kind}:request-${request}`, payload: { command, event_id: request, ok: true, text: outcome.why, ...(taskKey === null ? {} : { task_key: taskKey }) }, legacy: false })
+    context.port.appendEvent({ ts, type: COMMAND_EXECUTED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${COMMAND_EXECUTED}:${kind}:request-${request}`, payload: { command, event_id: request, ok: true, text: outcome.why, ...(taskKey === null ? {} : { task_key: taskKey }) }, legacy: false })
     return { done: true, why: `${outcome.why}; owner word ${word.file} used` }
   }
 }

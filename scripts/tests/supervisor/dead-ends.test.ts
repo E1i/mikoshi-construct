@@ -29,9 +29,7 @@ import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASUR
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { ROUTE_STATES } from '../../supervisor/route-table.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { closeCandidatesOf } from '../bus/close-detection.js'
@@ -41,6 +39,7 @@ import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandida
 import { ownerChooses } from '../bus/option-answer.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
+import { RequestContext, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { WITNESS_SOURCE } from '../bus/witness-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

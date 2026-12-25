@@ -14,9 +14,9 @@ import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
 import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
 import { cardDecisionLines, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
-import { pendingRequests, runRequest } from '../../window/window-requests.js'
 import { BusFakeStore, decisionDoorOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { pendingRequests, runRequest } from '../bus/window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)

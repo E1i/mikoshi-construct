@@ -14,10 +14,11 @@ import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repos
 import { CLOSED_WAIT, QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { openOwnerWaitOnFakeStore, OWNER_WAITS_TABLE, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

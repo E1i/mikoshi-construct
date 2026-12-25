@@ -32,12 +32,13 @@ import { mergeOfTheCard } from '../../ports/gh.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { MERGES_ASKED_PER_STEP, UnrecordedMerges, WaitLifts } from '../../supervisor/wait-lifts.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

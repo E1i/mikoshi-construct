@@ -18,9 +18,9 @@ import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { busProjections, cardReadsOfTheBus, NETWATCH_BUS, SESSION_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { lockedLine, REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE, REDUCER_PERIOD_MS, REDUCER_PREFIX, REDUCER_THREAD, ReducerLoop, ReducerPass, reducerThreadBeside, startReducerLoop } from '../../supervisor/reducer-loop.js'
 import { BusTick, TICK_STEPS, tickWhileReducing } from '../../supervisor/run.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { requestFromWindow } from '../bus/window-requests-on.js'
 
 const SLOW_TICK_MS = 60_000
 const REDUCED_WITHIN_MS = 5_000

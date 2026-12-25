@@ -3,13 +3,12 @@ import type { RequestContext, RequestExecutor } from './context.js'
 import type { RequestPayload } from './request.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { plans } from '../../core/plan-readings.js'
 import { EITHER_JOURNAL } from './context.js'
 import { CARD_PLANNED, CARD_UNPLANNED, cardIdOf, MAIN_REF, OWNER, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, VERSION_PR_REF } from './reach.js'
 import { PLAN_OPS, text } from './request.js'
 
-function ownerEventsOf({ port, db }: RequestContext, type: string): CardBusEvent[] {
-  return port.events(db, { types: [type], valid: true, legacy: EITHER_JOURNAL }).filter(row => row.actor === OWNER)
+function ownerEventsOf({ port }: RequestContext, type: string): CardBusEvent[] {
+  return port.events({ types: [type], valid: true, legacy: EITHER_JOURNAL }).filter(row => row.actor === OWNER)
 }
 
 function releaseOpenInTheLog(context: RequestContext, plan: string): boolean {
@@ -33,7 +32,7 @@ function planEventPayload(context: RequestContext, type: string, plan: string, p
   if (type === PLAN_CLOSED)
     return { plan }
   if (type === PLAN_BACKFILLED) {
-    const cards = plans.linkedCards(context.db, plan)
+    const cards = context.port.linkedCardsOf(plan)
     if (gate === null || cards.length === 0)
       return `${type} needs a --gate and a plan whose items link cards`
     return { plan, gate, cards }
@@ -57,6 +56,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (typeof event === 'string')
     return { done: false, why: event }
   const cardId = cardIdOf(payload.card)
-  context.port.appendEvent(context.db, { ts: context.now(), type, actor: OWNER, cardId: type === CARD_PLANNED || type === CARD_UNPLANNED ? cardId : null, pr: null, head: null, dedupeKey: `${type}:request-${request}`, payload: { ...event, request }, legacy: false })
+  context.port.appendEvent({ ts: context.now(), type, actor: OWNER, cardId: type === CARD_PLANNED || type === CARD_UNPLANNED ? cardId : null, pr: null, head: null, dedupeKey: `${type}:request-${request}`, payload: { ...event, request }, legacy: false })
   return { done: true, why: `${type}${plan === null ? '' : ` ${plan}`}${cardId === null ? '' : ` #${cardId}`}` }
 }

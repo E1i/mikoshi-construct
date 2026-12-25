@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, EVENT_PAYLOADS, PLAN_CLOSED, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
@@ -76,7 +77,7 @@ class Bench {
 
   plan(type: string, payload: Record<string, unknown>, cardId: number | null = null): this {
     const id = this.event(type, NOW.toISOString(), payload, OWNER, cardId)
-    foldPlanEvent(this.db, byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+    foldPlanEvent(planRepositoryOf(this.db, { byId }), byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
     return this
   }
 

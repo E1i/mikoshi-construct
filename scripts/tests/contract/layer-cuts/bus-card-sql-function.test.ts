@@ -16,7 +16,8 @@ import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } from '../../../supervisor/composition.js'
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'
-import { OWNER_WORD_NEEDED, runRequest } from '../../../window/window-requests.js'
+import { OWNER_WORD_NEEDED } from '../../../window/window-requests.js'
+import { runRequest } from '../../bus/window-requests-on.js'
 
 const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox-root.ts')
 

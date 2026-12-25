@@ -15,6 +15,7 @@ import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, orderAndShardTermTicksOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { benchOrderTick, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake as cardBusOfTheBus, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { requestRepositoryOn } from '../bus/window-requests-on.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOfTheBus, launch: LAUNCH_BUS })
@@ -59,7 +60,7 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
   sequence += 1
   const payload = requestOf(['hold', '--card', String(CARD), ...argv])
   expect(payload).not.toBeNull()
-  const context = { db, now: () => TS, holds: () => cardBusOfTheBus(db), port: WINDOW_REQUEST_BUS } as unknown as RequestContext
+  const context = { now: () => TS, holds: () => cardBusOfTheBus(db), port: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as unknown as RequestContext
   expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
   reduce(db, 'pending', busProjections())
 }
@@ -130,7 +131,7 @@ describe('a hold lifts on the card its declared lift names and never on a card i
     expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
 
     const fresh = bus()
-    const context = { db: fresh, now: () => TS, holds: () => cardBusOfTheBus(fresh), port: WINDOW_REQUEST_BUS } as unknown as RequestContext
+    const context = { now: () => TS, holds: () => cardBusOfTheBus(fresh), port: requestRepositoryOn(fresh, WINDOW_REQUEST_BUS) } as unknown as RequestContext
     expect(holdFor(context, 1, requestOf(['hold', '--card', String(CARD), '--reason', reason])!, CARD_HELD)).toMatchObject({ done: false })
     expect(cardHoldOf(fresh, CARD)).toBeNull()
   })

@@ -15,10 +15,10 @@ import { roleOutcome } from '../../ladder/role.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, roleToOwner } from '../../nodes/restart/role.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { recordWindowHeartbeat } from '../bus/bound-window.js'
 import { busOnFakeStore, LEASE_MS, reportBusOnFakeStore, roleBusOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { requestFromWindow } from '../bus/window-requests-on.js'
 
 const { reduceProjection } = BUS_CONTRACT
 const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))

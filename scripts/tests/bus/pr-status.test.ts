@@ -36,12 +36,10 @@ import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { composeBusTickOn } from '../../supervisor/run-process.js'
-import { realRequestTools } from '../../window/window-request-tools.js'
-import { WindowRequests } from '../../window/window-requests.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { watchedOn } from './bound-netwatch.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeCandidatesOf } from './close-detection.js'
@@ -51,6 +49,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 import { candidatesOnTheFake, contract, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
+import { realRequestTools, WindowRequests } from './window-requests-on.js'
 import { WITNESS_SOURCE } from './witness-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -380,7 +379,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: 1 })
     clock.advance(TICK_MS)
     expect(busTick.run()?.poll.kind).toBe('ticked')
-    const board = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS)
+    const board = boardProjection(boardOnTheFake(db), busPath, TICK_MS)
     board.project(clock.now())
     expect(projectedScript(board.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)).toContain('card #1091 fell')
     db.close()

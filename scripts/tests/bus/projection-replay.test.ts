@@ -17,10 +17,10 @@ import { busProjections, cardTransitions, LAUNCH_BUS, ROLE_BUS, SESSION_BUS, WIN
 import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
 import { recordWindowHeartbeat } from './bound-window.js'
+import { requestFromWindow } from './window-requests-on.js'
 
 const EVENT_COLUMNS = 'id, ts, type, actor, card_id, pr, head, dedupe_key, payload, legacy'
 const START = Date.parse('2026-10-20T10:00:00.000Z')

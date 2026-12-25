@@ -21,8 +21,8 @@ function runningWorkOf(context: RequestContext, cardId: number): string | null {
   const start = context.openSessionOf(cardId)
   if (start !== null)
     return `the session started at event ${start}`
-  const slices = context.port.slicesOf(context.db)
-  const task = context.port.tasksOfCard(context.db, cardId).find(held => held.state === LEASED && executorRuns(slices, cardId, held.task_key))
+  const slices = context.port.slices()
+  const task = context.port.tasksOfCard(cardId).find(held => held.state === LEASED && executorRuns(slices, cardId, held.task_key))
   return task === undefined ? null : `the ${task.queue} session of task ${task.task_key}`
 }
 
@@ -40,6 +40,6 @@ export const execute = ownerMoveExecutor('owner.drop', ({ context, request, payl
   const reason = text(payload.reason)
   if (reason === null)
     return { done: false, why: `${ownerMoveCommand('drop', cardId)} names no reason; the owner drops a card with ${ownerMoveAnswerLine('drop', cardId)}` }
-  context.port.appendEvent(context.db, { ts, type: CARD_DROPPED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:request-${request}`, payload: { request, reason }, legacy: false })
+  context.port.appendEvent({ ts, type: CARD_DROPPED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:request-${request}`, payload: { request, reason }, legacy: false })
   return { done: true, why: `${CARD_DROPPED} #${cardId}: ${reason}` }
 }, dropRefusalOf)

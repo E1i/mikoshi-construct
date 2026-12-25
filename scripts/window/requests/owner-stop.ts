@@ -106,32 +106,32 @@ function keptTree(tree: string | null): string {
 }
 
 function stopLaunchSession(asked: StopAsked, start: number): Executed {
-  const { context: { db, port }, processes, cardId, reason, ts } = asked
+  const { context: { port }, processes, cardId, reason, ts } = asked
   const later = `the launch node stops the session of card #${cardId} started at event ${start} on its next pass`
   if (reason === null)
     return { done: true, why: later }
-  const started = startedSessionOf(port.slicesOf(db), cardId, start)
+  const started = startedSessionOf(port.slices(), cardId, start)
   if (started === null || launchProcess(started, processes) !== 'live')
     return { done: true, why: `${later}; the owner's reason: ${reason}` }
   processes.signalGroup(started.pgid)
   const detail = `${OWNER_STOP_CODE}: the owner stopped card #${cardId} session ${started.session} (process group ${started.pgid}): ${reason}; ${keptTree(started.worktree)}`
-  port.appendEvent(db, { ts, type: CARD_STOPPED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${OWNER_STOP_CODE}:${start}`, payload: { reason: STOP_REASON, code: OWNER_STOP_CODE, stop_reason: reason, detail }, legacy: false })
+  port.appendEvent({ ts, type: CARD_STOPPED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${OWNER_STOP_CODE}:${start}`, payload: { reason: STOP_REASON, code: OWNER_STOP_CODE, stop_reason: reason, detail }, legacy: false })
   return { done: true, why: detail }
 }
 
 function stopLeasedSession(asked: StopAsked, held: LeasedSession): Executed {
-  const { context: { db, port }, processes, cardId, reason, ts } = asked
+  const { context: { port }, processes, cardId, reason, ts } = asked
   const { lease, pgid, tree } = held
   const running = processes.commandLine(pgid) !== null
   const said = reason === null ? '' : `: ${reason}`
   const signalled = running ? `process group ${pgid} signalled` : `process group ${pgid} had already ended`
   const detail = `${OWNER_STOP_CODE}: the owner stopped card #${cardId} ${lease.queue} session of task ${lease.taskKey} (${signalled})${said}; its lease is released; ${keptTree(tree)}`
   const stopped = { ts, type: CARD_STOPPED, actor: OWNER, cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_STOPPED}:${OWNER_STOP_CODE}:${lease.taskKey}:${lease.leaseGen}`, payload: { reason: STOP_REASON, code: OWNER_STOP_CODE, ...(reason === null ? {} : { stop_reason: reason }), detail }, legacy: false }
-  const withdrew = port.inTransaction(db, () => {
-    if (!stillHeld(port.slicesOf(db), lease))
+  const withdrew = port.inTransaction(() => {
+    if (!stillHeld(port.slices(), lease))
       return false
-    port.appendEvent(db, stopped)
-    port.appendedAndReduced(db, withdrawn(ts, lease))
+    port.appendEvent(stopped)
+    port.appendedAndReduced(withdrawn(ts, lease))
     return true
   })
   if (!withdrew)
@@ -147,7 +147,7 @@ export function ownerStopExecutor(processes: ProcessTable): RequestExecutor {
     const start = context.openSessionOf(cardId)
     if (start !== null)
       return stopLaunchSession(asked, start)
-    const leased = leasedSessionOf(context.port.slicesOf(context.db), cardId)
+    const leased = leasedSessionOf(context.port.slices(), cardId)
     if (leased === null)
       return { done: false, why: `card #${cardId} has no live session to stop: the bus holds no session of it that started and has not ended, and no task lease of it with an executor that has not ended` }
     return stopLeasedSession(asked, leased)
