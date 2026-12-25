@@ -8,7 +8,9 @@ import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import * as prs from '../../core/pr-readings.js'
+import { cardStandingsOf } from '../../core/repositories/bus-run-repository.js'
 import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
@@ -16,9 +18,9 @@ import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { cardStandingsOn, composeBusTickOn } from '../../supervisor/run-process.js'
 import { claudeClient } from '../client/claude-client.js'
 import { watchedOn } from './bound-netwatch.js'
+import { composeBusTickOver } from './bound-run.js'
 import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake, stalledRoundsOnTheFake } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
@@ -36,6 +38,7 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
     return db
   },
   projections: projectionsOnTheFake,
+  sessionBeatsAt,
   stalledRounds: stalledRoundsOnTheFake,
   client: () => claudeClient,
   deriveQueues: (db, ts) => derivedQueues(queuePassOnTheFake(db), ts),
@@ -58,12 +61,10 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),
 })
 
-export type ComposedTickOnTheFake = ComposedTickOn<ReturnType<typeof projectionsOnTheFake>>
-
-export function composeBusTickOnTheFake(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ComposedTickOnTheFake {
-  return composeBusTickOn(RUN_BUS_ON_THE_FAKE, db, busPath, gitHub, post, clock, home)
+export function composeBusTickOnTheFake(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ComposedTickOn {
+  return composeBusTickOver(RUN_BUS_ON_THE_FAKE, db, busPath, gitHub, post, clock, home)
 }
 
 export function cardStandingsOnTheFake(db: DatabaseSync): CardStanding[] {
-  return cardStandingsOn({ cardReads: cardBusOnTheFake }, db)
+  return cardStandingsOf(db, { cardReads: cardBusOnTheFake, pullRequests: prs.all })
 }
