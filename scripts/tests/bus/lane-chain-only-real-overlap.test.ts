@@ -1,6 +1,6 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { LaneCard, LiveLane } from '../../nodes/launch/lane-assign.js'
-import type { MachineReader } from '../../nodes/launch/launch-candidates.js'
+import type { MachineReader } from '../../nodes/launch/launch-holds.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

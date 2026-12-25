@@ -1,6 +1,7 @@
 import type { UnsatisfiedDependencies } from '../../core/card-automaton.js'
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
-import type { CardLife, LaunchCatch } from './launch-candidates.js'
+import type { CardLife } from './card-lives.js'
+import type { LaunchCatch } from './launch-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED } from '../../core/events.js'
 import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
 

@@ -10,7 +10,7 @@ import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js
 import { launchesInMemory } from './launch/launches-in-memory.js'
 
 const NODE_DIR = path.join(import.meta.dirname, '../../nodes/launch')
-const CHOOSES_A_CARD = ['launch-candidates.ts', 'lane-assign.ts', 'dependency-alarms.ts', 'release-scope.ts', 'launch-withdraw.ts', 'host-gate.ts']
+const CHOOSES_A_CARD = ['card-lives.ts', 'launch-holds.ts', 'launch-candidates.ts', 'lane-assign.ts', 'dependency-alarms.ts', 'release-scope.ts', 'launch-withdraw.ts', 'host-gate.ts']
 const TS = '2026-12-24T10:00:00.000Z'
 const LANES = 5
 const [BLOCKER, DEPENDENT, FREE, BACKLOG] = [1, 2, 3, 4]

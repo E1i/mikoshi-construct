@@ -13,7 +13,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AG
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'

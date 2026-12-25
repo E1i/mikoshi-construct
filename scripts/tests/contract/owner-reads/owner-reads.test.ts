@@ -27,7 +27,7 @@ const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'ladder': ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts', 'scripts/ladder/ledger.ts', 'scripts/core/journal.ts'],
   'node-answer': ['scripts/nodes/answer/answer-candidates.ts', 'scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/answer/duties/publishing.ts', 'scripts/nodes/answer/duties/source.ts', 'scripts/nodes/answer/duties/stale-question.ts', 'scripts/ports/card-tree.ts'],
   'node-close': ['scripts/nodes/close/close-executor.ts', 'scripts/nodes/close/task-close.ts', 'scripts/nodes/close/ended-card-trees.ts', 'scripts/nodes/close/task-merged.ts'],
-  'node-launch': ['scripts/nodes/launch/launch-worker.ts', 'scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/lane-assign.ts', 'scripts/nodes/launch/tree-pr-cli.ts', 'scripts/nodes/launch/launch-executor.ts', 'scripts/nodes/launch/launch-withdraw.ts'],
+  'node-launch': ['scripts/nodes/launch/launch-worker.ts', 'scripts/nodes/launch/card-lives.ts', 'scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/launch-holds.ts', 'scripts/nodes/launch/lane-assign.ts', 'scripts/nodes/launch/tree-pr-cli.ts', 'scripts/nodes/launch/launch-executor.ts', 'scripts/nodes/launch/launch-withdraw.ts'],
   'node-merge': ['scripts/nodes/merge/merge-candidates.ts', 'scripts/nodes/merge/merge-worker.ts'],
   'node-restart': ['scripts/nodes/restart/role.ts', 'scripts/nodes/restart/restart-executor.ts'],
   'node-review': ['scripts/nodes/review/review-executor.ts', 'scripts/nodes/review/divergence-alarm.ts', 'scripts/nodes/review/review-worker.ts'],
