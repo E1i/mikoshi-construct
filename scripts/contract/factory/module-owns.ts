@@ -71,6 +71,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/card-hold.ts`,
     `${FACTORY_ROOT}/supervisor/card-waits.ts`,
     `${FACTORY_ROOT}/core/card-reads.ts`,
+    `${FACTORY_ROOT}/core/card-body-reads.ts`,
     `${FACTORY_ROOT}/core/card-wait-rows.ts`,
   ],
   'cli': [

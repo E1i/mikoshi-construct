@@ -14,6 +14,7 @@ import { declaredPayload, MAIN_ADVANCED, PR_OBSERVED, PR_OPENED, PR_ORDERED, TAS
 import { groupOf } from '../../../core/order/group.js'
 import { overlapDeclarationsOf, overlaps } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, prOrderTickAt, readOrder, turnOf } from '../../../core/order/turn.js'
+import { cardBodyReadsOf } from '../../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { cardContract } from '../../../intake/card-contract.js'
 import { PREFIX } from '../../../supervisor/bg.js'
@@ -50,7 +51,7 @@ function busEvents(db: DatabaseSync): OrderEventSource {
 }
 
 function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
-  return prOrderTickAt(contract, db, root, PREFIX, busEvents(db), () => cardBusOnTheFake(db).openOwnerWaits(), card => cardContract(db, cardBusOnTheFake(db), card)?.touches ?? null)
+  return prOrderTickAt(contract, db, root, PREFIX, busEvents(db), () => cardBusOnTheFake(db).openOwnerWaits(), card => cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), card)?.touches ?? null)
 }
 
 function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {

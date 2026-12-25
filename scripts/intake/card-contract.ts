@@ -1,31 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask } from '../../src/card/parking.js'
 import type { WitnessField } from '../../src/card/witness-fields.js'
+import type { CardBodyReads, CurrentCardBody } from '../core/card-body-reads.js'
 import type { CardReads, LastHeartbeat } from '../core/card-reads.js'
 import { CARD_PATH_REASON, layerMasksOf, runsOf, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX, SEAM_PREFIX, SLICE_PREFIX } from '../../src/card/risk.js'
 import { isWitnessFieldLine, witnessesOf, witnessFieldsOf } from '../../src/card/witness-fields.js'
-import { CARD_BODIES } from '../core/card-bodies.js'
 
 export const CONTRACTS = ['intake', 'start', 'review', 'close', 'board'] as const
 
 export type Contract = typeof CONTRACTS[number]
 
-const BODY_OF_CARD = `
-  SELECT body.admission_event_id, body.text, body.text_sha, body.lane, cards.state
-  FROM ${CARD_BODIES} body LEFT JOIN cards ON cards.card_id = body.card_id
-  WHERE body.card_id = ?
-`
-
-interface BodyRow { admission_event_id: number, text: string, text_sha: string, lane: string | null, state: string | null }
-
-export interface CardBody {
-  admissionEventId: number
-  text: string
-  textSha: string
-  lane: string | null
-  state: string | null
+export interface CardBody extends CurrentCardBody {
   lastHeartbeat: LastHeartbeat | null
 }
 
@@ -135,12 +121,12 @@ export function contractOf(fields: CardFields, contract: Contract): Partial<Card
 
 export type CardContractReads = Pick<CardReads, 'lastHeartbeat'>
 
-export function cardContract(db: DatabaseSync, reads: CardContractReads, cardId: number): CardFields | null {
-  const row = db.prepare(BODY_OF_CARD).get(cardId) as BodyRow | undefined
-  if (row === undefined)
+export function cardContract(bodies: Pick<CardBodyReads, 'currentBodyOf'>, reads: CardContractReads, cardId: number): CardFields | null {
+  const body = bodies.currentBodyOf(cardId)
+  if (body === null)
     return null
-  const parsed = parseParkingFile(`${cardId}.md`, row.text)
+  const parsed = parseParkingFile(`${cardId}.md`, body.text)
   if (parsed.kind === 'refused')
     return null
-  return cardFields(parsed.parked, { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: reads.lastHeartbeat(cardId) })
+  return cardFields(parsed.parked, { ...body, lastHeartbeat: reads.lastHeartbeat(cardId) })
 }

@@ -13,6 +13,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
@@ -95,7 +96,7 @@ function scenario(options: Scenario = {}): World {
 }
 
 function approveWithSuggestion(world: World, journalBus: string = world.busPath): Promise<MorseApproval> {
-  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(readOnlyBusPortAt(world.busPath)), journal: ghostJournalOf(journalBus), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
+  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(cardBodiesOn(readOnlyBusPortAt(world.busPath))), journal: ghostJournalOf(journalBus), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
 }
 
 async function approve(world: World, journalBus: string = world.busPath): Promise<string> {
@@ -285,10 +286,10 @@ describe('mORSE suggests a cheaper contour', () => {
 
   it('leaves the contour unchanged', async () => {
     const world = scenario({ cardLine: ladderCard('S'), expectLine: forecastOf(17) })
-    const parkedBefore = cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)
+    const parkedBefore = cardBodyReaderOf(cardBodiesOn(readOnlyBusPortAt(world.busPath)))(CARD)
     const approval = await approveWithSuggestion(world)
     expect(approval.suggestion).toBeDefined()
-    expect(cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)).toBe(parkedBefore)
+    expect(cardBodyReaderOf(cardBodiesOn(readOnlyBusPortAt(world.busPath)))(CARD)).toBe(parkedBefore)
     expect(readFileSync(world.approvedPath, 'utf8')).toBe(`${approval.line}\n`)
     expect(journalOf(world).filter(event => event.event === 'approval')).toHaveLength(1)
     expect(approval.suggestion).toContain('the contour stays as the card says')

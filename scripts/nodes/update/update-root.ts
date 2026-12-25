@@ -13,6 +13,7 @@ import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { updateRepositoryOf } from '../../core/repositories/update-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
@@ -39,7 +40,7 @@ export function updateRepositoriesOf(db: BusConnection, transitions: BusCardTran
   return {
     repository: updateRepositoryOf(db, bus, topPriority),
     cards: {
-      contractOf: cardId => cardContract(db, cards, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), cards, cardId),
       closedWaitIds: cards.closedWaitIds,
       closedWaitTextsOf: cards.closedWaitTextsOf,
       pathsOutsideTheBody: (cardId, named) => pathsOutsideTheBody(db, cardId, named),

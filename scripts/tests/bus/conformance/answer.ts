@@ -13,6 +13,7 @@ import * as leaseModule from '../../../core/lease.js'
 import { headOf, all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
+import { cardBodyReadsOf } from '../../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../../core/stored.js'
 import { cardContract } from '../../../intake/card-contract.js'
 import { AnswerNode, answerNodeOf } from '../../../nodes/answer/answer-root.js'
@@ -180,7 +181,7 @@ export function answerCases(): void {
           executor: AnswerExecutor,
           cards,
           contract: FAKE_CONTRACT,
-          notMine: (db, cardId) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+          notMine: (db, cardId) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
           headOf,
           bodyNotFoldedYet,
           sourceOf: answerSourceOf,

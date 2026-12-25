@@ -19,7 +19,7 @@ const OWNED_PATH = /`\$\{FACTORY_ROOT\}\/([^`]+)`|'([^']+)'/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
 const JS_SUFFIX = /\.js$/
 const READ_BY_BUS_PATH = /\bbusCardBodies\s*\(/
-const READER_FROM_THE_PORT = /\bcardBodyReaderOf\(\s*readOnlyBusAt\(\s*(?:defaultBusPath\(\)|busPath),\s*BUS_CONTRACT\.openReadOnly\s*\)\s*\)/
+const READER_FROM_THE_PORT = /\bcardBodyReaderOf\(\s*cardBodiesOn\(\s*readOnlyBusAt\(\s*(?:defaultBusPath\(\)|busPath),\s*BUS_CONTRACT\.openReadOnly\s*\)\s*\)\s*\)/
 const BUS_OPENER_IMPORT = /^import \{[^}]*\} from '\.\/(?:sqlite|db)\.js'/m
 
 function textOf(file: string): string {

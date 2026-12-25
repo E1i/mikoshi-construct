@@ -10,6 +10,7 @@ import { realDeps } from '../../cli/task-start.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { busAdmittedBodies } from '../../core/card-bodies.js'
 import { CARD_STARTED, CARD_STOPPED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
@@ -175,10 +176,10 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     })
     unreadable(path.join(w.parking, '90.md'))
 
-    expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(busPortAt(w.bus)), {}).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
+    expect(cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus)))(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), {}).cardText(90)).toBe(TEXT)
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(cardBodiesOn(busPortAt(w.bus))).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })

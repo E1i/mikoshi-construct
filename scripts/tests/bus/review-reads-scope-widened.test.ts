@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, SCOPE_WIDENED } from '../../core/events.js'
+import { cardBodiesOn, cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
@@ -41,13 +42,13 @@ function admit(made: MergeBench, generation: string): void {
 }
 
 function widen(made: MergeBench): void {
-  const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
+  const admission = cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), CARD)!.admissionEventId
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}`, payload: { paths: [WIDENED], admission, detail: 'in the concept of the card' }, legacy: false })
 }
 
 function touchNotes(made: MergeBench): string[] {
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(busPortAt(made.busPath)), () => EMPTY, () => '', busWidenedPaths(reviewReaderOnTheFake(made.busPath))),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(cardBodiesOn(busPortAt(made.busPath))), () => EMPTY, () => '', busWidenedPaths(reviewReaderOnTheFake(made.busPath))),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: CHANGED }, files: CHANGED, added: [] }),
   }
@@ -94,7 +95,7 @@ describe('the review reads the scope the answer node widened', () => {
   it('a paths value that is not an array of strings widens nothing beyond its strings', () => {
     const made = bench()
     admit(made, 'first')
-    const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
+    const admission = cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), CARD)!.admissionEventId
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:scalar`, payload: { paths: 'scripts/nodes/merge/merge-executor.ts', admission, detail: 'a scalar' }, legacy: false })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:mixed`, payload: { paths: [WIDENED, 7, null], admission, detail: 'mixed' }, legacy: false })
 

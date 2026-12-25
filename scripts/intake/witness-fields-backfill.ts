@@ -1,14 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { WitnessExpectation, WitnessField } from '../../src/card/witness-fields.js'
-import type { BusContract, BusEventRow } from '../core/bus-contract.js'
+import type { CardBodyRepository, CardWitnessReads } from '../core/repositories/card-body-repository.js'
 import type { CardWitnesses } from '../policy/policy.js'
 import type { CardFields } from './card-contract.js'
 import { RUNS_PREFIX, runsOf, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { parseWitnessList, runsFieldLine, witnessesOf, witnessFieldRefusals, witnessFieldsOf } from '../../src/card/witness-fields.js'
 import { withoutWitnessKind } from '../../src/commands/intake/draft.js'
-import { cardBodyTexts } from '../core/card-bodies.js'
-import { WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../core/events.js'
+import { WITNESS_FIELDS_BACKFILLED } from '../core/events.js'
 import { cardWitnessesOf } from '../policy/policy.js'
 
 const BACKFILL_ACTOR = 'worker:witness-backfill:by-hand'
@@ -17,12 +15,9 @@ const BACKTICKED = /`[^`]*`/g
 const WHITESPACE_RUN = /\s+/g
 const RUNS_SEPARATOR = ','
 
-export type BackfillReads = Pick<BusContract, 'latest'>
-export type BackfillBus = Pick<BusContract, 'appendEvent' | 'latest'>
-
-export interface WitnessReads {
-  ofPr: (db: DatabaseSync, pr: number, query: { types: readonly string[] }) => BusEventRow[]
-}
+export type BackfillReads = Pick<CardWitnessReads, 'witnessFieldsBackfill'>
+export type BackfillRepository = BackfillReads & Pick<CardBodyRepository, 'texts' | 'append'>
+export type WitnessReads = Pick<CardWitnessReads, 'witnessesOn'>
 
 export interface CardWitnessFields {
   witnesses: WitnessField[]
@@ -118,17 +113,16 @@ export function witnessFieldsBackfillOf(rows: readonly { card: number, text: str
   return backfill
 }
 
-export function recordedWitnessFieldsBackfill(bus: BackfillReads, db: DatabaseSync): WitnessFieldsBackfill | null {
-  const row = bus.latest(db, { types: [WITNESS_FIELDS_BACKFILLED] })
-  return row === null ? null : JSON.parse(row.payload) as WitnessFieldsBackfill
+export function recordedWitnessFieldsBackfill(repository: BackfillReads): WitnessFieldsBackfill | null {
+  return repository.witnessFieldsBackfill() as WitnessFieldsBackfill | null
 }
 
-export function backfillWitnessFields(bus: BackfillBus, db: DatabaseSync, ts: string): { recorded: boolean, backfill: WitnessFieldsBackfill } {
-  const recorded = recordedWitnessFieldsBackfill(bus, db)
+export function backfillWitnessFields(repository: BackfillRepository, ts: string): { recorded: boolean, backfill: WitnessFieldsBackfill } {
+  const recorded = recordedWitnessFieldsBackfill(repository)
   if (recorded !== null)
     return { recorded: false, backfill: recorded }
-  const backfill = witnessFieldsBackfillOf(cardBodyTexts(db).map(row => ({ card: Number(row.card_id), text: row.text })))
-  bus.appendEvent(db, { ts, type: WITNESS_FIELDS_BACKFILLED, actor: BACKFILL_ACTOR, cardId: null, pr: null, head: null, dedupeKey: WITNESS_FIELDS_BACKFILLED, payload: { ...backfill }, legacy: false })
+  const backfill = witnessFieldsBackfillOf(repository.texts())
+  repository.append({ ts, type: WITNESS_FIELDS_BACKFILLED, actor: BACKFILL_ACTOR, cardId: null, pr: null, head: null, dedupeKey: WITNESS_FIELDS_BACKFILLED, payload: { ...backfill }, legacy: false })
   return { recorded: true, backfill }
 }
 
@@ -141,13 +135,13 @@ export function witnessFieldsOfCard(card: Pick<CardFields, 'id' | 'witnessFields
 
 export type HeadOfPr = (pr: number) => string | null
 
-function witnessRecordOnHead(bus: WitnessReads, db: DatabaseSync, pr: number | null, headOf: HeadOfPr): WitnessRecordOnHead | null {
+function witnessRecordOnHead(repository: WitnessReads, pr: number | null, headOf: HeadOfPr): WitnessRecordOnHead | null {
   const head = pr === null ? null : headOf(pr)
-  const record = pr === null || head === null ? undefined : bus.ofPr(db, pr, { types: [WITNESS_RECORDED] }).filter(row => row.head === head).at(-1)
+  const record = pr === null || head === null ? undefined : repository.witnessesOn(pr, head).at(-1)
   return record === undefined ? null : { verdict: record.data?.verdict ?? null, detail: record.data?.detail ?? null } as WitnessRecordOnHead
 }
 
-export function witnessTableOf(bus: WitnessReads, db: DatabaseSync, card: CardFields | null, pr: number | null, headOf: HeadOfPr, backfill: WitnessFieldsBackfill | null): WitnessTable | null {
+export function witnessTableOf(repository: WitnessReads, card: CardFields | null, pr: number | null, headOf: HeadOfPr, backfill: WitnessFieldsBackfill | null): WitnessTable | null {
   const fields = card === null ? null : witnessFieldsOfCard(card, backfill)
-  return fields === null ? null : { ...fields, record: witnessRecordOnHead(bus, db, pr, headOf) }
+  return fields === null ? null : { ...fields, record: witnessRecordOnHead(repository, pr, headOf) }
 }

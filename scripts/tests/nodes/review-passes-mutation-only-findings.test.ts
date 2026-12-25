@@ -8,6 +8,7 @@ import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -86,7 +87,7 @@ describe('a review whose findings are only surviving mutations and pull request 
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0])
     bench.tick()
-    const card = cardContract(bench.db, cardBusOnTheFake(bench.db), tails[0]!)
+    const card = cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), tails[0]!)
     expect(card).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, depends: [CARD] })
     expect(card!.text).toContain(`\n- ${MUTATION}\n`)
     expect(card!.text).not.toContain(BODY_NOTE)

@@ -11,6 +11,7 @@ import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { busHeldCards } from '../../intake/bus-intake.js'
@@ -97,7 +98,7 @@ describe('a review whose every finding is a surviving mutation', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, cardBusOnTheFake(bench.db), tails[0]!.card_id)
+    const tail = cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, kind: 'implement', priority: TAIL_PRIORITY, depends: [CARD], blocks: [], decision: 'auto', contour: 'cheap', touches: tailTouches({ touches: [...TOUCHES_OF_RISK[risk]] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -123,7 +124,7 @@ describe('a pass the reviewer itself returned', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, cardBusOnTheFake(bench.db), tails[0]!.card_id)
+    const tail = cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, touches: tailTouches({ touches: [...TOUCHES_OF_RISK.R4] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -203,7 +204,7 @@ describe('a later pass on the same parent card', () => {
     expect(dropped.map(row => row.card_id)).toEqual([earlier])
     expect(JSON.parse(dropped[0]!.payload)).toMatchObject({ to: SUPERSEDED_TARGET, reason: expect.stringContaining(`#${later}`) })
     bench.tick()
-    expect(cardContract(bench.db, cardBusOnTheFake(bench.db), later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
+    expect(cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
   })
 
   it('a later pass with no findings drops the earlier tail of that parent', async () => {

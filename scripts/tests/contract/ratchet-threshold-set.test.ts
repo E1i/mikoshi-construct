@@ -8,6 +8,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { renderRatchet } from '../../contract/ratchet.js'
 import { CARD_ADMITTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, RATCHET_THRESHOLD_SET, UPDATE_DONE } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { raisedRatchet, RATCHET_RECORD_PATH } from '../../nodes/update/update-executor.js'
@@ -98,7 +99,7 @@ describe('ratchet.threshold.set applied on update', () => {
       expect(eventsOf(bench.db, UPDATE_DONE)).toEqual([expect.objectContaining({ from: sha('a'), to: WRITTEN_COMMIT })])
       expect(eventsOf(bench.db, POLICY_ALLOWED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold' }))
       expect(eventsOf(bench.db, COMMAND_EXECUTED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold', ok: true, status: 200 }))
-      expect(cardContract(bench.db, cardBusOnTheFake(bench.db), CARD)?.touches).toEqual([TOUCHES])
+      expect(cardContract(cardBodyReadsOf(bench.db), cardBusOnTheFake(bench.db), CARD)?.touches).toEqual([TOUCHES])
     }
     finally {
       bench.close()

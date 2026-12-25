@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
+import { cardBodiesOn, cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardBodiesOf, cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { busOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
@@ -49,25 +50,25 @@ describe('the parking reads over the bus projection card_bodies', () => {
     const bus = busWith([{ id: 5, depends: [] }, { id: 7, depends: [5] }, { id: 9, depends: [] }], [9])
     const db = openBus(bus)
     try {
-      expect(cardBodiesOf((_absent, read) => read(db)).map(body => body.card)).toEqual([5, 7, 9])
+      expect(cardBodiesOf((_absent, read) => read(cardBodyReadsOf(db))).map(body => body.card)).toEqual([5, 7, 9])
     }
     finally {
       db.close()
     }
-    expect(cardBodyReaderOf(busPortAt(bus))(7)).toBe(cardText(7, [5]))
-    expect([...parkedDependsOf(busPortAt(bus))]).toEqual([[5, []], [7, [5]]])
+    expect(cardBodyReaderOf(cardBodiesOn(busPortAt(bus)))(7)).toBe(cardText(7, [5]))
+    expect([...parkedDependsOf(cardBodiesOn(busPortAt(bus)))]).toEqual([[5, []], [7, [5]]])
   })
 
   it('reads nothing and creates no file when there is no bus', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-parking-reads-'))
     roots.push(root)
-    expect(cardBodyReaderOf(busPortAt(path.join(root, 'bus.db')))(7)).toBeNull()
-    expect(parkedDependsOf(busPortAt(path.join(root, 'bus.db'))).size).toBe(0)
+    expect(cardBodyReaderOf(cardBodiesOn(busPortAt(path.join(root, 'bus.db'))))(7)).toBeNull()
+    expect(parkedDependsOf(cardBodiesOn(busPortAt(path.join(root, 'bus.db')))).size).toBe(0)
   })
 
   it('the forms over the injected read-only bus port read the admitted bodies and the depends of the open cards', () => {
     const bus = busWith([{ id: 5, depends: [] }, { id: 7, depends: [5] }, { id: 9, depends: [] }], [9])
-    const port = busPortAt(bus)
+    const port = cardBodiesOn(busPortAt(bus))
     expect(cardBodyReaderOf(port)(7)).toBe(cardText(7, [5]))
     expect(cardBodyReaderOf(port)(11)).toBeNull()
     expect(cardBodiesOf(port)).toEqual([5, 7, 9].map(id => ({ card: id, text: cardText(id, id === 7 ? [5] : []) })))
@@ -77,7 +78,7 @@ describe('the parking reads over the bus projection card_bodies', () => {
   it('the read-only bus port over no bus answers the absent value and creates no file', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-parking-reads-'))
     roots.push(root)
-    const port = busPortAt(path.join(root, 'bus.db'))
+    const port = cardBodiesOn(busPortAt(path.join(root, 'bus.db')))
     expect(cardBodyReaderOf(port)(7)).toBeNull()
     expect(cardBodiesOf(port)).toEqual([])
     expect(parkedDependsOf(port).size).toBe(0)
@@ -94,6 +95,6 @@ describe('the parking reads over the bus projection card_bodies', () => {
     })).toBe(true)
     expect(held?.isOpen).toBe(false)
     expect(() => port(null, db => db.exec('DELETE FROM card_bodies'))).toThrow(/readonly/i)
-    expect(cardBodyReaderOf(port)(5)).toBe(cardText(5, []))
+    expect(cardBodyReaderOf(cardBodiesOn(port))(5)).toBe(cardText(5, []))
   })
 })

@@ -17,6 +17,7 @@ import { defaultBusPath } from '../../core/db.js'
 import { Node, prefixOf, runNode } from '../../core/node.js'
 import { answerCardBodyOf, cardBodyShaOfCard } from '../../core/queue.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { closeWitnessDenial } from '../../policy/policy.js'
@@ -41,7 +42,7 @@ export function closeRepositoriesOf(db: CloseBusConnection): CloseRepositories {
   return {
     closes: closeRepositoryOf(db, CLOSE_BUS),
     cards: {
-      contractOf: cardId => cardContract(db, reads, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), reads, cardId),
       sessionOf: cardId => cardSessionOf(answerCardReadsOf(db, CLOSE_BUS), cardId),
       witnessDenial: (cardId, pr, head) => closeWitnessDenial(db, CLOSE_BUS, cardId, pr, head),
     },

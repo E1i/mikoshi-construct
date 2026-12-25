@@ -15,6 +15,7 @@ import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, SCOPE_WIDENED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { widenedByTheReview } from '../../nodes/review/depth-sources.js'
@@ -148,7 +149,7 @@ describe('a file outside the touches that nothing reserves', () => {
     const card = new ReviewedCard()
     expect(await card.round({ changed: [TOUCHED, FREE], review: { findings: [outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'pass', findings: [outsideFinding(FREE)] })
     expect(card.tails).toEqual([])
-    const { admissionEventId } = cardContract(card.bench.db, cardBusOnTheFake(card.bench.db), CARD)!
+    const { admissionEventId } = cardContract(cardBodyReadsOf(card.bench.db), cardBusOnTheFake(card.bench.db), CARD)!
     expect(eventsOf(card.bench.db, SCOPE_WIDENED)).toEqual([{ paths: [FREE], admission: admissionEventId, detail: expect.stringContaining('neither R1') }])
     expect(card.widened()).toEqual([FREE])
   })

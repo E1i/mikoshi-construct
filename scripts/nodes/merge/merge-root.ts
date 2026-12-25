@@ -21,6 +21,7 @@ import { BOARD_ALARM } from '../../core/events.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
@@ -57,7 +58,7 @@ export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silent
     bus,
     merges: mergeRepositoryOf(db, mergeParts()),
     cards: {
-      contractOf: cardId => cardContract(db, MERGE_READS_NO_HEARTBEAT, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), MERGE_READS_NO_HEARTBEAT, cardId),
       holdOn: cardId => cardHoldOn(cards.busOf(db), cardId),
       openQuestionsOf: cardId => bus.openDecisionWaitsOfCard(db, cardId),
       widenedOnTheAdmission: (cardId, admission) => bus.widenedOnTheAdmission(db, cardId, admission),
