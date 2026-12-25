@@ -9,8 +9,9 @@ import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
-import { recordWindowSubagent, runWindowSubagent, windowSubagentCall, windowSubagentKey } from '../../window/window-subagents.js'
+import { windowSubagentCall, windowSubagentKey } from '../../window/window-subagents.js'
 import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { recordWindowSubagent, runWindowSubagent } from '../bus/bound-window.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
