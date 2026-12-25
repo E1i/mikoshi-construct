@@ -62,7 +62,7 @@ export async function runMutationsInCi(host: MutationHost): Promise<void> {
   lines.forEach(line => log(line))
   log(`mutations on ${head}: ${files.length} changed files, ${judged} judged, ${survivors.length} survived, ${unchecked.length} unchecked, in ${minutes.toFixed(1)} minutes`)
   mkdirSync(path.dirname(out), { recursive: true })
-  writeFileSync(out, survivorsText(head, unchecked.length, survivors))
+  writeFileSync(out, survivorsText(head, unchecked, survivors))
 }
 
 if (process.argv[1] === import.meta.filename) {

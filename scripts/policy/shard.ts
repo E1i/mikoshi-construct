@@ -2,7 +2,7 @@ import type { BusEvent } from '../ports/bus-shapes.js'
 import type { WindowScope, WindowShard } from './shards.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { isWindowScope, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js'
+import { isWindowScope, printedTerm, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js'
 
 export const PREFIX = '[shard] '
 export const USAGE = `usage: ${pnpmCommand('shard', '--card <n> | --pr <n> [--under D-<id>] | --window [--hours <n>] [--scope merge|merge+decisions] | --stop [--by <name>]')}`
@@ -88,7 +88,7 @@ function issueWindow(deps: ShardDeps, by: string, order: WindowOrder): number {
   const ts = now.toISOString()
   const until = new Date(now.getTime() + order.hours * HOUR_MS).toISOString()
   deps.record({ ts, type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:${id}`, payload: { id, by, run: null, window: true, scope: order.scope, until }, legacy: false })
-  deps.out(`${PREFIX}shard ${id} issued by ${by} for the window, scope ${order.scope}, until ${until}; ${pnpmCommand('shard', STOP_FLAG)} revokes it`)
+  deps.out(`${PREFIX}shard ${id} issued by ${by} for the window, scope ${order.scope}, until ${printedTerm(until)}; ${pnpmCommand('shard', STOP_FLAG)} revokes it`)
   return 0
 }
 

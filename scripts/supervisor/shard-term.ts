@@ -1,3 +1,5 @@
+import { printedTerm } from '../policy/shards.js'
+
 export interface ShardOnTerm {
   id: string
   scope: string
@@ -42,12 +44,12 @@ export function namesNoticeOf(text: string, id: string): boolean {
 }
 
 export function endingShardsText(shards: readonly ShardOnTerm[], now: Date): string {
-  const ends = shards.map(shard => `${noticeOf(shard.id)}${shard.scope}) ends at ${shard.until}, ${hoursLeft(shard, now)} h left`)
+  const ends = shards.map(shard => `${noticeOf(shard.id)}${shard.scope}) ends at ${printedTerm(shard.until)}, ${hoursLeft(shard, now)} h left`)
   return `${ends.join('; ')}; without a renewal the window works without a shard from then on, and a night run merges nothing a shard covers`
 }
 
 export function expiredShardText(id: string, now: Date, scope: string | null = null): string {
-  return `window shard ${id}${scope === null ? '' : ` (scope ${scope})`} expired at ${now.toISOString()}; until a renewal the window works without a shard and merges under it are refused`
+  return `window shard ${id}${scope === null ? '' : ` (scope ${scope})`} expired at ${printedTerm(now.toISOString())}; until a renewal the window works without a shard and merges under it are refused`
 }
 
 const SCOPE_PARTS = '+'
@@ -85,14 +87,14 @@ export function renewalOf(text: string, live: readonly ShardOnTerm[]): ShardOnTe
 }
 
 export function renewedShardAnswer(by: ShardOnTerm): string {
-  return `lifted: the window shard ${by.id} (scope ${by.scope}) until ${by.until} renews it`
+  return `lifted: the window shard ${by.id} (scope ${by.scope}) until ${printedTerm(by.until)} renews it`
 }
 
 const MERGE_SCOPE = 'merge'
 const TERM_END_NAMED = /^merge off since (\S+), \d+ PRs ready, renew: /
 
 export function termEndText(ended: string, ready: number, renewal: string): string {
-  return `merge off since ${ended}, ${ready} PRs ready, renew: ${renewal}`
+  return `merge off since ${printedTerm(ended)}, ${ready} PRs ready, renew: ${renewal}`
 }
 
 function termEndNamedIn(text: string): string | null {
@@ -100,11 +102,12 @@ function termEndNamedIn(text: string): string | null {
 }
 
 export function namesTermEndOf(text: string, ended: string): boolean {
-  return termEndNamedIn(text) === ended
+  const named = termEndNamedIn(text)
+  return named !== null && (named === ended || Date.parse(named) === Date.parse(ended))
 }
 
 export function supersededByTermEndAnswer(ended: string): string {
-  return `superseded: the mode term ended at ${ended} and one wait names the merge that is off since then`
+  return `superseded: the mode term ended at ${printedTerm(ended)} and one wait names the merge that is off since then`
 }
 
 export function renewalOfTermEnd(text: string, issuedSince: readonly ShardOnTerm[]): ShardOnTerm | null {

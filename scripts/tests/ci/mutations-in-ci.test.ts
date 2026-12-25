@@ -8,7 +8,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import YAML from 'yaml'
-import { UNCHECKED } from '../../ci/gate-mutations.js'
+import { TIME_RAN_OUT, UNCHECKED } from '../../ci/gate-mutations.js'
 import { MERGE_BASE, MUTATION_MINUTES, PULL_REQUEST_HEAD, runMutationsInCi } from '../../ci/mutants/ci-run.js'
 import { applied, everyLine, MutantGenerator } from '../../ci/mutants/generate.js'
 import { MUTATIONS_JOB, parseSurvivors, survivorOf, SURVIVORS_ARTIFACT, SURVIVORS_FILE, survivorsOfRun, survivorsText } from '../../ci/mutants/survivors.js'
@@ -24,6 +24,7 @@ const NOT_CODE = 'docs/cli.md'
 const TEST = 'scripts/tests/ci/changed.test.ts'
 const SAME = 'export const same = a === b\n'
 const SURVIVOR: SurvivingMutant = { file: FILE, line: 1, operator: 'code:===', source: 'export const same = a === b', replacement: 'export const same = a !== b' }
+const NO_TEST = 'no test loads its file'
 
 interface Step { 'uses'?: string, 'run'?: string, 'if'?: string, 'env'?: Record<string, string>, 'with'?: Record<string, unknown>, 'continue-on-error'?: boolean }
 interface Job { 'needs'?: string | string[], 'if'?: string, 'permissions'?: unknown, 'timeout-minutes'?: number, 'steps': Step[] }
@@ -132,7 +133,7 @@ describe('the entry of the job', () => {
     expect(printed).toContain(`${UNCHECKED}: 1`)
     expect(printed).toContain(`${UNTESTED}:1 code:=== — no test loads its file`)
     expect(printed.at(-1)).toMatch(new RegExp(`^mutations on ${HEAD}: 2 changed files, 1 judged, 1 survived, 1 unchecked, in \\d+\\.\\d minutes$`))
-    expect(artifact).toEqual({ contract: 1, head: HEAD, unchecked: 1, survivors: [SURVIVOR] })
+    expect(artifact).toEqual({ contract: 2, head: HEAD, unchecked: [{ ...SURVIVOR, file: UNTESTED, reason: NO_TEST }], survivors: [SURVIVOR] })
   })
 
   it('a mutant past the time limit is unchecked and never counted as judged', async () => {
@@ -140,11 +141,11 @@ describe('the entry of the job', () => {
 
     expect(printed.slice(0, 2)).toEqual([`${UNCHECKED}: 1`, `${FILE}:1 code:===`])
     expect(printed.at(-1)).toContain('0 judged, 0 survived, 1 unchecked')
-    expect(artifact).toEqual({ contract: 1, head: HEAD, unchecked: 1, survivors: [] })
+    expect(artifact).toEqual({ contract: 2, head: HEAD, unchecked: [{ ...SURVIVOR, reason: TIME_RAN_OUT }], survivors: [] })
   })
 
   it('writes the artifact also when nothing survived, and when no changed file is code', async () => {
-    const empty = { contract: 1, head: HEAD, unchecked: 0, survivors: [] }
+    const empty = { contract: 2, head: HEAD, unchecked: [], survivors: [] }
 
     expect((await ciRun({ changed: [FILE], files: { [FILE]: SAME }, outcome: 'killed' })).artifact).toEqual(empty)
     expect((await ciRun({ changed: [NOT_CODE], files: { [NOT_CODE]: SAME } })).artifact).toEqual(empty)
@@ -171,7 +172,17 @@ describe('the artifact of the survivors', () => {
     const survivor = survivorOf(FILE, source, { operator: 'code:&&', line: 3, start, end: start + 2, text: '||' })
 
     expect(survivor).toEqual({ file: FILE, line: 3, operator: 'code:&&', source: `  ${long}`, replacement: `  ${long.replace('&&', '||')}` })
-    expect(parseSurvivors(survivorsText(HEAD, 0, [survivor]))).toEqual({ read: { contract: 1, head: HEAD, unchecked: 0, survivors: [survivor] } })
+    const unchecked = { ...survivor, reason: NO_TEST }
+    expect(parseSurvivors(survivorsText(HEAD, [unchecked], [survivor]))).toEqual({ read: { head: HEAD, survivors: [survivor], unchecked: [unchecked], unnamed: 0 } })
+  })
+
+  it('an artifact of contract 1 is read with its survivors and the number of its unchecked', () => {
+    const before = { contract: 1, head: HEAD, unchecked: 3, survivors: [SURVIVOR] }
+
+    expect(parseSurvivors(JSON.stringify(before))).toEqual({ read: { head: HEAD, survivors: [SURVIVOR], unchecked: [], unnamed: 3 } })
+    for (const unchecked of [-1, 1.5, []])
+      expect(parseSurvivors(JSON.stringify({ ...before, unchecked }))).toEqual({ refused: expect.stringContaining('survivors.unchecked is missing or of another shape') })
+    expect(parseSurvivors(JSON.stringify({ ...before, survivors: [null] }))).toEqual({ refused: 'survivors[0] is not an object' })
   })
 
   it('every generated mutant is applied again from its record alone, on the first line, the last and across several', async () => {
@@ -190,9 +201,12 @@ describe('the artifact of the survivors', () => {
     ['no JSON', 'survived', 'it is not JSON'],
     ['no object', '[]', 'survivors is not an object'],
     ['null', 'null', 'survivors is not an object'],
-    ['another contract', { contract: 2 }, 'survivors.contract is missing or of another shape'],
+    ['another contract', { contract: 3 }, 'survivors.contract is missing or of another shape'],
     ['a short head', { head: 'abc' }, 'survivors.head is missing or of another shape'],
-    ['a negative count', { unchecked: -1 }, 'survivors.unchecked is missing or of another shape'],
+    ['a number in place of the unchecked', { unchecked: 1 }, 'survivors.unchecked is missing or of another shape'],
+    ['an unchecked mutant with no reason', { unchecked: [{ ...SURVIVOR, reason: NO_TEST }, SURVIVOR] }, 'unchecked[1].reason is missing or of another shape'],
+    ['an unchecked mutant with an empty reason', { unchecked: [{ ...SURVIVOR, reason: '' }] }, 'unchecked[0].reason is missing or of another shape'],
+    ['a survivor with a reason', { survivors: [{ ...SURVIVOR, reason: NO_TEST }] }, 'survivors[0].reason is an unknown key'],
     ['no list', { survivors: {} }, 'survivors.survivors is missing or of another shape'],
     ['an unknown key', { extra: 1 }, 'survivors.extra is an unknown key'],
     ['a survivor that is no object', { survivors: [null] }, 'survivors[0] is not an object'],
@@ -200,13 +214,13 @@ describe('the artifact of the survivors', () => {
     ['a survivor with no source', { survivors: [{ ...SURVIVOR, source: '' }] }, 'survivors[0].source is missing or of another shape'],
     ['a survivor with an unknown key', { survivors: [{ ...SURVIVOR, clipped: true }] }, 'survivors[0].clipped is an unknown key'],
   ])('refuses %s', (_, change, reason) => {
-    const text = typeof change === 'string' ? change : JSON.stringify({ contract: 1, head: HEAD, unchecked: 0, survivors: [], ...change })
+    const text = typeof change === 'string' ? change : JSON.stringify({ contract: 2, head: HEAD, unchecked: [], survivors: [], ...change })
 
     expect(parseSurvivors(text)).toEqual({ refused: expect.stringContaining(reason) })
   })
 
   it('reads a replacement that deletes the whole line', () => {
-    expect(parseSurvivors(survivorsText(HEAD, 0, [{ ...SURVIVOR, replacement: '' }]))).toHaveProperty('read')
+    expect(parseSurvivors(survivorsText(HEAD, [], [{ ...SURVIVOR, replacement: '' }]))).toHaveProperty('read')
   })
 
   function readingOf(download: CiAct, text: string | null): { reading: ReturnType<typeof survivorsOfRun>, dir: string } {
@@ -222,9 +236,10 @@ describe('the artifact of the survivors', () => {
   }
 
   it('is downloaded, read and its folder removed', () => {
-    const { reading, dir } = readingOf({ done: true }, survivorsText(HEAD, 3, [SURVIVOR]))
+    const unchecked = { ...SURVIVOR, file: UNTESTED, reason: NO_TEST }
+    const { reading, dir } = readingOf({ done: true }, survivorsText(HEAD, [unchecked], [SURVIVOR]))
 
-    expect(reading).toEqual({ kind: 'read', survivors: [SURVIVOR] })
+    expect(reading).toEqual({ kind: 'read', survivors: [SURVIVOR], unchecked: [unchecked], unnamed: 0 })
     expect(existsSync(dir)).toBe(false)
   })
 
@@ -233,7 +248,7 @@ describe('the artifact of the survivors', () => {
     expect(readingOf({ done: false, reason: 'no artifact found', cause: 'failed' }, null).reading.kind).toBe('unread')
     expect(readingOf({ done: true }, '{}').reading).toEqual({ kind: 'unread', why: expect.stringContaining('was refused: survivors.contract') })
     expect(readingOf({ done: true }, null).reading).toEqual({ kind: 'unread', why: expect.stringContaining('could not be read') })
-    expect(readingOf({ done: true }, survivorsText(OTHER_HEAD, 0, [])).reading).toEqual({ kind: 'unread', why: expect.stringContaining(`names the head ${OTHER_HEAD}, not ${HEAD}`) })
+    expect(readingOf({ done: true }, survivorsText(OTHER_HEAD, [], [])).reading).toEqual({ kind: 'unread', why: expect.stringContaining(`names the head ${OTHER_HEAD}, not ${HEAD}`) })
   })
 
   it.each(['timeout', 'transient', 'budget'] as const)('a download stopped by %s is asked again later', (cause) => {

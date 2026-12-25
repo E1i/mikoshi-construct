@@ -1,9 +1,10 @@
 import type { MutationGateParts } from '../../ci/gate-mutations.js'
 import type { MutantTask } from '../../ci/mutants/run.js'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { isMutated, mutationGate, SURVIVED_HEADER, testsOfChange, UNCHECKED } from '../../ci/gate-mutations.js'
+import { isMutated, mutationGate, NO_REASON_GIVEN, SURVIVED_HEADER, testsOfChange, TIME_RAN_OUT, UNCHECKED } from '../../ci/gate-mutations.js'
 import { changedCode } from '../../ci/mutants/ci-run.js'
 import { MutantGenerator } from '../../ci/mutants/generate.js'
+import { parseSurvivors, survivorsText } from '../../ci/mutants/survivors.js'
 
 const FILE = 'scripts/ci/a.ts'
 const OTHER_FILE = 'scripts/ci/b.ts'
@@ -53,8 +54,17 @@ describe('the order and the shape of the mutants of a change', () => {
     const outcomes = ['killed', 'survived', 'unchecked'] as const
     const reading = await mutationGate(gateParts({ run: async tasks => tasks.map((_, at) => ({ outcome: outcomes[at]!, why: null, screened: false })) }))
 
-    expect(reading).toMatchObject({ judged: 2, survivors: [{ file: FILE, line: 2 }], unchecked: [`${FILE}:2 regex:drop-branch`] })
+    expect(reading).toMatchObject({ judged: 2, survivors: [{ file: FILE, line: 2 }], unchecked: [{ file: FILE, line: 2, operator: 'regex:drop-branch', source: 'export const word = /x|y/', reason: TIME_RAN_OUT }] })
+    expect(reading.unchecked[0]!.replacement).toMatch(/^export const word = \/[xy]\/$/)
     expect(reading.lines).toEqual([SURVIVED_HEADER, expect.stringContaining(`survived: ${FILE}:2 `), `${UNCHECKED}: 1`, `${FILE}:2 regex:drop-branch`])
+  })
+
+  it('an unchecked mutant keeps its own reason, and an empty one gets a reason the artifact is read with', async () => {
+    const whys = ['its process ended', '', null]
+    const { unchecked } = await mutationGate(gateParts({ run: async tasks => tasks.map((_, at) => ({ outcome: 'unchecked', why: whys[at]!, screened: false })) }))
+
+    expect(unchecked.map(({ reason }) => reason)).toEqual(['its process ended', NO_REASON_GIVEN, TIME_RAN_OUT])
+    expect(parseSurvivors(survivorsText('a'.repeat(40), unchecked, []))).toMatchObject({ read: { unchecked } })
   })
 })
 

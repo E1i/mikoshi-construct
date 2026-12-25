@@ -90,7 +90,10 @@ export function lastWindowBeat(bus: BoardBus, db: BusDb, now: Date): { session: 
 export function activeWindowShard(bus: BoardBus, db: BusDb, now: Date): BusWindow['shard'] {
   const ended = new Set(bus.events(db, { types: [SHARD_EXPIRED, SHARD_REVOKED] }).map(row => row.data?.id))
   const live = bus.events(db, { types: [SHARD_ISSUED] }).filter(row => (row.data?.window === true || row.data?.window === 1) && !ended.has(row.data?.id)).map(row => ({ scope: text(row.data?.scope), until: text(row.data?.until) }))
-  return live.filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime()).at(-1) ?? null
+  return live
+    .filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime())
+    .sort((one, other) => Date.parse(one.until) - Date.parse(other.until))
+    .at(-1) ?? null
 }
 
 const WINDOW_TILE_ROLE = 'window'

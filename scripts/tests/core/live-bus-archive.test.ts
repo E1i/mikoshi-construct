@@ -530,6 +530,8 @@ describe('what the archive keeps live and what still reads it', () => {
     mutations.killed(ENDED_AT, 'policy', hexSha(2), mutationIdOf(back))
     mutations.survived(ENDED_AT, 'policy', hexSha(3), back)
     mutations.gone(ENDED_AT, 'policy', hexSha(4), mutationIdOf(back))
+    const unchecked = { ...survivor, file: 'src/c.ts', reason: 'no test loads its file' }
+    mutations.unchecked(ENDED_AT, 'policy', hexSha(1), unchecked, 42)
     reduce(live.db, 'pending', busProjections())
     const before = [survivor, back].map(each => mutations.record(mutationIdOf(each)))
 
@@ -537,7 +539,8 @@ describe('what the archive keeps live and what still reads it', () => {
     expect(reduce(live.db, 'rebuild', busProjections()).rejected).toBe(0)
     expect(before).toMatchObject([{ state: 'open' }, { state: 'gone' }])
     expect([survivor, back].map(each => mutations.record(mutationIdOf(each)))).toEqual(before)
-    expect(mutations.openRecords()).toEqual([{ contract: 1, ...survivor, state: 'open' }])
+    expect(mutations.openRecords()).toEqual([{ contract: 2, ...survivor, state: 'open', reason: null }])
+    expect(mutations.uncheckedRecords()).toEqual([{ contract: 2, ...unchecked, state: 'unchecked' }])
   })
 
   it('the step waits a whole period before it archives a card that ended since the last step', () => {

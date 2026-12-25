@@ -8,9 +8,10 @@ import path from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendEvent, BUSY_TIMEOUT_MS, CACHE_KIB, inTransaction, openBus, OWNER_WAITS } from '../../core/db.js'
-import { CARD_WAITING, MUTATION_SURVIVED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_WAITING, MUTATION_SURVIVED, MUTATION_UNCHECKED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { FACTORY_FOLDERS } from '../../core/factory-paths.js'
 import { isActor, taskKey } from '../../core/identifiers.js'
 import { DIRTY_ROWS, projectionDump, reduce, SNAPSHOT } from '../../core/reducer.js'
@@ -161,6 +162,34 @@ describe('bus.db', () => {
     expect(others(projectionDump(db))).toEqual(others(before))
     expect(before).toContain(wait)
     expect(db.prepare('SELECT file, card_id, pr, state FROM mutation_records').all().map(row => ({ ...row }))).toEqual([{ file: 'src/a.ts', card_id: 792, pr: 800, state: 'open' }])
+    db.close()
+  })
+
+  it('a bus of the version before the unchecked mutations gets the two columns and keeps its records', () => {
+    const file = newBus()
+    const at = file.prepare('PRAGMA database_list').get()!.file as string
+    const survivor = { contract: 1, file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null }
+    appendEvent(file, observed({ type: MUTATION_SURVIVED, actor: 'policy', dedupeKey: 'mutation:1', payload: survivor }))
+    reduce(file, 'pending', busProjections())
+    const columnsOf = (db: ReturnType<typeof newBus>): unknown[] => db.prepare(`SELECT name FROM pragma_table_info('mutation_records')`).all().map(row => row.name)
+    const recordsOf = (db: ReturnType<typeof newBus>): unknown[] => db.prepare('SELECT file, state, reason, run FROM mutation_records ORDER BY file').all().map(row => ({ ...row }))
+    for (const table of ['mutation_records', `mutation_records_${SNAPSHOT}`]) {
+      for (const column of ['reason', 'run'])
+        file.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`)
+    }
+    file.exec(`${BUS_VERSION_RECORD} = 13`)
+    expect(columnsOf(file)).not.toContain('reason')
+    file.close()
+
+    const db = openBus(at)
+    expect(columnsOf(db).slice(-2)).toEqual(['reason', 'run'])
+    expect(recordsOf(db)).toEqual([{ file: 'src/a.ts', state: 'open', reason: null, run: null }])
+    appendEvent(db, observed({ type: MUTATION_UNCHECKED, actor: 'policy', dedupeKey: 'mutation:2', payload: { ...survivor, contract: 2, file: 'src/b.ts', reason: 'no test loads its file', run: 42 } }))
+    expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
+    const both = [{ file: 'src/a.ts', state: 'open', reason: null, run: null }, { file: 'src/b.ts', state: 'unchecked', reason: 'no test loads its file', run: 42 }]
+    expect(recordsOf(db)).toEqual(both)
+    expect(reduce(db, 'rebuild', busProjections()).rejected).toBe(0)
+    expect(recordsOf(db)).toEqual(both)
     db.close()
   })
 

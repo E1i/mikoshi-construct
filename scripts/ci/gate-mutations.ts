@@ -1,7 +1,7 @@
 import type { Graph } from './layers.js'
 import type { Mutant, MutantGenerator } from './mutants/generate.js'
 import type { MutantResult, MutantTask } from './mutants/run.js'
-import type { SurvivingMutant } from './mutants/survivors.js'
+import type { SurvivingMutant, UncheckedMutant } from './mutants/survivors.js'
 import type { TestWeights } from './shard.js'
 import { FACTORY_FOLDERS, FACTORY_ROOT } from '../core/factory-paths.js'
 import { generatorOf } from '../core/generated-files.js'
@@ -11,6 +11,8 @@ import { survivorOf } from './mutants/survivors.js'
 import { weightOf } from './shard.js'
 
 export const UNCHECKED = 'mutations unchecked'
+export const TIME_RAN_OUT = 'the time of the run ended before it was judged'
+export const NO_REASON_GIVEN = 'it was not judged and gave no reason'
 export const SURVIVED_HEADER = 'mutations survived — no test file that imports the changed code kills them. They hold no merge: the bus records each of them after it.'
 
 export type ChangedCode = ReadonlyMap<string, ReadonlySet<number>>
@@ -27,7 +29,7 @@ export interface MutationGateParts {
 export interface MutationReading {
   judged: number
   survivors: SurvivingMutant[]
-  unchecked: string[]
+  unchecked: UncheckedMutant[]
   lines: string[]
 }
 
@@ -96,19 +98,26 @@ function taskOf(candidate: Candidate, parts: MutationGateParts): MutantTask {
   return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: rankOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
 }
 
+function reasonOf({ why }: MutantResult): string {
+  if (why === null)
+    return TIME_RAN_OUT
+  return why === '' ? NO_REASON_GIVEN : why
+}
+
 export async function mutationGate(parts: MutationGateParts): Promise<MutationReading> {
   const candidates = generated(parts)
   const results = await parts.run(candidates.map(candidate => taskOf(candidate, parts)))
   const judged = candidates.map((candidate, at): Judged => ({ candidate, result: results[at]! }))
   const survived = judged.filter(({ result }) => result.outcome === 'survived').map(({ candidate }) => candidate)
-  const unchecked = judged.filter(({ result }) => result.outcome === 'unchecked').map(({ candidate, result }) => `${placeOf(candidate)}${result.why === null ? '' : ` — ${result.why}`}`)
+  const unchecked = judged.filter(({ result }) => result.outcome === 'unchecked')
+  const leftOf = ({ file, mutant }: Candidate): SurvivingMutant => survivorOf(file, parts.read(file), mutant)
   return {
     judged: judged.length - unchecked.length,
-    survivors: survived.map(({ file, mutant }) => survivorOf(file, parts.read(file), mutant)),
-    unchecked,
+    survivors: survived.map(leftOf),
+    unchecked: unchecked.map(({ candidate, result }) => ({ ...leftOf(candidate), reason: reasonOf(result) })),
     lines: [
       ...(survived.length === 0 ? [] : [SURVIVED_HEADER, ...survivedLines(survived)]),
-      ...(unchecked.length === 0 ? [] : [`${UNCHECKED}: ${unchecked.length}`, ...unchecked]),
+      ...(unchecked.length === 0 ? [] : [`${UNCHECKED}: ${unchecked.length}`, ...unchecked.map(({ candidate, result }) => `${placeOf(candidate)}${result.why === null ? '' : ` — ${result.why}`}`)]),
     ],
   }
 }
