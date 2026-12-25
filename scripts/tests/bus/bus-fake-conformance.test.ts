@@ -37,7 +37,6 @@ import { admittedCardVersion } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import * as cardHold from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, openWordedWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
@@ -55,6 +54,7 @@ import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
@@ -2491,7 +2491,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
   it('the watch reads the bus, the stalls, the signals and the holds, and records a wake, as the real one does', () => {
     vi.stubEnv(MACHINE_DIR_VARIABLE, scratch())
     const real = watchedBy(productionDeps)
-    const fake = watchedBy(fakeModule.watchDepsOnFakeStore(FAKE_WATCH, { watch: watchModule, store: watchStore, holds: cardHold, holdsReadBy, cardReadsOf, prsOfCard, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env }))
+    const fake = watchedBy(fakeModule.watchDepsOnFakeStore(FAKE_WATCH, { watch: watchModule, store: watchStore, holds: cardHold, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env }))
     expect(fake).toEqual(real)
     expect(real.at(-1)).toMatchObject({ windowPrs: [40], heads: [[HEAD, OTHER_HEAD], [HEAD]], holds: [true, true, false], stuck: [{ pr: 40 }], signals: [expect.anything(), expect.anything()] })
     expect(real.map(answer => (answer as { stalls: { cardId: number }[] }).stalls.map(stall => stall.cardId))).toEqual([[], [], [], [], [], [8], [8], []])

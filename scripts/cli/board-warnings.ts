@@ -1,16 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BoardBus, BusFacts } from '../../src/commands/board/bus.js'
 import type { StopRow } from '../core/card-hold.js'
+import type { HeldCardReads } from '../core/repositories/window-watch-repository.js'
 import type { PlannedStall, QuestionReleasedOverlap } from '../nodes/launch/launch-candidates.js'
 import type { OwnerWaitingOverlap } from '../nodes/launch/owner-waiting-pr.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
-import type { HeldCardReads } from '../window/watch-holds.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BY_CARD } from '../../src/commands/board/index.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
 import { all as everyPr } from '../core/pr-readings.js'
+import { cardHoldsOf, windowPullRequestsOf } from '../core/repositories/window-watch-repository.js'
 import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-candidates.js'
 import { ownerWaitingLine } from '../nodes/launch/owner-waiting-pr.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
@@ -100,7 +101,7 @@ function openPassHeads(db: DatabaseSync): { pr: number, head: string }[] {
 }
 
 export function outsideTouchesStopsReadBy(busCardReads: HeldCardReads, db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
-  return outsideTouchesStopsOn(holdsReadBy(busCardReads, db), stops)
+  return outsideTouchesStopsOn(holdsReadBy(cardHoldsOf(db, busCardReads)), stops)
 }
 
 export function stalePassCountOf(bus: Pick<BoardBus, 'events'>, db: DatabaseSync): number {
@@ -133,7 +134,7 @@ export function openPrLimitOf(env: NodeJS.ProcessEnv): number | null {
 }
 
 export function openPrCountOf(bus: Pick<BoardBus, 'latest'>, db: DatabaseSync): number {
-  return readOr(() => windowOpenPrs(bus.latest, db).length, 0)
+  return readOr(() => windowOpenPrs(windowPullRequestsOf(db, bus.latest)).length, 0)
 }
 
 interface LastEventRow {
