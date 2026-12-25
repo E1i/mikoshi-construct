@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
@@ -109,7 +110,7 @@ function treePrIn(tree: CardTree): { code: number, stops: { code?: string, detai
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-10-22T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:${CARD}:1`, payload: {}, legacy: false })
   db.close()
-  const bus = { bus: treePrBusOnFakeStore(DatabaseSync, Rejection), busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
+  const bus = { bus: treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
   const card = parkingFileText({ card: `#${CARD} x [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/x', touches: ['docs/x.md'], continue: 'stop', who: 'shift', body: 'Do x.' })
   const code = runTreePr([String(CARD), tree.worktree, reportPath(tree.launchDir, String(CARD))], {
     card: cardId => cardId === CARD ? card : null,
