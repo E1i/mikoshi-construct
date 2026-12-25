@@ -1,16 +1,17 @@
 import type { ConfigTreeWords } from '../../../src/ui/limit-lore.js'
-import type { LimitKey, LimitValues, MachineLimits } from '../../core/machine-sessions.js'
-import { statSync } from 'node:fs'
+import type { LimitKey, LimitValues, MachineClaimant, MachineLimits } from '../../core/machine-sessions.js'
+import type { ProcessStarts } from '../../quality/lock.js'
+import { readdirSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
+import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineFileOf, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 import { sessionLiveness } from '../../ports/session-liveness.js'
 import { REVIEW_MODEL_VARIABLE } from '../../ports/session.js'
-import { budgetDirs, grantedWorkers } from '../../quality/lock.js'
+import { budgetDirs, grantedWorkers, startsIn, writtenBeforeStart } from '../../quality/lock.js'
 import { escaped } from './session-card.js'
 
 export interface LimitChangeRow {
@@ -55,6 +56,7 @@ const ABSENT: MachineLimits = { present: false, values: {} }
 const NO_VALUE = '—'
 const MODEL_PLACEHOLDER = '<model>'
 const LOAD_DIGITS = 1
+const CLAIM_FILE = /^claim-.*\.json$/
 const CLOCK = /T(\d{2}:\d{2})/
 const LIMIT_CHANGE_FIELDS = ['who', 'key', 'was', 'became'] as const
 const NO_CHANGES: LimitChangesAfter = () => []
@@ -96,19 +98,41 @@ export function reviewOverrideOf(env: NodeJS.ProcessEnv): ReviewOverride | null 
   return model === undefined || model === '' ? null : { variable: REVIEW_MODEL_VARIABLE, model }
 }
 
-export type RecordedPids = ReadonlySet<number> | null
+export type RecordedStarts = ProcessStarts | null
 
-export function supervisorRecorded(dir: string, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): RecordedPids {
-  const snapshot = table.snapshot()
-  return snapshot.readable ? new Set(snapshot.rows.map(row => row.pid)) : null
+export function supervisorRecorded(dir: string, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): RecordedStarts {
+  return startsIn(table.snapshot())
 }
 
-export function liveBySupervisor(dir: string, cores: number, recorded: RecordedPids = supervisorRecorded(dir)): number | null {
-  return recorded === null ? null : new MachineSessions(dir, sessionLiveness(pid => recorded.has(pid)), cores).live()
+function claimantKey({ bus, role, cardId }: MachineClaimant): string {
+  return JSON.stringify([bus, role, cardId])
 }
 
-export function busyBySupervisor(reads: readonly string[], recorded: RecordedPids): number | null {
-  return recorded === null ? null : grantedWorkers(reads, pid => recorded.has(pid))
+function claimFiles(dir: string): ReadonlyMap<string, string> {
+  try {
+    return new Map(readdirSync(dir).filter(name => CLAIM_FILE.test(name)).flatMap((name) => {
+      const claim = machineFileOf(dir, name) as MachineClaimant | null
+      return claim === null ? [] : [[claimantKey(claim), path.join(dir, name)] as const]
+    }))
+  }
+  catch {
+    return new Map()
+  }
+}
+
+function claimedBeforeStart(file: string | undefined, start: string | null | undefined): boolean {
+  return file !== undefined && typeof start === 'string' && writtenBeforeStart(file, start)
+}
+
+export function liveBySupervisor(dir: string, cores: number, recorded: RecordedStarts = supervisorRecorded(dir)): number | null {
+  if (recorded === null)
+    return null
+  const files = claimFiles(dir)
+  return new MachineSessions(dir, claim => sessionLiveness(pid => recorded.has(pid) && !claimedBeforeStart(files.get(claimantKey(claim)), recorded.get(pid)))(claim), cores).live()
+}
+
+export function busyBySupervisor(reads: readonly string[], recorded: RecordedStarts): number | null {
+  return recorded === null ? null : grantedWorkers(reads, recorded)
 }
 
 export function measuredNow(dir: string, env: NodeJS.ProcessEnv = process.env): () => ConfigNow {
