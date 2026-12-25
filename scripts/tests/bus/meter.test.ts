@@ -12,11 +12,11 @@ import { DEFAULT_RETRY_AFTER_S, GitHubFailed, Meter, RateLimited } from '../../p
 import { NetWatch } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busOnFakeStore, mustWait, netWatchBusOnFakeStore, prHistoryOnFakeStore, retryAfterSecondsIn } from './bus-fake.js'
+import { watchedOn } from './bound-netwatch.js'
+import { busOnFakeStore, mustWait, netWatchBusOnFakeStore, retryAfterSecondsIn } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -71,7 +71,7 @@ describe('the meter over the gh port', () => {
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
     const start = new Date('2026-10-21T00:00:00.000Z')
-    const poll = new NetWatch(NETWATCH_BUS, db, ghApi('.', oneCallBudgetPort()), () => start, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY).poll()
+    const poll = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), ghApi('.', oneCallBudgetPort()), () => start, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord)).poll()
     expect(poll).toMatchObject({ kind: 'skipped', cause: 'rate-limited', until: new Date(start.getTime() + BUDGET_WINDOW_S * 1000).toISOString(), detail: `GitHub answered ${BUDGET_SPENT_STATUS}; retry after ${BUDGET_WINDOW_S} s` })
     db.close()
   })

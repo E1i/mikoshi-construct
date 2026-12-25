@@ -8,6 +8,7 @@ import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
 import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
+import { cardChainReadsOf } from '../../core/repositories/pull-request-observation-repository.js'
 import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
@@ -99,7 +100,7 @@ function board(bench: Bench): ReturnType<typeof readBoard> {
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {
-  return cardChain(BOARD_PAGE_BUS.chain, bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+  return cardChain(cardChainReadsOf(bench.db, BOARD_PAGE_BUS.chain), CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
 }
 
 function closedEvent(bench: Bench): number {

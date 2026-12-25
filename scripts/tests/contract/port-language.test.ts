@@ -44,7 +44,7 @@ describe('the language each port speaks in contract/factory.json', () => {
     }
     expect(ports['scripts/ports/git.ts']!.language).toBe('technology')
     expect(ports['scripts/ports/git.ts']!.technologyWords).toEqual(expect.arrayContaining(['git', 'porcelain']))
-    expect(ports['scripts/ports/netwatch.ts']!.technologyWords).toContain('database')
+    expect(ports['scripts/ports/netwatch.ts']!.technologyWords).not.toContain('database')
     expect(ports['scripts/ports/card-tree.ts']!.technologyWords).toEqual(['gh', 'git', 'pnpm'])
   })
 

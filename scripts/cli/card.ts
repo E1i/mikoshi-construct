@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardReads } from '../core/card-reads.js'
+import type { CardChainPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardBody, Contract } from '../intake/card-contract.js'
-import type { CardChainBus } from './card-chain.js'
 import { existsSync } from 'node:fs'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { admittedCardRow, CARD_BODIES } from '../core/card-bodies.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
+import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
 import { cardFields, contractOf } from '../intake/card-contract.js'
 import { cardChain } from './card-chain.js'
 
@@ -14,7 +15,7 @@ export const PREFIX = '[card] '
 
 export interface CardBus {
   openReadOnly: (busPath: string) => DatabaseSync
-  chain: CardChainBus
+  chain: CardChainPort
 }
 
 export interface CardDeps {
@@ -55,7 +56,7 @@ export function runCard(request: CardRequest | string, deps: CardDeps): number {
     deps.err(`${PREFIX}${request}`)
     return 2
   }
-  const chain = request.kind === 'chain' ? readBodies(deps, db => cardChain(deps.port.chain, db, request.card, prsOfCard(db, request.card).map(row => row.pr))) : null
+  const chain = request.kind === 'chain' ? readBodies(deps, db => cardChain(cardChainReadsOf(db, deps.port.chain), request.card, prsOfCard(db, request.card).map(row => row.pr))) : null
   if (chain !== null) {
     deps.out(`${JSON.stringify(chain, null, 2)}\n`)
     return 0

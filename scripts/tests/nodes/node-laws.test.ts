@@ -63,7 +63,7 @@ import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { leaseHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -73,6 +73,7 @@ import { BusSupervisor } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
 import { busDrainOn, freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
@@ -322,7 +323,7 @@ function netwatchBeatsBesideItsPulse(): void {
         throw new Error('GitHub cannot be reached')
       return gitHub.client(endpoint)
     }
-    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), PR_HISTORY)
+    const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn({ ...NETWATCH_BUS, heartbeats: SESSION_BUS }, db), client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt())
     const beat = (): string | undefined => lastProcessBeatsOn(SESSION_BUS, db).find(each => each.process === NETWATCH_SCRIPT)?.ts
     netWatch.poll()
     if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())

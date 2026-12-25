@@ -4,9 +4,10 @@ import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventR
 import type { RecutPort } from '../../../core/repositories/pull-request-repository.js'
 import type { ReviewSliceBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
+import type { TaskStartPort } from '../../../core/repositories/task-start-repository.js'
 import type * as busIntake from '../../../intake/bus-intake.js'
 import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../../intake/bus-intake.js'
-import type { TaskStartContract, TaskStartFlags } from '../../../ladder/brief-finish.js'
+import type { TaskStartFlags } from '../../../ladder/brief-finish.js'
 import type { LaunchReads } from '../../../nodes/launch/launch-executor.js'
 import type { Queue } from './names.js'
 import type { StoreDatabase } from './queue.js'
@@ -228,7 +229,7 @@ export interface FakeTaskStartParts<Contract extends BusContract> {
   archivedInState?: LaunchReads['archivedInState']
 }
 
-export type TaskStartContractOnFakeStore<Contract extends BusContract> = Contract & FileReadsOnFakeStore & TaskStartContract
+export type TaskStartContractOnFakeStore<Contract extends BusContract> = Contract & FileReadsOnFakeStore & TaskStartPort
 
 export function taskStartContractOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, writtenBeforeHistoryEnds, archivedInState = () => [] }: FakeTaskStartParts<Contract>): TaskStartContractOnFakeStore<Contract> {
   return {

@@ -16,11 +16,11 @@ import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
 import { BusTickOn, PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
 import { busOnFakeStore, busWorktreeHomeOf, eventsStampOnFakeStore, gateRunSpoolPlacesOnFake, netWatchBusOnFakeStore, registerFakeQueueFunctions, supervisorDbOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { queuePassOnTheFake } from '../bus/merge-detection.js'
-import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
@@ -77,7 +77,7 @@ function tickOver(root: string): { db: DatabaseSync, tick: () => string[] } {
   buses.push(db)
   const clock = new Clock()
   const spool = new GateRunSpool(SUPERVISOR_BUS, db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
-  const busTick = new BusTickOn(TICK_BUS, db, projectionsOnTheFake(), new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
+  const busTick = new BusTickOn(TICK_BUS, db, projectionsOnTheFake(), new NetWatchThatTicks(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now, () => {}, () => {}, () => {}, () => spool.step())
   return { db, tick: () => tickLinesOn(TICK_BUS, busTick.run()!) }
 }
 

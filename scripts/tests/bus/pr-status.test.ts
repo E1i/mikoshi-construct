@@ -40,7 +40,8 @@ import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
-import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, prHistoryOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { watchedOn } from './bound-netwatch.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeCandidatesOf } from './close-detection.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
@@ -56,8 +57,7 @@ const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, prs.all)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all)
 const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
@@ -120,7 +120,7 @@ const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
     return derivedQueues(queuePassOnTheFake(db, NAMED_QUEUE_SOURCES.map(named => named.source)), ts)
   },
   deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
-  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckOf(readAttachRecord), PR_HISTORY),
+  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub, clock, name, () => requiredCheckOf(readAttachRecord)),
   pollLine: poll => pollLine(poll as Poll),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),
 })

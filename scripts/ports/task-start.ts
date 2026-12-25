@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../src/card/grammar.js'
 import type { ParkedTask } from '../../src/card/parking.js'
 import type { CheapForecast } from '../../src/commands/cost/index.js'
 import type { Signal } from '../../src/ui/signal.js'
 import type { BusEventRow } from '../core/bus-contract.js'
 import type { BodyAdmission } from '../core/repositories/brief-repository.js'
-import type { TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
+import type { OpenTaskStarts, TaskStartRepository } from '../core/repositories/task-start-repository.js'
+import type { TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
 import type { BusEvent } from './bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { cardLine, cardTerms, parseCard } from '../../src/card/grammar.js'
@@ -15,20 +15,14 @@ import { bodySha, bodyShaWithoutTouches } from '../../src/commands/intake/confir
 import { readMilestones } from '../../src/manifest.js'
 import { PLAIN_STYLE, renderSignal } from '../../src/ui/signal.js'
 import { isBackfill } from '../core/backfill-source.js'
-import { dependencyReadings, unsatisfiedDependencies } from '../core/card-automaton.js'
 import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry-line.js'
-import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED } from '../core/events.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
-import * as prs from '../core/pr-readings.js'
-import { briefRepositoryOf } from '../core/repositories/brief-repository.js'
-import { windowPullRequestsOf } from '../core/repositories/window-watch-repository.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
 import { STARTER_ACTOR, windowOpenPrs } from '../window/window-prs.js'
 import { SESSION_VARIABLE } from './client/claude/adapter.js'
 import { processGit } from './git.js'
 import { adoptTree, cutTree, treeOriginLine } from './worktree.js'
-
-export const TECHNOLOGY_WORDS = ['database'] as const
 
 export const PREFIX = '[task:start] '
 const START_USAGE = `usage: ${pnpmCommand('task:start', '<branch> --card "<card>"')}`
@@ -51,52 +45,20 @@ type Admission
     | { kind: 'admitted', by: 'waiver', flag: string, reason: string }
     | { kind: 'refused', reason: string }
 
-type AdmittedRow = Pick<BusEventRow, 'ts' | 'dedupe_key' | 'payload'>
-
-const ADMISSION_SOURCE_TYPES = [INTAKE_EVENT, INTAKE_MOVE_EVENT]
-
-function admissionsNewestFirst(contract: TaskStartContract, db: DatabaseSync, cardId: number): BusEventRow[] {
-  return contract.ofCard(db, cardId, { types: [CARD_ADMITTED], legacy: false, newestFirst: true })
-}
-
-function latestAdmissionOf(contract: TaskStartContract, db: DatabaseSync, cardId: number): BusEventRow | null {
-  return admissionsNewestFirst(contract, db, cardId).find(row => row.data === null || !isBackfill(row.data)) ?? null
-}
-
-function admissionSourcesOf(contract: TaskStartContract, db: DatabaseSync, cardId: number): BusEventRow[] {
-  const keys = admissionsNewestFirst(contract, db, cardId).map(admitted => admitted.data?.admission).filter(key => typeof key === 'string')
-  if (keys.length === 0)
-    return []
-  const sourceOf = new Map(contract.events(db, { types: ADMISSION_SOURCE_TYPES, legacy: true }).map(source => [source.dedupe_key, source]))
-  return keys.flatMap(key => sourceOf.get(key) ?? [])
-}
-
-function launchLeased(contract: TaskStartContract, db: DatabaseSync, cardId: number | null): boolean {
-  return cardId !== null && contract.tasksOfCard(db, cardId, { queue: 'launch' }).some(task => task.state === contract.leased)
-}
-
 const STARTER_SESSION_BY_HAND = 'by-hand'
 
-function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readonly number[]): number[] {
-  if (!existsSync(bus))
-    return [...depends]
-  const db = contract.open(bus)
+function withStarts<Answer>(open: OpenTaskStarts, bus: string, read: (starts: TaskStartRepository) => Answer): Answer {
+  const starts = open(bus)
   try {
-    return unsatisfiedDependencies(contract, db, dependencyReadings(db, { pullRequests: prs.all, archivedInState: contract.archivedInState, journal: contract.legacyHistory }))(depends)
+    return read(starts)
   }
   finally {
-    db.close()
+    starts.close()
   }
 }
 
-function heldByWindow(contract: TaskStartContract, bus: string): number[] {
-  const db = contract.open(bus)
-  try {
-    return windowOpenPrs(windowPullRequestsOf(db, contract.latest)).map(open => open.pr)
-  }
-  finally {
-    db.close()
-  }
+function unsatisfiedIn(open: OpenTaskStarts, bus: string, depends: readonly number[]): number[] {
+  return existsSync(bus) ? withStarts(open, bus, starts => starts.unsatisfied(depends)) : [...depends]
 }
 
 function isShiftCard(cardFile: CardFile): boolean {
@@ -113,10 +75,10 @@ function windowAtLimit(deps: TaskStartDeps, id: string, cardFile: CardFile): str
   catch (error) {
     return `the window limit cannot be read: ${error instanceof Error ? error.message : String(error)}; nothing written`
   }
-  const held = heldByWindow(deps.contract, deps.bus)
+  const held = withStarts(deps.starts, deps.bus, windowOpenPrs)
   if (held.length < limit)
     return null
-  return `the window holds ${held.length} open pull requests (${held.map(pr => `PR #${pr}`).join(', ')}), at its limit of ${limit} from ${slotsVariable(WINDOW_LIMIT_SLOTS)}: move one to its merge or close before starting #${id}; nothing written`
+  return `the window holds ${held.length} open pull requests (${held.map(({ pr }) => `PR #${pr}`).join(', ')}), at its limit of ${limit} from ${slotsVariable(WINDOW_LIMIT_SLOTS)}: move one to its merge or close before starting #${id}; nothing written`
 }
 
 function sameCard(recorded: string, card: Card): boolean {
@@ -134,34 +96,32 @@ function stringField(json: string, field: string): string | undefined {
   }
 }
 
-function admittedCardLine(contract: TaskStartContract, db: DatabaseSync, id: number, latest: AdmittedRow): string | undefined {
+function admittedCardLine(starts: TaskStartRepository, admissions: readonly BusEventRow[], latest: BusEventRow): string | undefined {
   const own = stringField(latest.payload, 'card')
   if (own !== undefined)
     return own
-  return admissionSourcesOf(contract, db, id).map(source => stringField(source.payload, 'card')).find(line => line !== undefined)
+  const keys = admissions.map(admitted => admitted.data?.admission).filter(key => typeof key === 'string')
+  return starts.admissionSources(keys).map(source => stringField(source.payload, 'card')).find(line => line !== undefined)
 }
 
-function busAdmission(contract: TaskStartContract, bus: string, card: Card, withoutIntake: string): Admission | undefined {
-  const db = contract.open(bus)
-  try {
-    const admitted = latestAdmissionOf(contract, db, card.id)
-    if (admitted === null)
+function busAdmission(open: OpenTaskStarts, bus: string, card: Card, withoutIntake: string): Admission | undefined {
+  return withStarts(open, bus, (starts) => {
+    const admissions = starts.admissionsNewestFirst(card.id)
+    const admitted = admissions.find(row => row.data === null || !isBackfill(row.data))
+    if (admitted === undefined)
       return undefined
-    const admittedLine = admittedCardLine(contract, db, card.id, admitted)
+    const admittedLine = admittedCardLine(starts, admissions, admitted)
     if (admittedLine !== undefined && !sameCard(admittedLine, card))
       return { kind: 'refused', reason: `card #${card.id} was admitted in the bus ${bus} as a different card (${admittedLine}) by ${admitted.dedupe_key}: admit the current card through ${ADMIT_COMMAND}, or pass ${withoutIntake} "<reason>" to record an exception` }
-    const body = briefRepositoryOf(db, contract).bodyAdmissionOf(card.id)
+    const body = starts.bodyAdmissionOf(card.id)
     return { kind: 'admitted', by: 'bus', event: admitted.dedupe_key, ts: admitted.ts, ...(body === null ? {} : { body }) }
-  }
-  finally {
-    db.close()
-  }
+  })
 }
 
-function admission(contract: TaskStartContract, bus: string, card: Card, waiver: string | undefined, withoutIntake: string): Admission {
+function admission(open: OpenTaskStarts, bus: string, card: Card, waiver: string | undefined, withoutIntake: string): Admission {
   if (waiver !== undefined)
     return { kind: 'admitted', by: 'waiver', flag: withoutIntake, reason: waiver }
-  return busAdmission(contract, bus, card, withoutIntake) ?? { kind: 'refused', reason: `card #${card.id} has no ${CARD_ADMITTED} in the bus ${bus}: it was not admitted; admit it through ${ADMIT_COMMAND}, or pass ${withoutIntake} "<reason>" to record an exception` }
+  return busAdmission(open, bus, card, withoutIntake) ?? { kind: 'refused', reason: `card #${card.id} has no ${CARD_ADMITTED} in the bus ${bus}: it was not admitted; admit it through ${ADMIT_COMMAND}, or pass ${withoutIntake} "<reason>" to record an exception` }
 }
 
 function admissionRecord(admitted: Exclude<Admission, { kind: 'refused' }>): Record<string, string> {
@@ -175,15 +135,9 @@ function admissionRecord(admitted: Exclude<Admission, { kind: 'refused' }>): Rec
 
 type StartWrite = { kind: 'written' } | { kind: 'launch-owns-it' }
 
-function recordStart(contract: TaskStartContract, bus: string, event: BusEvent): StartWrite {
-  const db = contract.open(bus)
-  try {
-    const free = briefRepositoryOf(db, contract).appendUnless(() => launchLeased(contract, db, event.cardId), event)
-    return { kind: free ? 'written' : 'launch-owns-it' }
-  }
-  finally {
-    db.close()
-  }
+function recordStart(open: OpenTaskStarts, bus: string, card: Card, event: BusEvent): StartWrite {
+  const free = withStarts(open, bus, starts => starts.appendUnless(() => starts.launchLeased(card.id), event))
+  return { kind: free ? 'written' : 'launch-owns-it' }
 }
 
 const FULL_SHA = /^[0-9a-f]{40}$/
@@ -331,12 +285,12 @@ export function runTaskStart(argv: string[], deps: TaskStartDeps, handed?: Hande
   const id = String(card.id)
   if (!SAFE_BRANCH.test(branch))
     return refuse(`branch '${branch}' must not be empty, hold whitespace or start with '-'`)
-  const unsatisfied = unsatisfiedIn(deps.contract, deps.bus, card.depends)
+  const unsatisfied = unsatisfiedIn(deps.starts, deps.bus, card.depends)
   if (unsatisfied.length > 0)
     return refuse(`card #${id} depends on ${unsatisfied.map(dependency => `#${dependency}`).join(', ')}, which are not merged and not closed by a report; nothing written`)
   let admitted: Admission
   try {
-    admitted = admission(deps.contract, deps.bus, card, args.waiver, flags.withoutIntake)
+    admitted = admission(deps.starts, deps.bus, card, args.waiver, flags.withoutIntake)
   }
   catch (error) {
     return refuse(`the bus ${deps.bus} could not be read: ${firstLine(error)}; nothing written`)
@@ -364,7 +318,7 @@ export function runTaskStart(argv: string[], deps: TaskStartDeps, handed?: Hande
   const event: BusEvent = { ts: at, type: CARD_STARTED, actor: `${STARTER_ACTOR}${deps.session ?? STARTER_SESSION_BY_HAND}`, cardId: card.id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}:${branch}:${at}`, payload: { ...start, entry: { schema: ENTRY_SCHEMA, ...entry } }, legacy: false }
   let written: StartWrite
   try {
-    written = recordStart(deps.contract, deps.bus, event)
+    written = recordStart(deps.starts, deps.bus, card, event)
   }
   catch (error) {
     return refuse(`${ready.failedAppend} but ${CARD_STARTED} could not be written to the bus ${deps.bus}: ${firstLine(error)}`)

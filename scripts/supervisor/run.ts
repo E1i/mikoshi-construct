@@ -12,13 +12,14 @@ import { startBoardTimer } from '../cli/board-page.js'
 import { unprovenHolderQuestion } from '../core/bus-questions.js'
 import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
+import { pullRequestObservationRepositoryOf } from '../core/repositories/pull-request-observation-repository.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, psList } from './bg.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, recordOwnStart, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { REDUCER_PERIOD_MS, startReducerLoop } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, bothThreads, BusTickOn, cardStandingsOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, PREFIX, reducerLoopOn, startBoardThreadOn, startBusOn, superviseUntilEnd, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
@@ -45,7 +46,7 @@ const RUN_BUS: RunBus<Projections> = {
   deadEndParts: db => deadEndParts(db),
   boardThread: busContract().boardTimerProcess,
   boardPeriodMs: WINDOW_SESSION_BUS.BOARD_TIMER_PERIOD_MS,
-  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckAt(), PR_HISTORY),
+  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, pullRequestObservationRepositoryOf(db, NETWATCH_BUS), sessionBeatsOfTheBus(db), gitHub, clock, name, () => requiredCheckAt()),
   pollLine: poll => pollLine(poll as Poll),
   boardTimer: startBoardTimer,
   answersSignal: alive,

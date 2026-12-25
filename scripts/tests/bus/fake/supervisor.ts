@@ -6,11 +6,12 @@ import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../../co
 import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
+import type { PreviousObservation, PullRequestObservationPort } from '../../../core/repositories/pull-request-observation-repository.js'
 import type { BeatWrites, SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
-import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
+import type { WaitLift } from '../../../core/stored-event.js'
 import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
 import type * as shardRules from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
@@ -138,34 +139,26 @@ export function reportBusOnFakeStore(Database: StoreDatabase, rejection: Rejecti
   }
 }
 
-interface ObservationOnTheBus {
-  id: number
-  dedupeKey: string
-  payload: string
-  event?: StoredEvent
-}
-
-export interface NetWatchBusOnFakeStore {
+export interface NetWatchBusOnFakeStore extends PullRequestObservationPort {
   open: (busPath: string) => DatabaseSync
   appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
-  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
-  pathsOfTheLastObservation: (previous: ObservationOnTheBus | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
+  pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => { paths: string[], pathsTruncated: boolean } | null
   prClosed: (ts: string, closed: ClosedPrOnTheBus, reopening?: number | null) => BusEvent
-  reopeningOf: (db: DatabaseSync) => (pr: number) => number | null
   heartbeats: BeatWrites
 }
 
-export interface PrHistoryOnFakeStore {
-  knownOpenPrs: (db: DatabaseSync) => number[]
-  lastMainSha: (db: DatabaseSync) => string | null
-  lastObservation: (db: DatabaseSync, pr: number) => ObservationOnTheBus | null
-}
+type PullRequestsOnTheBus = (db: DatabaseSync) => readonly { pr: number }[]
 
-export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): NetWatchBusOnFakeStore {
+export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, pullRequests: PullRequestsOnTheBus = notOnTheFake('the pull requests')): NetWatchBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const appendEvent = (db: DatabaseSync, event: BusEvent): boolean => storeOf(db).append(event)
   return {
+    ...prHistoryOnFakeStore(rejection, pullRequests),
     open: busOnFakeStore(Database, rejection).openBus,
+    byId: (db, id) => storeOf(db).events({ ids: [id], legacy: EITHER_JOURNAL })[0] ?? null,
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    ofCard: (db, card, query) => storeOf(db).events({ ...query, card }),
+    ofPr: (db, pr, query) => storeOf(db).events({ ...query, pr }),
     appendEvent,
     inTransaction: (db, work) => storeOf(db).within(work),
     heartbeats: { appendEvent, recordBeat: (db, beat) => storeOf(db).recordBeat(beat) },
@@ -179,7 +172,7 @@ export function netWatchBusOnFakeStore(Database: StoreDatabase, rejection: Rejec
   }
 }
 
-export function prHistoryOnFakeStore(rejection: RejectionClass, pullRequests: (db: DatabaseSync) => readonly { pr: number }[]): PrHistoryOnFakeStore {
+function prHistoryOnFakeStore(rejection: RejectionClass, pullRequests: PullRequestsOnTheBus): Pick<PullRequestObservationPort, 'knownOpenPrs' | 'lastMainSha' | 'lastObservation' | 'unreleasedMainShas'> {
   const lifecycleIn = (db: DatabaseSync, query: EventsQuery = {}): EventRow[] => new BusFakeStore(db, rejection).events({ ...query, types: [PR_OBSERVED, PR_CLOSED], withPr: true, legacy: EITHER_JOURNAL })
   return {
     knownOpenPrs: (db) => {
@@ -192,6 +185,7 @@ export function prHistoryOnFakeStore(rejection: RejectionClass, pullRequests: (d
       const sha = new BusFakeStore(db, rejection).events({ types: [MAIN_ADVANCED], legacy: EITHER_JOURNAL }).at(-1)?.data?.sha
       return typeof sha === 'string' ? sha : null
     },
+    unreleasedMainShas: () => [],
     lastObservation: (db, pr) => {
       const last = lifecycleIn(db, { pr }).at(-1)
       return last === undefined ? null : { id: last.id, dedupeKey: last.dedupe_key, payload: last.payload, event: storedOf(last) }
