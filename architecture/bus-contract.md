@@ -104,7 +104,7 @@ running/in_review ──fell→ fallen ──(≤2 falls)→ queued | (3-я) →
 | очередь | условие | воркер | результат |
 |---|---|---|---|
 | `review` | PR открыт, CI green, нет вердикта на текущем head | review | `review.recorded` |
-| `update` | PR behind, и (pass на head или ждёт owner) | update | новый head; вердикт переносится только через чистый update-branch |
+| `update` | PR behind, и pass на head; PR, который ждёт только мержа владельца (открыто ожидание `merge`, и после последнего отказа `authority` его мержу не выдан оконный шард, который ещё в силе), — только при конфликте с main (`dirty`) и когда на нём не идёт answer | update | новый head; вердикт переносится только через чистый update-branch |
 | `merge` | pass на head, CI green, mergeable clean | merge (через политику) | `merge.done` или `policy.denied` → инбокс |
 | `answer` | карта stopped(question.agent) или changes на текущем head | answer (resume сессии карты) | новый head или `card.stopped` |
 | `launch` | карта queued, depends смержены, лайн свободен | launch (отдельным процессом) | `card.started` |

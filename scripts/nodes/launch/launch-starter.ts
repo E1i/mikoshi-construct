@@ -2,7 +2,7 @@ import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
-import type { FreshTree } from '../../ports/worktree.js'
+import type { FreshTree, UnfinishedMerge } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
@@ -23,7 +23,7 @@ import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
-import { freshenCardTree, gitIn } from '../../ports/worktree.js'
+import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
 import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
@@ -56,6 +56,7 @@ export interface StarterPorts {
   readTranscript: (worktree: string, session: string) => string | null
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
+  unfinishedMerge?: (worktree: string) => UnfinishedMerge | null
   carry?: (session: string, from: string, to: string) => boolean
   admissionOf?: (cardId: number) => Record<string, unknown> | null
 }
@@ -103,6 +104,13 @@ export function staleTreeLine(why: string): string {
   return `The bus did not bring this card tree to a fresh origin/main before the session: ${why}. Merge origin/main into the branch before the checks if the change needs what main holds.`
 }
 
+export function unfinishedMergeLine(worktree: string, conflicted: readonly string[]): string {
+  const resolve = conflicted.length === 0
+    ? 'no file is left in conflict, so check what it holds'
+    : `resolve every conflict in ${conflicted.join(', ')} keeping what the card asks for`
+  return `The bus started merging origin/main into the branch and that merge stands in progress in ${worktree}: ${resolve}, stage each file of it with git -C ${worktree} add, and conclude the merge with git -C ${worktree} commit --no-edit; start no new merge and abort nothing.`
+}
+
 export function unreadableCard(cardId: number): string {
   return `the bus holds no card body of card #${cardId}`
 }
@@ -135,6 +143,11 @@ interface SessionTree {
   base: string
   body: (task: ShiftTask, places: PromptPlaces) => string
   resume?: string
+}
+
+interface HeldJournal {
+  session: string
+  journal: SessionJournal
 }
 
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
@@ -195,7 +208,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       case 'fresh':
         return this.sessionIn(card, { worktree: held.worktree, base: fresh.base }, continuationBody, ended)
       case 'kept':
-        return this.sessionIn(card, held, (task, places) => `${staleTreeLine(fresh.why)}\n\n${continuationBody(task, places)}`, ended)
+        return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, undefined, staleTreeLine(fresh.why)), ended)
     }
   }
 
@@ -203,7 +216,27 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const refusal = this.unnamedChanges(card.cardId, held.worktree, session)
     if (refusal !== null)
       return refusal
-    return this.sessionIn(card, held, continuationBody, ended)
+    return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, session, null), ended)
+  }
+
+  private continuationOn(cardId: number, worktree: string, ended: string | undefined, withNoMerge: string | null): SessionTree['body'] {
+    return (task, places) => {
+      const merge = this.mergeOfARound(worktree, () => this.journalsOf(worktree, this.sessionsOf(cardId, ended)))
+      const line = merge === null ? withNoMerge : unfinishedMergeLine(worktree, merge.conflicted)
+      return `${line === null ? '' : `${line}\n\n`}${continuationBody(task, places)}`
+    }
+  }
+
+  private mergeOfARound(worktree: string, journalsOfTheCard: () => HeldJournal[] | string): UnfinishedMerge | null {
+    const merge = (this.ports.unfinishedMerge ?? unfinishedMergeOfMain)(worktree)
+    if (merge === null)
+      return null
+    const journals = journalsOfTheCard()
+    return typeof journals !== 'string' && journals.some(({ journal }) => journal.start <= merge.startedAt && merge.startedAt <= journal.end) ? merge : null
+  }
+
+  private sessionsOf(cardId: number, ended: string | undefined): string[] {
+    return [...new Set([...this.ports.cardSessions(cardId), ...(ended === undefined ? [] : [ended])])]
   }
 
   private sessionIn(card: QueuedCard, held: HeldTree, body: SessionTree['body'], ended?: ChildExit): CardStart {
@@ -221,7 +254,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const unnamed = this.ports.changedPaths(worktree).filter(changed => !named.has(changed) && changed !== TREE_REPORT)
       if (unnamed.length === 0)
         return null
-      const sessions = [...new Set([...this.ports.cardSessions(cardId), ...(ended === undefined ? [] : [ended])])]
+      const sessions = this.sessionsOf(cardId, ended)
       const doubts = this.journalDoubts(worktree, sessions, unnamed)
       if (doubts.length === 0)
         return null
@@ -237,14 +270,11 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const all = (reason: string): { path: string, reason: string }[] => unnamed.map(each => ({ path: each, reason }))
     if (sessions.length === 0)
       return all('the bus records no session that held the tree')
-    const journals: { session: string, journal: SessionJournal }[] = []
-    for (const session of sessions) {
-      const read = this.journalOf(worktree, session)
-      if (typeof read === 'string')
-        return all(read)
-      journals.push({ session, journal: read })
-    }
-    return unnamed.flatMap((each) => {
+    const journals = this.journalsOf(worktree, sessions)
+    if (typeof journals === 'string')
+      return all(journals)
+    const ofTheMerge = new Set(this.mergeOfARound(worktree, () => journals)?.own)
+    return unnamed.filter(each => !ofTheMerge.has(each)).flatMap((each) => {
       const file = this.ports.treeFile(path.join(worktree, each))
       const reasons = journals.map(({ session, journal }) => ({ session, reason: journalDoubt(journal, each, file) }))
       if (reasons.some(({ reason }) => reason === null))
@@ -252,6 +282,17 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const reason = reasons.length === 1 ? reasons[0]!.reason! : reasons.map(({ session, reason }) => `session ${session}: ${reason}`).join('; ')
       return [{ path: each, reason }]
     })
+  }
+
+  private journalsOf(worktree: string, sessions: readonly string[]): HeldJournal[] | string {
+    const journals: HeldJournal[] = []
+    for (const session of sessions) {
+      const read = this.journalOf(worktree, session)
+      if (typeof read === 'string')
+        return read
+      journals.push({ session, journal: read })
+    }
+    return journals
   }
 
   private journalOf(worktree: string, session: string): SessionJournal | string {
