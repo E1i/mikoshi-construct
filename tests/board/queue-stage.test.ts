@@ -13,7 +13,9 @@ import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/boa
 import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
-import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
+import { openLineCards } from '../../src/commands/board/bus-lanes.js'
+import { busReaderAt } from '../../src/commands/board/bus.js'
+import { CARD_STAGES, FLOW_STAGES } from '../../src/commands/board/live-view.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 

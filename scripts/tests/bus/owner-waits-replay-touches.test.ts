@@ -20,6 +20,7 @@ const REPLAY_TIMEOUT_MS = 120_000
 const MEASURED = { scoped: 47, settled: 8 }
 
 const RENAMED_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/ui/lore.ts': 'src/ui/lore/index.ts' }
+const LORE_READER_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/commands/board/bus.ts': 'src/commands/board/bus-sessions.ts' }
 
 function onTodaysTree(scope: ClosureScope & { admission: number }): ClosureScope & { admission: number } {
   return { ...scope, touches: scope.touches.map(touch => RENAMED_SINCE_RECORDED[touch] ?? touch) }
@@ -39,7 +40,7 @@ function stillOpening(wait: ScopedWait): string[] {
   const known = OPENING.get(wait.wait)
   if (known !== undefined)
     return known
-  const named = trackedPathsIn(textOf(wait))
+  const named = trackedPathsIn(textOf(wait)).map(file => LORE_READER_SINCE_RECORDED[file] ?? file)
   const opening = wait.scope === undefined ? named : pathsOutsideTheClosure({ ...onTodaysTree(wait.scope), closure: cardClosure(onTodaysTree(wait.scope), REPOSITORY) }, [], named)
   OPENING.set(wait.wait, opening)
   return opening

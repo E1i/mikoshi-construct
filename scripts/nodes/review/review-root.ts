@@ -20,6 +20,7 @@ import { CARD_ADMITTED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
+import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-repository.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
@@ -29,7 +30,7 @@ import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifie
 import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
-import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
@@ -70,7 +71,7 @@ export class ReviewNode extends Node<Step> {
 
   constructor(private readonly reviewParts: ReviewNodeParts) {
     super('review', { db: reviewParts.db, clock: reviewParts.clock, session: reviewParts.session, mode: reviewParts.mode, env: reviewParts.env, silentMs: reviewParts.silentMs, supply: nodeSupply() })
-    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...reviewParts, bus: REVIEW_BUS, cards: this.suppliedCards, requiredCheck: () => requiredCheckAt() }))
+    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...reviewParts, bus: REVIEW_BUS, verdicts: pullRequestRepositoryOf(reviewParts.db, REVIEW_BUS), cards: this.suppliedCards, requiredCheck: () => requiredCheckAt() }))
     this.declare(REVIEW_NODE, reviewScopeOf)
   }
 
@@ -117,7 +118,7 @@ export class ReviewWorker {
 
   constructor(private readonly parts: WorkerParts) {
     this.actor = `worker:review:${parts.session}`
-    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...parts, bus: REVIEW_BUS, cards: this.cards, requiredCheck: () => requiredCheckAt() }))
+    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...parts, bus: REVIEW_BUS, verdicts: pullRequestRepositoryOf(parts.db, REVIEW_BUS), cards: this.cards, requiredCheck: () => requiredCheckAt() }))
   }
 
   private ts(): string {
@@ -300,7 +301,7 @@ async function main(): Promise<number> {
     notePr: ghNotePr(cwd, PROCESS_GH_PORT, () => pushPolicyOf(readThroughPort, cwd)),
     isolation: realIsolationReader(process.env, cwd, reviewIsolationCommand(client)),
     keepDryRun: keepDryRun(trees.dir),
-    recut: db => new RoundLimitRecutter({ bus: REVIEW_BUS, db, gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), planOfCard, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), waitText: limitChoiceLine }),
+    recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd), waitText: limitChoiceLine }),
     tail: db => new BusTailIntake({ bus: REVIEW_BUS, db, gitHub: ghApi(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), unstartedTails: busUnstartedTails(REVIEW_BUS, db) }),
   })
 }

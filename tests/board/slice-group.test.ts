@@ -1,4 +1,5 @@
-import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { backlogLines, taskGroups } from '../../src/commands/board/screens.js'

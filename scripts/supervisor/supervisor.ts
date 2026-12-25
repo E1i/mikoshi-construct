@@ -142,7 +142,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       keeper,
       judge: new LivenessJudge(workers, beats, () => Date.now(), () => expectedRunning(workers, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(workers, beats, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
       windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
-      windowSubagents: new WindowSubagentTick((subagent, at) => recordWindowSubagent(SUPERVISOR_BUS.appendEvent, db, subagent, at, cwd), cwd, () => Date.now(), PREFIX),
+      windowSubagents: new WindowSubagentTick((subagent, at) => recordWindowSubagent(beats.append, subagent, at, cwd), cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd, () => endedTermOf(busDir)),
       handover: new GenerationHandover(workers, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(workers, beats, DRAIN_WHY)), handedGeneration(generation)),
       heal: new BusHealer({ bus: SUPERVISOR_BUS, busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),

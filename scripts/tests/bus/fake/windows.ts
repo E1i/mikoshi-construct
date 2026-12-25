@@ -7,6 +7,7 @@ import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { BeatWrites } from '../../../core/repositories/session-beat-repository.js'
 import type { OpenStore } from '../../../core/repositories/watch-cursor-repository.js'
+import type { WindowPresenceFile } from '../../../core/repositories/window-presence-repository.js'
 import type { HeldCardReads, WindowTurnBus, WindowWatchRepository, windowWatchRepositoryOf } from '../../../core/repositories/window-watch-repository.js'
 import type { Fold, StoredEvent } from '../../../core/stored-event.js'
 import type { BoardReads as WindowBoardReads } from '../../../window/board.js'
@@ -17,12 +18,11 @@ import type { ownerAnswersOfWaits } from '../../../window/watch-owner-answer.js'
 import type * as watchStore from '../../../window/watch-store.js'
 import type * as watchModule from '../../../window/watch.js'
 import type { BoardTimer, WatchDeps } from '../../../window/watch.js'
-import type * as windowHeartbeat from '../../../window/window-heartbeat.js'
-import type { BusActivityReads } from '../../../window/window-heartbeat.js'
 import type * as windowPrs from '../../../window/window-prs.js'
 import type { OpenOwnerStop, openWindowQuestion, requestActor, WindowRequestBus } from '../../../window/window-requests.js'
 import type { windowOf } from '../../../window/window.js'
 import type { BeatsBus, lastProcessBeatsOn } from '../bound-supervisor.js'
+import type * as boundWindow from '../bound-window.js'
 import type { Queue } from './names.js'
 import type { BusOnFakeStore, StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FileReadsOnFakeStore, StaleReading, StoredCardTask } from './readings.js'
@@ -368,7 +368,7 @@ const WINDOW_WOKEN: EventType = 'window.woken'
 const FAKE_BY_PR = 'pr'
 const FAKE_BY_CARD = 'card_id'
 
-export interface WatchBusOnFakeStore extends WindowSessionBusOnFakeStore, BusActivityReads, BeatsBus, BoardTimer {
+export interface WatchBusOnFakeStore extends WindowSessionBusOnFakeStore, Pick<WindowPresenceFile, 'portAt' | 'eventsSince'>, BeatsBus, BoardTimer {
   busCardReads: HeldCardReads
   BY_PR: typeof FAKE_BY_PR
   lastEventId: (db: DatabaseSync) => number
@@ -407,7 +407,7 @@ export interface FakeWatchParts {
   holdsReadBy: typeof holdsReadBy
   repositoryOf: typeof windowWatchRepositoryOf
   prs: Pick<typeof windowPrs, 'startedByTheWindow' | 'windowOpenPrs'>
-  heartbeat: Pick<typeof windowHeartbeat, 'windowBeat' | 'windowOf'>
+  heartbeat: Pick<typeof boundWindow, 'windowBeat' | 'windowOf'>
   lastProcessBeatsOn: typeof lastProcessBeatsOn
   ownerAnswersOfWaits: typeof ownerAnswersOfWaits
   requestActor: typeof requestActor

@@ -23,12 +23,12 @@ import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
 import { shadowReading } from '../../core/report.js'
+import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
 import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 import { UNREACHED_FINDING_HEAD } from '../../nodes/review/reachability.js'
-import { authorSessions } from '../../nodes/review/record-verdict.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
 import { recordLeftovers, REVIEW_RULES_VERSION, ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { BUS_FINDINGS_LINE, reviewPrompt } from '../../nodes/review/review-prompt.js'
@@ -83,13 +83,15 @@ function refuseWhatIsNotClean(problems: string[]): void {
     throw new ShadowNotClean(problems)
 }
 
+const EXECUTOR_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+
 const REVIEW_WIRING = {
   rejection: Rejection,
   supply: { ...nodeSupplyOnFakeStore(CARDS, pullRequests), timers: globalThis },
   declared: REVIEW_NODE,
   scopeOf: reviewWorker.reviewScopeOf,
   candidates: (db: DatabaseSync, ts: string) => reviewCandidates(candidatesOnTheFake(db), ts),
-  review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
+  review: { rejection: Rejection, bus: EXECUTOR_BUS, executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard: reviewWorker.decisionsOnTheCard, textSha },
   lineOf: stepLine,
   gate: (db: DatabaseSync, actor: string, ts: string) => {
     const { problems, foreign } = shadowReading(db, REPORTED_PROJECTIONS, reviewWorker.REVIEW_READS)
@@ -345,7 +347,7 @@ describe('review worker', () => {
     tick()
     appendEvent(db, { ts: clock.now().toISOString(), type: 'card.started', actor: 'worker:launch:author-1', cardId: 1043, pr: null, head: null, dedupeKey: 'card.started:1043', payload: { session: 'author-1' }, legacy: false })
     importJournal(db, JSON.stringify({ event: 'path', task: '1043', card: { id: 1043 }, sessions: [{ id: 'author-2' }] }))
-    expect(authorSessions(REVIEW_BUS, db, 1043)).toEqual(new Set(['author-1', 'author-2']))
+    expect(verdictRecordsOf(db, EXECUTOR_BUS).authorSessions(1043)).toEqual(new Set(['author-1', 'author-2']))
 
     const step = await worker(reviewing('author-2')).step()
     expect(step).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'reviewer_is_author' }, next: 'withdrawn' })

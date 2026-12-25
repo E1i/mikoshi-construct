@@ -76,7 +76,6 @@ import { closedKey, NETWATCH, pathsOfTheLastObservation, prClosed, previousObser
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { ownerWaitCommand, shardRenewalCommand } from '../core/owner-commands.js'
 import { ghInRepositoryOf } from '../core/places.js'
-import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, mergeCandidateRows, onTheHead as onTheReviewedHead, openCandidates, queueTask, queueTaskWithin, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
@@ -225,8 +224,6 @@ export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & Win
 export function busPortAt(busPath: string): BusPort {
   return readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)
 }
-
-export const { ofCard: planOfCard } = plans
 
 export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
   return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db), slicesOf: BUS_CONTRACT.slicesOf })

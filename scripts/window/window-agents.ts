@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { WindowPresenceRepository } from '../core/repositories/window-presence-repository.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { WINDOW_WHO } from '../../src/card/parking.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { cardBodyLanes, cardsWithTheirLines } from '../core/card-reads.js'
 import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/transcript.js'
 import { processGit } from '../ports/git.js'
 import { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts } from './agents-journal.js'
@@ -188,14 +186,8 @@ function dirtinessOf(tree: string): string | null {
 }
 
 export interface CardTreesOfTheBus {
-  open: (busPath: string) => DatabaseSync
+  open: (busPath: string) => Pick<WindowPresenceRepository, 'openCardsOf'> & { close: () => void }
   treeOf: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
-}
-
-function openCardsOfTheWindow(db: DatabaseSync): number[] {
-  const ended = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
-  const ofTheWindow = new Set(cardBodyLanes(db).filter(body => body.who === WINDOW_WHO).map(body => body.card_id))
-  return cardsWithTheirLines(db).filter(card => ofTheWindow.has(card.id) && card.state !== null && !ended.has(card.state)).map(card => card.id)
 }
 
 export function dirtyTreesOf(trees: string[]): string[] {
@@ -206,11 +198,11 @@ export function dirtyTreesOf(trees: string[]): string[] {
 }
 
 export function dirtyOpenCardTrees(bus: CardTreesOfTheBus, env: NodeJS.ProcessEnv, busPath: string): string[] {
-  const db = bus.open(busPath)
+  const presence = bus.open(busPath)
   try {
-    return dirtyTreesOf(openCardsOfTheWindow(db).map(card => bus.treeOf(env, busPath, String(card))).filter(tree => existsSync(tree)))
+    return dirtyTreesOf(presence.openCardsOf(WINDOW_WHO).map(card => bus.treeOf(env, busPath, String(card))).filter(tree => existsSync(tree)))
   }
   finally {
-    db.close()
+    presence.close()
   }
 }
