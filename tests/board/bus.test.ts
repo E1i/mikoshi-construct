@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { windowQuestion } from '../../scripts/core/bus-questions.js'
 import { registerCardFunctions } from '../../scripts/core/card-functions.js'
-import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
+import { CARD_WAITING, PROCESS_HEARTBEAT, WITNESS_DOWNGRADE } from '../../scripts/core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
 import { ofCard as pullsOfCard } from '../../scripts/core/pr-readings.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
@@ -25,6 +25,7 @@ import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGE
 import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
+import { downgradeQuestion } from '../../src/commands/intake/downgrade-answer.js'
 import { runMove } from '../../src/commands/intake/move.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { checkMatrix, subagent, writeBus } from './bus-fixture.js'
@@ -37,7 +38,7 @@ const composeBus = composeBusOnFakeStore({
 })
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')
 const HOUR = 3_600_000
@@ -128,6 +129,27 @@ describe('the board bus reader', () => {
       ],
     })
     expect(read.waits).toEqual([])
+  })
+
+  it('a wait on a weakened witness shows the question of that witness, and one opened before the questions shows none', () => {
+    const file = path.join(scratch(), 'bus.db')
+    const db = composeBus(openBus(file))
+    const questions = ['W1', 'W2'].map(id => downgradeQuestion(1213, { id, old: `old ${id}`, weaker: `new ${id}`, unfit: false }))
+    const asks = (card: number, actions: readonly string[], asked: object): void => {
+      appendEvent(db, { ts: NOW.toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${card}`, payload: { reason: WITNESS_DOWNGRADE, actions, ...asked }, legacy: false })
+    }
+    try {
+      asks(1213, ['lower W1', 'lower W2'], { questions })
+      asks(1214, ['lower W1'], {})
+      reduce(db, 'pending', projectionsOnTheFake())
+      const reading = busReaderAt(file, () => NOW)(BOARD_BUS)
+      const waits = reading.status === 'read' ? reading.facts.waits : []
+      expect(waits.filter(({ card }) => card === 1213).map(({ question }) => question)).toEqual(questions)
+      expect(waits.filter(({ card }) => card === 1214)).toEqual([expect.not.objectContaining({ question: expect.anything() })])
+    }
+    finally {
+      db.close()
+    }
   })
 
   it('a wait the window opened shows on the board until it is closed', () => {

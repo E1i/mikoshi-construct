@@ -613,7 +613,7 @@ describe('the reducer of the owner_waits projection', () => {
     const ts = '2026-10-09T12:00:00.000Z'
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 2, rejected: 0 })
     const id = waits(db)[0]!.id as string
-    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: 'construct-answer #1216 "…"', card_id: 1216, pr: null, state: 'open', answer: null }])
+    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: `construct-answer ${id} "…"`, card_id: 1216, pr: null, state: 'open', answer: null }])
     expect(openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'which path?', card: 1300, request: 7 })).toBe('Q1')
     recordDecision(db, { ts, decisionId: 905, text: '[owner] разрешить понижение свидетеля w; red on main у #1216', cards: [1216] })
     reduce(db, 'pending', busProjections())

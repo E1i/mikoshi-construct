@@ -78,7 +78,7 @@ export interface DecisionEventReads {
   openBus: (busPath: string) => DatabaseSync
 }
 
-const WAIT_ID_IN_TEXT = /\b[QW]\d+\b/g
+const WAIT_ID_IN_TEXT = /\b(?:Q\d+|W\d+(?:\.\d+)?)\b/g
 
 export function waitsTheDecisionNames(db: DatabaseSync, text: string, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): string[] {
   return reads.waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])

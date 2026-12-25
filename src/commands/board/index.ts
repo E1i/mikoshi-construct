@@ -24,6 +24,7 @@ import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { CARD_HELD, CARD_RELEASED, OWNER_WAIT_OPENED } from '../../../scripts/core/events.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/core/roles.js'
+import { downgradeAskedOn } from '../../card/downgrade-asked.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { drainLines, drainsAt } from './drain.js'
@@ -236,12 +237,10 @@ function ownerHoldsRead(reads: BoardBusReads, stoppedOutside?: ReadonlyMap<numbe
 }
 
 function withTheirQuestions(reads: BoardBusReads, waits: OwnerWait[]): OwnerWait[] {
-  if (waits.length === 0)
-    return waits
-  const openings = reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })
+  const openings = waits.length === 0 ? [] : reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })
   const questions = new Map(openings.map(({ data }) => [data?.id, data?.question ?? null]))
   return waits.map((wait) => {
-    const question = questions.get(wait.id) ?? null
+    const question = questions.get(wait.id) ?? downgradeAskedOn(query => reads.events(query), wait.id)?.question ?? null
     return question === null ? wait : { ...wait, question }
   })
 }

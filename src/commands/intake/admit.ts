@@ -5,9 +5,11 @@ import type { ParkedTask } from '../../card/parking.js'
 import type { WitnessExpectation, WitnessField } from '../../card/witness-fields.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore/index.js'
-import type { CardHeadPort, CardScope, CardTreeReader } from '../test-runner.js'
+import type { CardHeadPort, CardTreeReader } from '../test-runner.js'
+import type { BaseScope } from './base-scope.js'
 import type { CheckedCard } from './check.js'
 import type { Confirmation } from './confirm.js'
+import type { LoweredWitness } from './downgrade-answer.js'
 import type { DraftCard } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake, RecordedWitnessVerdict } from './index.js'
@@ -25,10 +27,11 @@ import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
 import { readMilestones } from '../../manifest.js'
-import { findsNoTest, namedAbsentOutside, namedPaths, narrowsTheFilter, sameTestMoved, withinScope } from '../test-runner.js'
+import { narrowsTheFilter, sameTestMoved, withinScope } from '../test-runner.js'
+import { checksOnlyCreatedPaths, unfitOnTheBase } from './base-scope.js'
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
-import { allowancesRecorded, CHOICE_BESIDE, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
+import { allowancesRecorded, CHOICE_BESIDE, downgradeQuestion, ownerKeptTheWitness } from './downgrade-answer.js'
 import { largeCardRefusal, withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { absentDepends, admittedRecord, askOpenChoices, baseWitnessRefusal, closedPathRefusals, defaultParking, dependsOnAbsent, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, printOpenChoices, recordIntake, waitingEvent, windowEvent } from './index.js'
@@ -38,7 +41,8 @@ import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouc
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX, WHOLE_PREFIX } from './slice.js'
 
-export { ASKED_SEPARATOR, CHOICE_BESIDE, ownerAnswerOnADowngrade } from './downgrade-answer.js'
+export { unfitOnTheBase } from './base-scope.js'
+export { CHOICE_BESIDE, keptAsAsked } from './downgrade-answer.js'
 
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
@@ -424,26 +428,6 @@ export function createdPathsAreTheChange(decisions: DecisionsPort): boolean {
     .some(decision => decision.cards.length === 0 && decision.words.toLowerCase().includes(CREATED_PATHS_ARE_THE_CHANGE))
 }
 
-export interface BaseScope {
-  dir: string
-  card: CardScope
-  createdAreTheChange: boolean
-}
-
-function absentFrom(scope: BaseScope, file: string): boolean {
-  return !existsSync(path.join(scope.dir, file))
-}
-
-export function unfitOnTheBase(command: string, scope: BaseScope): boolean {
-  const absent = (file: string): boolean => absentFrom(scope, file)
-  return findsNoTest(command, absent) || namedAbsentOutside(command, scope.card, absent).length > 0
-}
-
-function checksOnlyCreatedPaths(command: string, scope: BaseScope): boolean {
-  const named = namedPaths(command)
-  return named.length > 0 && named.every(file => absentFrom(scope, file) && withinScope(file, [...scope.card.touches, ...scope.card.creates]))
-}
-
 function refinable(fact: WitnessFact, scope: BaseScope): boolean {
   return unfitOnTheBase(fact.command, scope) || (scope.createdAreTheChange && checksOnlyCreatedPaths(fact.command, scope))
 }
@@ -465,6 +449,12 @@ export function withoutRefinements(downgrades: readonly string[], previous: read
     const fact = witnessFact(witness)
     return fact === null || !strictIds.has(witnessIdIn(previous, witness)) || !refinable(fact, scope)
   })
+}
+
+function loweredWitness(witness: string, previous: readonly string[], next: readonly string[], scope: BaseScope): LoweredWitness {
+  const [id, core, cores, fact] = [witnessIdIn(previous, witness), witnessCore(witness), previous.map(witnessCore), witnessFact(witness)]
+  const weaker = next.find(each => witnessCore(each) === core) ?? next.find(each => !cores.includes(witnessCore(each)) && witnessIdIn(next, each) === id) ?? null
+  return { id, old: witness, weaker, unfit: fact !== null && unfitOnTheBase(fact.command, scope) }
 }
 
 function phraseNamesCard(line: string, phrase: string, cardId: number): boolean {
@@ -691,19 +681,21 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     return { status: 'waiting', file: options.file, card: admitted, waitingOn, inBus: base.inBus, dryRun: options.dryRun }
   }
   const decisions = options.decisions ?? NO_DECISIONS
-  const previous = recorded?.text === undefined ? [] : witnessesOf(recorded.text)
-  const lowered = recorded?.text === undefined ? [] : unreplacedFieldDowngrades(witnessDowngrades(previous, witnessesOf(admitted.text)), previous, witnessesOf(admitted.text))
-  const unreplaced = lowered.length > 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, witnessesOf(admitted.text)) : lowered
+  const [previous, next] = [recorded?.text === undefined ? [] : witnessesOf(recorded.text), witnessesOf(admitted.text)]
+  const lowered = unreplacedFieldDowngrades(witnessDowngrades(previous, next), previous, next)
+  const unreplaced = lowered.length > 0 && standingReplacementAllowed(decisions, card.id) ? unreplacedDowngrades(lowered, previous, next) : lowered
   const scope: BaseScope = { dir: options.dir, card: { touches: checked.touches, creates: createdPaths(checked.creates) }, createdAreTheChange: unreplaced.length > 0 && createdPathsAreTheChange(decisions) }
-  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, witnessesOf(admitted.text), scope) : unreplaced
-  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, witnessesOf(admitted.text)) : unrefined
+  const unrefined = unreplaced.length > 0 ? withoutRefinements(unreplaced, previous, next, scope) : unreplaced
+  const unmoved = unrefined.length > 0 ? withoutOwnerMoves(decisions, card.id, unrefined, previous, next) : unrefined
   const untransferredDowngrades = unmoved.length > 0 && witnessTransferIsNoDowngrade(decisions) ? untransferred(unmoved, recorded?.text ?? '', openCardTextsBeside(card.id, cards, options.admissions).flatMap(other => witnessFieldsOf(other) ?? [])) : unmoved
   const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository) : untransferredDowngrades
-  if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
-    const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
-    if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))
-      options.events?.(downgradeEvent(card.id, downgrades, actions, bodySha(admitted.text), now()))
-    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions, command: downgradeCommand(card.id, downgrades, previous), inBus: base.inBus, dryRun: options.dryRun }
+  const held = downgrades.filter(witness => !ownerAllowed(decisions, card.id, [witness], previous))
+  if (held.length > 0) {
+    const actionOf = (witness: string): string => downgradeAction(card.id, witness, previous)
+    const asked = held.filter(witness => !ownerKeptTheWitness(writtenByTheOwner(decisions), card.id, actionOf(witness)))
+    if (!options.dryRun && asked.length > 0)
+      options.events?.(downgradeEvent(card.id, asked, asked.map(actionOf), asked.map(witness => downgradeQuestion(card.id, loweredWitness(witness, previous, next, scope))), bodySha(admitted.text), now()))
+    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions: held.map(actionOf), command: downgradeCommand(card.id, held, previous), inBus: base.inBus, dryRun: options.dryRun }
   }
   if (options.dryRun)
     return { ...base, status: 'dryRun' }

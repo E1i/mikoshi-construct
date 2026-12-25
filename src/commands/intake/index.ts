@@ -177,9 +177,9 @@ export function waitingEvent(cardId: number, waitingOn: readonly number[], at: D
   return { type: CARD_WAITING, cardId, ts: wait.since, dedupeKey: `${CARD_WAITING}:${cardId}:${waitingOn.join(',')}`, payload: { depends: waitingOn, ...waitRecord(wait) } }
 }
 
-export function downgradeEvent(cardId: number, downgrades: readonly string[], actions: readonly string[], sha: string, at: Date): CardEvent {
+export function downgradeEvent(cardId: number, downgrades: readonly string[], actions: readonly string[], questions: readonly object[], sha: string, at: Date): CardEvent {
   const wait = intakeWait('owner', actions.join('; '), at)
-  return { type: CARD_WAITING, cardId, ts: wait.since, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${cardId}:${sha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses: downgrades, actions, bodySha: sha, ...waitRecord(wait) } }
+  return { type: CARD_WAITING, cardId, ts: wait.since, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${cardId}:questions:${sha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses: downgrades, actions, questions, bodySha: sha, ...waitRecord(wait) } }
 }
 
 export function openCardTextsBeside(cardId: number, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): string[] {

@@ -166,6 +166,21 @@ describe('the folds of the owner waits work over rows that have no database behi
     expect(() => foldOwner(CARD_WAITING, downgrade, ownerParts(), { card_id: null })).toThrow('names no card')
   })
 
+  it('a witness downgrade with questions opens one wait for each, and a standing one does not stop the other', () => {
+    const questions = ['W1', 'W2'].map(id => ({ contract: 1, id, kind: 'dropped-witness', card: CARD, text: `weaker ${id}?`, paths: [], options: [{ label: 'allow', effect: 'let it in', action: 'allow-downgrade' }, { label: 'keep', effect: 'leave it' }], recommended: 2, why: 'it proves less' }))
+    const downgrade = { reason: WITNESS_DOWNGRADE, actions: ['lower W1', 'lower W2'], questions }
+    const opened = (parts: ReturnType<typeof ownerParts>) => parts.waits.open.mock.calls.map(([wait]) => [wait.id, wait.text])
+    expect(opened(foldOwner(CARD_WAITING, downgrade))).toEqual([[`W${EVENT}.1`, 'weaker W1?'], [`W${EVENT}.2`, 'weaker W2?']])
+    expect(opened(foldOwner(CARD_WAITING, { ...downgrade, actions: ['lower W1'], questions: questions.slice(0, 1) }))).toEqual([[`W${EVENT}`, 'weaker W1?']])
+
+    const oneStands = ownerParts()
+    oneStands.waits.standingBeside.mockImplementation(({ text }) => text === 'weaker W1?' ? { id: 'W3' } as ReturnType<WaitRows['standingBeside']> : null)
+    expect(opened(foldOwner(CARD_WAITING, downgrade, oneStands))).toEqual([[`W${EVENT}.2`, 'weaker W2?']])
+
+    expect(() => foldOwner(CARD_WAITING, { ...downgrade, questions: questions.slice(0, 1) })).toThrow('names no action for the owner')
+    expect(() => foldOwner(CARD_WAITING, { ...downgrade, questions: [questions[0], { ...questions[1], options: [] }] })).toThrow('asks a question the contract refuses')
+  })
+
   it('a decision recorded before the cut-over closes the waits it answers, and a later one closes none', () => {
     const opened = [{ id: 4, type: OWNER_WAIT_OPENED, data: { command: 'pnpm run x' } }, { id: 5, type: OWNER_WAIT_OPENED, data: { command: 'pnpm run y' } }, { id: 6, type: OWNER_WAIT_OPENED, data: null }]
     for (const type of [DECISION_RECORDED, DECISIONS_IMPORTED]) {

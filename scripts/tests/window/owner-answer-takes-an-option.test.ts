@@ -9,9 +9,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { downgradeAction, ownerAllowed, runAdmit } from '../../../src/commands/intake/admit.js'
+import { downgradeQuestion } from '../../../src/commands/intake/downgrade-answer.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { amendOwedQuestion, emptyRoundQuestion, growthQuestion } from '../../core/bus-questions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
+import { downgradeWaitId } from '../../core/downgrade-wait.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_WAITING, OWNER_WAIT_CLOSED, WINDOW_REQUEST, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
@@ -29,7 +31,6 @@ import { allowedEntry, derivedGrowthLine, unallowedGrowth } from '../../policy/d
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
-import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -515,35 +516,70 @@ describe('a card with no pull request', () => {
 describe('a chosen allow-downgrade', () => {
   const WITNESSES = ['the first witness', 'the second witness']
 
-  function witnessWait(at: Room, witnesses: readonly string[]): string {
+  const allows = (at: Room): boolean[] => WITNESSES.map(witness => ownerAllowed(new BusDecisions(at.db), CARD, [witness], WITNESSES))
+
+  function witnessWait(at: Room, witnesses: readonly string[], weaker: string, asked = true): string[] {
     const actions = witnesses.map(witness => downgradeAction(CARD, witness, WITNESSES))
-    appendEvent(at.db, { ts: at.clock().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}`, payload: { reason: WITNESS_DOWNGRADE, witnesses, actions, bodySha: 'sha' }, legacy: false })
+    const questions = witnesses.map(witness => downgradeQuestion(CARD, { id: `W${WITNESSES.indexOf(witness) + 1}`, old: witness, weaker, unfit: false }))
+    appendEvent(at.db, { ts: at.clock().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:${weaker}`, payload: { reason: WITNESS_DOWNGRADE, witnesses, actions, ...(asked ? { questions } : {}), bodySha: weaker }, legacy: false })
     reduce(at.db, 'pending', projectionsOnTheFake())
-    return downgradeWaitId(events(at.db, { types: [CARD_WAITING], card: CARD })[0]!.id)
+    const { id } = events(at.db, { types: [CARD_WAITING], card: CARD }).at(-1)!
+    const ids = asked ? witnesses.map((_, index) => downgradeWaitId(id, index + 1, witnesses.length)) : [downgradeWaitId(id)]
+    expect(ids.map(wait => stateOf(at, wait))).toEqual(ids.map(() => 'open'))
+    return ids
   }
 
-  it('allows only the witness that was asked, not another one the comment names', () => {
+  function answered(at: Room, target: string, ...args: string[]): RequestOutcome {
+    expect(runOwnerAnswer([target, ...args], at.db, at.channel, at.clock(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    return busRuns(at)
+  }
+
+  it('allows only the witness its own wait asked, not another one the comment names', () => {
     const at = roomWithAPr()
-    witnessWait(at, WITNESSES.slice(0, 1))
-    asks(at, questionWith('allow-downgrade'))
+    const [first, second] = witnessWait(at, WITNESSES, 'weaker')
 
-    expect(chosen(at, '1', 'W2 as well').kind).toBe('done')
-
-    const allows = (witness: string): boolean => ownerAllowed(new BusDecisions(at.db), CARD, [witness], WITNESSES)
-    expect(WITNESSES.map(allows)).toEqual([true, false])
-  })
-
-  it('allows what the open witness waits of the card asked and closes them', () => {
-    const at = roomWithAPr()
-    const asked = witnessWait(at, WITNESSES)
-    asks(at, questionWith('allow-downgrade'))
-    expect(ownerAllowed(new BusDecisions(at.db), CARD, WITNESSES, WITNESSES)).toBe(false)
-
-    const outcome = chosen(at, '1', 'not the second one')
+    const outcome = answered(at, second!, '1', 'W1 as well')
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect([stateOf(at, WAIT), stateOf(at, asked)]).toEqual(['closed', 'closed'])
-    expect(ownerAllowed(new BusDecisions(at.db), CARD, WITNESSES, WITNESSES)).toBe(true)
+    expect([stateOf(at, first!), stateOf(at, second!)]).toEqual(['open', 'closed'])
+    expect(allows(at)).toEqual([false, true])
+  })
+
+  it('closes another open wait that asked the same witness and leaves the wait of the other one open', () => {
+    const at = roomWithAPr()
+    const [old, other] = witnessWait(at, WITNESSES, 'weaker')
+    const [again] = witnessWait(at, WITNESSES.slice(0, 1), 'another weaker')
+
+    const outcome = answered(at, again!, '1')
+
+    expect(outcome.detail).toContain(`closed ${old}`)
+    expect([old!, other!, again!].map(wait => stateOf(at, wait))).toEqual(['closed', 'open', 'closed'])
+  })
+
+  it('the only open downgrade wait of the card takes the option by the card, and refuses words', () => {
+    const at = roomWithAPr()
+    const [wait] = witnessWait(at, WITNESSES.slice(0, 1), 'weaker')
+    const lines: string[] = []
+    const say = (words: string): number => runOwnerAnswer([`#${CARD}`, words], at.db, at.channel, at.clock(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+
+    expect(say('yes')).toBe(2)
+    expect(lines.join('\n')).toContain('words are not a choice')
+    expect([events(at.db, { types: [WINDOW_REQUEST] }).length, stateOf(at, wait!)]).toEqual([0, 'open'])
+
+    expect(answered(at, `#${CARD}`, '1').kind).toBe('done')
+    expect([allows(at)[0], stateOf(at, wait!)]).toEqual([true, 'closed'])
+  })
+
+  it('words sent to the bus past the answer command do not close a downgrade wait that asks by options', () => {
+    const at = roomWithAPr()
+    const [wait] = witnessWait(at, WITNESSES.slice(0, 1), 'weaker')
+    const words = downgradeAction(CARD, WITNESSES[0]!, WITNESSES)
+    sayToOwnerChannel(at.channel, `answer #${CARD}: ${words}`, at.clock())
+    requestFromWindow(WINDOW_REQUEST_BUS, at.db, at.clock().toISOString(), 'test', { kind: 'owner.answer', card: CARD, text: words, from: ANSWER_SOURCE })
+
+    expect(busRuns(at)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('words are not a choice') })
+
+    expect([allows(at)[0], stateOf(at, wait!), unusedWords(at)]).toEqual([false, 'open', 1])
   })
 
   it('a comment that names the allowance allows nothing by itself', () => {
@@ -555,20 +591,22 @@ describe('a chosen allow-downgrade', () => {
     expect(ownerAllowed(new BusDecisions(at.db), CARD, WITNESSES, WITNESSES)).toBe(false)
   })
 
-  it('a plain yes with a space before it still allows the witness of a wait with no question', () => {
+  it.each(['yes', downgradeAction(CARD, WITNESSES[0]!, WITNESSES)])('an answer to a wait stored with no question (%s) allows nothing and says that intake asks again', (words) => {
     const at = roomWithAPr()
-    witnessWait(at, WITNESSES.slice(0, 1))
+    const [wait] = witnessWait(at, WITNESSES, 'weaker', false)
 
-    expect(runOwnerAnswer([`#${CARD}`, ' yes'], at.db, at.channel, at.clock(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    const outcome = answered(at, wait!, words)
 
-    expect(events(at.db, { types: [WINDOW_REQUEST] }).map(event => event.data?.text)).toEqual([expect.stringContaining(downgradeAction(CARD, WITNESSES[0]!, WITNESSES))])
+    expect(outcome).toMatchObject({ kind: 'done', detail: expect.stringContaining('the next intake --admit or --amend asks again, with options') })
+    expect([stateOf(at, wait!), decisionsOf(at), allows(at)]).toEqual(['closed', [], [false, false]])
   })
 
-  it('stays open when the card has no witness wait', () => {
+  it('stays open on a wait that asks about no witness, beside an open witness wait', () => {
     const at = roomWithAPr()
+    witnessWait(at, WITNESSES, 'weaker')
     asks(at, questionWith('allow-downgrade'))
 
-    expect(chosen(at, '1')).toMatchObject({ kind: 'refused', detail: expect.stringContaining('no open wait on a weaker witness') })
+    expect(chosen(at, '1')).toMatchObject({ kind: 'refused', detail: expect.stringContaining('asks about no weaker witness') })
 
     expect([stateOf(at, WAIT), unusedWords(at)]).toEqual(['open', 1])
   })
