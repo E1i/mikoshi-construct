@@ -51,6 +51,8 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/card/risk.ts',
     'src/card/complexity.ts',
     'src/card/closed.ts',
+    'src/card/downgrade-asked.ts',
+    `${FACTORY_ROOT}/core/downgrade-wait.ts`,
     `${FACTORY_ROOT}/policy/touch-scope.ts`,
     `${FACTORY_ROOT}/policy/derived-files.ts`,
     `${FACTORY_ROOT}/policy/placement-growth.ts`,

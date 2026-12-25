@@ -9,6 +9,7 @@ import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { downgradeAction } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
+import { downgradeWaitId } from '../../core/downgrade-wait.js'
 import { CARD_ADMITTED, CARD_WAITING, PR_OBSERVED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -18,7 +19,6 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
@@ -244,8 +244,7 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
 
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${words}`) })
     expect(queued(room, 'merge')).toEqual([])
-    expect(decisionsOn(room).filter(decision => decision.startsWith('allow-merge') || decision.startsWith(CONTINUE_FIXES))).toEqual([])
-    expect(decisionsOn(room)).toEqual([`${wait}: ${words}`])
+    expect(decisionsOn(room)).toEqual([])
   })
 
   it('owner.answer merge on an open round-limit wait whose PR is closed closes the wait and binds the words to the card', () => {

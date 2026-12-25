@@ -24,7 +24,7 @@
 {"key":"card.takeover","value":{"complete":true,"keys":["ground","reason","request"]}}
 {"key":"card.unplanned","value":{"complete":true,"keys":["card","request"]}}
 {"key":"card.verified","value":{"complete":true,"keys":["actual","detail","ended","override","path","pr","report","session","sessions","sharedBy","verification"]}}
-{"key":"card.waiting","value":{"complete":true,"keys":["actions","amended","bodySha","code","depends","detail","reason","session","started","step","witnesses"]}}
+{"key":"card.waiting","value":{"complete":true,"keys":["actions","amended","bodySha","code","depends","detail","questions","reason","session","started","step","witnesses"]}}
 {"key":"chain.observed","value":{"complete":true,"keys":["boundary","dir","leader","parking","pid","sha","state","waitingOn"]}}
 {"key":"chain.restarted","value":{"complete":true,"keys":["dir","from","from_dir","pid","to"]}}
 {"key":"checks.matrix","value":{"complete":true,"keys":["full","killed","notRun","skipped","summary","survived"]}}

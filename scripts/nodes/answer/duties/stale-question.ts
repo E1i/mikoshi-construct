@@ -41,7 +41,7 @@ export interface DecidedRound {
 
 const DECISION_OPTIONS = [`${QUESTION_OWNER}: stop the card for the owner`, `${SHARD_DECIDED}: the window decides and the card goes on`]
 
-const NAMES_A_WAIT = /\b[QW]\d+\b/g
+const NAMES_A_WAIT = /\b(?:Q\d+|W\d+(?:\.\d+)?)\b/g
 const CLOSED_WAIT_DENIAL = 'closed_wait'
 const ALREADY_CLOSED = ', already closed; '
 
