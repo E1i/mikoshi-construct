@@ -299,8 +299,8 @@ describe('the range of a run by hand', () => {
   })
 
   it('reads one number, two numbers and nothing, and refuses the rest', () => {
-    expect([' ', '7', '#7 - #9', '7-7'].map(rangeOf)).toEqual([null, { from: 7, to: 7 }, { from: 7, to: 9 }, { from: 7, to: 7 }])
-    for (const text of ['9-7', '0-3', 'a', '1-2-3', '7-'])
+    expect([' ', ' 7 ', '#7 - #9', '7-7'].map(rangeOf)).toEqual([null, { from: 7, to: 7 }, { from: 7, to: 9 }, { from: 7, to: 7 }])
+    for (const text of ['9-7', '0-3', 'a', '1-2-3', '7-', '12 14', '2612 2644', '1 2-14', '# 7'])
       expect(() => rangeOf(text), text).toThrow(`the range of pull requests is not <first>-<last>: ${text}`)
   })
 })

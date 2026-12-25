@@ -31,11 +31,11 @@ export interface MergedChange {
   generator: Pick<MutantGenerator, 'mutantsOf'>
 }
 
-const RANGE = /^#?([1-9]\d*)(?:-#?([1-9]\d*))?$/
+const RANGE = /^#?([1-9]\d*)(?:\s*-\s*#?([1-9]\d*))?$/
 const MS_IN_A_DAY = 86_400_000
 
 export function rangeOf(text: string): PullRange | null {
-  const asked = text.replaceAll(/\s/g, '')
+  const asked = text.trim()
   if (asked === '')
     return null
   const [, first, last = first] = RANGE.exec(asked) ?? []
