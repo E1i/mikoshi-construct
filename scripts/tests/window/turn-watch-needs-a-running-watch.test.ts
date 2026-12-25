@@ -10,7 +10,7 @@ import { windowTurnAt } from '../../core/repositories/window-watch-repository.js
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
-import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
+import { recordWindowHeartbeat } from '../bus/bound-window.js'
 import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 

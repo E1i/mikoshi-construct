@@ -1,11 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { RolePort, WindowEnd } from '../core/roles.js'
-import { roleRepositoryOf } from '../core/roles.js'
+import type { OpenWindowRoles } from '../core/repositories/window-presence-repository.js'
+import type { WindowEnd } from '../core/roles.js'
 import { returnEndedRole } from '../nodes/restart/role.js'
 
 export interface WindowBus {
-  writes: RolePort
-  open: (busPath: string) => DatabaseSync
+  open: OpenWindowRoles
   busPath: string
   pid: number
   now: () => Date
@@ -15,14 +13,14 @@ export interface WindowBus {
 export function windowEndObserver(bus: WindowBus): (end: WindowEnd) => void {
   return (end) => {
     try {
-      const db = bus.open(bus.busPath)
+      const roles = bus.open(bus.busPath)
       try {
-        const returned = returnEndedRole(roleRepositoryOf(db, bus.writes), bus.now().toISOString(), `worker:miko:${bus.pid}`, 'miko', end)
+        const returned = returnEndedRole(roles, bus.now().toISOString(), `worker:miko:${bus.pid}`, 'miko', end)
         if (returned !== null)
           bus.err(`the window ended by ${end}: role ${returned.role} returned to the bus`)
       }
       finally {
-        db.close()
+        roles.close()
       }
     }
     catch (error) {

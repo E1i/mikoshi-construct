@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
+import { windowPresenceReadAt } from '../core/repositories/window-presence-repository.js'
 import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
@@ -148,7 +149,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
     openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
+    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),
