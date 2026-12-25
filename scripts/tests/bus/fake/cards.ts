@@ -1,13 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventReads } from '../../../core/card-reads.js'
+import type { RecutPort } from '../../../core/repositories/pull-request-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type * as busIntake from '../../../intake/bus-intake.js'
 import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../../intake/bus-intake.js'
 import type { TaskStartContract, TaskStartFlags } from '../../../ladder/brief-finish.js'
 import type { LaunchReads } from '../../../nodes/launch/launch-executor.js'
 import type { SliceBus } from '../../../nodes/review/depth-sources.js'
-import type { RecutBus } from '../../../nodes/review/pr-close.js'
 import type { Queue } from './names.js'
 import type { StoreDatabase } from './queue.js'
 import type { FileReadsOnFakeStore, StoredCardTask } from './readings.js'
@@ -200,9 +200,9 @@ export function composeBusOnFakeStore({ cardFunctions, questionAnswered }: FakeC
   }
 }
 
-type RecutBusOnFakeStore = RecutBus & IntakeBus & SliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
+type RecutBusOnFakeStore = RecutPort & IntakeBus & SliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
 
-export function recutBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardsOf: RecutBus['cardsOf']): RecutBusOnFakeStore {
+export function recutBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardsOf: RecutPort['cardsOf']): RecutBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     ...contract,

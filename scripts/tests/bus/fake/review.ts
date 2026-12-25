@@ -1,11 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusLease, BusQueueName, BusReadOnlyPort } from '../../../core/bus-contract.js'
+import type { PullRequestRecordsPort, VerdictPort } from '../../../core/repositories/pull-request-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { ReadOnlyOpener, ReviewStartBus } from '../../../nodes/review/depth-sources.js'
 import type { DivergenceBus } from '../../../nodes/review/divergence-alarm.js'
-import type { CloseBus } from '../../../nodes/review/pr-close.js'
-import type { ReopenBus } from '../../../nodes/review/pr-reopen.js'
-import type { RerunBus } from '../../../nodes/review/pr-rerun.js'
 import type { recordLeftovers, ReviewExecutor, ReviewBus as ReviewExecutorBus, Step as ReviewStep } from '../../../nodes/review/review-executor.js'
 import type * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, reviewBeatLine, ReviewNodeParts, ReviewRun, stepLine as reviewStepLine, WorkerParts } from '../../../nodes/review/review-worker.js'
@@ -19,6 +17,7 @@ import type { EventsStampOnFakeStore } from './node-run.js'
 import type { StoreDatabase } from './queue.js'
 import type { MergeExecutorBus } from './readings.js'
 import type { DetectionMode, EventsQuery, NodeStep, RejectionClass } from './store.js'
+import { verdictRecordsOf } from '../../../core/repositories/pull-request-repository.js'
 import { slicesOnFakeStore } from './contract.js'
 import { openBusWaitOnFakeStore } from './decisions.js'
 import { segmentsOfKey, taskKey } from './keys.js'
@@ -30,10 +29,11 @@ import { busOnFakeStore, taskBusOn, TaskQueueFake } from './queue.js'
 import { busWriteOn, cardBodyIn, childLogOn, closedKeyOf, FAKE_SLOTS_VARIABLE_PREFIX, FAKE_TREE_LEFT, reopeningIn, reviewInputOf, roundReadsOnFakeStore, tasksOf } from './readings.js'
 import { BusFakeStore, EITHER_JOURNAL } from './store.js'
 
-type ReviewBusOnFakeStore = CloseBus & ReopenBus & RerunBus & DivergenceBus & ReviewStartBus
+type ReviewBusOnFakeStore = PullRequestRecordsPort & DivergenceBus & ReviewStartBus
+type VerdictBusOnFakeStore = ReviewExecutorBus & VerdictPort<Lease['queue']>
 
 export interface FakeReviewParts {
-  cardsOf: (db: DatabaseSync) => ReturnType<CloseBus['cardsOf']> & ReturnType<ReopenBus['cardsOf']>
+  cardsOf: PullRequestRecordsPort['cardsOf']
   defaultPath: () => string
 }
 
@@ -65,7 +65,7 @@ export function reviewPulseOnFakeStore(bus: SessionBeatBus, product: { pulseOn: 
   }
 }
 
-export function reviewExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus): ReviewExecutorBus & ReadOnlyOpener {
+export function reviewExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus): VerdictBusOnFakeStore & ReadOnlyOpener {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const { supersedeLease } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   return {
@@ -96,7 +96,7 @@ export function sessionsUnderLiveLeasesOnFakeStore(rejection: RejectionClass): (
 
 export interface FakeReviewWiring {
   rejection: RejectionClass
-  bus: ReviewExecutorBus
+  bus: VerdictBusOnFakeStore
   executor: typeof ReviewExecutor
   cards: BusCardTransitions
   pullRequests: (db: DatabaseSync) => readonly PullHead[]
@@ -118,6 +118,7 @@ function reviewExecutorOnFakeStore(wiring: FakeReviewWiring, parts: Omit<WorkerP
   return new Executor({
     ...parts,
     bus,
+    verdicts: verdictRecordsOf(parts.db, bus),
     cards,
     requiredCheck,
     reviewer: (lease, plan, card, proven) => parts.reviewer(lease, plan, keyedBodyOnFakeStore(wiring, parts.db, lease, card ?? null), proven, wiring.decisionsOnTheCard(parts.db, lease.cardId, parts.clock(), lease.pr)),

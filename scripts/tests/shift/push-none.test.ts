@@ -6,9 +6,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { writeAttachRecord } from '../../../src/commands/attach/record.js'
 import { defaultBusPath } from '../../core/bus-path.js'
-import { plans } from '../../core/plan-readings.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { pullRequestRecordsOf, recutRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -169,7 +169,7 @@ describe('push policy none', () => {
     try {
       made.gitHub.open({ number: 980, head: sha('a'), ref: 'feat/card-1080', body: cardBody(980) })
       made.tick()
-      const outcome = new PrCloser(CLOSER_BUS, made.db, made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
+      const outcome = new PrCloser(pullRequestRecordsOf(made.db, CLOSER_BUS), made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
 
       expect({ closes: made.gitHub.closes.length, kind: outcome.kind }).toEqual({ closes, kind })
     }
@@ -186,7 +186,7 @@ describe('push policy none', () => {
         writes.push(endpoint)
         throw new Error('written')
       }
-      const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => cardBusOnTheFake(made.db).closedWaitIds(), planOfCard: plans.ofCard, pushPolicy: () => policy })
+      const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(made.db, RECUT_BUS), gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => cardBusOnTheFake(made.db).closedWaitIds(), pushPolicy: () => policy })
       const outcome = recutter.recut({ cardId: 1080, pr: 980, head: sha('a'), findings: [] })
 
       expect(writes).toEqual([])
