@@ -10,8 +10,8 @@ import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent, cardBodyText } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_ISSUED } from '../../core/events.js'
-import { plans } from '../../core/plan-readings.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { recutRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
@@ -90,7 +90,7 @@ function fixture(shard = true, text = cardText(CARD)): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.includes('/issues?') ? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds(), planOfCard: plans.ofCard })
+  const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(bench.db, RECUT_BUS), gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds() })
   const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, ...(reviewer.survivingMutations === undefined ? {} : { survivingMutations: reviewer.survivingMutations }), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', recut: { recut: (at) => {
     const outcome = recutter.recut(at)
     outcomes.push(outcome)

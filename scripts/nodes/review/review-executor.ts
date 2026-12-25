@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusEventRow, BusLease, BusTaskContract } from '../../core/bus-contract.js'
 import type { EventPayload } from '../../core/events.js'
+import type { VerdictRecords } from '../../core/pull-request-records.js'
 import type { LimitRule, RoundReads, RoundReview } from '../../policy/round-limit-decision.js'
 import type { ShardReads } from '../../policy/shards.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
@@ -11,7 +12,7 @@ import type { CardDiffSource, Carried } from './carried-verdict.js'
 import type { AppendBus, Lease, TestSource, WitnessBus } from './depth-sources.js'
 import type { RecutOutcome, RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
-import type { Denial, VerdictBus, VerdictWord } from './record-verdict.js'
+import type { Denial, VerdictWord } from './record-verdict.js'
 import type { EarlierVerdict, ReviewDepth, ReviewPlan, ReviewPlanner } from './review-depth.js'
 import type { HeldTree, LeftoverTree, Review, Reviewer } from './reviewer.js'
 import type { LimitWait, TailIntake } from './tail-card.js'
@@ -61,8 +62,8 @@ export interface LeftoverBus extends AppendBus {
   TREE_LEFT: string
 }
 
-export interface ReviewBus extends KeyedRoundsBus, LeftoverBus, WitnessBus, VerdictBus<Lease['queue']>, RoundReads, Pick<ShardReads, 'unendedWindowShardRows'>, Pick<BusTaskContract<Lease['queue'], never>, 'completeTask' | 'failTask' | 'releaseTask' | 'isStaleLease'> {
-  events: KeyedRoundsBus['events'] & VerdictBus<Lease['queue']>['events']
+export interface ReviewBus extends KeyedRoundsBus, LeftoverBus, WitnessBus, RoundReads, Pick<ShardReads, 'unendedWindowShardRows'>, Pick<BusTaskContract<Lease['queue'], never>, 'completeTask' | 'failTask' | 'releaseTask' | 'isStaleLease'> {
+  events: KeyedRoundsBus['events']
   reviewInputOfKey: KeyedRoundsBus['reviewInputOfKey']
   latest: (db: DatabaseSync, query: { types: readonly string[], card: number }) => BusEventRow | null
   inTransaction: <T>(db: DatabaseSync, work: () => T) => T
@@ -148,6 +149,7 @@ export type Step
 export interface ExecutorParts {
   bus: ReviewBus
   db: DatabaseSync
+  verdicts: VerdictRecords<Lease['queue']>
   cards: BusCardTransitions
   gitHub: GitHub
   publish: StatusPublisher
@@ -508,7 +510,7 @@ export class ReviewExecutor {
   }
 
   private settle(lease: Lease, reviewed: Reviewed | ReviewDenial): Step {
-    const { bus, db, gitHub, publish, clock, requiredCheck } = this.parts
+    const { bus, db, verdicts, gitHub, publish, clock, requiredCheck } = this.parts
     if ('kind' in reviewed)
       return this.denied(lease, reviewed)
     const read = withAcceptedMarks(reviewed)
@@ -517,7 +519,7 @@ export class ReviewExecutor {
     const earlier = this.carriedFrom(lease, [withUnreached(read, reviewed.unreached), judged])
     const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
     const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
-    const outcome = recordVerdict(bus, db, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
+    const outcome = recordVerdict(verdicts, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
     const counted = { ...review, findings: findingsThatCount(review) }

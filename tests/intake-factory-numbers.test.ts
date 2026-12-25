@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { archivePathOf } from '../scripts/core/bus-path.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
-import { plans } from '../scripts/core/plan-readings.js'
+import { recutRecordsOf } from '../scripts/core/repositories/pull-request-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
@@ -165,7 +165,7 @@ describe('a recorded foreign id does not move the row of the factory', () => {
     recordForeign(db, FOREIGN_ROW)
     const pull = { state: 'open', head: { ref: `feat/card-${B_MAX}` }, base: { ref: 'main' }, body: `#${B_MAX} a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —` }
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: OWN_MAX_OUTSIDE }] : pull)
-    const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => cardBusOnTheFake(db).closedWaitIds(), planOfCard: plans.ofCard })
+    const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(db, RECUT_BUS), gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => cardBusOnTheFake(db).closedWaitIds() })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -240,7 +240,7 @@ describe('a card number comes from the factory it is admitted into', () => {
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: B_PR }] : pull)
     const post: GitHubPut = () => answered({ number: B_PR + 1 }, 201)
     const patch: GitHubPut = () => answered({})
-    const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => cardBusOnTheFake(b).closedWaitIds(), planOfCard: plans.ofCard })
+    const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(b, RECUT_BUS), gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => cardBusOnTheFake(b).closedWaitIds() })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 

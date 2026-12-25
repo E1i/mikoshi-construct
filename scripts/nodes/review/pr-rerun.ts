@@ -1,12 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusContract, BusEventRow } from '../../core/bus-contract.js'
+import type { RerunRecords } from '../../core/pull-request-records.js'
 import type { CommandResult, GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { WorkflowRun } from './ci-rerun-runs.js'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { messageOf } from '../../core/errors.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
 import { cardPrPolicy } from '../../policy/policy.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { runsToRerun } from './ci-rerun-runs.js'
@@ -45,13 +44,8 @@ type Prepared<W>
     | { kind: 'failed', detail: string }
     | { kind: 'ready', write: W, detail: string }
 
-export interface RerunBus extends Pick<BusContract, 'appendEvent'> {
-  events: (db: DatabaseSync, query?: { head?: string, keys?: readonly string[], limit?: number, pr?: number, types?: readonly string[] }) => BusEventRow[]
-}
-
 export interface CardPrWriteParts {
-  bus: RerunBus
-  db: DatabaseSync
+  repository: RerunRecords
   gitHub: GitHub
   clock: () => Date
   pushPolicy?: () => PushPolicy
@@ -116,7 +110,7 @@ abstract class CardPrWrite<A, W> {
 
   private record(attempt: string, pr: number, cardId: number | null, type: string, dedupeKey: string, payload: Record<string, unknown>): void {
     const actor = type === COMMAND_EXECUTED ? `worker:${this.command}-pr:bus` : 'policy'
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type, actor, cardId, pr, head: null, dedupeKey, payload: { ...payload, attempt }, legacy: false })
+    this.parts.repository.append({ ts: this.parts.clock().toISOString(), type, actor, cardId, pr, head: null, dedupeKey, payload: { ...payload, attempt }, legacy: false })
   }
 }
 
@@ -166,21 +160,21 @@ export class CiRerunner extends CardPrWrite<null, CiWrite> {
 
   private noRunOnHead(pull: CardPull): Prepared<CiWrite> {
     const now = this.parts.clock().getTime()
-    const seen = this.parts.bus.events(this.parts.db, { types: [PR_OBSERVED], pr: pull.pr, head: pull.head, limit: 1 })[0]
-    if (seen === undefined || now - Date.parse(seen.ts) < this.boundMs)
+    const observedAt = this.parts.repository.headObservedAt(pull.pr, pull.head)
+    if (observedAt === null || now - Date.parse(observedAt) < this.boundMs)
       return { kind: 'denied', rule: 'no_run_yet', detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} yet, and the bus has seen that head for less than ${this.boundMinutes()} minutes, so CI is not started yet` }
-    const restart = this.parts.bus.events(this.parts.db, { keys: [ciRestartKeyOf(pull.pr, pull.head)], limit: 1 })[0]
-    if (restart === undefined)
+    const restartedAt = this.parts.repository.recordedAt(ciRestartKeyOf(pull.pr, pull.head))
+    if (restartedAt === null)
       return { kind: 'ready', write: { kind: 'restart' }, detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} past ${this.boundMinutes()} minutes, so the PR is closed and reopened to start CI through its pull_request trigger` }
-    if (now - Date.parse(restart.ts) < this.boundMs)
-      return { kind: 'denied', rule: 'no_run_yet', detail: `the bus closed and reopened PR #${pull.pr} at ${restart.ts} to start CI on the head ${pull.head} and no workflow run is there yet; it waits ${this.boundMinutes()} minutes before the alarm` }
-    const detail = `PR #${pull.pr} head ${pull.head} has no workflow run past ${this.boundMinutes()} minutes; the bus closed and reopened it at ${restart.ts} to start CI and does not start it a second time`
+    if (now - Date.parse(restartedAt) < this.boundMs)
+      return { kind: 'denied', rule: 'no_run_yet', detail: `the bus closed and reopened PR #${pull.pr} at ${restartedAt} to start CI on the head ${pull.head} and no workflow run is there yet; it waits ${this.boundMinutes()} minutes before the alarm` }
+    const detail = `PR #${pull.pr} head ${pull.head} has no workflow run past ${this.boundMinutes()} minutes; the bus closed and reopened it at ${restartedAt} to start CI and does not start it a second time`
     this.alarm(pull, 'no_run', detail)
     return { kind: 'denied', rule: 'no_run_on_head', detail }
   }
 
   private alarm(pull: CardPull, cause: string, detail: string): void {
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: `worker:${this.command}-pr:bus`, cardId: pull.cardId, pr: pull.pr, head: pull.head, dedupeKey: `${BOARD_ALARM}:${NO_RUN_ALARM}:${cause}:${pull.pr}:${pull.head}`, payload: { reason: NO_RUN_ALARM, cause, ref: pull.head, detail }, legacy: false })
+    this.parts.repository.append({ ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: `worker:${this.command}-pr:bus`, cardId: pull.cardId, pr: pull.pr, head: pull.head, dedupeKey: `${BOARD_ALARM}:${NO_RUN_ALARM}:${cause}:${pull.pr}:${pull.head}`, payload: { reason: NO_RUN_ALARM, cause, ref: pull.head, detail }, legacy: false })
   }
 
   private boundMinutes(): number {
