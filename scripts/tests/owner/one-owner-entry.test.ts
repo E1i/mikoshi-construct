@@ -11,7 +11,7 @@ import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
 import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
-import { answerWord, runOwnerAnswer } from '../../owner/answer-process.js'
+import { answerWord } from '../../owner/answer-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
@@ -20,7 +20,8 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -96,7 +97,7 @@ function ownerRuns(at: Room, printed: string, words = OWNER_WORDS): number {
 }
 
 function answers(at: Room, named: string, words: string): number {
-  return runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  return runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)
 }
 
 function written(at: Room, payload: Record<string, unknown>): number {
@@ -168,7 +169,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
       expect(row.command).toContain(`merge PR #${PR}`)
       expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_START)
       const said: string[] = []
-      expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+      expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(2)
       expect(said.join('\n')).toContain(`${wait} closes when PR #${PR} merges, not on an answer; the owner runs: merge PR #${PR}`)
       expect(requestsOf(at)).toEqual([])
       written(at, { kind: 'owner.answer', id: wait, text: OWNER_WORDS, from: ANSWER_SOURCE })
