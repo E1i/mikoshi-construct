@@ -30,7 +30,6 @@ import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerInbox
 import { MUTATION_FOLDS } from '../../core/mutation-rows.js'
 import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
-import { ownerWaitCommand } from '../../core/owner-commands.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
@@ -210,7 +209,6 @@ export function projectionsOnTheFake(): FakeStoreProjections {
   const decisions = followedBy(foldsOver(DECISION_FOLDS, decisionsOnTheFake), { [DECISION_RECORDED]: releaseTheCardsTheDecisionsAnswer, [DECISIONS_IMPORTED]: releaseTheCardsTheDecisionsAnswer })
   const ownerWaitParts: OnAConnection<OwnerWaitParts> = db => ({
     waits: waitRowsOf(db),
-    commandOf: ownerWaitCommand,
     foldDecision: event => decisions[event.type]!(db, event),
     answersOfTheDecisions: eventId => answersOfTheDecisions(decisionsOnTheFake(db), eventId),
     closeWaitsOfAnEndedCard: (cardId, eventId) => closeWaitsOfAnEndedCard(db, cardId, eventId),

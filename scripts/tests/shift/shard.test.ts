@@ -236,7 +236,7 @@ describe('a shard delegates one owner merge', () => {
     const owner = await askedUnderADecisionsShard(asking(r1, { paths: ['.github/workflows/ci.yml'] }))
     expect(owner.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: r1Detail })
     expect(owner.decided).toBe(0)
-    expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'construct-answer Q1 <option> [comment]', card_id: 905, state: OPEN_WAIT }])
+    expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'construct-answer decide #905 "<decision>"', card_id: 905, state: OPEN_WAIT }])
     const windowOwn = 'may the card also touch .claude/settings.json?'
     const decided = await askedUnderADecisionsShard(asking(windowOwn, { kind: 'claude-config' }))
     expect(decided.outcome).toMatchObject({ kind: 'decided', shard: SHARD, question: windowOwn })

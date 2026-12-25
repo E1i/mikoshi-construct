@@ -14,6 +14,7 @@
     "scripts/nodes/answer/amended-stop.ts",
     "scripts/nodes/answer/answer-candidates.ts",
     "scripts/nodes/answer/answered-stop-route.ts",
+    "scripts/nodes/answer/answerer.ts",
     "scripts/nodes/answer/duties/source.ts"
   ]
 }

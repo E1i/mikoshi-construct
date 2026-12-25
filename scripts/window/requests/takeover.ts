@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed, RequestPayload } from './request.js'
 import { windowSessionEndGround } from '../window-session-end.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, openPrOfCard, OWNER, ownerHoldGroundOn, WITNESS_RECORDED } from './reach.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, openPrOfCard, OWNER, ownerHoldGroundOn, SESSION_HEARTBEAT, WITNESS_RECORDED } from './reach.js'
 import { TAKEOVER_AFTER_MINUTES, text } from './request.js'
 
 const MS_PER_MINUTE = 60_000
@@ -10,6 +10,8 @@ export const TAKEN_OVER = 'the window took the card over before any launch node 
 
 const MOVING_QUEUES: ReadonlySet<string> = new Set(['answer', 'launch'])
 const MOVING_TURNS = [CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED]
+const SIGNS_OF_A_LIVE_SESSION = [CARD_CONTINUED, SESSION_HEARTBEAT]
+const FAULT_STOP = 'fault'
 
 function answerNeededOn({ port }: RequestContext, cardId: number): number | null {
   const needing = port.pullRequestsOf(cardId).filter(pr => pr.state === 'open' && (pr.ci === 'red' || pr.verdict_on_head === 'changes'))
@@ -25,6 +27,13 @@ function lastMoveOf({ port }: RequestContext, cardId: number): string | null {
   return moves.length === 0 ? null : port.byId(Math.max(...moves))?.ts ?? null
 }
 
+function faultStopWithNoLiveSession({ port }: RequestContext, cardId: number, turn: { id: number, type: string }): boolean {
+  if (turn.type !== CARD_STOPPED || port.byId(turn.id)?.data?.reason !== FAULT_STOP)
+    return false
+  const beat = port.latest({ card: cardId, types: SIGNS_OF_A_LIVE_SESSION })
+  return beat === null || beat.id < turn.id
+}
+
 function noRouteGround(context: RequestContext, cardId: number): { named: string } | string {
   const { port } = context
   const untaken = context.launchNobodyTook(cardId)
@@ -37,6 +46,8 @@ function noRouteGround(context: RequestContext, cardId: number): { named: string
   const witness = port.latest({ card: cardId, types: [WITNESS_RECORDED] })
   if (witness?.data?.verdict === 'green' && openPrOfCard(port, cardId) === null)
     return { named: `its witnesses are green at ${witness.head ?? 'its head'} and it has no open pull request` }
+  if (turn !== undefined && faultStopWithNoLiveSession(context, cardId, turn))
+    return { named: `the fault stop ${turn.id} is its latest turn and no session of the card is live after it` }
   if (turn?.type !== CARD_STOPPED && answerNeededOn(context, cardId) === null)
     return `card #${cardId} is in no state that needs an answer or launch task, and no stop without a lift or green witness without a pull request names it; the bus has its route`
   const moved = lastMoveOf(context, cardId)

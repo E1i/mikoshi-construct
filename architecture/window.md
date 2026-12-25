@@ -162,13 +162,13 @@ their `depends` are merged, and the bus answer node answers a stopped or reviewe
 
 The window does not write a card's tree: the card's session and the answer node do, and a third writer collides with
 them. The one exit is `pnpm bus:request takeover --card <N> --reason <text>`, for a card the bus has no route for. The bus
-accepts it when the card's latest turn is a `question.owner` stop with no lift, when its latest witnesses are green and it
-has no open pull request, or when it needs an answer or launch task (its latest turn is a stop, or its open pull request
-has red CI or a `changes` verdict) and none has moved for `TAKEOVER_AFTER_MINUTES`. It refuses, naming the reason, a card
-that has ended, is held, has a queued or leased task of any node (a review included), or has a session still running. An
-accepted takeover appends `card.held` and `card.takeover`, both by the window and with the reason, so the answer node
+accepts it when the card's latest turn is a `question.owner` stop with no lift or a `fault` stop with no live session
+after it, when its latest witnesses are green with no open pull request, or when it needs an answer or launch task (a stop,
+or an open pull request with red CI or a `changes` verdict) and none has moved for `TAKEOVER_AFTER_MINUTES`. It refuses,
+naming the reason, a card that has ended, is held, has a queued or leased task of any node (reviews too) or a running
+session. An accepted takeover appends `card.held` and `card.takeover`, both by the window with the reason, so the answer node
 denies the card as held. The window makes the minimal change in the tree by hand, and `pnpm bus:request release --card <N>`
-ends the takeover and queues again each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
+ends the takeover and requeues each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
 
 A card's dead end no window-recipes row names is diagnosed by a `scan` agent on a copy of the bus, not in the
 window: it runs `pnpm bus:copy <dir>`, a copy of `bus.snapshot.db`, never `bus.db`, and returns only the cause and

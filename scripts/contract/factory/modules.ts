@@ -71,7 +71,15 @@ const WINDOW_DOOR = factory('window/window-door.ts')
 
 const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'compact-start-root.ts', 'exit-root.ts', 'handoff-check-root.ts', 'handoff-write-root.ts', 'loop-root.ts', 'owner-command-root.ts', 'pre-compact-root.ts', 'tab-root.ts', 'turn-watch-root.ts', 'watch-root.ts', 'window-requests-root.ts', 'window-root.ts', 'window-subagents-root.ts')
 
-export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start-root.ts'), factory('supervisor/run.ts'), factory('supervisor/run-root.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/review-bg-root.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/supervisor-root.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/reducer-thread-root.ts'), factory('supervisor/launchd/install-root.ts'), factory('supervisor/environment-root.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('ci/prepush-entry.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
+const NODE_ROOTS = within(factory('nodes'), 'answer/answer-root.ts', 'close/close-root.ts', 'launch/launch-root.ts', 'merge/merge-root.ts', 'restart/restart-root.ts', 'review/review-root.ts', 'update/update-root.ts', 'witness/witness-root.ts')
+
+const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'decisions-root.ts', 'import-root.ts', 'measures-root.ts', 'shard-root.ts')
+
+const SCRATCH_ROOT = factory('scratch/run-root.ts')
+
+const BACKFILL_ROOT = factory('intake/witness-fields-backfill-root.ts')
+
+export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/command-tree.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start-root.ts'), factory('supervisor/run.ts'), factory('supervisor/run-root.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/review-bg-root.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/supervisor-root.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/reducer-thread-root.ts'), factory('supervisor/launchd/install-root.ts'), factory('supervisor/environment-root.ts'), factory('supervisor/netwatch-root.ts'), factory('supervisor/heartbeat-root.ts'), factory('supervisor/reduce-root.ts'), factory('supervisor/report-root.ts'), factory('supervisor/slot-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('ci/prepush-entry.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('cli/task-close-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), factory('owner/inbox-root.ts'), SCRATCH_ROOT, BACKFILL_ROOT, ...COMMAND_ROOTS, ...NODE_ROOTS, COMPOSITION_MODULE, ...NODE_COMPOSITIONS, WINDOW_DOOR, ...WINDOW_ROOTS]
 
 export const OWNS_ARE_THE_CONTRACT = 'owns'
 
@@ -207,7 +215,7 @@ export const EXCLUSIONS: Readonly<Record<ExclusionKind, readonly string[]>> = {
   fixtures: [],
   templates: [tree('construct')],
   generated: [],
-  tooling: [tree('scratch')],
+  tooling: [tree('scratch'), `${CARVED_OUT}${SCRATCH_ROOT}`],
 }
 
 const DECLARED_FOLDER = '/'
@@ -284,7 +292,6 @@ export function renderModuleOwns({ owns, contracts }: ModuleRecords): string {
 }
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
-const BACKFILL_ROOT = factory('intake/witness-fields-backfill-root.ts')
 
 const SESSION_ENTRIES = [...supervisor('heartbeat-root', 'slot-root', 'report-root'), BACKFILL_ROOT, ...WINDOW_ROOTS]
 const PROCESS_ROOTS = [...supervisor('start-root', 'run', 'run-root', 'supervisor', 'review-bg', 'review-bg-root', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
@@ -330,13 +337,13 @@ const LADDER_PARTS: readonly DrawnPart[] = [
 ]
 
 const LAUNCH_FOLDER = factory('nodes/launch')
-const LAUNCH_ROOT = within(LAUNCH_FOLDER, 'launch-root.ts', 'tree-pr-cli.ts')
+const LAUNCH_ENTRIES = within(LAUNCH_FOLDER, 'tree-pr-cli.ts')
 const LADDER_STARTER = factory('ladder/ladder-starter.ts')
 
 const NODE_LAUNCH_PARTS: readonly DrawnPart[] = [
-  { id: 'node', owns: [tree('nodes/launch'), ...carving(...LAUNCH_ROOT)], contract: within(LAUNCH_FOLDER, 'launch-executor.ts', 'launch-starter.ts', 'launch-withdraw.ts', 'launch-worker.ts', 'prompt.ts', 'report-collect.ts', 'session-journal.ts', 'tree-pr-process.ts') },
+  { id: 'node', owns: [tree('nodes/launch'), ...carving(...LAUNCH_ENTRIES)], contract: within(LAUNCH_FOLDER, 'launch-executor.ts', 'launch-starter.ts', 'launch-withdraw.ts', 'launch-worker.ts', 'prompt.ts', 'report-collect.ts', 'session-journal.ts', 'tree-pr-process.ts') },
   { id: 'ladder-starter', owns: [LADDER_STARTER], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'root', owns: LAUNCH_ROOT, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'root', owns: LAUNCH_ENTRIES, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const BOARD_GOAL = 'src/commands/board/goal.ts'
@@ -355,22 +362,21 @@ const SESSION_PARTS: readonly DrawnPart[] = [
   { id: 'continuation', owns: [CONTINUATION], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
-function workerAbove(folder: string, workers: readonly string[], below: readonly string[] = []): readonly DrawnPart[] {
-  const entries = within(factory(folder), ...workers)
+function workerAbove(...workers: readonly string[]): readonly DrawnPart[] {
   return [
-    { id: 'node', owns: [tree(folder), ...below, ...carving(...entries)], contract: OWNS_ARE_THE_CONTRACT },
-    { id: 'worker', owns: entries, contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'node', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'worker', owns: within(factory('nodes'), ...workers), contract: OWNS_ARE_THE_CONTRACT },
   ]
 }
 
 export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
-  'node-answer': workerAbove('nodes/answer', ['answer-root.ts'], [factory('ports/card-tree.ts')]),
-  'node-close': workerAbove('nodes/close', ['close-root.ts']),
-  'node-merge': workerAbove('nodes/merge', ['merge-root.ts']),
-  'node-restart': workerAbove('nodes/restart', ['restart-root.ts']),
-  'node-review': workerAbove('nodes/review', ['review-root.ts', 'review-planner-worker.ts']),
-  'node-update': workerAbove('nodes/update', ['update-root.ts']),
-  'node-witness': workerAbove('nodes/witness', ['witness-root.ts']),
+  'node-answer': workerAbove('answer/answer-worker.ts'),
+  'node-close': workerAbove('close/close-worker.ts'),
+  'node-merge': workerAbove('merge/merge-worker.ts'),
+  'node-restart': workerAbove('restart/restart-worker.ts'),
+  'node-review': workerAbove('review/review-worker.ts', 'review/review-planner-worker.ts'),
+  'node-update': workerAbove('update/update-worker.ts'),
+  'node-witness': workerAbove('witness/witness-worker.ts'),
 }
 
 const productTree = (entry: string): string => `src/${entry}${ANY_DEPTH}`
@@ -408,7 +414,7 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 
 const DECISIONS_PARTS: readonly DrawnPart[] = [
   { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'inbox', owns: [...core('inbox.ts'), ...within(factory('owner'), 'inbox.ts', 'inbox-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'decisions', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
   { id: 'answer', owns: [factory('owner/answer-process.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
@@ -440,7 +446,7 @@ const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 
 const BOARD_PARTS: readonly DrawnPart[] = [
   { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-root.ts'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const PLAN_PARTS: readonly DrawnPart[] = [
@@ -455,7 +461,7 @@ const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 
 const RULES_PARTS: readonly DrawnPart[] = [
   { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'shards', owns: [...within(factory('policy'), 'shard.ts', 'shards.ts'), factory('cli/shard-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'shards', owns: within(factory('policy'), 'shard.ts', 'shards.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'policy', owns: THE_REST, contract: OWNS_ARE_THE_CONTRACT },
 ]
 
@@ -478,7 +484,7 @@ const QUALITY_PARTS: readonly DrawnPart[] = [
 
 const INTAKE_PARTS: readonly DrawnPart[] = [
   { id: 'command', owns: [`${INTAKE_COMMAND}${ANY_DEPTH}`], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'bus', owns: [tree('intake'), factory('cli/import-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: [tree('intake')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const isProduct = (glob: string): boolean => glob.startsWith('src/')

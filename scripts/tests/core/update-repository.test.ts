@@ -80,7 +80,7 @@ describe('the update repository', () => {
     const sent = repository.openPrsAMergeSentToUpdate(row => asked.push(row) > 0)
 
     expect(asked.map(row => row.pr)).toEqual([DIRTY_PR])
-    expect(sent).toEqual([expect.objectContaining({ pr: DIRTY_PR, head: sha('c'), sent_at: SENT_AT })])
+    expect(sent).toEqual([expect.objectContaining({ pr: DIRTY_PR, head: sha('c'), mergeable: 'dirty', sent_at: SENT_AT })])
     expect(repository.openPrsAMergeSentToUpdate(() => false)).toEqual([])
   })
 

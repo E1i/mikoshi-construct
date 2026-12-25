@@ -13,6 +13,7 @@ interface CommandRun {
 }
 
 export interface CommandJournal extends SessionJournal {
+  start: number
   commandRuns: readonly CommandRun[]
 }
 
@@ -45,14 +46,17 @@ function changeOf(use: JournaledUse, at: number): JournalChange | null {
 export function parseSessionJournal(text: string, worktree: string): CommandJournal {
   const uses: JournaledUse[] = []
   const results = new Map<string, JournaledResult>()
+  let start = Number.POSITIVE_INFINITY
   let end = Number.NEGATIVE_INFINITY
   for (const line of text.split('\n')) {
     if (line.trim() === '')
       continue
     const entry = JSON.parse(line) as Record<string, unknown>
     const at = typeof entry.timestamp === 'string' ? Date.parse(entry.timestamp) : Number.NaN
-    if (!Number.isNaN(at))
+    if (!Number.isNaN(at)) {
+      start = Math.min(start, at)
       end = Math.max(end, at)
+    }
     for (const block of blocksOf(entry)) {
       if (entry.type === 'assistant' && block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string' && JOURNALED_TOOLS.has(block.name))
         uses.push({ id: block.id, name: block.name, input: (block.input ?? {}) as Record<string, unknown>, at })
@@ -84,7 +88,7 @@ export function parseSessionJournal(text: string, worktree: string): CommandJour
     const relative = path.relative(worktree, path.resolve(worktree, file))
     changes.set(relative, [...(changes.get(relative) ?? []), change])
   }
-  return { end, changes, commandRuns }
+  return { start, end, changes, commandRuns }
 }
 
 function journalOf(transcript: string | null, cwd: string): CommandJournal | 'unreadable' {
