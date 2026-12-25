@@ -19,13 +19,13 @@ import { recordDecision } from '../../policy/decisions/index.js'
 import { Meter } from '../../ports/meter.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { ciOf, requiredCheckOf } from '../../ports/snapshot.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from '../bus/bus-fake.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -119,7 +119,7 @@ describe('attach records the job of the gate candidate and the bus reads it as t
       const db = openBus(path.join(dir, 'bus.db'))
       const gitHub = new FakeGitHub()
       gitHub.open({ number: 900, review: 'success' })
-      new NetWatch(NETWATCH_BUS, db, gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => requiredCheckAt(root), PR_HISTORY).poll()
+      new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub.client, new Clock().now, NETWATCH_SCRIPT, () => requiredCheckAt(root)).poll()
       const row = db.prepare('SELECT payload FROM events WHERE type = ?').get('pr.observed')
       db.close()
       return (JSON.parse(String(row?.payload)) as { ci: unknown }).ci
@@ -166,7 +166,7 @@ describe('the bus reads the recorded job from the root of the repository it watc
     const scripts = (JSON.parse(sourceOf('package.json')) as { scripts: Record<string, string> }).scripts
     expect(scripts['bus:netwatch']).toBe(`node --import tsx ${NETWATCH_ROOT}`)
     expect(sourceOf(NETWATCH_ROOT)).toContain('export function standaloneRequiredCheck(): string {\n  return requiredCheckAt()\n}')
-    expect(sourceOf(NETWATCH_ROOT)).toContain('await watchTheNetwork(NETWATCH_BUS, standaloneRequiredCheck, ')
+    expect(sourceOf(NETWATCH_ROOT)).toContain('await watchTheNetwork(NETWATCH_BUS, watchedBusAt, standaloneRequiredCheck,')
     expect(sourceOf(COMPOSITION)).toContain('export function requiredCheckAt(root?: string): string {\n  return requiredCheckOf(readAttachRecord, root)\n}')
 
     watching(await attachedRepository())

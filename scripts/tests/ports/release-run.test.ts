@@ -1,5 +1,5 @@
 import type { ReleaseRun, RunJob } from '../../ports/ci-reading.js'
-import type { PrHistory } from '../../ports/netwatch.js'
+import type { NetWatchBusOnFakeStore } from '../bus/bus-fake.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,13 +15,13 @@ import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
 import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, releaseWaitsTick, unreleasedMainShas } from '../../supervisor/release-waits.js'
-import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore, releaseWaitsOnFakeStore } from '../bus/bus-fake.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore, releaseWaitsOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
 import { benchOrderTick } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY: PrHistory = { ...prHistoryOnFakeStore(Rejection, pullRequests), unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, db)) }
+const NETWATCH_BUS: NetWatchBusOnFakeStore = { ...netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests), unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOnFakeStore(Rejection, db)) }
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
 const RUN_ID = 44616314560
@@ -62,7 +62,7 @@ interface Bench {
   released: () => Record<string, unknown>[]
 }
 
-function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY): Bench {
+function bench(run: ReleaseRun, jobs: RunJob[], bus: NetWatchBusOnFakeStore = NETWATCH_BUS): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'release-run-'))
   roots.push(root)
   const db = openBus(path.join(root, 'bus.db'))
@@ -70,7 +70,7 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
   const clock = new Clock()
   const releaseRuns: Record<string, ReleaseRun> = { [MAIN_1]: run }
   const ci = new InMemoryCi({ releaseRuns, jobs: { [run.databaseId]: jobs } })
-  const netWatch = new NetWatch(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), history, ci)
+  const netWatch = new NetWatch(bus, ...watchedOn(bus, db), new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckOf(readAttachRecord), ci)
   const order = benchOrderTick(db, clock)
   const releaseWaits = releaseWaitsTick(releaseWaitsOnFakeStore(Rejection, db), clock.now)
   const payloads = (type: string, actor?: string): Record<string, unknown>[] => (db.prepare(`SELECT payload FROM events WHERE type = ? AND (? IS NULL OR actor = ?) ORDER BY id`).all(type, actor ?? null, actor ?? null)).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)
@@ -148,7 +148,7 @@ describe('the bus observes the Release run of each main sha', () => {
   })
 
   it('a sha re-read on a later tick with the same run and conclusion writes no second release.run', () => {
-    const rereading: PrHistory = { ...PR_HISTORY, unreleasedMainShas: () => [MAIN_1] }
+    const rereading = { ...NETWATCH_BUS, unreleasedMainShas: () => [MAIN_1] }
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }, [releaseJob('failure')], rereading)
     made.tick()
     made.tick()

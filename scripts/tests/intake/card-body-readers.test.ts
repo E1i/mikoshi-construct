@@ -12,6 +12,7 @@ import { realDeps } from '../../cli/task-start.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { admittedBodyText, busAdmittedBodies, cardBodyText } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as busIntake from '../../intake/bus-intake.js'
 import { runTaskStart } from '../../ports/task-start.js'
@@ -90,7 +91,7 @@ function admitThenAmend(w: World): void {
 function depsOf(w: World): TaskStartDeps {
   vi.stubEnv(BUS_DB_VARIABLE, w.bus)
   return {
-    contract: TASK_START_BUS,
+    starts: taskStartsAt(TASK_START_BUS),
     flags: TASK_START_FLAGS,
     cwd: w.repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
