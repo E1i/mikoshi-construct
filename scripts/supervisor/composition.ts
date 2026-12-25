@@ -149,6 +149,7 @@ export const ANSWER_BUS = { ...ANSWER_NODE_BUS, heartbeats: SESSION_BUS, cardsOf
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
+export const PROCESS_ENVIRONMENT: NodeJS.ProcessEnv = process.env
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const
 export const NETWATCH_BUS = { open: openBus, heartbeats: SESSION_BUS, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
 export const MERGE_BUS = { ...LIVE_VERDICT_BUS, ...MERGE_NODE_BUS } as const

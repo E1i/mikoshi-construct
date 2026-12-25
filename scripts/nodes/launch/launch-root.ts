@@ -1,6 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { BusLease } from '../../core/bus-contract.js'
-import type { TreePullRequests } from '../../core/repositories/tree-pull-request-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { Programs } from '../../ports/child-process.js'
@@ -31,7 +30,6 @@ import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
-import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
@@ -49,7 +47,7 @@ import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, openNotedLauncherWait, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
 import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../supervisor/bg.js'
-import { cardAllowances, cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { LAUNCH_NODE } from '../node-rows.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
@@ -252,15 +250,6 @@ export function eddiesWarned(card: StartedCard): boolean {
 
 function launcherWaitsOn(db: BusConnection, actor: string): LauncherWaits {
   return ask => void LAUNCH_BUS.openOwnerWait(db, closedWaitIds(db), new Date().toISOString(), actor, { ...ask, lift: ask.lift })
-}
-
-export interface TreePrParts {
-  trees: TreePullRequests
-  env: NodeJS.ProcessEnv
-}
-
-export function treePrParts(): TreePrParts {
-  return { trees: treePullRequestsOf({ ...LAUNCH_BUS, allowancesOf: cardAllowances }), env: process.env }
 }
 
 function collectedWithLauncherWait(launchDir: string, waits: LauncherWaits): ReturnType<typeof reportCollector> {

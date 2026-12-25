@@ -9,16 +9,16 @@ import { busCheckCatalog } from '../../ci/card-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { pnpmRerun, processGit } from '../../ports/git.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
-import { LAUNCH_BUS } from '../../supervisor/composition.js'
-import { treePrParts } from './launch-root.js'
+import { cardAllowances, LAUNCH_BUS, PROCESS_ENVIRONMENT } from '../../supervisor/composition.js'
 import { collectReport } from './report-collect.js'
 import { busAllowances, busAtContextLine, busCardReturned, busCardStopped, busCardText, busCardWaited, busClosedWaitTexts, busLastRefusal, busOwnerWait, busPrOpened, busScopeWidened, busTouchesFollowed, claudeResume, runTreePr } from './tree-pr-process.js'
 
-const { trees: TREES, env: ROOT_ENV } = treePrParts()
+const TREES = treePullRequestsOf({ ...LAUNCH_BUS, allowancesOf: cardAllowances })
 
 const REAL_BUS: PrOpenedBus = { bus: TREES, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
@@ -43,7 +43,7 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     waited: busCardWaited(REAL_BUS),
     lastRefusal: busLastRefusal(TREES, REAL_BUS.busPath),
     returned: busCardReturned(REAL_BUS),
-    resume: claudeResume(TREES, client, REAL_BUS.busPath, ROOT_ENV),
+    resume: claudeResume(TREES, client, REAL_BUS.busPath, PROCESS_ENVIRONMENT),
     collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved),
     atContextLine: busAtContextLine(TREES, REAL_BUS.busPath),
     greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, QUALITY_BUS, REAL_BUS.busPath),
