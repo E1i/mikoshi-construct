@@ -1,5 +1,6 @@
+import type { RoundReview } from '../../core/repositories/rule-repository.js'
 import type { AuthorityRule } from '../../policy/policy.js'
-import type { RecutCard, RecutPlan, RoundReview } from '../../policy/round-limit-decision.js'
+import type { RecutCard, RecutPlan } from '../../policy/round-limit-decision.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -17,13 +18,14 @@ import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-worker.js'
 import { manualUpdateDone } from '../../nodes/update/update-executor.js'
 import { pastRoundLimit, underOwnerDecision } from '../../policy/policy.js'
-import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, observedHeadsOnTheBus, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { complexitySlicesOf, dryRunHoldsAt, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { recordDecision } from './decisions-on.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
+import { changesRoundsOf, cleanUpdatesOf, closedByRounds, observedHeadsOnTheBus } from './rules-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }

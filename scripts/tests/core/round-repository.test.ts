@@ -12,10 +12,11 @@ import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CA
 import { mergedCards } from '../../core/pr-readings.js'
 import { roundReadsAt, roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { busOnFakeStore, deadEndEventsOnFakeStore, keyOf, leaseHolderReadsOnFakeStore, openOwnerWaitOnFakeStore } from '../bus/bus-fake.js'
 import { cardBusOnTheFake, mergeBench, projectionsOnTheFake, roundsOnTheFake, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
+import { decisionsInForceAt } from '../bus/rules-on.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CARD = 3165

@@ -13,11 +13,11 @@ import { CARD_ACTIONS, ownerMergeLine, ownerMoveCommand, ownerOptionForm, ownerW
 import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { decisionsInForceAt } from '../bus/rules-on.js'
 import { WindowRequests } from '../bus/window-requests-on.js'
 import { runOwnerAnswer } from './owner-answer-on.js'
 

@@ -11,8 +11,8 @@ import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer-process.js
 import { sayToOwnerChannel } from '../../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
 import * as writer from '../../../policy/decisions/writer.js'
-import { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
 import { busOnFakeStore, decisionDoorOnFakeStore } from '../../bus/bus-fake.js'
+import { observedHeadsOnTheBus } from '../../bus/rules-on.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })

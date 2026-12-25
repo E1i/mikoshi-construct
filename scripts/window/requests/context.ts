@@ -1,6 +1,7 @@
 import type { CardReads } from '../../core/card-reads.js'
+import type { RoundRulePort, WindowShardPort } from '../../core/repositories/rule-repository.js'
 import type { OpenOwnerStop, WindowRequestReads, WindowRequestRepository, WindowRequestWrites } from '../../core/repositories/window-request-repository.js'
-import type { bodyNotFoldedYet, GitHub, HoldBus, RoundReads, ShardReads } from './reach.js'
+import type { bodyNotFoldedYet, GitHub, HoldBus } from './reach.js'
 import type { Executed, RequestPayload, RequestTask, RequestTools } from './request.js'
 import { EITHER_JOURNAL } from '../../core/repositories/window-request-repository.js'
 import { startStillOpen } from '../window-session-end.js'
@@ -20,7 +21,7 @@ export interface PrAsObserved {
 
 export type CardBodiesBus = Parameters<typeof bodyNotFoldedYet>[0]
 
-export interface RequestBusReads extends WindowRequestReads, RoundReads, Pick<ShardReads, 'unendedWindowShardRows'> {}
+export interface RequestBusReads extends WindowRequestReads, RoundRulePort, WindowShardPort {}
 
 export type RequestBusWrites = WindowRequestWrites
 

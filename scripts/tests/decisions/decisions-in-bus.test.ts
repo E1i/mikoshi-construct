@@ -10,11 +10,10 @@ import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisio
 import * as writer from '../../policy/decisions/writer.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
-import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
-import { cardDecisionLines, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { BusFakeStore, decisionDoorOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { decisionsAdder, decisionsSettler, expireDecisions, inForceDecisions, recordDecision } from '../bus/decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { cardDecisionLines, decisionsInForceAt, observedHeadsOnTheBus, unspentShard } from '../bus/rules-on.js'
 import { pendingRequests, runRequest } from '../bus/window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

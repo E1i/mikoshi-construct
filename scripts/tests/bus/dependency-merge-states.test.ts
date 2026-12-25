@@ -11,13 +11,13 @@ import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } 
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerCandidatesOf, answerPartsOf } from './answer-detection.js'
 import { busOnFakeStore, deadEndEventsOnFakeStore, FAILURES_TO_STOP, FakeArchiveStore, mergeReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, STOPPED, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, taskState } from './merge-bench.js'
 import { journalOf, mergeCandidatesOf, RULES } from './merge-detection.js'
+import { decisionsInForceAt } from './rules-on.js'
 import { detectUpdate, updateCandidatesOf, updateExecutorOf } from './update-detection.js'
 
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)

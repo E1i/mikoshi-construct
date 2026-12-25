@@ -1,7 +1,7 @@
 import type { AnswerBusFile, AnswerRoundBus, AnswerRoundCards } from '../../core/repositories/answer-repository.js'
-import type { ShardReads } from '../../policy/shards.js'
+import type { ShardPort } from '../../core/repositories/rule-repository.js'
 
-export interface AnswerBus extends AnswerRoundBus, Pick<ShardReads, 'unendedWindowShardRows' | 'unspentShardRows'> {
+export interface AnswerBus extends AnswerRoundBus, Pick<ShardPort, 'unendedWindowShardRows' | 'unspentShardRows'> {
   timeoutUnderLoadOutside: (question: string, outsideTouches: (paths: readonly string[]) => readonly string[], gate: string) => boolean
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
 }

@@ -2,8 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { LadderRunPort } from '../../src/commands/run-record.js'
+import type { WindowShardRules } from '../core/rule-reads.js'
 import type { RecomputeFigures, RecomputeLedger, TableOrder } from '../nodes/merge/weights-drift.js'
-import type { ShardReads } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { GitHub } from '../ports/github.js'
 import type { SessionOwner } from '../window/window-heartbeat.js'
@@ -146,10 +146,10 @@ export class BusWeightsRecompute implements RecomputeLedger {
   }
 }
 
-export function windowShardOfRun(reads: Pick<ShardReads, 'unendedWindowShardRows'>, client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
+export function windowShardOfRun(shards: WindowShardRules, client: SessionOwner, env: NodeJS.ProcessEnv, now: Date): string | null {
   if (windowSessionOf(client, env) === null && tabWindowOf(client, env) === null)
     return null
-  return activeWindowShards(db, reads, now)[0]?.id ?? null
+  return activeWindowShards(shards, now)[0]?.id ?? null
 }
 
 export interface LadderRunBus {

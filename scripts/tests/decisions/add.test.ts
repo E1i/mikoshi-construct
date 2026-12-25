@@ -17,9 +17,9 @@ import { sayToOwnerChannel } from '../../owner/channel.js'
 import { ARCHIVE_HEADER, roundLimitHeadRefusal, runDecisionsAdd } from '../../policy/decisions/add.js'
 import { runDecisionsRead } from '../../policy/decisions/read.js'
 import * as writer from '../../policy/decisions/writer.js'
-import { observedHeadsOnTheBus } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionDoorOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { observedHeadsOnTheBus } from '../bus/rules-on.js'
 import { pendingRequests, runRequest, WindowRequests } from '../bus/window-requests-on.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

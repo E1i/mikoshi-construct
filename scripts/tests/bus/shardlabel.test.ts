@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_SHARD_VARIABLE } from '../../../src/commands/intake/confirm.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
+import { windowShardRulesOf } from '../../core/repositories/rule-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { windowShardOfRun as windowShardOfRunOn } from '../../intake/intake.js'
 import { windowShardEnded } from '../../policy/shards.js'
@@ -59,7 +60,7 @@ function onBus<T>(w: Bench, read: (db: DatabaseSync) => T): T {
 }
 
 function windowShardOfRun(client: typeof claudeClient, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
-  return windowShardOfRunOn(shardReads, client, db, env, now)
+  return windowShardOfRunOn(windowShardRulesOf(db, shardReads), client, env, now)
 }
 
 function issueShard(db: DatabaseSync, now: Date): void {

@@ -5,6 +5,7 @@
     "scripts/core/inbox.ts",
     "scripts/core/card-decisions.ts",
     "scripts/core/decision-tables.ts",
+    "scripts/core/rule-reads.ts",
     "scripts/policy/live-decision.ts",
     "scripts/policy/decisions/",
     "scripts/owner/",

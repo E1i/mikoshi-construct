@@ -19,7 +19,7 @@ import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
-import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
+import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestOf } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -29,6 +29,7 @@ import { busOnFakeStore, decisionEventReadsOnFakeStore, reviewBusOnFakeStore, wi
 import { decisionsAdder } from './decisions-on.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, spendReviewRounds } from './merge-bench.js'
+import { decisionsInForceAt } from './rules-on.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
