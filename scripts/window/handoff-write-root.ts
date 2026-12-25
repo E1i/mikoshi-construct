@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
+import { cardBodiesOn } from '../core/repositories/card-body-repository.js'
 import { windowPresenceReadAt } from '../core/repositories/window-presence-repository.js'
 import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard } from '../policy/shards.js'
@@ -24,7 +25,7 @@ import { windowOf } from './window.js'
 
 export function busParked(busPath: string): ParkedDepends {
   try {
-    return parkedDependsOf(busPortAt(busPath))
+    return parkedDependsOf(cardBodiesOn(busPortAt(busPath)))
   }
   catch {
     return new Map()

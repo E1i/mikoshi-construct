@@ -6,6 +6,7 @@ import { defaultBusPath } from '../core/bus-path.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { cardReadingsAt } from '../core/repositories/card-readings-repository.js'
 import { CONTRACTS, isContract } from '../intake/card-contract.js'
 import * as card from './card.js'
 
@@ -27,14 +28,13 @@ export function cardRequestOf(args: readonly string[]): CardRequest | string {
   return isContract(contract) ? { kind: 'contract', card: Number(named), contract } : `no contract ${contract}; ${USAGE}`
 }
 
-export function runCard(args: readonly string[], deps: Omit<CardDeps, 'port'>): number {
-  return card.runCard(cardRequestOf(args), { ...deps, port: { openReadOnly: BUS_CONTRACT.openReadOnly, chain: BUS_CONTRACT } })
+export function runCard(args: readonly string[], deps: Omit<CardDeps, 'readings'>): number {
+  return card.runCard(cardRequestOf(args), { ...deps, readings: cardReadingsAt({ openReadOnly: BUS_CONTRACT.openReadOnly, chain: BUS_CONTRACT, cardReads: db => cardReadsOf(db, busCardReads(db)) }) })
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   process.exitCode = runCard(process.argv.slice(2), {
     bus: defaultBusPath(),
-    cardReads: db => cardReadsOf(db, busCardReads(db)),
     out: text => process.stdout.write(text),
     err: line => console.error(line),
   })

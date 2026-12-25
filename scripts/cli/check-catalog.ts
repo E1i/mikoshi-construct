@@ -16,6 +16,7 @@ import { cruise } from '../ci/select.js'
 import { walksATree } from '../ci/tree-scanners.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { BUS_DB_VARIABLE, defaultBusPath } from '../core/bus-path.js'
+import { cardBodyReadsOf } from '../core/card-body-reads.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
 import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/layer-map.js'
 import { cardBodiesOf } from '../intake/parking-reads.js'
@@ -470,7 +471,7 @@ export function fillCatalog(bus: Pick<QualityBus, 'open'>, reads: GhostJournalRe
   const catalog = buildCatalog({
     graph: cruise(),
     testText: test => readFileSync(path.join(REPO_ROOT, test), 'utf8'),
-    cards: cardBodiesOf((_absent, read) => read(db)),
+    cards: cardBodiesOf((_absent, read) => read(cardBodyReadsOf(db))),
     briefs: readBriefs(handoff),
     journal: ghostJournalOf(busPath, reads),
   })

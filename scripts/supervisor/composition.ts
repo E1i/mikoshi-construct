@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CardAutomaton, CardCondition, CardsSelected, NodeCandidates } from '../ci/card-automaton.js'
-import type { OwnerWaitNeed } from '../core/bus-readings.js'
+import type { BoundReadOnlyBus, OwnerWaitNeed } from '../core/bus-readings.js'
 import type { Understood } from '../core/bus-version.js'
 import type { CardPrReadings } from '../core/card-automaton.js'
 import type { SliceParentsBackfill } from '../core/card-bodies.js'
@@ -21,7 +21,7 @@ import type { PullRequestObservationPort } from '../core/repositories/pull-reque
 import type { QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { WaitPort, WaitRepository } from '../core/repositories/wait-repository.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
-import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
+import type { CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
@@ -82,6 +82,7 @@ import * as prs from '../core/pr-readings.js'
 import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, mergeCandidateRows, onTheHead as onTheReviewedHead, openCandidates, queueTask, queueTaskWithin, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
+import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
@@ -221,7 +222,7 @@ export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & Win
   return { ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, ...REQUEST_READS, ...REQUEST_WRITES }
 }
 
-export function busPortAt(busPath: string): BusPort {
+export function busPortAt(busPath: string): BoundReadOnlyBus {
   return readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)
 }
 
@@ -282,7 +283,7 @@ export function busContract(): typeof COMPOSED_BUS_CONTRACT {
 export type CardTransitionsOfTheBus = CardTransitions & { bus: typeof ANSWER_BUS, busOf: (db: DatabaseSync) => CardBus<OwnerWaitNeed> }
 
 export function cardBodiesAt(busPath: string): CardBodyReader {
-  return cardBodyReaderOf(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly))
+  return cardBodyReaderOf(cardBodiesOn(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)))
 }
 
 export function cardTreesAt(busPath: string): (cardId: number) => string {
@@ -676,7 +677,7 @@ export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: Databas
 }
 
 export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
-  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(db, cardReadsOfTheBus(db), card)?.touches ?? null)
+  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(cardBodyReadsOf(db), cardReadsOfTheBus(db), card)?.touches ?? null)
 }
 
 const BEFORE_ANY_SHARD_MS = 0
@@ -767,7 +768,7 @@ export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingP
   return {
     waits: waitsOfTheBus(db),
     unendedCards: () => [...cardReadsOfTheBus(db).cardsWithAState()].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
-    branchOf: card => cardContract(db, cardReadsOfTheBus(db), card)?.branch ?? null,
+    branchOf: card => cardContract(cardBodyReadsOf(db), cardReadsOfTheBus(db), card)?.branch ?? null,
     mergeOnGitHub: ask => mergeOnGitHub(gh, ask),
     recordMerge: (ts, seen) => appendEvent(db, prClosed(ts, { pr: seen.pr, cardId: seen.card, branch: seen.branch, merged: true, commit: seen.commit, mergedBy: seen.mergedBy, mergedAt: seen.mergedAt })),
   }

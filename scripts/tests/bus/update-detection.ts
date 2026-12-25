@@ -8,6 +8,7 @@ import { PRIORITIES } from '../../../src/card/parking.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { mergedCards } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { updateRepositoryOf } from '../../core/repositories/update-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -39,7 +40,7 @@ export function updateRepositoriesOnTheFake(db: DatabaseSync, transitions: BusCa
   return {
     repository: updateRepositoryOnTheFake(db),
     cards: {
-      contractOf: cardId => cardContract(db, cards, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), cards, cardId),
       closedWaitIds: cards.closedWaitIds,
       closedWaitTextsOf: cards.closedWaitTextsOf,
       pathsOutsideTheBody: (cardId, named) => pathsOutsideTheBody(db, cardId, named),

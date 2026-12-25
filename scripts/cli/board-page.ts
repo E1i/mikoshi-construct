@@ -41,6 +41,7 @@ import { statusLineOf } from '../core/handoff-status.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
+import { cardBodyReadsOf, cardWitnessReadsOf } from '../core/repositories/card-body-repository.js'
 import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
@@ -169,7 +170,9 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
 
 function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
   const prs = bus.board.cardReads(db).linkedPrs()
-  const backfill = recordedWitnessFieldsBackfill(bus.chain, db)
+  const bodies = cardBodyReadsOf(db)
+  const witnesses = cardWitnessReadsOf(db, bus.chain)
+  const backfill = recordedWitnessFieldsBackfill(witnesses)
   const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   const map = readLayerMap()
   const chainReads = cardChainReadsOf(db, bus.chain)
@@ -177,9 +180,9 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
     const reused = kept(card.id)
     if (reused !== undefined)
       return [card.id, reused]
-    const contract = cardContract(db, bus.board.cardReads(db), card.id)
+    const contract = cardContract(bodies, bus.board.cardReads(db), card.id)
     const pr = prs.get(card.id) ?? null
-    const witnessTable = witnessTableOf(bus.chain, db, contract, pr, number => headOf(db, number), backfill)
+    const witnessTable = witnessTableOf(witnesses, contract, pr, number => headOf(db, number), backfill)
     const named = witnessTable?.runs ?? contract?.runs ?? []
     const runs = contract === null
       ? null
@@ -652,7 +655,7 @@ export function exportedPlan(bus: BoardPageBus, db: DatabaseSync, release: strin
   if (goal === null || goal === undefined || plan === undefined)
     return null
   const sections = EXPORT_ORDER.map(mark => ({ heading: MARK_WORDS[mark], cards: plan.cards.filter(card => card.mark === mark).map(card => card.card) }))
-  return planMarkdown(db, bus.board.cardReads(db), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
+  return planMarkdown(cardBodyReadsOf(db), bus.board.cardReads(db), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
 }
 
 export function printPlan(bus: BoardPageBus, busPath: string, release: string, now: Date, write: (text: string) => void): number {

@@ -10,6 +10,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { headOf } from '../../core/pr-readings.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -28,7 +29,7 @@ export function closeRepositoriesOnTheFake(bus: CloseBus, db: DatabaseSync): Clo
   return {
     closes: closeRepositoryOf(db, bus),
     cards: {
-      contractOf: cardId => cardContract(db, reads, cardId),
+      contractOf: cardId => cardContract(cardBodyReadsOf(db), reads, cardId),
       sessionOf: cardId => cardSessionOf(answerCardReadsOf(db, bus), cardId),
       witnessDenial: (cardId, pr, head) => closeWitnessDenial(db, bus, cardId, pr, head),
     },

@@ -4,6 +4,7 @@ import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
+import { cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { processGit } from '../ports/git.js'
 import { busContract, cardReadsOfTheBus } from '../supervisor/composition.js'
@@ -15,7 +16,7 @@ function busTouches(busPath: string): OwnerCommandPorts['touches'] {
       return null
     const db = busContract().openReadOnly(busPath)
     try {
-      return cardContract(db, cardReadsOfTheBus(db), cardId)?.touches ?? null
+      return cardContract(cardBodyReadsOf(db), cardReadsOfTheBus(db), cardId)?.touches ?? null
     }
     finally {
       db.close()

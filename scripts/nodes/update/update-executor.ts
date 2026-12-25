@@ -154,7 +154,7 @@ export function recordedVerdictOn(eventsOf: (query: BusEventsQuery) => BusEventR
   const row = eventsOf({ types: [REVIEW_RECORDED, UPDATE_DONE], pr, newestFirst: true }).find(recordsAVerdictOn(head))
   if (row === undefined)
     return null
-  const payload = JSON.parse(row.payload) as { verdict?: unknown, carried?: unknown, rules_version?: unknown }
+  const payload = row.data ?? {}
   const verdict = row.type === REVIEW_RECORDED ? payload.verdict : payload.carried
   return typeof verdict === 'string' ? { verdict, rulesVersion: typeof payload.rules_version === 'number' ? payload.rules_version : null } : null
 }

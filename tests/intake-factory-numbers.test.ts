@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { archivePathOf } from '../scripts/core/bus-path.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
+import { cardBodyReadsOf } from '../scripts/core/repositories/card-body-repository.js'
 import { recutRecordsOf } from '../scripts/core/repositories/pull-request-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
@@ -563,7 +564,7 @@ describe('the held cards and the card contract read the card asked for', () => {
     sessionBeat(b, B_MAX, 1_000, 'session-own')
     sessionBeat(b, BEATEN, 2_000, 'session-neighbour')
 
-    expect(cardContract(b, cardBusOnTheFake(b), B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
-    expect(cardContract(b, cardBusOnTheFake(b), BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
+    expect(cardContract(cardBodyReadsOf(b), cardBusOnTheFake(b), B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
+    expect(cardContract(cardBodyReadsOf(b), cardBusOnTheFake(b), BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
   })
 })

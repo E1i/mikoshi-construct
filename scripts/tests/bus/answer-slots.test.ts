@@ -11,6 +11,7 @@ import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { CARD_STARTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.js'
 import { headOf, all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
@@ -36,7 +37,7 @@ const ANSWER_WIRING = {
   executor: AnswerExecutor,
   cards: CARDS,
   contract: BUS_CONTRACT,
-  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
   headOf,
   bodyNotFoldedYet,
   sourceOf: answerSourceOf,
