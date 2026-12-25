@@ -10,9 +10,10 @@ import { downgradeAction } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { downgradeWaitId } from '../../core/downgrade-wait.js'
-import { CARD_ADMITTED, CARD_WAITING, PR_OBSERVED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
+import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -21,13 +22,14 @@ import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -100,19 +102,13 @@ function refuse(): never {
   throw new Error('an answer uses no other tool')
 }
 
-type Adder = RequestTools['addDecision']
-
-function refusingAllowMerge(add: Adder): Adder {
-  return args => args.some(arg => arg.includes('allow-merge')) ? { code: 1, lines: ['decisions:add refused the allow-merge'] } : add(args)
+function tools(room: Room): RequestTools {
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
-function tools(room: Room, adder: (add: Adder) => Adder = add => add): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: adder(decisionsAdderOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, DECISION_EVENT_READS)), settleDecisions: decisionsSettlerOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
-}
-
-function answer(room: Room, named: string, words: string, adder?: (add: Adder) => Adder): RequestOutcome {
+function answer(room: Room, named: string, words: string): RequestOutcome {
   expect(runOwnerAnswer([named, words], room.bench.db, room.channel, room.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
-  const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room, adder), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
+  const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
   projected(room)
   return outcome!
 }
@@ -158,82 +154,73 @@ function downgradeWait(room: Room): string {
   return wait!
 }
 
-function closedPrSeenAfterTheProjection(room: Room): void {
-  appendEvent(room.bench.db, { ts: room.bench.clock.now().toISOString(), type: PR_OBSERVED, actor: 'worker:netwatch:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${PR_OBSERVED}:${PR}:closed-after`, payload: { card_id: CARD, head: HEAD, state: 'closed' }, legacy: false })
+function decidedBy(room: Room, words: string): void {
+  expect(tools(room).addDecision(['--card', `#${CARD}`, `[owner] ${words}`]).code).toBe(0)
+  projected(room)
 }
 
-describe('an owner answer to a round-limit wait is a continue-fixes decision only when it says continue', () => {
-  it('an answer that cuts the card is bound as the words of the owner with no continue-fixes', () => {
-    const { room, wait } = pastTheRoundLimit()
-    const reviewsBefore = queued(room, 'review')
+const SAID = [CUT, ACCEPT, 'merge', 'continue: fix the second row']
 
-    const outcome = answer(room, wait, CUT)
+function nothingMoved(room: Room, wait: string, outcome: RequestOutcome): void {
+  expect(outcome, outcome.detail).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`${wait} was opened at the review round limit of PR #${PR} without a question`) })
+  for (const words of [allowMergeOfPrAtHead(PR, HEAD), `${CONTINUE_FIXES} PR #${PR} at ${HEAD}`])
+    expect(outcome.detail).toContain(`pnpm decisions:add --card '#${CARD}' "[owner] ${words}"`)
+  expect(stateOf(room, wait)).toBe('open')
+  expect(decisionsOn(room)).toEqual([])
+  expect([queued(room, 'merge'), queued(room, 'answer'), roundsOpen(room), answersPlanned(room)]).toEqual([[], [], [], 0])
+  expect(admittedBodies(room)).toEqual([BODY])
+}
 
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${CUT}`) })
-    expect(outcome.detail).not.toContain(CONTINUE_FIXES)
-    expect(decisionsOn(room)).toEqual([`${wait}: ${CUT}`])
-    expect(roundsOpen(room)).toEqual([])
-    expect(queued(room, 'review')).toEqual(reviewsBefore)
-    expect(queued(room, 'merge')).toEqual([])
-  })
-
+describe('an accepted round limit goes to the merge', () => {
   it('accept past the round limit queues the merge, opens no answer round and leaves the card body unchanged', () => {
-    const { room, wait } = pastTheRoundLimit()
+    const room = roundsSpent()
+    const question = roundLimitQuestion({ cardId: CARD, pr: PR, head: HEAD, line: `PR #${PR} reached the review round limit (D-104).`, blocking: ['scripts/a.ts:rowsOf drops the second row'], repeats: false, offersACut: false })
+    const wait = openBusWait(room.bench.db, [], room.bench.clock.now().toISOString(), 'worker:review:s1', { need: 'decision', question, card: CARD, pr: PR, lift: { on: ['decision'] } })
+    projected(room)
 
-    const outcome = answer(room, wait, ACCEPT)
+    const outcome = answer(room, wait, '1')
 
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${ACCEPT}`) })
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: option 1`) })
     expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
     expect(mergeDecidedPastRoundLimit(room.bench.db, RULE_READS, room.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
     expect(admittedBodies(room)).toEqual([BODY])
-    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, ACCEPT)}`])
-    expect(roundsOpen(room)).toEqual([])
-    expect(queued(room, 'answer')).toEqual([])
-    expect(answersPlanned(room)).toBe(0)
+    expect(decisionsOn(room)).toEqual([expect.stringContaining(`${allowMergeOfPrAtHead(PR, HEAD)} — ${wait}: option 1`)])
+    expect([roundsOpen(room), queued(room, 'answer'), answersPlanned(room)]).toEqual([[], [], 0])
+  })
+})
+
+describe('words said to a round-limit wait stored without a question decide nothing', () => {
+  it.each(SAID)('owner.answer "%s" is refused with the two commands, by the wait and by its card', (words) => {
+    for (const byTheCard of [false, true]) {
+      const { room, wait } = pastTheRoundLimit()
+      nothingMoved(room, wait, answer(room, byTheCard ? `#${CARD}` : wait, words))
+    }
   })
 
-  it('owner.answer merge on a round-limit wait queues the merge with no continue-fixes', () => {
+  it.each(SAID)('owner.wait.close "%s" is refused with the two commands', (words) => {
     const { room, wait } = pastTheRoundLimit()
-
-    const outcome = answer(room, wait, 'merge')
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: merge`) })
-    expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
-    expect(decisionsOn(room).filter(decision => decision.startsWith(CONTINUE_FIXES))).toEqual([])
-    expect(queued(room, 'answer')).toEqual([])
+    nothingMoved(room, wait, closedByTheWindow(room, wait, words))
   })
 
-  it('owner.answer continue on a round-limit wait stays a continue-fixes decision on the current head', () => {
-    const { room, wait } = pastTheRoundLimit()
+  it('each command the refusal prints is a decision the bus reads at that head', () => {
+    const merge = pastTheRoundLimit()
+    decidedBy(merge.room, allowMergeOfPrAtHead(PR, HEAD))
+    expect(mergeDecidedPastRoundLimit(merge.room.bench.db, RULE_READS, merge.room.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
+    expect(roundsOpen(merge.room)).toEqual([])
 
-    const outcome = answer(room, wait, 'continue: fix the second row')
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done' })
-    expect(decisionsOn(room)).toEqual([`${CONTINUE_FIXES} PR #${PR} at ${HEAD}: continue: fix the second row`])
-    expect(roundsOpen(room)).toEqual(['answer'])
-    expect(answersPlanned(room)).toBe(1)
+    const fixes = pastTheRoundLimit()
+    decidedBy(fixes.room, `${CONTINUE_FIXES} PR #${PR} at ${HEAD}`)
+    expect(roundsOpen(fixes.room)).toEqual(['answer'])
+    expect(answersPlanned(fixes.room)).toBe(1)
   })
 
-  it('owner.wait.close accept on a round-limit wait queues the merge and leaves the card body unchanged', () => {
-    const { room, wait } = pastTheRoundLimit()
-
-    const outcome = closedByTheWindow(room, wait, ACCEPT)
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done' })
-    expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
-    expect(admittedBodies(room)).toEqual([BODY])
-    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, ACCEPT)}`])
-    expect(roundsOpen(room)).toEqual([])
-  })
-
-  it.each(['merge', ACCEPT])('owner.answer %s by the card past the round limit, with no open wait, queues the merge', (words) => {
+  it.each(['merge', ACCEPT, 'continue: fix the second row'])('owner.answer "%s" by the card past the round limit, with no open wait, is bound as words and opens nothing', (words) => {
     const room = roundsSpent()
 
     const outcome = answer(room, `#${CARD}`, words)
 
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`; queued the merge task on PR #${PR} at ${HEAD}`) })
-    expect(queued(room, 'merge'), outcome.detail).toEqual([{ pr: PR, head: HEAD }])
-    expect(decisionsOn(room).filter(decision => decision.startsWith(CONTINUE_FIXES))).toEqual([])
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`card #${CARD} has no open wait; bound to card #${CARD} as a decision`) })
+    expect([queued(room, 'merge'), roundsOpen(room), decisionsOn(room)]).toEqual([[], [], [words]])
   })
 
   it.each(['accept nothing', 'merge it', 'continue: lower it'])('owner.answer %s by the card on a witness-downgrade wait past the round limit queues no merge and no continue-fixes', (words) => {
@@ -245,52 +232,5 @@ describe('an owner answer to a round-limit wait is a continue-fixes decision onl
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${words}`) })
     expect(queued(room, 'merge')).toEqual([])
     expect(decisionsOn(room)).toEqual([])
-  })
-
-  it('owner.answer merge on an open round-limit wait whose PR is closed closes the wait and binds the words to the card', () => {
-    const { room, wait } = pastTheRoundLimit()
-    room.bench.gitHub.close(PR, false)
-    projected(room)
-
-    const outcome = answer(room, wait, 'merge')
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: merge`) })
-    expect(outcome.detail).toContain('so no merge task is queued')
-    expect(stateOf(room, wait)).toBe('closed')
-    expect(queued(room, 'merge')).toEqual([])
-    expect(decisionsOn(room)).toEqual([`${wait}: merge`])
-  })
-
-  it('owner.answer accept by the card with no open wait, on a PR seen closed after the projection, binds the words to the card and queues no merge', () => {
-    const room = roundsSpent()
-    closedPrSeenAfterTheProjection(room)
-
-    const outcome = answer(room, `#${CARD}`, ACCEPT)
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining('so no merge task is queued') })
-    expect(queued(room, 'merge')).toEqual([])
-    expect(decisionsOn(room)).toEqual([`#${CARD}: ${ACCEPT}`])
-  })
-
-  it('a refused allow-merge on an open round-limit wait leaves the wait open and the owner word unused', () => {
-    const { room, wait } = pastTheRoundLimit()
-
-    const outcome = answer(room, wait, 'merge', refusingAllowMerge)
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'refused', detail: expect.stringContaining('the owner\'s allow-merge is not written') })
-    expect(outcome.detail).toContain('left unused')
-    expect(stateOf(room, wait)).toBe('open')
-    expect(queued(room, 'merge')).toEqual([])
-    expect(decisionsOn(room)).toEqual([])
-  })
-
-  it('owner.answer merge by the card that has an open round-limit wait names the wait in the allow-merge', () => {
-    const { room, wait } = pastTheRoundLimit()
-
-    const outcome = answer(room, `#${CARD}`, 'merge')
-
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: merge`) })
-    expect(queued(room, 'merge')).toEqual([{ pr: PR, head: HEAD }])
-    expect(decisionsOn(room)).toEqual([`${allowMergeOfPrAtHead(PR, HEAD)} — ${decisionOnAWait(wait, 'merge')}`])
   })
 })

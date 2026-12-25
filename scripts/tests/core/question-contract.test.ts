@@ -15,6 +15,7 @@ const QUESTION: Question = {
   recommended: 1,
   why: 'The file belongs to the same concept.',
 }
+const AT = { pr: 40, head: 'a'.repeat(40) }
 const ANSWER: Answer = { contract: 1, question: 'Q1', option: 2, by: 'window', comment: null }
 const UNKNOWN_KIND = `question.kind: expected a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`
 
@@ -36,7 +37,11 @@ const SAMPLES: Sample[] = [
   { of: 'question', name: 'a whole question', value: QUESTION, refused: [] },
   { of: 'question', name: 'no card and no paths', value: question({ card: null, paths: [] }), refused: [] },
   { of: 'question', name: 'the last option recommended', value: question({ recommended: 2 }), refused: [] },
-  ...Object.keys(QUESTION_KINDS).map((kind): Sample => ({ of: 'question', name: `kind ${kind}`, value: question({ kind }), refused: [] })),
+  ...Object.keys(QUESTION_KINDS).map((kind): Sample => ({ of: 'question', name: `kind ${kind}`, value: question({ kind, at: AT }), refused: [] })),
+  { of: 'question', name: 'a round limit with no head', value: question({ kind: 'round-limit' }), refused: ['question.at: a round-limit question names the head it is asked for'], schemaCannotState: true },
+  { of: 'question', name: 'a head with no pull request', value: question({ at: { head: AT.head } }), refused: ['question.at.pr: missing'] },
+  { of: 'question', name: 'a short head', value: question({ at: { ...AT, head: 'abc1234' } }), refused: ['question.at.head: expected a full head sha'] },
+  { of: 'question', name: 'an unknown key beside the head', value: question({ at: { ...AT, base: 'main' } }), refused: ['question.at.base: unknown key'] },
   ...Object.keys(QUESTION).map((key): Sample => ({ of: 'question', name: `no ${key}`, value: without(QUESTION, key), refused: [`question.${key}: missing`] })),
   { of: 'question', name: 'a decision in force', value: question({ decision: 'D-441' }), refused: [] },
   { of: 'question', name: 'no decision in force', value: question({ decision: null }), refused: [] },
@@ -98,7 +103,7 @@ describe('the kinds of a question', () => {
   it('every stop kind of the policy is a question kind with the same decider', () => {
     expect(Object.keys(STOP_KINDS).length).toBeGreaterThan(0)
     expect(Object.keys(STOP_DECIDERS_UNDER_A_SHARD)).toEqual(Object.keys(STOP_KINDS))
-    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path', 'owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question'].map(kind => [kind, OWNER_DECIDES]))
+    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path', 'owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question', 'round-limit'].map(kind => [kind, OWNER_DECIDES]))
     expect(QUESTION_KINDS).toEqual({ ...STOP_DECIDERS_UNDER_A_SHARD, ...besideTheStops })
   })
 

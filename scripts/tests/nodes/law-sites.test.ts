@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { witnessFieldsLine, witnessText } from '../../../src/card/witness-fields.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { runAdmit, untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../../../src/commands/intake/admit.js'
+import { untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../../../src/commands/intake/admit-witnesses.js'
+import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { waitRecordText } from '../../../src/commands/intake/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
@@ -192,6 +193,36 @@ function intakeWitnessTransfer(): void {
     throw new Error('a witness another admitted card holds still waits for the owner')
   if (untransferred([witnessText(moved)], previous, []).length !== 1)
     throw new Error('a witness no card holds any more no longer waits for the owner')
+  const admissions = [amendWithoutItsWitness(standing, true), amendWithoutItsWitness(new InMemoryDecisions([]), true), amendWithoutItsWitness(standing, false)]
+  if (admissions.join() !== 'dryRun,ownerWait,ownerWait')
+    throw new Error(`an amend whose witness moved to another card is admitted only under the standing decision and only while that card holds it: ${admissions.join()}`)
+}
+
+function amendWithoutItsWitness(decisions: InMemoryDecisions, heldByAnother: boolean): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'law-sites-z3-'))
+  roots.push(root)
+  const repo = path.join(root, 'repo')
+  for (const file of ['src/a.ts', 'tests/slice.test.ts']) {
+    mkdirSync(path.join(repo, path.dirname(file)), { recursive: true })
+    writeFileSync(path.join(repo, file), '')
+  }
+  const field = (id: string, test: string) => ({ id, run: 'pnpm exec vitest run tests/slice.test.ts', test, head: 'pass', base: 'fail', proves: 'a law' }) as const
+  const textOf = (card: number, name: string, ...tests: string[]): string => `card: #${card} ${name} [implement/black-ice/S/cheap/owner] · depends — · blocks —\nbranch: feat/${name}\ntouches: src/a.ts, tests/slice.test.ts\ncontinue: stop\nwho: shift\n\nDo ${name}.\n\n${witnessFieldsLine(tests.map((test, at) => field(`W${test === 'staying' ? 9 : at + 1}`, test)))}\n`
+  const texts = new Map([[1651, textOf(1651, 'slice-one', 'moved', 'staying')], [1652, textOf(1652, 'slice-two', heldByAnother ? 'moved' : 'another')]])
+  return runAdmit({
+    file: path.join(root, 'parking', '1651.md'),
+    body: textOf(1651, 'slice-one', 'staying'),
+    dir: repo,
+    dryRun: true,
+    autoConfirm: true,
+    parkingRoot: path.join(root, 'parking'),
+    cardStates: () => new Map([['1651', 'queued'], ['1652', 'queued']]),
+    admissions: (id) => {
+      const text = texts.get(id)
+      return text === undefined ? null : { card: text.split('\n')[0]!.slice('card: '.length), bodySha: 'recorded', ts: NOW.toISOString(), confirmation: 'none', source: 'admit', text }
+    },
+    decisions,
+  }, () => NOW).status
 }
 
 function intakeWaitRecord(): void {

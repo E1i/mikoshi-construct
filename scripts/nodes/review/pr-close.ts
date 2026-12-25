@@ -10,6 +10,7 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { nextCardNumbers } from '../../../src/commands/intake/numbers.js'
+import { lostRecutQuestion } from '../../core/bus-questions.js'
 import { messageOf } from '../../core/errors.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, COMMAND_EXECUTED, OPEN_PLAN, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OPENED, ROUND_MUTATIONS_PARKED } from '../../core/events.js'
 import { CLOSE_RULES, closePolicy, RETRIED_CLOSE_RULES } from '../../policy/policy.js'
@@ -64,7 +65,6 @@ export interface RecutParts {
   closedWaits: () => readonly string[]
   admit?: CardAdmit
   pushPolicy?: () => PushPolicy
-  waitText?: (cardId: number, pr: number, line: string) => string
 }
 
 export interface PullAsRead {
@@ -227,7 +227,7 @@ export class RoundLimitRecutter implements RoundLimitRecut {
       return this.parkOrWait(at, text, at.mutations)
     const plan = recutPlanOf(at.cardId, text, at.findings)
     if (plan.kind === 'owner_wait')
-      return this.waited(at, plan.why)
+      return this.waited(at, plan.why, plan.why)
     const branch = this.branchOf(at.pr)
     if (typeof branch === 'string')
       return this.waited(at, branch)
@@ -324,10 +324,10 @@ export class RoundLimitRecutter implements RoundLimitRecut {
     return pr
   }
 
-  private waited(at: RoundLimitAt, why: string): RecutOutcome {
+  private waited(at: RoundLimitAt, why: string, decide: string | null = null): RecutOutcome {
     const line = `PR #${at.pr} of card #${at.cardId} reached the review round limit (D-104) and was not re-cut: ${why.replace(/\.$/, '')}.`
-    const text = this.parts.waitText?.(at.cardId, at.pr, line) ?? line
-    const wait = this.parts.repository.inTransaction(() => this.parts.repository.openOwnerWait(this.parts.closedWaits(), this.now(), RECUT_ACTOR, { need: 'decision', text, card: at.cardId, pr: at.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
+    const question = { ...lostRecutQuestion(at.cardId, at.pr, line, decide), ...(at.head === null ? {} : { at: { pr: at.pr, head: at.head } }) }
+    const wait = this.parts.repository.inTransaction(() => this.parts.repository.openOwnerWait(this.parts.closedWaits(), this.now(), RECUT_ACTOR, { need: 'decision', question, card: at.cardId, pr: at.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
     return { kind: 'owner_wait', pr: at.pr, wait, why }
   }
 }

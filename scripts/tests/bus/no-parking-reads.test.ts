@@ -37,6 +37,7 @@ const INTAKE_SIDE = new Set([
   'src/command-tree.ts',
   'src/commands/intake/index.ts',
   'src/commands/intake/admit.ts',
+  'src/commands/intake/admit-text.ts',
   'src/commands/intake/move.ts',
   'scripts/intake/intake.ts',
   'scripts/intake/admissions.ts',

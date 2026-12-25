@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import * as busQuestions from '../../core/bus-questions.js'
 import { OPTION_ACTIONS, parseQuestion, QUESTION_KINDS } from '../../core/question.js'
+import * as roundLimitQuestions from '../../nodes/review/round-limit-question.js'
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 const CARD = 3118
@@ -15,8 +16,8 @@ const TEXT = 'what happens next?'
 const PATHS = ['scripts/core/db.ts', 'scripts/core/queue.ts']
 const ROWS_TEXT = 'gate:bus grows, boundary:bus->ports grows and gate:bus grows again'
 
-const MOVED_IN_B5 = ['scripts/nodes/review/pr-close.ts', 'scripts/nodes/review/tail-card.ts']
-const WORDED_DOOR_AT = ['scripts/core/db.ts', 'scripts/supervisor/composition-review.ts']
+const HEAD = 'a'.repeat(40)
+const WORDED_DOOR_AT = ['scripts/core/db.ts']
 
 const {
   allowLiveQuestion,
@@ -38,6 +39,7 @@ const {
   witnessNotCheckedQuestion,
   wordedAsk,
 } = busQuestions
+const { roundLimitQuestion } = roundLimitQuestions
 
 const windowAsked = (change: Partial<WindowAsked> = {}): WindowAsked => ({ need: 'decision', text: TEXT, card: CARD, pr: null, ...change })
 
@@ -49,10 +51,11 @@ const BUILT: Record<string, Question[]> = {
   emptyRoundQuestion: [emptyRoundQuestion(CARD, null, TEXT), emptyRoundQuestion(CARD, PR, TEXT)],
   growthQuestion: [growthQuestion(CARD, ROWS_TEXT), growthQuestion(null, TEXT)],
   intakeChoicesQuestion: [intakeChoicesQuestion(TEXT)],
-  lostRecutQuestion: [lostRecutQuestion(CARD, PR, TEXT)],
+  lostRecutQuestion: [lostRecutQuestion(CARD, PR, TEXT), lostRecutQuestion(CARD, PR, TEXT, 'the owner decides')],
   ownerMergeQuestion: [ownerMergeQuestion(CARD, PR, TEXT), ownerMergeQuestion(CARD, PR, TEXT, 'D-441'), ownerMergeQuestion(null, PR, TEXT), ownerMergeQuestion(null, null, TEXT)],
   releaseRunQuestion: [releaseRunQuestion(TEXT)],
   roleStartQuestion: [roleStartQuestion(TEXT)],
+  roundLimitQuestion: [true, false].map(offersACut => roundLimitQuestion({ cardId: CARD, pr: PR, head: HEAD, line: TEXT, blocking: [TEXT], repeats: false, offersACut })),
   shardTermQuestion: [shardTermQuestion(TEXT)],
   stoppedCardQuestion: [stoppedCardQuestion(CARD, TEXT), stoppedCardQuestion(CARD, TEXT, PATHS, 'D-441')],
   unprovenHolderQuestion: [unprovenHolderQuestion(TEXT)],
@@ -95,7 +98,7 @@ function asksIn(source: string): string[] {
 
 describe('the questions the bus asks itself', () => {
   it('every question the bus builds is accepted by the contract and recommends one of its options', () => {
-    expect(Object.keys(BUILT).sort()).toEqual(Object.keys(busQuestions).filter(name => name.endsWith('Question')).sort())
+    expect(Object.keys(BUILT).sort()).toEqual([...Object.keys(busQuestions), ...Object.keys(roundLimitQuestions)].filter(name => name.endsWith('Question')).sort())
     for (const [name, questions] of Object.entries(BUILT)) {
       for (const question of questions) {
         expect(parseQuestion(question), name).toEqual({ record: question })
@@ -152,15 +155,16 @@ describe('the questions the bus asks itself', () => {
 })
 
 describe('the door of an owner wait', () => {
-  it('no caller opens an owner wait without a question except the two that B5 moves', () => {
+  it('no caller opens an owner wait without a question', () => {
     const asks = productSources().flatMap(({ file, source }) => asksIn(source).filter(ask => !ask.includes('\'owner.wait\'')).map(ask => ({ file, ask })))
     const withQuestion = asks.filter(({ ask }) => HANDS_A_QUESTION.test(ask))
     const without = asks.filter(({ ask }) => !HANDS_A_QUESTION.test(ask))
-    expect(without.map(({ file }) => file).sort()).toEqual(MOVED_IN_B5)
+    expect(without.map(({ file }) => file)).toEqual([])
+    expect(withQuestion.map(({ file }) => file)).toEqual(expect.arrayContaining(['scripts/nodes/review/pr-close.ts', 'scripts/nodes/review/tail-card.ts']))
     expect(new Set(withQuestion.map(({ file }) => file)).size).toBeGreaterThanOrEqual(15)
   })
 
-  it('only the review node is bound to the door that takes words', () => {
+  it('no node is bound to the door that takes words', () => {
     const named = productSources().filter(({ source }) => /\bopenWordedWait\b/.test(source)).map(({ file }) => file)
     expect(named.sort()).toEqual(WORDED_DOOR_AT)
   })

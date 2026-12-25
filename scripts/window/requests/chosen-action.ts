@@ -8,21 +8,12 @@ import { downgradeAskedOn, isDowngradeWait } from '../../core/downgrade-wait.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { writtenGeneralDecision } from './general-decision.js'
 import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
-import { ANSWER_SOURCE, changesRoundsOf, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
+import { ANSWER_SOURCE, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
+import { continueFixesOfPrAtHead, movedHeadRefused, roundLimitedPr } from './round-limit-answer.js'
 
 export type Wait = Omit<OwnerWaitRow, 'state'>
 type OwnerWord = NonNullable<ReturnType<typeof consumeOwnerWord>>
-
-const CONTINUE_FIXES = 'continue-fixes'
-export const NEEDS_A_DECISION_ANSWERS: ReadonlySet<string> = new Set(['decision', 'command'])
-
-export function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number | null): number | null {
-  if (wait !== null && (!NEEDS_A_DECISION_ANSWERS.has(wait.need) || isDowngradeWait(wait.id)))
-    return null
-  const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
-  return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
-}
 
 export function bound(context: RequestContext, words: string, card: number | null): { done: boolean, why: string } {
   if (card === null)
@@ -43,17 +34,14 @@ export function decisionOf(context: RequestContext, wait: Wait, answer: string):
   return decision.done ? `bound to card #${wait.card_id} as a decision: ${decision.why}` : `the decision binding it to card #${wait.card_id} is not written: ${decision.why}`
 }
 
-export type FixesContinued = { done: false, why: string } | { done: true, why: string, decided: string }
-
-export function fixesContinued(context: RequestContext, pr: number, cardId: number | null, words: string): FixesContinued {
+function fixesContinued(context: RequestContext, pr: number, cardId: number, words: string): Executed {
   const head = context.observed(pr)?.head ?? null
   if (head === null)
     return { done: false, why: `PR #${pr} is past its review round limit and the bus has observed no head of it to name in continue-fixes` }
-  const decided = `${CONTINUE_FIXES} PR #${pr} at ${head}: ${words}`
-  const written = bound(context, decided, cardId)
+  const written = bound(context, `${continueFixesOfPrAtHead(pr, head)}: ${words}`, cardId)
   if (!written.done)
     return { done: false, why: `PR #${pr} is past its review round limit and continue-fixes is not written: ${written.why}` }
-  return { done: true, why: `continue-fixes for PR #${pr} at ${head}: ${written.why}`, decided }
+  return { done: true, why: `continue-fixes for PR #${pr} at ${head}: ${written.why}` }
 }
 
 interface Choice {
@@ -100,8 +88,8 @@ function closedAndBound(context: RequestContext, choice: Choice, within: () => s
 }
 
 function answered(context: RequestContext, choice: CardChoice): Executed {
-  const { at, id, wait, words } = choice
-  const limited = roundLimitedPr(context, wait, at.cardId)
+  const { at, id, wait, words, chosen } = choice
+  const limited = chosen.question.at?.pr ?? roundLimitedPr(context, wait, at.cardId)
   if (limited !== null) {
     const fixes = fixesContinued(context, limited, at.cardId, decisionOnAWait(id, words))
     return fixes.done ? closedByTheMove(context, choice, { within: () => fixes.why, after: () => '' }, () => '') : left(choice, `${id} stays open: ${fixes.why}`)
@@ -184,7 +172,7 @@ export function answeredByOption(context: RequestContext, request: number, id: s
     return { done: false, why: `${id} is no open owner wait; nothing moves` }
   if (text(payload.from) !== ANSWER_SOURCE)
     return { done: false, why: `owner.answer needs the owner's option and --from ${ANSWER_SOURCE}` }
-  const chosen = payload.answer === undefined ? wordsRefused(id, question) : answerChecked(id, question, payload.answer)
+  const chosen = movedHeadRefused(context, id, question) ?? (payload.answer === undefined ? wordsRefused(id, question) : answerChecked(id, question, payload.answer))
   if ('refused' in chosen)
     return { done: false, why: chosen.refused.join('; ') }
   const line = answerLine(id, chosen.record)

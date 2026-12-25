@@ -1,17 +1,16 @@
 import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { Wait } from './chosen-action.js'
 import type { RequestContext, RequestExecutor } from './context.js'
-import type { Answered } from './owner-wait-close.js'
 import type { Executed } from './request.js'
 import { isDowngradeWait } from '../../core/downgrade-wait.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
-import { answeredByOption, bound, decisionOf, fixesContinued, NEEDS_A_DECISION_ANSWERS, roundLimitedPr } from './chosen-action.js'
-import { closedAllowingNothing, closedWith, mergeMove, onlyDowngradeWaitOf, ownerActionOf } from './owner-wait-close.js'
+import { answeredByOption, bound, decisionOf } from './chosen-action.js'
+import { closedAllowingNothing, onlyDowngradeWaitOf } from './owner-wait-close.js'
 import { ANSWER_SOURCE, cardIdOf, consumeOwnerWordClosing, OPEN_WAIT, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, payloadOf, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './reach.js'
 import { text, unreleasedWord } from './request.js'
+import { NEEDS_A_DECISION_ANSWERS, wordsRefusedAtTheLimit } from './round-limit-answer.js'
 
 const ANSWER_WORD = 'answer'
-const DECISION_NEED = 'decision'
 
 function waitOf({ id, need, card_id, pr }: OwnerWaitRow): Wait {
   return { id, need, card_id, pr }
@@ -46,10 +45,10 @@ function moveNotDone(context: RequestContext, request: number, waitId: string, w
   return `the move ${waitId} waits for, window.request ${moved.id} (${kind} ${asked.target}), has no outcome yet; ${waitId} stays open until it is done`
 }
 
-type Binding = 'by-need' | 'always' | 'never'
+type Binding = 'by-need' | 'always'
 
 function binds(binding: Binding, wait: Wait): boolean {
-  return binding === 'always' || (binding === 'by-need' && NEEDS_A_DECISION_ANSWERS.has(wait.need))
+  return binding === 'always' || NEEDS_A_DECISION_ANSWERS.has(wait.need)
 }
 
 function closed(context: RequestContext, request: number, wait: Wait, answer: string, binding: Binding): Executed {
@@ -80,6 +79,9 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const unmoved = wait === null ? null : moveNotDone(context, request, wait.id, words)
   if (unmoved !== null)
     return { done: false, why: unmoved }
+  const refused = wait === null ? null : wordsRefusedAtTheLimit(context, wait)
+  if (refused !== null)
+    return { done: false, why: refused }
   const word = consumeOwnerWordClosing(context.ownerChannel, `${ANSWER_WORD} ${target}`, context.clock())
   if (word === null || word.words !== words) {
     const released = word === null || word.release() ? '' : `; ${unreleasedWord(word.file)}`
@@ -89,31 +91,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const keepWord = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
   if (wait !== null && isDowngradeWait(wait.id))
     return closedAllowingNothing(context, request, wait.id, words, keepWord)
-  const pr = roundLimitedPr(context, wait, cardId)
-  const action = ownerActionOf(words)
-  if (pr !== null && cardId !== null && action === 'merge') {
-    const at: Answered = { id: wait?.id ?? target, request, cardId, wait: { state: OPEN_WAIT, card_id: cardId, need: wait?.need ?? DECISION_NEED, pr }, answer: words }
-    const move = mergeMove(context, at)
-    if (!('within' in move))
-      return keepWord(`PR #${pr} is past its review round limit and the owner's allow-merge is not written: ${move.line}`)
-    if (wait === null) {
-      const within = context.port.inTransaction(context.db, move.within)
-      return { done: true, why: [within, move.after()].filter(line => line !== '').join('; ') }
-    }
-    const outcome = closedWith(context, request, wait.id, words, move)
-    if (!outcome.closed)
-      return keepWord(outcome.refusal)
-    return { done: true, why: [`closed ${wait.id}: ${words}`, outcome.within, move.after()].filter(line => line !== '').join('; ') }
-  }
-  if (pr !== null && action === 'answer') {
-    const fixes = fixesContinued(context, pr, cardId, words)
-    if (!fixes.done)
-      return keepWord(fixes.why)
-    if (wait === null)
-      return { done: true, why: fixes.why }
-    const shut = closed(context, request, wait, fixes.decided, 'never')
-    return { done: shut.done, why: `${fixes.why}; ${shut.why}` }
-  }
   if (wait !== null)
     return closed(context, request, wait, words, id === null ? 'always' : 'by-need')
   const decision = bound(context, words, cardId)

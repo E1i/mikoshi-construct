@@ -11,8 +11,9 @@ import * as intake from '../scripts/intake/bus-intake.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { busOnFakeStore, intakeOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
-import { CREATED_PATHS_ARE_THE_CHANGE, unfitOnTheBase } from '../src/commands/intake/admit.js'
+import { CREATED_PATHS_ARE_THE_CHANGE } from '../src/commands/intake/admit-witnesses.js'
 import { runAmend } from '../src/commands/intake/amend.js'
+import { unfitOnTheBase } from '../src/commands/intake/base-scope.js'
 import { admittedRecord } from '../src/commands/intake/index.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

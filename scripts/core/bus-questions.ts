@@ -5,7 +5,7 @@ import { parseQuestion } from './question.js'
 
 export type WordedAsk = Omit<BusWaitAsk, 'question'> & { text: string, question?: Question }
 
-export const KINDS_ONLY_THE_BUS_ASKS: readonly QuestionKind[] = ['owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question']
+export const KINDS_ONLY_THE_BUS_ASKS: readonly QuestionKind[] = ['owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question', 'round-limit']
 
 export interface WindowAsked {
   need: BusWaitAsk['need']
@@ -157,7 +157,7 @@ export function stoppedCardQuestion(card: number, text: string, widen: readonly 
   })
 }
 
-export function lostRecutQuestion(card: number, pr: number, text: string): Question {
+export function lostRecutQuestion(card: number, pr: number, text: string, decide: string | null = null): Question {
   return questionOf({
     kind: 'card-recut',
     card,
@@ -167,8 +167,8 @@ export function lostRecutQuestion(card: number, pr: number, text: string): Quest
       { label: 'one more round', effect: `continue-fixes is written for pull request #${pr} and the card goes on`, action: 'answer' },
       { label: 'merge it as it stands', effect: `the merge node takes pull request #${pr} past the round limit and runs its own checks`, action: 'merge' },
     ],
-    recommended: FIRST,
-    why: 'Whether the card was re-cut has to be checked before it is decided.',
+    recommended: decide === null ? FIRST : SECOND,
+    why: decide ?? 'Whether the card was re-cut has to be checked before it is decided.',
   })
 }
 
