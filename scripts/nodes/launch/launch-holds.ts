@@ -1,5 +1,6 @@
 import type { Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { BusEventRow } from '../../core/bus-contract.js'
 import type { UnsatisfiedDependencies } from '../../core/card-automaton.js'
 import type { SessionStopCode } from '../../core/card-hold.js'
 import type { MachineClaimant, MachineHold, MachineSessions } from '../../core/machine-sessions.js'
@@ -16,7 +17,7 @@ import process from 'node:process'
 import { PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isQueued } from '../../core/card-automaton.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
-import { CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from '../../core/events.js'
+import { CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED } from '../../core/events.js'
 import { machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { OWNER_MERGES } from '../../policy/touch-scope.js'
@@ -38,6 +39,9 @@ const HOLDS = new HoldRule(PRIORITIES)
 export const START_PICK = new StartPick(PRIORITIES[0])
 
 const OPEN_TASK_STATES: readonly string[] = ['queued', 'leased']
+const SESSION_STARTS: readonly string[] = [CARD_STARTED, CARD_CONTINUED]
+const TASK_ENDS: readonly string[] = [TASK_COMPLETED, TASK_FAILED, TASK_EXPIRED]
+const SESSION_JOURNAL: readonly string[] = [SESSION_HEARTBEAT, ...SESSION_STARTS, ...TASK_ENDS, CARD_STOPPED, CARD_SESSION_ENDED]
 
 const openCardPrs = (launches: LaunchRepository): PrRow[] => launches.pullRequests().filter(row => row.state === 'open' && row.card_id !== null)
 export const OPEN_LAUNCHES: CardRead = launches => launches.tasksOfQueue('launch').filter(task => OPEN_TASK_STATES.includes(task.state)).map(task => task.card_id)
@@ -114,8 +118,28 @@ export function standingTrees(launches: LaunchRepository, treeLive: TreeReader):
   return new Map(started.filter(([, worktree]) => treeLive(worktree)))
 }
 
+function sessionEndedBy(row: BusEventRow, journal: readonly BusEventRow[]): unknown {
+  if (row.type === CARD_SESSION_ENDED)
+    return row.data?.session
+  return row.type === CARD_STOPPED ? journal.filter(start => start.id < row.id && SESSION_STARTS.includes(start.type)).at(-1)?.data?.session : undefined
+}
+
+function hasALiveSession(launches: LaunchRepository, cardId: number, nowMs: number): boolean {
+  const journal = launches.events({ card: cardId, types: SESSION_JOURNAL })
+  const beats = journal.filter(row => row.type === SESSION_HEARTBEAT)
+  const lastBeats = new Map(beats.map(beat => [beat.data?.session, beat]))
+  return [...lastBeats].some(([session, last]) => {
+    if (!beatsLive(last.ts, nowMs))
+      return false
+    const taskKey = beats.filter(beat => beat.data?.session === session && typeof beat.data?.task_key === 'string').at(-1)?.data?.task_key
+    const ends = (row: BusEventRow): boolean => TASK_ENDS.includes(row.type) ? taskKey !== undefined && row.data?.task_key === taskKey : session !== undefined && sessionEndedBy(row, journal) === session
+    return !journal.some(row => row.id > last.id && ends(row))
+  })
+}
+
 export function cardsBeatingLive(launches: LaunchRepository, nowMs: number): Set<number> {
-  return new Set(launches.lastPerCard({ types: [SESSION_HEARTBEAT], withCard: true }).filter(row => beatsLive(row.ts, nowMs)).map(row => row.card_id!))
+  const fresh = launches.lastPerCard({ types: [SESSION_HEARTBEAT], withCard: true }).filter(row => beatsLive(row.ts, nowMs))
+  return new Set(fresh.map(row => row.card_id!).filter(cardId => hasALiveSession(launches, cardId, nowMs)))
 }
 
 export function heldOutside(life: CardLife, openPrs: Set<number>, trees: Map<number, string>, beating: Set<number>): boolean {

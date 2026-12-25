@@ -45,8 +45,8 @@ import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues, reviewCandidates } from '../../supervisor/derive-queues.js'
 import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busTickOver } from './bound-run.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busCardBodyOnFakeStore, busOnFakeStore, dryRunOnFakeStore, eventsStampOnFakeStore, keyOf, LEASE_MS, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, sparingLiveLeasesOnFakeStore, FakeStaleLease as StaleLease, startReviewWorkersOnFakeStore, supervisorDbOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
@@ -174,7 +174,7 @@ function setUp(): Bench {
   const db = openBus(busPath)
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = busTickOver(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   const statuses: ReviewStatus[] = []
   const posted: StatusPublisher = (status) => {
     statuses.push(status)

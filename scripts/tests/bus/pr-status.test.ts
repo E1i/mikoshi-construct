@@ -27,6 +27,7 @@ import * as prs from '../../core/pr-readings.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
 import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
@@ -35,12 +36,12 @@ import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
-import { composeBusTickOn } from '../../supervisor/run-process.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { boardOnTheFake } from './board-on-fake.js'
 import { watchedOn } from './bound-netwatch.js'
+import { composeBusTickOver } from './bound-run.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeCandidatesOf } from './close-detection.js'
 import { Clock, FakeGitHub } from './github-fake.js'
@@ -114,6 +115,7 @@ const CANDIDATES: readonly NodeCandidates[] = [
 const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   compose,
   projections: busProjections,
+  sessionBeatsAt,
   stalledRounds: stalledRoundsOnTheFake,
   client: () => claudeClient,
   deriveQueues: (db, ts) => {
@@ -126,8 +128,8 @@ const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),
 })
 
-function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ReturnType<typeof composeBusTickOn<ReturnType<typeof busProjections>>> {
-  return composeBusTickOn(RUN_BUS, db, busPath, gitHub, post, clock, home)
+function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ReturnType<typeof composeBusTickOver> {
+  return composeBusTickOver(RUN_BUS, db, busPath, gitHub, post, clock, home)
 }
 
 const HEAD = 'b'.repeat(40)

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
-import type { NotifierBus } from '../../../supervisor/reducer-loop.js'
+import type { EventsWakerPort } from '../../../core/repositories/bus-run-repository.js'
 import type { Lease, QueuedTask } from './names.js'
 import type { FakeNodeKind, FakeNodeTurns, NodeOnFakeStore } from './node-base.js'
 import type { BusEvent, DetectionMode, RejectionClass } from './store.js'
@@ -19,7 +19,7 @@ export interface StampFiles {
   write: (file: string, text: string) => void
 }
 
-export interface EventsStampOnFakeStore extends NotifierBus {
+export interface EventsStampOnFakeStore extends EventsWakerPort {
   readEventsStamp: (busPath: string) => () => string | null
 }
 

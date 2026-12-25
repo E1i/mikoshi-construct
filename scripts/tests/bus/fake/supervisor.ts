@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { measureLines, Measures, measures, MeasureWindow } from '../../../conveyor/measures.js'
-import type { BusContract, BusLeaseHolders, BusProjection, BusReadOnlyPort, BusSupervisorDb } from '../../../core/bus-contract.js'
+import type { BusContract, BusDerived, BusLeaseHolders, BusProjection, BusReadOnlyPort, BusSupervisorDb } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType, SHARD_EXPIRED as SHARD_EXPIRED_TYPE } from '../../../core/events.js'
 import type { StatusBus } from '../../../core/pr-status.js'
@@ -8,7 +8,7 @@ import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { PreviousObservation, PullRequestObservationPort } from '../../../core/repositories/pull-request-observation-repository.js'
 import type { RoundPort, roundRepositoryOf } from '../../../core/repositories/round-repository.js'
-import type { BeatWrites, SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
+import type { BeatWrites, SessionBeatBus, sessionBeatsAt } from '../../../core/repositories/session-beat-repository.js'
 import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
@@ -17,11 +17,12 @@ import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
 import type * as shardRules from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
+import type { GitHub } from '../../../ports/github.js'
 import type { DetachedLaunch } from '../../../supervisor/bg.js'
 import type { DeadEndEvents } from '../../../supervisor/dead-ends.js'
 import type { SpoolPlaces } from '../../../supervisor/gate-run-spool.js'
 import type { ReleaseWaits } from '../../../supervisor/release-waits.js'
-import type { RunBus } from '../../../supervisor/run-process.js'
+import type { NetWatchReading, RunBus, TickParts, WindowRequestRun } from '../../../supervisor/run-process.js'
 import type { namesNoticeOf, namesTermEndOf, ShardTerm, TermEndParts } from '../../../supervisor/shard-term.js'
 import type { SupervisorProcessBus } from '../../../supervisor/supervisor-process.js'
 import type { closeStandingWaits, MergeAsk, MergeReadingParts, MergeSeen, WaitLiftParts, WaitLifts } from '../../../supervisor/wait-lifts.js'
@@ -524,31 +525,52 @@ export function supervisorDbOnFakeStore(Database: StoreDatabase, rejection: Reje
   }
 }
 
-export type FakeRunProduct = Pick<RunBus<FakeStoreProjections>, 'client' | 'compose' | 'deadEndParts' | 'deriveQueues' | 'netWatchOf' | 'pollLine' | 'projections' | 'stalledRounds' | 'windowRequests'>
+export interface FakeRunProduct extends Pick<RunBus, 'pollLine'> {
+  client: () => TickParts['client']
+  compose: (db: DatabaseSync) => DatabaseSync
+  deadEndParts: (db: DatabaseSync) => TickParts['deadEnds']
+  deriveQueues: (db: DatabaseSync, ts: string) => BusDerived
+  netWatchOf: (db: DatabaseSync, gitHub: GitHub, clock: () => Date, name: string) => NetWatchReading
+  projections: () => FakeStoreProjections
+  sessionBeatsAt: typeof sessionBeatsAt
+  stalledRounds: (db: DatabaseSync) => TickParts['stalledRounds']
+  windowRequests: (db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string, env: NodeJS.ProcessEnv, projections: FakeStoreProjections) => WindowRequestRun
+}
 
-export function runBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: FakeRunProduct): RunBus<FakeStoreProjections> {
+export interface RunBusOnFakeStore extends RunBus, FakeRunProduct {
+  supervisor: BusSupervisorDb<FakeStoreProjections>
+  statusBus: StatusBus
+}
+
+export function runBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: FakeRunProduct): RunBusOnFakeStore {
   return {
     ...product,
     supervisor: supervisorDbOnFakeStore(Database, rejection, stamp),
     statusBus: statusBusOnFakeStore(rejection),
-    holders: leaseHoldersOnFakeStore(Database, rejection),
+    openBeats: product.sessionBeatsAt(leaseHoldersOnFakeStore(Database, rejection).heartbeats),
     dirOf: notOnTheFake('the directory of a bus'),
     answersSignal: notOnTheFake('a signal to a process'),
     ownerWait: notOnTheFake('the wait on a run lock'),
-    cardReads: notOnTheFake('the standings of the cards'),
-    endedCardBus: notOnTheFake('the waits of ended cards'),
     boardTimer: notOnTheFake('the board thread'),
     boardThread: BOARD_TIMER_PROCESS,
     boardPeriodMs: FAKE_BOARD_PERIOD_MS,
   }
 }
 
-export function runLockBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: Pick<RunBus<FakeStoreProjections>, 'dirOf' | 'answersSignal'>): RunBus<FakeStoreProjections> {
+export function runLockBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: Pick<RunBus, 'dirOf' | 'answersSignal'> & Pick<FakeRunProduct, 'sessionBeatsAt'>): RunBus {
   const starting = notOnTheFake('a tick while it takes the run lock')
   return {
-    ...runBusOnFakeStore(Database, rejection, stamp, { client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, stalledRounds: starting, windowRequests: starting }),
+    ...runBusOnFakeStore(Database, rejection, stamp, { client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, sessionBeatsAt: product.sessionBeatsAt, stalledRounds: starting, windowRequests: starting }),
     ...product,
-    ownerWait: (db, ts, text, command) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', question: unprovenHolderQuestion(text), command, lift: FAKE_OWNER_ANSWER_LIFT }),
+    ownerWait: (busPath, ts, text, command) => {
+      const db = busOnFakeStore(Database, rejection).openBus(busPath)
+      try {
+        return ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', question: unprovenHolderQuestion(text), command, lift: FAKE_OWNER_ANSWER_LIFT })
+      }
+      finally {
+        db.close()
+      }
+    },
   }
 }
 
