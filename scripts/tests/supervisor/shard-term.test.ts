@@ -1,5 +1,5 @@
 import type { ShardOnTerm, ShardTermParts, ShardWait } from '../../supervisor/shard-term.js'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ownerWaitCommand, shardRenewalCommand } from '../../core/owner-commands.js'
 import { namesNoticeOf, ShardTerm } from '../../supervisor/shard-term.js'
 
@@ -51,11 +51,15 @@ function tickOn(bus: FakeBus, at: Date = NOW): ShardTerm {
   return new ShardTerm(bus.parts(), () => at, '[test] ')
 }
 
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
+
 describe('the supervisor tick warns before a window shard ends and turns its expiry into an owner wait', () => {
   it('a window shard with less than the notice left opens one owner wait naming its id and its end', () => {
+    vi.stubEnv('TZ', 'Asia/Bangkok')
     const bus = new FakeBus()
-    const until = new Date(NOW.getTime() + HOUR_MS)
-    bus.issue('6da9c1c0', until)
+    bus.issue('6da9c1c0', new Date(NOW.getTime() + HOUR_MS))
 
     const lines = tickOn(bus).step()
 
@@ -63,7 +67,7 @@ describe('the supervisor tick warns before a window shard ends and turns its exp
     const [wait] = bus.waits
     expect(wait?.command).toBe(RENEWAL)
     expect(wait?.text).toContain('6da9c1c0')
-    expect(wait?.text).toContain(until.toISOString())
+    expect(wait?.text).toContain('ends at 2026-11-18T02:54:00.000+07:00, ')
     expect(wait?.text).toContain('merge+decisions')
     expect(wait?.text).toContain('1.0 h left')
     expect(lines).toHaveLength(1)

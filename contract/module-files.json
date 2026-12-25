@@ -1597,6 +1597,7 @@
     "scripts/tests/policy/role-contract.test.ts",
     "scripts/tests/policy/rules-hold-no-connection.test.ts",
     "scripts/tests/policy/session-question.test.ts",
+    "scripts/tests/policy/the-shard-term-named-is-the-latest.test.ts",
     "scripts/tests/policy/touch-scope.test.ts",
     "scripts/tests/ports/bin-launcher.test.ts",
     "scripts/tests/ports/bus-read-seal.test.ts",

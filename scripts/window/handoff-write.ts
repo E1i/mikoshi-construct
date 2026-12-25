@@ -8,7 +8,7 @@ import process from 'node:process'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { statusLineOf as lastStatusLineOf, statusOf } from '../core/handoff-status.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { OWNERS_OF_A_STOP } from '../policy/shards.js'
+import { OWNERS_OF_A_STOP, printedTerm } from '../policy/shards.js'
 import { CARD_VARIABLE } from '../ports/session.js'
 import { MERGE_PAST_THE_BUS, readAtLine, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
@@ -285,7 +285,7 @@ export function ownerUnderDecisionsShardRefusal(text: string, shard: WindowShard
   const statusLine = statusLineOf(text) ?? ''
   if (shard === null || statusOf(statusLine) !== 'OWNER' || BOUNDARIES_THE_BUS_KEEPS.includes(NAMED_BOUNDARY.exec(statusLine)?.[1] ?? '') || namesOpenOwnerItems(text))
     return null
-  return `${PREFIX}STATUS: OWNER under the active ${shard.scope} shard ${shard.id} (by ${shard.by}, until ${shard.until}); the window decides the question under the shard, and only a boundary the bus keeps stays the owner's: ${BOUNDARIES_THE_BUS_KEEPS.join(', ')}`
+  return `${PREFIX}STATUS: OWNER under the active ${shard.scope} shard ${shard.id} (by ${shard.by}, until ${printedTerm(shard.until)}); the window decides the question under the shard, and only a boundary the bus keeps stays the owner's: ${BOUNDARIES_THE_BUS_KEEPS.join(', ')}`
 }
 
 export function readingRefusals(draft: string): string[] {

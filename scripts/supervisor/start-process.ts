@@ -15,7 +15,7 @@ import { consumeOwnerWord, USED_WORD } from '../owner/channel.js'
 import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
-import { DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
+import { DECISIONS_SCOPE, printedTerm, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { instancesOf, printBg, provenOnBus } from './bg.js'
 import { failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf } from './launchd/install-process.js'
@@ -374,7 +374,7 @@ function ghostProtocol(parts: ModeParts, hours: number): BgResult {
   }
   const decided = SHARD_DECIDES_LIVE.map(worker => liveDecisionUnderShard(parts, worker, until))
   const stderr = decided.flatMap(result => result.code === 0 ? [] : result.lines.map(line => `${START_PREFIX}${line}`))
-  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${MODE_SHARD_SCOPE}, until ${until}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), `${START_PREFIX}at ${until} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
+  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${MODE_SHARD_SCOPE}, until ${printedTerm(until)}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), `${START_PREFIX}at ${printedTerm(until)} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
 }
 
 function decisionTerm(until: string): string {
@@ -396,7 +396,7 @@ function endLiveDecisionsOf(parts: ModeParts, shard: WindowShard, now: Date): { 
     return parts.addDecision([...live.flatMap(number => ['--supersedes', `D-${number}`]), `${OWNER_SOURCE} ${SHARD_DECIDES_LIVE.map(allowLiveText).join(' and ')} end with the revocation of shard ${shard.id}`])
   }
   catch (error) {
-    return { code: 1, lines: [`the live decisions of shard ${shard.id} were not ended: ${messageOf(error)}; they lapse at ${shard.until}`] }
+    return { code: 1, lines: [`the live decisions of shard ${shard.id} were not ended: ${messageOf(error)}; they lapse at ${printedTerm(shard.until)}`] }
   }
 }
 

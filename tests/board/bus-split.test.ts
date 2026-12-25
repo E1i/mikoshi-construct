@@ -174,6 +174,15 @@ describe('the windows and sessions stand alone', () => {
     expect(activeWindowShard(busOf({}), DB, NOW)).toBeNull()
   })
 
+  it('of several active window shards the one that ends last is shown, whichever was issued first', () => {
+    const latest = new Date(NOW.getTime() + 2 * HOUR).toISOString()
+    const [short, long] = [shard('short', later), shard('long', latest)]
+    for (const issued of [[short, long], [long, short]]) {
+      const stored = issued.map((data, index) => storedOf(index + 1, SHARD_ISSUED, data))
+      expect(activeWindowShard(busOf({ stored }), DB, NOW)).toEqual({ scope: 'scope-long', until: latest })
+    }
+  })
+
   it('a beat of the window is read until it falls silent', () => {
     const beat = { session: 'w-1', core: 42, skills: ['plan', 7], crawlers: [{ id: 'c1', state: 'running', ctx: 10 }, { id: 'c2' }], subagents: [{ name: 'scan', context: 5, spent: 0 }] }
     const at = (ts: string) => lastWindowBeat(busOf({ stored: [storedOf(1, WINDOW_HEARTBEAT, beat, ts)] }), DB, NOW)

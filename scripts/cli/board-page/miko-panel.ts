@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
+import { printedTerm } from '../../policy/shards.js'
 import { CONFIG_COMMAND, configCell, machineConfig } from './config-tree.js'
 import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
@@ -557,7 +558,7 @@ const KILOBYTE = 1_024
 const THOUSAND = 1_000
 const MINUTES_PER_HOUR = 60
 const MINUTE_MS = 60_000
-const CLOCK_WIDTH = 2
+const TERM_TO_THE_MINUTE = 'YYYY-MM-DDTHH:mm'.length
 const CRAWLER_NUMBER_WIDTH = 2
 const PART_JOIN = ' · '
 const SCOPE_JOIN = /\s*\+\s*/g
@@ -587,9 +588,8 @@ export class HandoffTokens {
   }
 }
 
-function clock(stamp: string): string {
-  const at = new Date(stamp)
-  return [at.getHours(), at.getMinutes()].map(part => String(part).padStart(CLOCK_WIDTH, '0')).join(':')
+function termToTheMinute(stamp: string): string {
+  return printedTerm(stamp).slice(0, TERM_TO_THE_MINUTE).replace('T', ' ')
 }
 
 export function spanLeft(until: string, now: string): string {
@@ -633,7 +633,7 @@ export function shardRow(shard: MikoShard | null, now: string, words: MikoTreeLo
   if (shard === null)
     return row(words.shard, `<span><span class="none-chip">${escaped(words.noShard)}</span> ${dim(`${PART_JOIN.trimStart()}${words.noShardLine}`)}</span>`)
   const scope = shard.scope.replace(SCOPE_JOIN, ' + ')
-  return row(words.shard, `<span><span class="scope-chip">${escaped(scope)}</span> ${dim(`${PART_JOIN.trimStart()}${words.ends}`)} <b>${clock(shard.until)}</b> ${dim(`${PART_JOIN.trimStart()}${words.left(spanLeft(shard.until, now))}`)}</span>`)
+  return row(words.shard, `<span><span class="scope-chip">${escaped(scope)}</span> ${dim(`${PART_JOIN.trimStart()}${words.ends}`)} <b>${termToTheMinute(shard.until)}</b> ${dim(`${PART_JOIN.trimStart()}${words.left(spanLeft(shard.until, now))}`)}</span>`)
 }
 
 function skillsRow(skills: readonly string[], words: MikoTreeLore): string {
