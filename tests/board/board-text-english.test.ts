@@ -1,6 +1,7 @@
 import type { CardDetail } from '../../scripts/cli/board-page.js'
 import type { CardFields } from '../../scripts/intake/card-contract.js'
-import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { boardWarnings } from '../../scripts/cli/board-warnings.js'

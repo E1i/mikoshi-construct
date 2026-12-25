@@ -1,4 +1,6 @@
-import type { BusFacts, BusPanelFacts, BusSlot, OwnerWait } from '../../../src/commands/board/bus.js'
+import type { BusPanelFacts } from '../../../src/commands/board/bus-panel.js'
+import type { BusFacts, BusSlot } from '../../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../../src/commands/board/index.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { waitAction, waitTarget } from '../../../src/commands/board/screens.js'

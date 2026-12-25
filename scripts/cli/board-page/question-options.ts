@@ -1,4 +1,4 @@
-import type { OwnerWait } from '../../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../../src/commands/board/index.js'
 import type { Lore } from '../../../src/ui/lore/index.js'
 import { waitTarget } from '../../../src/commands/board/screens.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
