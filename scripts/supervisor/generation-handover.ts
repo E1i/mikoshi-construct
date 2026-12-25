@@ -3,7 +3,7 @@ import type { WorkerRepository } from '../core/repositories/worker-repository.js
 import type { RunningProcess } from './bg.js'
 import process from 'node:process'
 import { HOLDER_DEAD, HOLDER_UNPROVEN, QUEUE_HELD, WORKER_HUNG } from '../core/bus-contract.js'
-import { BOARD_ALARM, GENERATION_ENDED, RESTARTED, TASK_EXPIRED, WORKER_RETIRING, WORKER_STARTED } from '../core/events.js'
+import { BOARD_ALARM, GENERATION_ENDED, TASK_EXPIRED, WORKER_RETIRING, WORKER_STARTED } from '../core/events.js'
 import { QUEUE_ACTOR } from '../core/stored-event.js'
 import { UNHANDED } from '../ports/bus-process-flags.js'
 import { PREFIX } from './bg.js'
@@ -19,10 +19,6 @@ export type HandoverWorkers = Pick<WorkerRepository, 'append' | 'recorded' | 're
 export type Lives = (recorded: { pid: number, lstart: string }) => boolean
 
 export type LivesNow = () => Lives | null
-
-export function recordRestarted(workers: Pick<WorkerRepository, 'append'>, ts: string, sha: string): void {
-  workers.append({ ts, type: RESTARTED, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${RESTARTED}:${sha}`, payload: { sha }, legacy: false })
-}
 
 export function holderLines(reading: BusHolderReading): string[] {
   return [

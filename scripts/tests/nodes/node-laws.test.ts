@@ -63,17 +63,17 @@ import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { leaseHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
-import { busDrain, BusSupervisor, withoutRetiring } from '../../supervisor/supervisor.js'
+import { BusSupervisor } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
-import { freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn } from '../bus/bound-supervisor.js'
+import { busDrainOn, freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { gateLines, ranTheGreenGate } from '../bus/gate-stream.js'
@@ -208,8 +208,8 @@ async function restartKeepsSession(node: LawNode): Promise<void> {
       alive = alive.filter(each => each.pid !== instance.pid)
     },
     freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
-    drain: busDrain(db, ts),
-    processes: withoutRetiring(() => alive, db),
+    drain: busDrainOn({ supervisor: SUPERVISOR_BUS, cards: cardTransitions }, db, ts),
+    processes: withoutRetiringOn(SUPERVISOR_BUS, () => alive, db),
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {
       head: () => head,
