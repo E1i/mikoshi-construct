@@ -14,7 +14,7 @@ question; a question written as a line of text is refused:
   "text": "May the card edit the lint config, which its touches do not cover?",
   "paths": ["eslint.config.mjs"],
   "options": [
-    { "label": "widen", "effect": "the card edits the file and goes on" },
+    { "label": "widen", "effect": "the card edits the file and goes on", "action": "widen" },
     { "label": "cut", "effect": "the edit moves to a card of its own" }
   ],
   "recommended": 1,
@@ -24,8 +24,9 @@ question; a question written as a line of text is refused:
 ```
 
 The bus sets `id` and `card` itself. `paths` holds every path the question asks for: the bus reads them there
-and never from `text`. `recommended` is the number of an option, counted from 1. Who decides follows from
-`kind`, and a path of risk R1 in `paths` makes any question the owner's:
+and never from `text`. A question with paths must have `"action": "widen"` on the option that allows them, or
+it is refused; only the kind `ratchet-growth` needs none. `recommended` is the number of an option, counted
+from 1. Who decides follows from `kind`, and a path of risk R1 in `paths` makes any question the owner's:
 
 - the owner decides: `version-pr`, `npm-stage`, `security-invariants`, `ratchet-growth`, `claude-config`, `owner-merges`, `workflows`, `dropped-witness`, `card-recut`, `owner-kept-decision`, `owner-path`
 - the window decides: `witness-moved`, `outside-touches`, `agent-question`

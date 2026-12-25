@@ -121,7 +121,7 @@ export class SessionContinuation {
     return this.launches.continuationsOf(start.card_id, USAGE_LIMIT_WAIT_PREFIX)
   }
 
-  continueSession(start: LatestSessionStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start)): boolean {
+  continueSession(start: LatestSessionStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start), returned?: string): boolean {
     if (waitHeldAtTheExit(this.launches, this.ts(), this.parts.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || this.launches.bodyNotFoldedYet(start.card_id) || this.usageLimitResetPending() !== null)
       return false
     if (this.parts.ownerStopped(start))
@@ -134,7 +134,7 @@ export class SessionContinuation {
     const claim = this.parts.machine.claim(claimant)
     if (claim.kind === 'refused')
       return this.parts.host.waitForASlot(claimant, claim.hold, { startKey: start.dedupe_key, session: card.session, exited })
-    const begun = continuedAndRecorded(this.launches, this.parts.env, this.parts.actor, start.dedupe_key, continuer, { cardId: start.card_id, lane }, card)
+    const begun = continuedAndRecorded(this.launches, this.parts.env, this.parts.actor, start.dedupe_key, continuer, { cardId: start.card_id, lane, ...(returned === undefined ? {} : { returned }) }, card)
     if (begun.kind === 'refused') {
       this.parts.machine.release(claimant)
       return this.parts.stopFor(start, CONTINUATION_REFUSED, `${exited}; the continuation was refused: ${begun.denial.detail}`)

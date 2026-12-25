@@ -8,7 +8,7 @@ import type { TreeOwned, TreePushPolicy } from './duties/tree.js'
 import { rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { messageOf } from '../../core/errors.js'
-import { CARD_ANSWERED, POLICY_DENIED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ANSWERED, POLICY_DENIED, QUESTION_AGENT, WINDOW_REQUEST } from '../../core/events.js'
 import { QUEUED } from '../../core/stored-event.js'
 import { isRegisteredDerived, pathsIn, refusedTwinAnswer } from '../../policy/touch-scope.js'
 import { cardTreeOf, cardTreeReading, CardTreeRefused, recordedTreeOf } from '../../ports/card-tree.js'
@@ -17,7 +17,7 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { admittedScopeOf, carriedTreeOf } from './answer-source.js'
 import { answerCommitMessage, followedEvent, PREFIX } from './answerer.js'
 import { localHead, pendingPathsOf } from './duties/index.js'
-import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
+import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, witnessesMovedByTheRound, WitnessUnselected } from './duties/tree.js'
 
 export const CARRIED_TREE = 'carried-tree'
 
@@ -146,6 +146,11 @@ export class CardTreeCarrier {
     return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head: owned.head }
   }
 
+  witnessMove(lease: Lease, card: CardSession, before: string | null, head: string | null): BusEvent[] {
+    const witness = witnessesMovedByTheRound(card.worktree, this.parts.answers.bodyOf(lease.cardId), before, head)
+    return witness.length === 0 ? [] : [{ ...this.outcomes.event(lease, WINDOW_REQUEST, { kind: 'amend', card: lease.cardId, witness, auto_confirm: true }), head }]
+  }
+
   refusedOrDenied(lease: Lease, denial: AnswerDenial, widened: Widened | null, card?: CardSession): AnswerOutcome {
     const returned = card === undefined ? null : this.returnedWithTheTree(lease, denial, card)
     if (returned !== null)
@@ -205,7 +210,7 @@ export class CardTreeCarrier {
     if (head === null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'answer_failed', detail: `card #${lease.cardId}: the bus regenerated ${derived.join(', ')} in ${card.worktree} and could not commit and push it; the answer goes again over that tree` })
     const payload = { session: card.session, worktree: card.worktree, source: REGENERATED_TWIN, from: lease.head, to: head, regenerated: derived }
-    answers.completeTask(this.outcomes.ts(), lease, [...scopeEvents, followedEvent(lease, derived, this.outcomes.ts()), this.outcomes.event(lease, CARD_ANSWERED, payload)])
+    answers.completeTask(this.outcomes.ts(), lease, [...scopeEvents, ...this.witnessMove(lease, card, lease.head, head), followedEvent(lease, derived, this.outcomes.ts()), this.outcomes.event(lease, CARD_ANSWERED, payload)])
     return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head }
   }
 

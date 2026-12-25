@@ -24,6 +24,7 @@ import { CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STOPPED, CARD_VERIFIED,
 import { MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
+import { writeAgainLine } from '../../policy/session-question.js'
 import { clientTranscript } from '../../ports/client/claude/transcript.js'
 import { gitRefusalIn } from '../../ports/git.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
@@ -43,7 +44,7 @@ import { heldSessionStop, heldStopLine, holdReason, ruledOnTheAsked, startHold }
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitResetOf } from './report-collect.js'
 import { OWNER_STOP_CAUSE, SessionContinuation } from './session-continuation.js'
-import { askedPathsOf, asksNothing, leftAfterTheWidening, questionStop, questionWaits, sessionQuestions } from './session-questions.js'
+import { askedPathsOf, asksNothing, leftAfterTheWidening, onlyLackAWiden, questionStop, questionWaits, sessionQuestions } from './session-questions.js'
 import { SESSIONLESS_LADDER_STEP, SessionStops } from './session-stops.js'
 import { reportClosingOf } from './tree-pr-format.js'
 import { CONCEPT_WIDENING_REASON } from './tree-pr-widening.js'
@@ -404,11 +405,22 @@ export class LaunchDuty {
     const asks = !asksNothing(asked)
     if ((asks || refusal === null) && this.endedOnRedsOutside(start, card, session))
       return this.retryUnderLoad(start, card, session, asked.records.map(record => record.text), this.gateIn(session))
+    const returned = this.returnedToItsSession(start, card, asked)
+    if (returned !== null)
+      return returned
     if (asks)
       return this.launchParts.continuer !== undefined && this.continuation.mayContinueAgain(start) && lacksItsPackages(card.worktree) ? this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.widenOrStop(start, card, asked, refusal)
     const ended = noPullRequestDetail(start.card_id, card.session, this.launchParts.endedWith?.(session) ?? null)
     const detail = refusal === null ? ended : `${ended}; ${refusal}`
     return this.launches.inTransaction(() => this.stops.faultStop(this.ts(), start, { dedupeKey: `${this.rules.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, detail }))
+  }
+
+  private returnedToItsSession(start: RunningStart, card: StartedCard, asked: AskedQuestions): boolean | null {
+    const { continuer } = this.launchParts
+    if (!onlyLackAWiden(asked) || continuer === undefined || card.contour !== 'cheap' || !this.continuation.mayContinueAgain(start))
+      return null
+    this.continuation.handoffBuilt(start, card)
+    return this.continuation.continueSession(start, card, continuer, `card #${start.card_id} session ${card.session} asked about paths with no option that widens the card, so its question goes back to it`, undefined, asked.refused.map(writeAgainLine).join('\n'))
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, asked: AskedQuestions, refusal: string | null): boolean {
