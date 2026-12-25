@@ -225,7 +225,7 @@ export function refusesForeignCard(db: BusConnection, lease: Lease, understands:
 }
 
 export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, unendedWindowShardRows, unspentShardRows, shardUsedByRun, reviewRounds: REVIEW_ROUNDS } as const
-const rulesOf = (db: BusConnection): RuleRepository => ruleRepositoryOf(db, RULE_READS)
+export const rulesOf = (db: BusConnection): RuleRepository => ruleRepositoryOf(db, RULE_READS)
 const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
 export const REVIEW_BUS = { ...REVIEW_NODE_BUS, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus } as const
 const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }

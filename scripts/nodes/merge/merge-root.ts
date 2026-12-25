@@ -25,7 +25,6 @@ import { pushPolicyOf } from '../../core/push-policy.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { checkCatalogReadsOf } from '../../core/repositories/check-catalog-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
-import { decisionsInForceOn, shardRulesOf, witnessRecordRulesOf } from '../../core/repositories/rule-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
 import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
@@ -33,7 +32,7 @@ import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
-import { busContract, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, mergeParts, mutationSurvivorsWatch, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { busContract, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, mergeParts, mutationSurvivorsWatch, nodeLiveness, nodeSupply, requiredCheckAt, rulesOf, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { MERGE_NODE } from '../node-rows.js'
 import { mergeCandidates, raiseReadyUnmerged } from './merge-candidates.js'
@@ -59,7 +58,7 @@ export interface MergeBinding {
 
 export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silentMs }: MergeBinding): MergeRepositories {
   const bus = busContract()
-  const [shards, witnesses, decisions] = [shardRulesOf(db, bus), witnessRecordRulesOf(db, bus), decisionsInForceOn(db)]
+  const rules = rulesOf(db)
   return {
     bus,
     merges: mergeRepositoryOf(db, mergeParts()),
@@ -68,14 +67,14 @@ export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silent
       holdOn: cardId => cardHoldOn(cards.busOf(db), cardId),
       openQuestionsOf: cardId => bus.openDecisionWaitsOfCard(db, cardId),
       widenedOnTheAdmission: (cardId, admission) => bus.widenedOnTheAdmission(db, cardId, admission),
-      witnessSubjectOf: cardId => witnessSubjectOf(witnesses, cardId),
-      witnessDenial: (cardId, head, base) => witnessDenial(witnesses, cardId, head, base),
+      witnessSubjectOf: cardId => witnessSubjectOf(rules, cardId),
+      witnessDenial: (cardId, head, base) => witnessDenial(rules, cardId, head, base),
     },
     shards: {
-      expired: (now, actor) => expiredWindowShards(shards, now, actor),
-      active: now => activeWindowShards(shards, now),
-      activeForTheRun: () => shardActive(shards, run),
-      unspent: (cardId, pr, inForce) => unspentShard(shards, cardId, pr, inForce),
+      expired: (now, actor) => expiredWindowShards(rules, now, actor),
+      active: now => activeWindowShards(rules, now),
+      activeForTheRun: () => shardActive(rules, run),
+      unspent: (cardId, pr, inForce) => unspentShard(rules, cardId, pr, inForce),
     },
     tasks: {
       assertHeld: lease => bus.assertHeld(db, lease),
@@ -89,7 +88,7 @@ export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silent
         bus.openOwnerWait(db, closedWaits, ts, actor, lifted)
       },
     },
-    decisionsInForce: now => decisionsInForceAt(decisions, now),
+    decisionsInForce: now => decisionsInForceAt(rules.decisions, now),
     closedWaits: () => closedWaitIds(db),
     recordedPullRequest: pr => ofPr(db, pr),
     reviewsInFlightOn: (pr, head) => bus.reviewsInFlightOn(db, pr, head),

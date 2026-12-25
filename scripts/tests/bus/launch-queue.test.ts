@@ -864,7 +864,7 @@ describe('the launch queue', () => {
 
     it('the launch root hands its ports the bodies, the sessions and the decisions of the bus path it is given', () => {
       const root = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
-      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId, now) => cardDecisionLines(decisionsInForceOn(db), cardId, now))), admissionOf: busAdmission(busPath)')
+      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId, now) => cardDecisionLines(rulesOf(db).decisions, cardId, now))), admissionOf: busAdmission(busPath)')
       expect(root).toContain('read: bodyOf,')
       expect(root).toContain('prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places)')
     })

@@ -9,10 +9,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { ofCard as pullRequestsOfCard } from '../../core/pr-readings.js'
-import { cardEventRulesOf } from '../../core/repositories/rule-repository.js'
 import { witnessSubjectOf } from '../../policy/policy.js'
 import { loadedCodeSha } from '../../ports/git.js'
-import { nodeLiveness, nodeSupply, WITNESS_BUS, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
+import { nodeLiveness, nodeSupply, rulesOf, WITNESS_BUS, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { WITNESS_NODE } from '../node-rows.js'
 import { witnessCandidates } from './witness-candidates.js'
@@ -30,7 +29,7 @@ export { WITNESS_NODE }
 export function witnessBindingsOf(db: BusConnection, transitions: SuppliedCards, silentMs: number): WitnessBindings {
   return {
     cards: {
-      subjectOf: cardId => witnessSubjectOf(cardEventRulesOf(db, WITNESS_BUS), cardId),
+      subjectOf: cardId => witnessSubjectOf(rulesOf(db), cardId),
       eventsOf: (cardId, query) => WITNESS_BUS.ofCard(db, cardId, query),
       latestEvent: query => WITNESS_BUS.latest(db, query),
       pullRequestsOf: cardId => pullRequestsOfCard(db, cardId),

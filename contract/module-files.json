@@ -1948,7 +1948,6 @@
     "declarations/entries/busQueue.json",
     "declarations/entries/busReducer.json",
     "declarations/entries/busRoundLimitDecision.json",
-    "declarations/entries/busRuleRepository.json",
     "declarations/entries/busRunEntry.json",
     "declarations/entries/busStamping.json",
     "declarations/entries/busStored.json",

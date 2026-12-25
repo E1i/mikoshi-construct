@@ -20,7 +20,6 @@ import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
 import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-repository.js'
 import { reviewReaderAt, reviewRepositoryOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
-import { decisionsInForceOn, roundRulesOf, windowShardRulesOf } from '../../core/repositories/rule-repository.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -32,7 +31,7 @@ import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifie
 import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
-import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, rulesOf, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
@@ -55,10 +54,10 @@ type BusConnection = ReturnType<typeof REVIEW_BUS.openReadOnly>
 const READ_PORT: ReviewReadPort = {
   ...REVIEW_BUS,
   rules: {
-    changesRoundsOf: (db, pr, next) => changesRoundsOf(roundRulesOf(db, REVIEW_BUS), pr, next),
-    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(roundRulesOf(db, REVIEW_BUS), pr),
-    decisionsShardActive: (db, now) => activeDecisionsShard(windowShardRulesOf(db, REVIEW_BUS), now) !== null,
-    decisionsInForceAt: (db, now) => decisionsInForceAt(decisionsInForceOn(db), now),
+    changesRoundsOf: (db, pr, next) => changesRoundsOf(rulesOf(db), pr, next),
+    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(rulesOf(db), pr),
+    decisionsShardActive: (db, now) => activeDecisionsShard(rulesOf(db), now) !== null,
+    decisionsInForceAt: (db, now) => decisionsInForceAt(rulesOf(db).decisions, now),
   },
 }
 
