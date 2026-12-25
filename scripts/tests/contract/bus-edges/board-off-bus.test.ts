@@ -24,6 +24,8 @@ const CUT_FILES = [
   'src/commands/board/bus-panel.ts',
   'src/commands/board/goal.ts',
   'src/commands/board/bus.ts',
+  'src/commands/board/bus-sessions.ts',
+  'src/commands/board/bus-lanes.ts',
   'src/commands/board/screens.ts',
   'src/commands/board/view.ts',
   'src/commands/board/table.ts',
