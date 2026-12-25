@@ -12,9 +12,9 @@ import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, FAILURES_TO_STOP, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

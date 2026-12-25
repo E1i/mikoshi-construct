@@ -23,8 +23,8 @@ import { recordStartedOn } from '../scripts/tests/bus/bound-supervisor.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, recutBusOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
+import { realRequestTools } from '../scripts/tests/bus/window-requests-on.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
-import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))

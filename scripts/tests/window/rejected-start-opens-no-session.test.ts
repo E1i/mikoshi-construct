@@ -16,9 +16,10 @@ import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)

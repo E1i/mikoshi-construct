@@ -11,10 +11,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
+import { requestOf, TAKEOVER_AFTER_MINUTES } from '../../window/window-requests.js'
 import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, failTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)

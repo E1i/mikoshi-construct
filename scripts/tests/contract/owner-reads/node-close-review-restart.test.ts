@@ -15,10 +15,10 @@ import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
-import { requestFromWindow } from '../../../window/window-requests.js'
 import { recordWindowHeartbeat } from '../../bus/bound-window.js'
 import { busOnFakeStore, closeBusOnFakeStore, keyOf, LEASE_MS, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore, roleBusOnFakeStore, sessionsUnderLiveLeasesOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../bus/merge-bench.js'
+import { requestFromWindow } from '../../bus/window-requests-on.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })

@@ -1,5 +1,5 @@
+import type { RequestToolsPort } from '../../core/repositories/window-request-repository.js'
 import type { ProgramAnswer, ProgramEnd, Programs } from '../../ports/child-process.js'
-import type { RequestToolsBus } from '../../window/window-request-tools.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -16,8 +16,8 @@ import { claudeArgv, runSession, runTabSession, sessionScript, TAB_MODE } from '
 import { runRoute } from '../../window/miko.js'
 import { HANDOFF_WRITE_SCRIPT, realPreCompactDeps } from '../../window/pre-compact.js'
 import { runTurnWatchRoot, TURN_WATCH_ROOT } from '../../window/turn-watch.js'
-import { realRequestTools } from '../../window/window-request-tools.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
+import { realRequestTools } from '../bus/window-requests-on.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -170,7 +170,7 @@ describe('the tree cut of a window request', () => {
     const root = scratch()
     const db = new DatabaseSync(':memory:')
     try {
-      realRequestTools({} as RequestToolsBus, db, path.join(root, 'bus.db'), '/repo', { KEPT: 'yes', [WINDOW_VARIABLE]: 'tab' }, projectionsOnTheFake(), {} as Parameters<typeof realRequestTools>[6], programs).cutTree('feat/x', '#7 x')
+      realRequestTools({} as RequestToolsPort, db, path.join(root, 'bus.db'), '/repo', { KEPT: 'yes', [WINDOW_VARIABLE]: 'tab' }, projectionsOnTheFake(), {} as Parameters<typeof realRequestTools>[6], programs).cutTree('feat/x', '#7 x')
     }
     finally {
       db.close()

@@ -25,7 +25,6 @@ import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { answerCandidatesOf } from './answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -33,6 +32,7 @@ import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { updateCandidatesOf, updateExecutorOf } from './update-detection.js'
+import { RequestContext } from './window-requests-on.js'
 
 const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

@@ -24,10 +24,10 @@ import { UNREAD } from '../../window/eddies-measure.js'
 import { stopReasonOf } from '../../window/exit.js'
 import { HANDOFF_LIMIT, runHandoffCheck } from '../../window/handoff-check.js'
 import { errorLine, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
-import { openWindowQuestion, pendingRequests } from '../../window/window-requests.js'
 import { COMPLETION_OF, windowOf } from '../../window/window.js'
 import { busOnFakeStore, handoffReadingsOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { openWindowQuestion, pendingRequests } from '../bus/window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { closeOwnerWait } = WINDOW_REQUEST_BUS.ownerWaits

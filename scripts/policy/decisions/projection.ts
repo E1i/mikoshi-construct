@@ -67,6 +67,15 @@ export function decisionsAdderOfBus(db: DatabaseSync, busPath: string, now: () =
   return decisionsAdder(db, decisionsFileOf(busPath), now, reads)
 }
 
+export interface DecisionWritesOfTheBus {
+  addDecision: DecisionsAdder
+  settleDecisions: DecisionsSettler
+}
+
+export function decisionWritesOfBus(db: DatabaseSync, busPath: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionWritesOfTheBus {
+  return { addDecision: decisionsAdderOfBus(db, busPath, now, reads), settleDecisions: decisionsSettlerOfBus(db, busPath, now, projections, reads) }
+}
+
 export function projectionText(busPath: string): string {
   const file = decisionsFileOf(busPath)
   return existsSync(file) ? readFileSync(file, 'utf8') : ''

@@ -21,7 +21,7 @@ import { stopReasonOf } from './exit.js'
 import { errorLine, PREFIX, runHandoffWrite, sessionHandoffOf, UNREAD_WAITS } from './handoff-write.js'
 import { noWindowRefusal } from './tab.js'
 import { busActivitySince } from './window-heartbeat.js'
-import { openWindowQuestion, requestSession } from './window-requests.js'
+import { openWindowQuestion, requestRepositoryOver, requestSession } from './window-requests.js'
 import { windowOf } from './window.js'
 
 export function busParked(busPath: string): ParkedDepends {
@@ -93,7 +93,7 @@ export function busOpenQuestion(busPath: string, session: string, now: Date, que
   try {
     const db = SESSION_BUS.openBus(busPath)
     try {
-      return { kind: 'read', id: openWindowQuestion(windowRequestBus(), db, now.toISOString(), session, question) }
+      return { kind: 'read', id: openWindowQuestion(requestRepositoryOver(windowRequestBus())(db), now.toISOString(), session, question) }
     }
     finally {
       db.close()

@@ -36,8 +36,6 @@ import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { composeBusTickOn } from '../../supervisor/run-process.js'
-import { realRequestTools } from '../../window/window-request-tools.js'
-import { WindowRequests } from '../../window/window-requests.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
@@ -51,6 +49,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 import { candidatesOnTheFake, contract, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
+import { realRequestTools, WindowRequests } from './window-requests-on.js'
 import { WITNESS_SOURCE } from './witness-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
