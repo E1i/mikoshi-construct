@@ -22,7 +22,13 @@ export const SHADOW_LOG = 'shadow.log'
 export const START_LOCK = 'bus-bg.lock'
 export const START_LOCK_LIMIT_MS = 10 * 60 * 1000
 export const RUN_SCRIPT = 'bus:run'
-export const BUS_RUN_MARKERS = [FACTORY_RUNTIME.busRunEntry, `--silent ${RUN_SCRIPT}`] as const
+const ROOT_ENTRY = /-root\.ts$/
+
+export function formerEntryOf(entry: string): string {
+  return entry.replace(ROOT_ENTRY, '.ts')
+}
+
+export const BUS_RUN_MARKERS = [FACTORY_RUNTIME.busRunEntry, formerEntryOf(FACTORY_RUNTIME.busRunEntry), `--silent ${RUN_SCRIPT}`] as const
 export const BUILD_DIR = 'dist'
 export const BUILT_MODULE = '.js'
 
@@ -175,7 +181,7 @@ export function psList(table: ProcessTable = new OsProcessTable()): ProcessList 
   return () => withBuses(runningIn(table))
 }
 
-export function thisBus(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export function thisBus(env: NodeJS.ProcessEnv): string | undefined {
   const bus = env[BUS_DB_VARIABLE]
   return bus === undefined || bus === '' ? undefined : bus
 }
@@ -184,20 +190,24 @@ export function servesBus(candidate: RunningProcess, bus: string | undefined): b
   return bus === undefined || candidate.bus === undefined || !path.isAbsolute(candidate.bus) || path.resolve(candidate.bus) === path.resolve(bus)
 }
 
+export function servingBus<T extends RunningProcess>(processes: () => T[], bus: string | undefined): () => T[] {
+  return () => processes().filter(candidate => servesBus(candidate, bus))
+}
+
 export function provenOnBus(candidate: RunningProcess, bus: string | undefined): boolean {
   return bus === undefined || (candidate.bus !== undefined && path.isAbsolute(candidate.bus) && path.resolve(candidate.bus) === path.resolve(bus))
 }
 
-export function instancesOf(processes: RunningProcess[], markers: readonly string[], bus: string | undefined = thisBus()): RunningProcess[] {
+export function instancesOf(processes: RunningProcess[], markers: readonly string[], bus?: string): RunningProcess[] {
   return processes.filter(candidate => candidate.pid !== process.pid && servesBus(candidate, bus) && carriesMarker(candidate.args, markers))
 }
 
-export function runningInstance(processes: RunningProcess[], markers: readonly string[], bus: string | undefined = thisBus()): RunningProcess | undefined {
+export function runningInstance(processes: RunningProcess[], markers: readonly string[], bus?: string): RunningProcess | undefined {
   return instancesOf(processes, markers, bus)[0]
 }
 
-export function runningBus(processes: RunningProcess[]): RunningProcess | undefined {
-  return runningInstance(processes, BUS_RUN_MARKERS)
+export function runningBus(processes: RunningProcess[], bus?: string): RunningProcess | undefined {
+  return runningInstance(processes, BUS_RUN_MARKERS, bus)
 }
 
 interface StartLock { holder: number, mtimeMs: number }
@@ -244,7 +254,7 @@ function startHolder(lock: string, processes: ProcessList): number | null {
   return readStartLock(lock)?.holder ?? 0
 }
 
-export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv = process.env, processes: ProcessList = psList(), options: StartOptions = {}): BgResult {
+export function startDetached(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList = psList(), options: StartOptions = {}): BgResult {
   const { prefix, script } = launch
   const { programs = processPrograms } = options
   const lock = path.join(busDir, launch.startLock)
@@ -315,7 +325,7 @@ export function launchName(launch: DetachedLaunch): string {
   return [launch.script, ...launch.args].join(' ')
 }
 
-export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv = process.env, processes: ProcessList = psList(), start: (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult = startDetached): BgResult {
+export function runBusBg(busDir: string, launches: DetachedLaunch[], env: NodeJS.ProcessEnv, processes: ProcessList = psList(), start: (launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList) => BgResult = startDetached): BgResult {
   const result: BgResult = { stdout: [], stderr: [], exitCode: 0 }
   const bus = thisBus(env)
   let up = 0

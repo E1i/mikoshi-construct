@@ -1,11 +1,10 @@
 import type { SupervisorPort } from '../core/repositories/supervisor-repository.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch } from './bg.js'
-import { appendFileSync, realpathSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { snapshotPathOf } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
 import { shadowReading } from '../core/report.js'
@@ -18,7 +17,7 @@ import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
 import { recordWindowSubagent } from '../window/window-subagents.js'
-import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, thisBus } from './bg.js'
+import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, servingBus, thisBus } from './bg.js'
 import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot, shellCopying } from './bus-snapshot.js'
 import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
@@ -31,7 +30,6 @@ import { groupedPsList, livesIn, psStartOf } from './process-groups.js'
 import { generationEnv, handedGeneration, identifiedProcesses, readableRows, recordedPidLives, sampledEveryTick, sampledMachineTable } from './recorded-worker.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { RESTART_WHY, signal, signalLog } from './signal-sent.js'
-import { stampLogOutput } from './stamp.js'
 import { builtStartsOn, busDrainOn, BusSupervisor, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, LOCAL_MAIN_REF, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, supervisorProcessBusOf, switchCommand, withoutRetiringOn } from './supervisor-process.js'
 import { WindowSubagentTick } from './window-subagent-tick.js'
 import { recordWorkerDown, restartSilent, stopInstance, SUPERVISE_FLAG, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
@@ -85,14 +83,14 @@ const reviewOfTheBus: DetachedLaunch = SUPERVISOR_PROCESS_BUS.review
 
 export const builtStarts = (...args: Rest<typeof builtStartsOn>): ReturnType<typeof builtStartsOn> => builtStartsOn(SUPERVISOR_PROCESS_BUS, ...args)
 
-async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
+async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, env: NodeJS.ProcessEnv, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = defaultBusPath()
   const db = openBus(busPath)
   const records = supervisorRepositoryOf(db, SUPERVISOR_PORT)
   const busFile = busFileOf(busPath, { ...SUPERVISOR_BUS, ...SUPERVISOR_PORT }, shellCopying(SUPERVISOR_BUS))
   const workers = workerRepositoryOf(db, SUPERVISOR_BUS)
   const beats = sessionBeatRepositoryOf(db, SUPERVISOR_BUS.heartbeats)
-  const everyProcess = identifiedProcesses(workers, table, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
+  const everyProcess = servingBus(identifiedProcesses(workers, table, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) }), thisBus(env))
   const journal = (entry: Record<string, unknown>): void => appendFileSync(path.join(busDir, SUPERVISOR_JOURNAL), `${JSON.stringify(entry)}\n`)
   const code = gitCode(cwd)
   const starts = builtStarts(checkoutBuildOf(cwd))
@@ -100,15 +98,15 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
   const known = busLaunches(reviewOfTheBus)
   const nodes = new RecordedNodes(busPath, {
     signal,
-    runsNodeOfThisBus: (pid, script) => known.some(launch => launch.script === script && instancesOf(everyProcess(), launch.markers).some(each => each.pid === pid && provenOnBus(each, thisBus()))),
+    runsNodeOfThisBus: (pid, script) => known.some(launch => launch.script === script && instancesOf(everyProcess(), launch.markers).some(each => each.pid === pid && provenOnBus(each, thisBus(env)))),
     runningOnThisBus: () => known.flatMap(launch => instancesOf(everyProcess(), launch.markers).map(each => `${launch.script} (pid ${each.pid})`)),
     pause: sleep,
     now: () => new Date(),
   })
   const processes = withoutRetiringOn(records, everyProcess, () => nodes.held())
-  const start = (launch: DetachedLaunch): BgResult => nodes.started(launch, starts.node(launch, busDir, generationEnv(generation), processes))
+  const start = (launch: DetachedLaunch): BgResult => nodes.started(launch, starts.node(launch, busDir, generationEnv(generation, env), processes))
   const wanted = (): DetachedLaunch[] => nodes.held() ? [] : wantedLaunches(busDir, reviewOfTheBus, inForceDecisions(decisionReadsOf(db)))
-  recordOwnStart(db, 'supervisor')
+  recordOwnStart(db, 'supervisor', env)
   foreignBusLines(groupedPsList(table)(), ownPackage()).concat(retiredRowsLines(PREFIX, SUPERVISOR_BUS.retirePreviousGeneration(db, ownStart().started, new Date().toISOString(), pid => !recordedPidLives(pid)))).forEach(line => console.log(line))
   recordStartedOn(records, new Date().toISOString(), code, line => console.log(line))
   const supervisor = new BusSupervisor({
@@ -147,7 +145,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       handover: new GenerationHandover(workers, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(workers, beats, DRAIN_WHY)), handedGeneration(generation)),
       heal: new BusHealer({ file: busFile, nodes, now: () => new Date(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
       snapshot: new BusSnapshot({ records, bus: busFile, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
-      relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },
+      relaunch: { busDir, env, generation: installedGeneration(), start: starts.supervisor },
       print: line => console.log(line),
       pause: sampledEveryTick(table, async () => sleep(CHECK_MS)),
     })
@@ -158,11 +156,11 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
   }
 }
 
-async function main(): Promise<void> {
-  const busDir = pinnedBusDir()
-  const command = bgCommand(process.argv.slice(2))
+export async function runBgCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<void> {
+  const busDir = pinnedBusDir(env)
+  const command = bgCommand(argv)
   if (command.kind === 'supervise') {
-    process.exitCode = await supervise(busDir, process.cwd(), reviewOfTheBus)
+    process.exitCode = await supervise(busDir, process.cwd(), reviewOfTheBus, env)
     return
   }
   if (command.kind === 'switch') {
@@ -173,10 +171,5 @@ async function main(): Promise<void> {
     printBg(detectionCommand(busDir, command.worker, command.live, command.live ? SUPERVISOR_PROCESS_BUS.decisionsInForce() : []))
     return
   }
-  printBg(await startBusOn(SUPERVISOR_PROCESS_BUS, busDir))
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  stampLogOutput()
-  await main()
+  printBg(await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, undefined, undefined, env))
 }

@@ -1,7 +1,7 @@
 {
   "entry": "busRunEntry",
   "group": "runtime",
-  "path": "scripts/supervisor/run.ts",
+  "path": "scripts/supervisor/run-root.ts",
   "layer": null,
   "lists": []
 }
