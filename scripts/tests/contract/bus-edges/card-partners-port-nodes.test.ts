@@ -13,6 +13,7 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/nodes/answer/answerer.ts': [],
   'scripts/nodes/answer/duties/source.ts': [],
   'scripts/nodes/launch/launch-candidates.ts': [],
+  'scripts/nodes/launch/launch-holds.ts': [],
   'scripts/nodes/launch/launch-worker.ts': [],
   'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
