@@ -7,6 +7,7 @@ import { askedOnTheWait, wordsRefused } from './asked-question.js'
 import { backToTheQueue } from './owner-launch.js'
 import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, BOARD_ALARM, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
+import { kindBoundToAHead, NEEDS_A_DECISION_ANSWERS, wordsRefusedAtTheLimit } from './round-limit-answer.js'
 
 interface WaitToClose {
   state: string
@@ -15,7 +16,6 @@ interface WaitToClose {
   pr: number | null
 }
 
-const WAITS_A_DECISION_ANSWERS: ReadonlySet<string> = new Set(['decision', 'command'])
 const MERGE_NEED = 'merge'
 const PR_NO_LONGER_REWORKED: ReadonlySet<string | null> = new Set(['merged', 'closed'])
 const OPEN_PR = 'open'
@@ -114,9 +114,7 @@ export function raiseDeadEnd(context: RequestContext, { id, request, cardId, pr,
 
 function deadEndWithin(context: RequestContext, at: Answered): string {
   const { cardId } = at
-  if (at.wait.need === MERGE_NEED || context.routeOf(cardId, true) !== null)
-    return ''
-  if (context.liveTask(cardId) !== null || context.openSessionOf(cardId) !== null)
+  if (at.wait.need === MERGE_NEED || context.routeOf(cardId, true) !== null || context.liveTask(cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
   return raiseDeadEnd(context, { ...at, pr: at.wait.pr }, `card #${cardId} has no queued or leased task and no live session`)
 }
@@ -124,7 +122,7 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
 function todaysAnswer(context: RequestContext, at: Answered): string {
   if (at.wait.need === MERGE_NEED)
     return answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer)
-  return WAITS_A_DECISION_ANSWERS.has(at.wait.need) ? bindingWordsToTheCard(context, at.cardId, decisionOnAWait(at.id, at.answer)).line : ''
+  return NEEDS_A_DECISION_ANSWERS.has(at.wait.need) ? bindingWordsToTheCard(context, at.cardId, decisionOnAWait(at.id, at.answer)).line : ''
 }
 
 export function noActionMove(context: RequestContext, at: Answered, why: string): Move {
@@ -262,8 +260,9 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
   if (wait.state !== OPEN_WAIT)
     return { done: false, why: `${id} is closed already` }
   const question = askedOnTheWait(context, id)
-  if (question !== null)
-    return { done: false, why: wordsRefused(id, question).refused.join('; ') }
+  const refused = question === null ? wordsRefusedAtTheLimit(context, { ...wait, id }) : wordsRefused(id, question).refused.join('; ')
+  if (refused !== null)
+    return { done: false, why: refused }
   const word = consumeOwnerWordClosing(context.ownerChannel, id, context.clock())
   if (word === null)
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
@@ -302,7 +301,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return closeWaitOnOwnerWord(context, request, id, wait, stop?.id ?? null)
   const shard = stop === undefined ? null : activeDecisionsShard(db, context.port, context.clock())
   const question = stop === undefined ? '' : String((JSON.parse(stop.payload) as Record<string, unknown>).detail ?? '')
-  const reserved = shard !== null && deciderUnderAShard(question) === OWNER_DECIDES ? stopKindOf(question) : null
+  const reserved = shard === null ? null : kindBoundToAHead(context, id) ?? (deciderUnderAShard(question) === OWNER_DECIDES ? stopKindOf(question) : null)
   if (reserved !== null)
     return { done: false, why: `${id} answers the card #${wait.card_id} stop ${stop!.id} on ${reserved}, which stays the owner's under any shard` }
   const ts = context.now()

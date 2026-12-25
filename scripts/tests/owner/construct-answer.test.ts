@@ -10,6 +10,7 @@ import { CARD_HELD, CARD_RELEASED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
 import { answerWord, runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -132,20 +133,18 @@ describe('owner:answer <Q|#card> "words"', () => {
     const [card, pr] = [1743, 1588]
     const room = roomWithPr(card, pr)
     spendReviewRounds(room.bench, pr, HEAD)
-    const wait = waitOn(room, card, pr, 'decision')
+    const question = roundLimitQuestion({ cardId: card, pr, head: HEAD, line: 'past the limit', blocking: ['a finding'], repeats: false, offersACut: false })
+    const wait = openOwnerWait(room.bench.db, room.bench.clock.now().toISOString(), 'policy', { need: 'decision', question, card, pr, lift: { on: ['owner-answer'] } })
+    reduce(room.bench.db, 'pending', projectionsOnTheFake())
     const now = (): string => room.bench.clock.now().toISOString()
     expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(true)
 
-    const outcome = answer(room, wait, 'continue: go on with the fixes')
+    const outcome = answer(room, wait, '2')
 
-    const decided = `continue-fixes PR #${pr} at ${HEAD}: continue: go on with the fixes`
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${decided}`) })
+    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: option 2`) })
     expect(stateOf(room, wait)).toBe('closed')
-    expect(decisionsOn(room, card)).toEqual([decided])
+    expect(decisionsOn(room, card)).toEqual([expect.stringContaining(`continue-fixes PR #${pr} at ${HEAD}: ${wait}: option 2`)])
     expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(false)
-
-    expect(answer(room, `#${card}`, 'continue: go on with the fixes')).toMatchObject({ kind: 'done', detail: expect.stringContaining('already') })
-    expect(decisionsOn(room, card)).toEqual([decided])
 
     const fixed = sha('e')
     room.bench.gitHub.open({ number: pr, head: fixed, body: cardLine(card) })

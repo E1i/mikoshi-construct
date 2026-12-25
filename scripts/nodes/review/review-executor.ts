@@ -20,7 +20,7 @@ import process from 'node:process'
 import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { allFindingsRepeat } from '../../policy/repeat-finding.js'
-import { limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
+import { cutOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
@@ -495,12 +495,12 @@ export class ReviewExecutor {
     reviews.completeTask(this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...widenedByTheReview(reviews, this.ts(), lease, pathsToWiden(read, plan)), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
-    if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
+    if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null && lease.head !== null) {
       const line = repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, reviews.reviewRounds)
       if (limit.rule.kind !== 'park')
         this.noted(lease.pr, line)
       const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: counted.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
-      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, line }, outcome)
+      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, head: lease.head, line, repeats, blocking: findingsThatKeepChanges(counted), offersACut: cutOf(reviewed.card ?? '', counted.findings) !== null }, outcome)
       if (wait !== null)
         this.choiceAtTheLimit(lease, wait)
     }

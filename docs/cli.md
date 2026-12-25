@@ -1184,20 +1184,15 @@ The bus makes the move of that option, a chosen `widen` adds the paths of the qu
 Any other wait takes words: `pnpm owner:answer <Q<N>|#<card>> "<words>"`. The command says the answer into the owner channel, as [`construct say`](#construct-say) does,
 writes one `window.request` of kind `owner.answer` naming the wait or the card, and prints the request number. bus:run answers that request on its next tick
 with `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus log.
-For words, the request executor chooses what to do from the kind of the
-wait and the round count of the card's pull request. Past the round limit it also reads the first word
-of the answer, and no other word:
+Words close the wait, and a `decision` or `command` wait on a card is also bound to the card as a decision.
 
-- Within the review round limit, it closes the wait. A `decision` or `command` wait on a card is also
-  bound to the card as a decision.
-- Past the round limit, the first word is the kind of the answer:
-  - `continue` or `answer` writes `continue-fixes PR #<N> at <head>: <words>` for the head the bus
-    observed last, bound to the card, then closes the wait. A decision in force with the same words
-    is not written twice.
-  - `merge` or `accept` binds `allow-merge PR #<N> at <head>` with the owner's words to the card,
-    closes the wait and queues the merge task. The card body does not change and no answer round opens.
-  - Any other word, such as a cut, closes the wait and binds the words to the card as they are, with
-    no `continue-fixes` and no new round.
+- A pull request past its review rounds asks a question that names the pull request and its head:
+  - accept writes `allow-merge PR #<N> at <head>` bound to the card and queues the merge task;
+  - one more round writes `continue-fixes PR #<N> at <head>` bound to the card;
+  - cut the rest into a new card, offered where the findings allow a cut, and close it hand the move to the window.
+- When the head has moved since the question, the answer is refused with the new head named, and no decision is written.
+- A round-limit wait stored without a question is refused with the two `pnpm decisions:add` commands, one that
+  allows the merge and one that continues the fixes.
 - A card with several open waits is refused with their ids; answer one by its id.
 - A card with no open wait, within its limit, moves nothing. The refusal names why (the card ended,
   the bus already moves it, it stands stopped, or nothing of it runs) and the move that would act on
@@ -1212,8 +1207,7 @@ card with a live session, which is stopped first.
 
 ```bash
 pnpm owner:answer Q336 1 "the config belongs to this card"
-pnpm owner:answer '#1743' "continue: go on with the fixes"
-pnpm owner:answer '#1743' "accept as is"
+pnpm owner:answer '#1743' "keep the stop word in the CLI"
 pnpm owner:answer '#1743' "drop: no longer needed"
 ```
 

@@ -83,17 +83,11 @@ const PLACE = /([\w./-]+\.[a-z]+):([\w$]+)/g
 const COMPLEXITY_SEAMS = ['complexity', 'volume']
 const SLICE_LINE = new RegExp(`^${SLICE_PREFIX}(\\d+) [^—]* — (.+?)(?: ${SLICE_DEPENDS}([\\d, ]+))?$`)
 
-export interface Place {
-  finding: string
-  file: string
-  anchor: string
-}
+export interface Place { finding: string, file: string, anchor: string }
 
-export interface ProposedSlice {
-  index: number
-  touches: string[]
-  depends: number[]
-}
+export interface ProposedSlice { index: number, touches: string[], depends: number[] }
+
+type Cut = { kind: 'narrow', places: Place[] } | { kind: 'slice', slices: ProposedSlice[] }
 
 export type RecutPlan
   = | { kind: 'owner_wait', why: string }
@@ -167,6 +161,14 @@ function sliceOrder(slices: readonly ProposedSlice[]): ProposedSlice[] | null {
   return ordered
 }
 
+export function cutOf(text: string, findings: readonly string[]): Cut | null {
+  const places = narrowPlaces(findings, text)
+  const slices = places === null ? sliceOrder(complexitySlicesOf(text)) : null
+  if (places !== null)
+    return { kind: 'narrow', places }
+  return slices === null || slices.length < 2 ? null : { kind: 'slice', slices }
+}
+
 export function recutPlanOf(cardId: number, text: string, findings: readonly string[]): RecutPlan {
   const parsed = parseParkingFile(`${cardId}.md`, text)
   if (parsed.kind === 'refused')
@@ -178,13 +180,10 @@ export function recutPlanOf(cardId: number, text: string, findings: readonly str
   const risk = riskReading(task.touches, false)
   if (risk.level === OWNER_EVEN_PAST_THE_LIMIT)
     return { kind: 'owner_wait', why: `card #${cardId} is ${risk.level} (${risk.why}), so the owner decides past the round limit` }
-  const places = narrowPlaces(findings, text)
-  if (places !== null)
-    return { kind: 'narrow', parked, places }
-  const slices = sliceOrder(complexitySlicesOf(text))
-  if (slices === null || slices.length < 2)
+  const cut = cutOf(text, findings)
+  if (cut === null)
     return { kind: 'owner_wait', why: `card #${cardId} has open findings that do not narrow it and Shredder proposed no complexity slices of it` }
-  return { kind: 'slice', parked, slices }
+  return { ...cut, parked }
 }
 
 export function recutCardCount(plan: Exclude<RecutPlan, { kind: 'owner_wait' }>): number {

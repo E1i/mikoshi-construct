@@ -1731,6 +1731,7 @@
     "scripts/tests/window/owner-moves-a-card.test.ts",
     "scripts/tests/window/rejected-start-opens-no-session.test.ts",
     "scripts/tests/window/round-limit-answer-keeps-a-cut.test.ts",
+    "scripts/tests/window/round-limit-asks-by-options.test.ts",
     "scripts/tests/window/tree-cut-session-ends.test.ts",
     "scripts/tests/window/turn-watch-needs-a-running-watch.test.ts",
     "scripts/tests/window/widened-paths-survive-an-amend.test.ts",
@@ -2373,6 +2374,7 @@
     "scripts/nodes/review/review-trees.ts",
     "scripts/nodes/review/review-worker.ts",
     "scripts/nodes/review/reviewer.ts",
+    "scripts/nodes/review/round-limit-question.ts",
     "scripts/nodes/review/tail-card.ts"
   ],
   "node-update": [
@@ -3729,6 +3731,7 @@
     "scripts/window/requests/reopen-pr.ts",
     "scripts/window/requests/request.ts",
     "scripts/window/requests/requeue.ts",
+    "scripts/window/requests/round-limit-answer.ts",
     "scripts/window/requests/takeover.ts",
     "scripts/window/requests/tree-cut.ts",
     "scripts/window/requests/widened-touches.ts",
