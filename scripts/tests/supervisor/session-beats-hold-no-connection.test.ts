@@ -9,7 +9,7 @@ import { GENERATION_ENDED, WORKER_STARTED } from '../../core/events.js'
 import { GenerationHandover } from '../../supervisor/generation-handover.js'
 
 const SUPERVISOR_DIR = path.join(import.meta.dirname, '../../supervisor')
-const FILES_OF_THE_BEATS_AND_THE_WORKERS = ['heartbeat.ts', 'heartbeat-process.ts', 'liveness-judge.ts', 'executor-lease.ts', 'recorded-worker.ts', 'generation-handover.ts', 'signal-sent.ts', 'worker-keeper.ts', 'window-subagent-tick.ts']
+const FILES_OF_THE_BEATS_AND_THE_WORKERS = ['heartbeat.ts', 'heartbeat-root.ts', 'liveness-judge.ts', 'executor-lease.ts', 'recorded-worker.ts', 'generation-handover.ts', 'signal-sent.ts', 'worker-keeper.ts', 'window-subagent-tick.ts']
 const NOW = Date.parse('2026-12-25T10:00:00.000Z')
 const STARTED = new Date(NOW - 60_000).toISOString()
 const OLD_GENERATION = 'a'.repeat(40)

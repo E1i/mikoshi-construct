@@ -12,7 +12,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'
 const TESTS = /^(?:scripts\/)?tests\//
 const HOLDERS = ['run', 'start', 'supervisor', 'review-bg'].map(name => `scripts/supervisor/${name}-process.ts`).concat('scripts/supervisor/heartbeat.ts')
-const ROOTS = ['run', 'start', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread'].map(name => `scripts/supervisor/${name}.ts`).concat('scripts/cli/board-root.ts')
+const ROOTS = ['run', 'start-root', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread'].map(name => `scripts/supervisor/${name}.ts`).concat('scripts/cli/board-root.ts')
 const MEASURE_TIMEOUT = 180_000
 const trees: string[] = []
 

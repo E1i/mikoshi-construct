@@ -12,7 +12,6 @@ import { BUSY_TIMEOUT_MS } from '../../ports/bus-shapes.js'
 import { InMemoryPrograms } from '../../ports/child-process.js'
 import { BUILD_TIMEOUT_MS, BUS_RUN_LAUNCH, pnpmBuild, SHADOW_LOG, startDetached } from '../../supervisor/bg.js'
 import { backupInto, BusSnapshot, publishSnapshot, shellCopying, unreadableReason } from '../../supervisor/bus-snapshot.js'
-import { HEARTBEAT_ROOT, startHeartbeatRoot } from '../../supervisor/heartbeat.js'
 import { machineProbe } from '../../supervisor/host-vitals.js'
 import { systemDiff, systemLaunchctl } from '../../supervisor/launchd/install-process.js'
 import { STAMP_ENV } from '../../supervisor/stamp.js'
@@ -120,14 +119,6 @@ describe('scripts/supervisor starts its programs through the port', () => {
     expect(pnpmBuild('/checkout', new InMemoryPrograms(() => ({ exitCode: 3 })))).toEqual({ ok: false, output: '' })
     expect(pnpmBuild('/checkout', new InMemoryPrograms(() => MISSING))).toEqual({ ok: false, output: 'spawn ENOENT' })
     expect(pnpmBuild('/checkout', new InMemoryPrograms(() => TOO_LONG))).toEqual({ ok: false, output: 'spawnSync ETIMEDOUT' })
-  })
-
-  it('the heartbeat starts its root in the terminal with its own node arguments and returns its exit code', () => {
-    const programs = new InMemoryPrograms(() => ({ exitCode: 3 }))
-    const env = { KEPT: 'yes' }
-    expect(startHeartbeatRoot(['--import', 'tsx'], ['--card', '7'], env, programs)).toBe(3)
-    expect(programs.calls).toEqual([{ form: 'runInTerminal', program: process.execPath, args: ['--import', 'tsx', path.join(ROOT, 'scripts/supervisor', HEARTBEAT_ROOT), '--card', '7'], options: { env } }])
-    expect(startHeartbeatRoot([], [], env, new InMemoryPrograms(() => ({ signal: 'SIGKILL' })))).toBe(1)
   })
 
   it('the process limit of the machine is read from sysctl for two seconds at most', () => {

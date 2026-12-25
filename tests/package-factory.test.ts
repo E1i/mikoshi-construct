@@ -47,7 +47,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/cli/task-close-root.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
   'scripts/nodes/close/close-root.ts': { args: [], exit: 0, prints: '[bus:close] switched off; start it with --on' },
   'scripts/cli/task-start-root.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
-  'scripts/supervisor/start.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
+  'scripts/supervisor/start-root.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
   'scripts/cli/decisions-root.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
   'scripts/window/watch-root.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },

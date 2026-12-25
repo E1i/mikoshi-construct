@@ -96,7 +96,7 @@
     ["scripts/owner/session.ts", "process entry (main guard): the owner session command"],
     ["scripts/supervisor/supervisor.ts", "process entry (main guard): the supervisor loop wires workers, review-bg and the window session end"],
     ["scripts/supervisor/reducer-thread.ts", "worker-thread entry: runs composeReducerPass"],
-    ["scripts/supervisor/launchd/install.ts", "process entry (main guard): installs launch agents from start.ts"],
+    ["scripts/supervisor/launchd/install-root.ts", "process entry (main guard): installs launch agents from start-root.ts"],
     ["scripts/intake/runs-layers-backfill.ts", "process entry (main guard): one-shot backfill"],
     ["scripts/ci/prepush-entry.ts", "process entry: injects heavyStep from the session lock into the prepush gate (#2459, D-935)"]
   ],

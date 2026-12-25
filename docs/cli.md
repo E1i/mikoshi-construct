@@ -2598,7 +2598,7 @@ preview of the write and numbers against the same cards, which it cannot read wi
 ## construct-factory
 
 A bin of its own beside `construct`, not a subcommand: the CLI starts no process, and this command
-is the factory's entry, `dist/scripts/supervisor/start.js`. Run it in the root of your repository.
+is the factory's entry, `dist/scripts/supervisor/start-root.js`. Run it in the root of your repository.
 
 ```bash
 construct-factory
