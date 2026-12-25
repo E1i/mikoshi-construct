@@ -8,12 +8,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOfFile } from '../../core/handoff-status.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable } from '../../ports/process-table.js'
 import { gitIn, runTaskStart } from '../../ports/task-start.js'
@@ -37,7 +36,7 @@ import { claudeClient } from '../client/claude-client.js'
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const EXIT_ROOT = path.resolve(import.meta.dirname, '../../window/exit-root.ts')
 
 vi.mock('node:child_process', async (importOriginal) => {
