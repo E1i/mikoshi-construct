@@ -39,6 +39,7 @@ const STOPPED_WITHIN_MS = 10_000
 const LAUNCH_WORKER = 'launch'
 const LANE_FREED_BY = 'an earlier test launched it, and the next restart needs its lane'
 const ANSWER_WORDS = 'go on from the package'
+const STORED_QUESTION = 'window-question-bus'
 const OWNER_DECIDES = 'pnpm decisions:add "[owner] <decision>"'
 const ANSWERED = ['window.request.done', 'window.request.refused']
 const GITHUB_WITH_NO_PULL_REQUESTS = 'case "$*" in *pulls*) body=\'[]\' ;; *) body=\'{}\' ;; esac\nprintf \'HTTP/2.0 200 OK\\ncontent-type: application/json\\n\\n%s\\n\' "$body"'
@@ -317,7 +318,7 @@ describe('a factory installed from the packed package', () => {
 
       expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
       expect(run.stdout.startsWith(ANSWER_PREFIX)).toBe(true)
-      const answer = { contract: 1, question: `no-question-stored-${wait}`, option: 1, by: 'owner', comment: ANSWER_WORDS } as const
+      const answer = { contract: 1, question: STORED_QUESTION, option: 1, by: 'owner', comment: ANSWER_WORDS } as const
       expect(wordsIn(ownerChannelOfBus(foreign.home, foreign.bus))).toContain(answerLine(wait, answer))
       const requests = eventsOf(foreign.bus, ['window.request']).slice(before)
       expect(requests).toHaveLength(1)
