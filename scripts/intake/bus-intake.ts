@@ -60,6 +60,29 @@ export interface OpenedIntake extends IntakeWrites {
 
 export type OpenIntake = (busPath: string) => OpenedIntake
 
+export interface IntakeWritePort<Bus> {
+  appendEvent: (bus: Bus, event: BusEventDraft) => boolean
+  inTransaction: <T>(bus: Bus, work: () => T) => T
+}
+
+export interface IntakeOpenPort<Bus extends { close: () => void }> extends IntakeWritePort<Bus> {
+  open: (busPath: string) => Bus
+}
+
+export function intakeWritesOf<Bus>(bus: Bus, port: IntakeWritePort<Bus>): IntakeWrites {
+  return {
+    append: event => port.appendEvent(bus, event),
+    inTransaction: work => port.inTransaction(bus, work),
+  }
+}
+
+export function intakeOpenedBy<Bus extends { close: () => void }>(port: IntakeOpenPort<Bus>): OpenIntake {
+  return (busPath) => {
+    const bus = port.open(busPath)
+    return { ...intakeWritesOf(bus, port), close: () => bus.close() }
+  }
+}
+
 export interface IntakeRepository extends IntakeWrites {
   appendCard: (actor: string, event: CardEvent) => boolean
   witnessesRecorded: (query: BusEventsQuery) => BusEventRow[]

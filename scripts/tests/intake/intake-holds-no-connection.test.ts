@@ -46,6 +46,12 @@ describe('the intake is given a repository', () => {
     expect([...files, ...COMMANDS].filter(file => /['"](?:node:)?sqlite['"]/.test(readFileSync(path.join(SCRIPTS_DIR, file), 'utf8')))).toEqual([])
   })
 
+  it('the import command opens its intake through the one opener and binds no write of its own', () => {
+    const root = readFileSync(path.join(SCRIPTS_DIR, 'cli/import-root.ts'), 'utf8')
+    expect(root).toContain('importLegacy(intakeOpenedBy(BUS_CONTRACT))')
+    expect(root).not.toMatch(/\.open\(|appendEvent|inTransaction/)
+  })
+
   it('a card is admitted through a repository that has no database behind it', () => {
     const { intake, recorded, transactions } = intakeInMemory()
     busCardEvents(intake, 's1', RELEASE)(ADMISSION)
