@@ -83,7 +83,7 @@ function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorke
 }
 
 function ungated(descendants: SessionDescendants): ReviewStart {
-  return { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
+  return { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
 }
 
 function reviewerOver(spawn: (params: SpawnSessionParams) => Promise<number>, descendants: SessionDescendants = osDescendants(new InMemoryProcessTable({}))): Reviewer {

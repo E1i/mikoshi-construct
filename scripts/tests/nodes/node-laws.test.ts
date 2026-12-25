@@ -924,7 +924,7 @@ async function finishedReviewLeavesNoDescendant(): Promise<void> {
     prepare: () => {},
     state: () => ({ head: sha('a'), status: [] }),
   })
-  const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
+  const start: ReviewStart = { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
   const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     held.rows = [
       row(REVIEW_SESSION_PID, process.pid, `agent ${params.sessionId}`),
@@ -2034,7 +2034,7 @@ async function reviewTakesNoPassFromADirtiedTree(): Promise<void> {
     state: tree => ({ head: sha('a'), status: readdirSync(tree).map(name => `?? ${name}`) }),
   })
   const descendants: SessionDescendants = { table: new InMemoryProcessTable({ rows: [] }), end: () => {}, pause: async () => {}, every: () => () => {}, sampleMs: 1, graceMs: 1 }
-  const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
+  const start: ReviewStart = { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
   const reviews: Awaited<ReturnType<Reviewer>>[] = []
   const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)

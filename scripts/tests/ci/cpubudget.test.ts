@@ -142,6 +142,7 @@ describe('one worker budget for the machine', () => {
     const spawned: (string | undefined)[] = []
     const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
     const review = claudeReviewer(claudeClient, trees, {
+      env: process.env,
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: (tree) => {

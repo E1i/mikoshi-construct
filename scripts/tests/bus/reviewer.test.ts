@@ -6,26 +6,20 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { defaultBusPath } from '../../core/bus-path.js'
-import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { PREPARED_TREE_LINE, reviewPrompt, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/review-prompt.js'
 import { reviewOf } from '../../nodes/review/review-record.js'
 import { DescendantWatch, osDescendants, reviewSession, unreadableDescendantsLine } from '../../nodes/review/review-session.js'
 import { GIT_TREE_TOOLS, HEAD_MOVED, mutatedPaths, ReviewTrees } from '../../nodes/review/review-trees.js'
-import { claudeReviewer, commandMayWrite, missedBeatLine, realReviewStart, ReviewFailed } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, commandMayWrite, missedBeatLine, ReviewFailed } from '../../nodes/review/reviewer.js'
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientInvocation } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
-import { reviewBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { cardBusOnTheFake } from './merge-bench.js'
-
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+import { reviewStartOnTheFake } from './review-detection.js'
 
 const lease = { taskKey: `review:1050:950:${sha('a')}`, queue: 'review' as const, cardId: 1050, pr: 950, head: sha('a'), leaseGen: 1, actor: 'worker:review:w' }
 const full = fullReview('a fixed plan')
@@ -125,7 +119,7 @@ describe('reviewer', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'bus-reviewer-ceiling-'))
     try {
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      const failed = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (spawned) => {
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (spawned) => {
         throw new Error(`the session ${spawned.sessionId} could not start`)
       })(lease, full).catch((error: unknown) => error)
       expect(failed).toBeInstanceOf(ReviewFailed)
@@ -170,7 +164,7 @@ describe('reviewer', () => {
       const locked = (): void => {
         throw new Error('database is locked')
       }
-      const review = await claudeReviewer(claudeClient, trees, { ...realReviewStart(REVIEW_BUS), descendants: osDescendants(new InMemoryProcessTable({})) }, working, locked, BEAT_MS)(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, { ...reviewStartOnTheFake(), descendants: osDescendants(new InMemoryProcessTable({})) }, working, locked, BEAT_MS)(lease, full)
       expect(review.verdict).toBe('pass')
       expect(said.mock.calls.map(call => call[0])).toEqual([missedBeatLine(review.session, new Error('database is locked'))])
       expect(missedBeatLine('s-1', new Error('database is locked'))).toBe('[bus:review] the heartbeat of review session s-1 was not recorded, the review goes on: database is locked')
@@ -207,7 +201,7 @@ describe('reviewer', () => {
         return 0
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      const review = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), working, (beaten, session) => beats.push(`${beaten.taskKey} ${session}`), BEAT_MS)(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), working, (beaten, session) => beats.push(`${beaten.taskKey} ${session}`), BEAT_MS)(lease, full)
       expect(beatsAt).toEqual([0, 1, 1, 2, 2])
       expect(beats).toEqual([`${lease.taskKey} ${review.session}`, `${lease.taskKey} ${review.session}`])
     }
@@ -229,7 +223,7 @@ describe('reviewer', () => {
         return 0
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
-      expect(await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5' })
+      expect(await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), running)(lease, full)).toMatchObject({ verdict: 'pass', model: 'claude-haiku-5-5' })
       expect(spawned.map(params => params.model)).toEqual(['claude-sonnet-5-5'])
     }
     finally {
@@ -253,13 +247,13 @@ describe('reviewer', () => {
       }
 
       const trees = new ReviewTrees('/repo', dir, { git, worktrees: () => [], ...cleanTree })
-      const review = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), passing)(lease, full)
+      const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing)(lease, full)
       expect(review).toMatchObject({ verdict: 'pass', findings: [] })
       expect(given).toContain(`[review:${lease.taskKey}]`)
       expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review') })
       expect(review.tree!.path.startsWith(`${dir}/`)).toBe(true)
       expect(review.tree!.release()).toBe('fatal: the tree is locked')
-      const failed = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async () => 1)(lease, full).catch((error: unknown) => error)
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 1)(lease, full).catch((error: unknown) => error)
       expect(failed).toMatchObject({ message: expect.stringMatching(/exited 1/) })
       expect((failed as { held: { release: () => string | null } }).held.release()).toBe('fatal: the tree is locked')
     }
@@ -294,7 +288,7 @@ describe('reviewer', () => {
       const spawned: string[] = []
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [' M a.txt'] }) })
 
-      await expect(claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
+      await expect(claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (params) => {
         spawned.push(params.sessionId)
         return 0
       })(lease, full)).rejects.toThrow(/not clean before the review: {2}M a\.txt/)
@@ -329,7 +323,7 @@ describe('reviewer', () => {
       const run = async (stdout: string): Promise<unknown> => {
         let states = 0
         const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: states++ === 0 ? [] : [' D a.txt', ' D b.txt'] }) })
-        return claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
+        return claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async (params) => {
           writeFileSync(params.stdoutPath, stdout)
           writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
           return 0
@@ -410,7 +404,7 @@ describe('reviewer', () => {
         worktrees: () => [],
         ...cleanTree,
       })
-      const failed = await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async () => 0)(lease, full).catch((error: unknown) => error)
+      const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 0)(lease, full).catch((error: unknown) => error)
 
       expect(failed).toBeInstanceOf(Error)
       expect(failed).not.toBeInstanceOf(ReviewFailed)
@@ -442,7 +436,7 @@ describe('reviewer', () => {
       }
       const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], ...cleanTree })
 
-      await claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), passing, () => {}, 50, (pr) => {
+      await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing, () => {}, 50, (pr) => {
         asked.push(pr)
         return body
       })(lease, full, 'the card text')

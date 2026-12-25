@@ -193,13 +193,6 @@ export function tailKey(taskKey: string): string {
 
 export const SUPERSEDED_TARGET = 'superseded'
 
-export interface UnstartedTail {
-  card: number
-  bodySha: string | null
-}
-
-export type UnstartedTails = (parent: number) => readonly UnstartedTail[]
-
 export function supersededReason(pass: TailPass, by: number | null): string {
   const origin = `the review of PR #${pass.pr ?? '—'} at ${pass.head ?? '—'}`
   return by === null ? `superseded: ${origin} recorded pass with no surviving mutation` : `superseded by tail #${by}: ${origin}`

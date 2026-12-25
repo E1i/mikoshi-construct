@@ -3,6 +3,7 @@ import type { CardDecisionReads } from '../../core/card-decisions.js'
 import type { CardBus } from '../../core/card-reads.js'
 import type { MergeRepository, MergeRules } from '../../core/repositories/merge-repository.js'
 import type { CandidateRepository, QueuePass, QueuePassRepository, QueuePort, QueueRules, QueuesOf, ReviewRules } from '../../core/repositories/queue-repository.js'
+import type { ReviewRules as ReviewRepositoryRules } from '../../core/repositories/review-repository.js'
 import type { ExecutorParts, MergeRepositories } from '../../nodes/merge/merge-executor.js'
 import type { DetectionScope } from './bus-fake.js'
 import type { FakeMergeExecutorParts } from './fake/merge.js'
@@ -21,6 +22,7 @@ import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullReques
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
+import { reviewRepositoryOf } from '../../core/repositories/review-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { mergeCandidates, mergeSkips, mergeSource, raiseReadyUnmerged } from '../../nodes/merge/merge-candidates.js'
@@ -29,8 +31,8 @@ import { inMergeScope, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { decidedOnTheCardAfter } from '../../policy/decisions/index.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
-import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds } from '../../policy/round-limit-decision.js'
-import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard, withDecisionsHeldAt } from '../../policy/shards.js'
+import { bodiesOwnerAmendedFor, changesRoundsOf, mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds } from '../../policy/round-limit-decision.js'
+import { activeDecisionsShard, activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard, withDecisionsHeldAt } from '../../policy/shards.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { fastLaneOnTheBus } from '../../window/window-prs.js'
@@ -98,7 +100,17 @@ function mergeRulesOnTheFake(): MergeRules & QueueRules {
 export const RULES = mergeRulesOnTheFake()
 
 export const MERGE_EXECUTOR_BUS = mergeExecutorBusOnFakeStore(Rejection, contract, { messageOf, openDecisionWaitsOfCard: (db, cardId) => cardReadsOf(db, journalOf(db)).openDecisionWaitsOfCard(cardId) })
-export const BUS_CONTRACT = { ...busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS), verdictRecordsOf }
+
+function reviewRulesOn(reads: Parameters<typeof changesRoundsOf>[1] & Parameters<typeof activeDecisionsShard>[1]): ReviewRepositoryRules {
+  return {
+    changesRoundsOf: (db, pr, next) => changesRoundsOf(db, reads, pr, next),
+    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(db, reads, pr),
+    decisionsShardActive: (db, now) => activeDecisionsShard(db, reads, now) !== null,
+    decisionsInForceAt,
+  }
+}
+
+export const BUS_CONTRACT = { ...busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS), verdictRecordsOf, reviewRepositoryOf, reviewRulesOn }
 
 export function cardBusOnTheFake(db: DatabaseSync): CardBus {
   const journal = journalOf(db)

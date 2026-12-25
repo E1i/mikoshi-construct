@@ -13,11 +13,10 @@ import { busWriteAt, ChildLog, DRY_RUN_ACTOR, Node, runNode, TREE_LEFT, UNDERSTO
 import { cardBodyShaOfCard, keyOf, LEASED, taskRow } from '../core/queue.js'
 import { candidateRepositoryOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import * as tasks from '../core/tasks-query.js'
-import { cardTree } from '../ports/worktree-home.js'
 import { causeGoneSource, reviewCandidates } from './derive-queues.js'
 import { measureCardSession } from './heartbeat.js'
 
-export const REVIEW_BUS = { ...BUS_CONTRACT, openOwnerWait: openWordedWait, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, tasksOfQueue: tasks.ofQueue, cardTree } as const
+export const REVIEW_BUS = { ...BUS_CONTRACT, openOwnerWait: openWordedWait, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, tasksOfQueue: tasks.ofQueue } as const
 
 export const cardSessionMeasure: (client: ClientAdapter) => SessionMeasure = measureCardSession
 
