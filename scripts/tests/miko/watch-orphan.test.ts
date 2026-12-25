@@ -6,15 +6,15 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
+import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore, ownerFile } from '../../core/repositories/watch-cursor-repository.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore, ownerFile } from '../../window/watch-store.js'
 import { ONCE, parentGoneLine, WATCHING_FROM_CURSOR } from '../../window/watch.js'
 import { waitFor } from '../wait-for.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
-const STORE_MODULE = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'window', 'watch-store.ts')).href
+const STORE_MODULE = pathToFileURL(path.join(REPO_ROOT, 'scripts', 'core', 'repositories', 'watch-cursor-repository.ts')).href
 const DEADLINE_MS = 15_000
 const HELD = 'held'
 
