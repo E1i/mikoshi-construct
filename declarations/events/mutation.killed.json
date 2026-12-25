@@ -2,6 +2,7 @@
   "event": "mutation.killed",
   "constant": "MUTATION_KILLED",
   "payload": [
-    "id"
+    "id",
+    "run"
   ]
 }

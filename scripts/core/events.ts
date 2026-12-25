@@ -57,6 +57,7 @@ export const MERGE_DONE = 'merge.done'
 export const MUTATION_GONE = 'mutation.gone'
 export const MUTATION_KILLED = 'mutation.killed'
 export const MUTATION_SURVIVED = 'mutation.survived'
+export const MUTATION_UNCHECKED = 'mutation.unchecked'
 export const NETWATCH_SKIPPED = 'netwatch.skipped'
 export const BUS_PULSE = 'netwatch.tick'
 export const NODE_DETECTED = 'node.detected'
@@ -230,9 +231,10 @@ export const EVENT_PAYLOADS = {
   [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
-  [MUTATION_GONE]: ['id'],
-  [MUTATION_KILLED]: ['id'],
-  [MUTATION_SURVIVED]: ['contract', 'file', 'line', 'module', 'operator', 'release', 'replacement', 'source'],
+  [MUTATION_GONE]: ['id', 'run'],
+  [MUTATION_KILLED]: ['id', 'run'],
+  [MUTATION_SURVIVED]: ['contract', 'file', 'line', 'module', 'operator', 'release', 'replacement', 'run', 'source'],
+  [MUTATION_UNCHECKED]: ['contract', 'file', 'line', 'module', 'operator', 'reason', 'release', 'replacement', 'run', 'source'],
   [NETWATCH_SKIPPED]: ['calls', 'cause', 'detail', 'reason', 'until'],
   [BUS_PULSE]: ['calls', 'gap_s', 'rate_remaining', 'reason', 'unsettled', 'written'],
   [NODE_DETECTED]: ['event_id', 'key', 'outcome', 'via'],

@@ -183,7 +183,9 @@ CREATE TABLE IF NOT EXISTS mutation_records (
   release TEXT,
   module TEXT,
   state TEXT NOT NULL,
-  event_id INTEGER NOT NULL REFERENCES events(id)
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  reason TEXT,
+  run INTEGER
 );
 CREATE TABLE IF NOT EXISTS projection_watermarks (
   projection TEXT PRIMARY KEY,
@@ -268,7 +270,7 @@ export function retirePreviousGeneration(db: DatabaseSync, generationStart: stri
   })
 }
 
-const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'state', `TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'`]]
+const ADDED_COLUMNS: readonly (readonly [string, string, string])[] = [['prs', 'body_sha', 'TEXT'], ['plans', 'gate', 'TEXT'], ['decisions', 'until', 'TEXT'], ['decisions', 'supersedes', 'TEXT'], ['decisions', 'state', `TEXT NOT NULL DEFAULT '${DECISION_IN_FORCE}'`], ['mutation_records', 'reason', 'TEXT'], ['mutation_records', 'run', 'INTEGER']]
 
 function addMissingColumns(db: DatabaseSync): void {
   for (const [table, column, type] of ADDED_COLUMNS) {
