@@ -134,6 +134,11 @@ describe('the window-recipes template', () => {
     }
   })
 
+  it('no template row closes a wait by words or by the owner channel', () => {
+    const closes = commandsOf(read(TEMPLATE)).filter(command => command.includes('owner.wait.close'))
+    expect(closes).toEqual(['miko request owner.wait.close --id Q<N> --answer <option>'])
+  })
+
   it('carries the triggers of the skill this repository runs on', () => {
     expect(descriptionOf(read(TEMPLATE))).toBe(descriptionOf(read(THIS_REPOSITORYS_SKILL)))
   })
