@@ -1530,6 +1530,7 @@
     "scripts/tests/nodes/launch/sandbox-meets-contract.test.ts",
     "scripts/tests/nodes/launch/tree-pr-split.test.ts",
     "scripts/tests/nodes/launch/tree-pull-request-holds-no-connection.test.ts",
+    "scripts/tests/nodes/launch/unfinished-merge-continues.test.ts",
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
     "scripts/tests/nodes/merge-holds-no-connection.test.ts",
