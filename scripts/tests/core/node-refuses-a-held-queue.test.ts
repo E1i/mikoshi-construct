@@ -110,7 +110,7 @@ describe('a node refuses to start while another live process holds its queue', (
     expect(classesOf(refused)).toEqual([FakeQueueHeld.name, FakeNodeRefused.name, 'Error'])
     expect(REAL_NODE).toContain('export class NodeRefused extends Error {}')
     expect(REAL_NODE).toContain('export class QueueHeld extends NodeRefused {}')
-    expect(REAL_NODE).toContain('const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
+    expect(REAL_NODE).toContain('const held = this.parts.repository.refusedForAHeldQueue(this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
     expect(startedWorkers(db)).toEqual([HOLDER])
     expect(slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
   })

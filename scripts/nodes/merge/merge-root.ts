@@ -42,7 +42,9 @@ import { survivorsLine } from './mutation-survivors.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
 
-const { Node, runNode, appendEvent, defaultBusPath } = MERGE_BUS
+const { Node, runNode, defaultBusPath } = MERGE_BUS
+
+type NodeRepository = ConstructorParameters<typeof Node>[1]['repository']
 
 export { MERGE_NODE }
 
@@ -101,9 +103,10 @@ export class MergeNode extends Node<MergeStep> {
   private readonly weights: DriftWatch | undefined
   private readonly survivors: SurvivorsWatch | undefined
   private readonly versionHeads: VersionHeadWatch | undefined
+  private readonly hasALiveVerdict: () => boolean
 
-  constructor(parts: MergeNodeParts) {
-    super('merge', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+  constructor(parts: MergeNodeParts, repository: NodeRepository) {
+    super('merge', { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
     this.gitHub = parts.gitHub
     this.rebuildCatalog = parts.rebuildCatalog
     this.weights = parts.weights
@@ -112,12 +115,13 @@ export class MergeNode extends Node<MergeStep> {
     const repositories = mergeRepositoriesOf(parts.db, { cards: { ...this.suppliedCards, busOf: cardBusOfTheBus }, run: parts.run, silentMs: parts.silentMs })
     this.merges = repositories.merges
     this.catalog = checkCatalogReadsOf(parts.db)
+    this.hasALiveVerdict = () => firstLiveVerdict(MERGE_BUS, parts.db) !== null
     this.executor = new MergeExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
     this.declare(MERGE_NODE, mergeScopeOf)
   }
 
   protected override before(): void {
-    if (firstLiveVerdict(MERGE_BUS, this.db) === null)
+    if (!this.hasALiveVerdict())
       throw new MERGE_BUS.NodeRefused(noLiveVerdictLine(MERGE_BUS))
     this.log('the merge node merges the turn of each group, on a check before merge against actual main')
     if (this.catalog.isEmpty())
@@ -131,7 +135,7 @@ export class MergeNode extends Node<MergeStep> {
   protected override derivedCandidates(ts: string): QueuedMerge[] {
     this.smokeVersionHeads(ts)
     this.recordSurvivors()
-    raiseReadyUnmerged(this.merges, ts, { actor: this.actor, append: event => appendEvent(this.db, event as Parameters<typeof appendEvent>[1]), log: line => this.log(line) })
+    raiseReadyUnmerged(this.merges, ts, { actor: this.actor, append: event => this.parts.repository.append(event as Parameters<NodeRepository['append']>[0]), log: line => this.log(line) })
     return mergeCandidates(this.merges, ts)
   }
 
@@ -140,7 +144,7 @@ export class MergeNode extends Node<MergeStep> {
       return
     try {
       for (const alarm of this.versionHeads.watch())
-        appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.cause}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
+        this.parts.repository.append({ ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.cause}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
     }
     catch (error) {
       this.log(`version heads: not read: ${messageOf(error)}`)
@@ -203,7 +207,7 @@ export class MergeNode extends Node<MergeStep> {
 
   private catalogNotRebuilt(ref: string, error: unknown): void {
     const ts = this.ts()
-    appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${CATALOG_REBUILD_FAILED}:${ref}:${ts}`, payload: { reason: CATALOG_REBUILD_FAILED, ref, detail: messageOf(error) }, legacy: false })
+    this.parts.repository.append({ ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${CATALOG_REBUILD_FAILED}:${ref}:${ts}`, payload: { reason: CATALOG_REBUILD_FAILED, ref, detail: messageOf(error) }, legacy: false })
     this.log(`the check catalog stays as it was: the rebuild at ${ref} failed`)
   }
 
@@ -215,7 +219,7 @@ export class MergeNode extends Node<MergeStep> {
 }
 
 export async function runMergeWorker(argv: string[], run: MergeRun): Promise<number> {
-  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), survivors: run.survivors?.(db), versionSmoke: run.versionSmoke, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'merge', run.busPath, (db, mode, repository) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), survivors: run.survivors?.(db), versionSmoke: run.versionSmoke, mode, env: process.env }, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {

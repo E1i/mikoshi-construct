@@ -3,18 +3,22 @@ import type { LockReading } from '../../core/db.js'
 import type { Lease } from '../../core/lease.js'
 import type { NodeStep } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
+import type { NodeRepository } from '../../core/repositories/node-repository.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { HEARTBEATS, openBus, watchLocks } from '../../core/db.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
 import { completeTask } from '../../core/lease.js'
 import { DATABASE_LOCKED, DERIVE_EVERY_TICKS, Node, nodeProcess } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { nodeRepositoryInMemory } from './bus-fake.js'
 import { Clock, sha } from './github-fake.js'
 
 const BUSY_EVENTS = 150_000
@@ -60,8 +64,8 @@ class ScanningNode extends Node<NodeStep> {
   derived: QueuedTask[] | null = null
   computed: () => void = () => {}
 
-  constructor(db: DatabaseSync, readonly clock: Clock, session = 'scan') {
-    super('merge', { silentMs: SILENT_MS, db, clock: clock.now, session, mode: 'live', env: {}, supply: nodeSupply() })
+  constructor(private readonly db: DatabaseSync, readonly clock: Clock, session = 'scan') {
+    super('merge', { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock: clock.now, session, mode: 'live', env: {}, supply: nodeSupply() })
   }
 
   private scan(): number {
@@ -112,6 +116,38 @@ function beatsOf(db: DatabaseSync, type: string): Record<string, unknown>[] {
 function lockedLines(): unknown[] {
   return vi.mocked(console.log).mock.calls.filter(call => String(call[0]).includes(DATABASE_LOCKED))
 }
+
+class NodeInMemory extends Node<NodeStep> {
+  readonly handled: string[] = []
+
+  constructor(repository: NodeRepository, clock: Clock) {
+    super('merge', { silentMs: SILENT_MS, repository, clock: clock.now, session: 'memory', mode: 'live', env: {}, supply: nodeSupply() })
+  }
+
+  protected candidates(): QueuedTask[] {
+    return [task(970)]
+  }
+
+  protected handle(lease: Lease): NodeStep {
+    this.handled.push(lease.taskKey)
+    return { kind: 'done', taskKey: lease.taskKey }
+  }
+}
+
+describe('the base class over a repository with no database behind it', () => {
+  it('a node takes a turn over a repository that has no database behind it', async () => {
+    const { repository, appended, beats, started } = nodeRepositoryInMemory(BUS_VERSION)
+    const clock = new Clock()
+    const node = new NodeInMemory(repository, clock)
+    await ticks(node, clock, 1)
+
+    expect(node.handled).toEqual([keyOf(task(970))])
+    expect(started).toEqual([node.actor])
+    expect(beats).toHaveLength(1)
+    expect(appended.map(event => [event.type, event.payload])).toEqual([[NODE_DETECTED, { key: keyOf(task(970)), via: 'tick', event_id: 0, outcome: 'queued' }]])
+    expect(node.getState()).toMatchObject({ cursor: 0, leased: [keyOf(task(970))], lastStep: { kind: 'done' } })
+  })
+})
 
 describe('a node tick and the write lock', () => {
   it('a node tick holds the write lock no longer than 1 s on a bus of 150k events', async () => {

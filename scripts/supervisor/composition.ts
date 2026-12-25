@@ -11,7 +11,7 @@ import type { WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
-import type { DetectionMode, NodeDeclaration, NodeKind, NodeSupply, ProcessIdentity, Scope, WorkerIdentity } from '../core/node.js'
+import type { ComposedNodeSupply, DetectionMode, NodeDeclaration, NodeKind, ProcessIdentity, Scope, WorkerIdentity } from '../core/node.js'
 import type { PrOrderTick } from '../core/order/turn.js'
 import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
@@ -84,6 +84,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
+import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
 import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
@@ -321,8 +322,9 @@ export const NETWATCH_BUS: PullRequestObservationPort & NetWatchBus = {
   unreleasedMainShas: db => unreleasedMainShas(releaseWaitsOfTheBus(db)),
 }
 
-export function nodeSupply(): NodeSupply {
+export function nodeSupply(): ComposedNodeSupply {
   return {
+    repositoryOf: nodeRepositoryOf,
     cards: cardTransitions(),
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
     recordProcessHeartbeat: (db: BusConnection, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),

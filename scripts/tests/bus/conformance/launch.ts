@@ -33,6 +33,7 @@ import { all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
 import { reduce } from '../../../core/reducer.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { Rejection } from '../../../core/stored.js'
 import { approvalSha256, canonicalImplementText } from '../../../ladder/approval.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../../ladder/ladder.js'
@@ -40,7 +41,7 @@ import { reviewOf } from '../../../ladder/verdict.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, NO_EDIT_MAP, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
 import { launchWaitsOf } from '../../../nodes/launch/lane-assign.js'
 import { launchSource } from '../../../nodes/launch/launch-candidates.js'
-import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, LaunchNode, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../../nodes/launch/launch-root.js'
+import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../../nodes/launch/launch-root.js'
 import { gitChangedPaths, SessionTaking, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../../nodes/launch/launch-withdraw.js'
 import { LaunchDuty } from '../../../nodes/launch/launch-worker.js'
@@ -60,6 +61,7 @@ import { busProjections, LAUNCH_BUS, nodeSupply, openComposedBus } from '../../.
 import { heartbeatEnv, ROLE_STAMP_VARIABLE } from '../../../supervisor/heartbeat.js'
 import { slotsVariable } from '../../../supervisor/scheduler.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { LaunchNode } from '../../nodes/nodes-over-their-bus.js'
 import * as fakeModule from '../bus-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, mergeBench } from '../merge-bench.js'
 import { ACTOR, answerOf, at, benchesClosedAfterEach, CARD, CARDS, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NODE_RUNS, NOW, onPr, onTheFixedTime, portAt, scratchHome, seeded, SILENT_MS, storedEvents, withoutTheProcessOfTheNode } from './shared.js'
@@ -633,7 +635,7 @@ export function launchCases(): void {
       const real = await startedThrough((shift, machine) => {
         const builder = launchNodeBuilder(shiftLaunchRun(shift, run as Parameters<typeof shiftLaunchRun>[1]), { ...over, machine })
         return { builder, turn: async (db, pause, signal) => {
-          const node = builder.build(db, 'live')
+          const node = builder.build(db, 'live', nodeRepositoryOf(db))
           await node.run({ pause, signal, supply: nodeSupply() })
           return node
         } }

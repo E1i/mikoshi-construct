@@ -16,6 +16,7 @@ import { LEASE_NOT_RECORDED, leaseNext, leaseQueued, leaseWhileFree, releaseTask
 import { Node } from '../../core/node.js'
 import { queueTask } from '../../core/queue.js'
 import { DIRTY_ROWS, PROJECTION_KEYS, reduce, SNAPSHOT } from '../../core/reducer.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 
@@ -114,7 +115,7 @@ class RecordingNode extends Node<NodeStep> {
   readonly started: string[] = []
 
   constructor(db: DatabaseSync) {
-    super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(TS), session: 'second', mode: 'live', env: {}, supply: { ...nodeSupply(), pullRequests: () => PULLS } })
+    super('merge', { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock: () => new Date(TS), session: 'second', mode: 'live', env: {}, supply: { ...nodeSupply(), pullRequests: () => PULLS } })
   }
 
   protected candidates(): QueuedTask[] {
