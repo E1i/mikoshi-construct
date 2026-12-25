@@ -29,7 +29,7 @@ import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 import { openOwnerWaitInWords as openOwnerWait } from './worded-wait.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'

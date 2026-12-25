@@ -19,10 +19,10 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../bus/window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)

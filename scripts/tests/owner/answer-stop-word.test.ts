@@ -19,11 +19,10 @@ import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
 import { runOwnerAnswer, stopReasonOf } from '../../owner/answer-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
-import { ownerAnswerReads, requestFromWindow } from '../../window/window-requests.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { ownerAnswerReads, RequestContext, requestFromWindow } from '../bus/window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)

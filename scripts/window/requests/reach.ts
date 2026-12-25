@@ -1,17 +1,15 @@
-import type { AnswerRoundBus } from '../../core/repositories/answer-repository.js'
+import type { AnswerPullReads } from '../../core/repositories/answer-repository.js'
+import type { WindowRequestRepository } from '../../core/repositories/window-request-repository.js'
 import type { AmendedStop } from '../../nodes/answer/amended-stop.js'
-import { answerPullReadsOf, answerScopeReadsOf } from '../../core/repositories/answer-repository.js'
 import { answerToResumeAfterAmend as answerToResumeOver } from '../../nodes/answer/amended-stop.js'
 import { draftHoldOf as draftHoldOn, openPrOfCard as openPrOn } from '../../nodes/answer/answer-source.js'
 
-type Connection = Parameters<typeof answerPullReadsOf>[0]
-type ResumeBus = Parameters<typeof answerScopeReadsOf>[1] & Pick<AnswerRoundBus, 'latestAnswerOf'>
-export function answerToResumeAfterAmend(bus: ResumeBus, db: Connection, cardId: number, stop: AmendedStop, delta: string | null): ReturnType<typeof answerToResumeOver> {
-  return answerToResumeOver({ ...answerScopeReadsOf(db, bus), latestAnswerOf: card => bus.latestAnswerOf(db, card) }, cardId, stop, delta)
+export function answerToResumeAfterAmend(repository: Pick<WindowRequestRepository, 'answerScope' | 'latestAnswerOf'>, cardId: number, stop: AmendedStop, delta: string | null): ReturnType<typeof answerToResumeOver> {
+  return answerToResumeOver({ ...repository.answerScope(), latestAnswerOf: repository.latestAnswerOf }, cardId, stop, delta)
 }
 
-export const draftHoldOf = (db: Connection, cardId: number): string | null => draftHoldOn(answerPullReadsOf(db), cardId)
-export const openPrOfCard = (db: Connection, cardId: number): number | null => openPrOn(answerPullReadsOf(db), cardId)
+export const draftHoldOf = (repository: AnswerPullReads, cardId: number): string | null => draftHoldOn(repository, cardId)
+export const openPrOfCard = (repository: AnswerPullReads, cardId: number): number | null => openPrOn(repository, cardId)
 export type { AdmitResult } from '../../../src/commands/intake/admit.js'
 export { ADD, type AmendFlags, listEditsOf, listFlagOf, REMOVE, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'

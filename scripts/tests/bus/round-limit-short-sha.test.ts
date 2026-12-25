@@ -10,9 +10,9 @@ import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import * as writer from '../../policy/decisions/writer.js'
 import { observedHeadsOnTheBus, roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
-import { pendingRequests, runRequest } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionDoorOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { pendingRequests, runRequest } from './window-requests-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

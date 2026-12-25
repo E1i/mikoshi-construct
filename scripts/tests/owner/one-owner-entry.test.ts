@@ -17,10 +17,10 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

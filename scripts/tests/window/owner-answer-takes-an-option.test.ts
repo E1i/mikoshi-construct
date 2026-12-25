@@ -31,10 +31,10 @@ import { allowedEntry, derivedGrowthLine, unallowedGrowth } from '../../policy/d
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { events } = BUS_CONTRACT

@@ -14,7 +14,6 @@ import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { answerCandidatesOf } from './answer-detection.js'
 import { actionOfKey, busOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -22,6 +21,7 @@ import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
 import { mergeCandidatesOf } from './merge-detection.js'
 import { detectUpdate, updateCandidatesOf } from './update-detection.js'
+import { RequestContext } from './window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
