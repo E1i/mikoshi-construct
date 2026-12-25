@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardBus, CardBusEvent, EitherJournal } from './card-reads.js'
 import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, SHARD_DECIDED, WINDOW_REQUEST } from './events.js'
+import { answeredWithoutAWiden } from './recorded-answer.js'
 
 export { RESTART_MISSED } from './events.js'
 export const OWNER = 'owner'
@@ -166,9 +167,7 @@ function requestFromTheAnswer(bus: InboxBus, request: unknown): boolean {
 }
 
 function answeredThroughTheOwnerChannel(bus: InboxBus, stop: Stop, wait: unknown): boolean {
-  if (wait === null)
-    return false
-  return bus.events({ types: [OWNER_WAIT_CLOSED], since: stop.id }).some(closed => closed.data !== null && closed.data.id === wait && requestFromTheAnswer(bus, closed.data.request))
+  return wait !== null && bus.events({ types: [OWNER_WAIT_CLOSED], since: stop.id }).some(closed => closed.data?.id === wait && requestFromTheAnswer(bus, closed.data?.request) && answeredWithoutAWiden(bus, closed))
 }
 
 const NOT_PART_OF_A_NAME = '[^0-9A-Za-z_]'

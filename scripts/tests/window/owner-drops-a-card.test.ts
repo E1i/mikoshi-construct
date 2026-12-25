@@ -11,11 +11,10 @@ import { laneTree } from '../../../src/commands/board/lane-chains.js'
 import { backlogCards } from '../../../src/commands/board/screens.js'
 import { nextCardNumbers } from '../../../src/commands/intake/numbers.js'
 import { liveCardsOf } from '../../cli/board-page/live-cards.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, COMMAND_EXECUTED, LANE_ASSIGNED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, COMMAND_EXECUTED, LANE_ASSIGNED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { ownerMoveAnswerLine, ownerMoveCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
-import { dropReasonOf } from '../../owner/answer-process.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { requestOf } from '../../window/window-requests.js'
 import { BOARD_BUS } from '../bus/board-on-fake.js'
@@ -90,14 +89,14 @@ function answered(made: Room): RequestOutcome {
   return outcome!
 }
 
-function ownerSays(made: Room, card: number, words: string): string {
+function ownerSays(made: Room, card: number, ...words: string[]): { code: number, lines: string } {
   const said: string[] = []
-  expect(runOwnerAnswer([`#${card}`, words], made.bench.db, channel(made), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
-  return said.join('\n')
+  const code = runOwnerAnswer([`#${card}`, ...words], made.bench.db, channel(made), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)
+  return { code, lines: said.join('\n') }
 }
 
 function ownerDrops(made: Room, card: number): RequestOutcome {
-  ownerSays(made, card, `drop: ${REASON}`)
+  expect(ownerSays(made, card, 'drop', REASON).code).toBe(0)
   return answered(made)
 }
 
@@ -127,7 +126,7 @@ function answerSession(made: Room): string {
 describe('the owner drops a card', () => {
   it('owner.drop with the word of the owner writes one card.dropped for a card with a body and for a card without one', () => {
     const made = room()
-    expect(ownerSays(made, CARD, `Drop:  ${REASON} `)).toContain(`(owner.drop #${CARD})`)
+    expect(ownerSays(made, CARD, 'drop', ...REASON.split(' '))).toEqual({ code: 0, lines: expect.stringContaining(`(owner.drop #${CARD})`) })
     expect(answered(made)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`${CARD_DROPPED} #${CARD}: ${REASON}`) })
     expect(ownerDrops(made, BODYLESS_CARD)).toMatchObject({ kind: 'done' })
 
@@ -195,9 +194,17 @@ describe('the owner drops a card', () => {
     expect(eventsOf(made, CARD_DROPPED)).toEqual([])
   })
 
-  it('reads the reason only from a drop word', () => {
-    expect(dropReasonOf(`drop: ${REASON}`)).toBe(REASON)
-    expect(dropReasonOf('drop:')).toBeNull()
-    expect(dropReasonOf('please drop: later')).toBeNull()
+  it.each([
+    [['drop'], 'a drop needs its reason'],
+    [['drop', '  '], 'a drop needs its reason'],
+    [[`drop: ${REASON}`], 'one of launch, takeover, stop, drop'],
+    [['please', 'drop', 'it'], 'one of launch, takeover, stop, drop'],
+  ])('%j drops nothing and says why', (words, why) => {
+    const made = room()
+
+    expect(ownerSays(made, CARD, ...words)).toEqual({ code: 2, lines: expect.stringContaining(why) })
+
+    expect(existsSync(channel(made))).toBe(false)
+    expect(eventsOf(made, WINDOW_REQUEST)).toEqual([])
   })
 })

@@ -150,7 +150,7 @@ describe('the board bus reader', () => {
       requestFromWindow(WINDOW_REQUEST_BUS, db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
       expect(requests.run().map(outcome => outcome.detail)).toEqual(['opened Q1'])
       reduce(db, 'pending', projectionsOnTheFake())
-      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null, question: windowQuestion({ need: 'decision', text: 'which path for #1213?', card: 1213, pr: null }) }])
+      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 <option> [comment]', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null, question: windowQuestion({ need: 'decision', text: 'which path for #1213?', card: 1213, pr: null }) }])
       requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 'window-1', ownerChooses(db, channel, 'Q1', 1, NOW))
       expect(requests.run().map(outcome => outcome.kind)).toEqual(['done'])
       expect(waitsOnTheBoard()).toEqual([])

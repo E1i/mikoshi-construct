@@ -16,7 +16,6 @@ import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
-import { stopReasonOf } from '../../owner/answer-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
@@ -125,21 +124,24 @@ function leasedTasks(made: Room): unknown[] {
   return made.bench.db.prepare(`SELECT task_key FROM tasks WHERE card_id = ? AND state = 'leased'`).all(CARD)
 }
 
-describe('owner:answer with a stop word', () => {
-  it('reads the reason only from a stop word', () => {
-    expect(stopReasonOf(`stop: ${REASON}`)).toBe(REASON)
-    expect(stopReasonOf('Stop:   wrong tree ')).toBe('wrong tree')
-    expect(stopReasonOf('stop:')).toBeNull()
-    expect(stopReasonOf('please stop: later')).toBeNull()
+describe('owner:answer with the stop action', () => {
+  it.each([`stop: ${REASON}`, 'Stop', 'stop:', 'please stop later'])('stop is an exact argument, so %s is refused with the actions', (words) => {
+    const made = room()
+    const said: string[] = []
+
+    expect(runOwnerAnswer([`#${CARD}`, words], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(2)
+
+    expect(said.join('\n')).toContain('one of launch, takeover, stop, drop')
+    expect(made.bench.db.prepare('SELECT id FROM events WHERE type = ?').all(WINDOW_REQUEST)).toEqual([])
   })
 
-  it('owner:answer with a stop word ends the process group and keeps uncommitted changes and frees the lease', async () => {
+  it('owner:answer with the stop action ends the process group and keeps uncommitted changes and frees the lease', async () => {
     const made = room()
     const pid = liveSession(made)
     expect(alive(pid)).toBe(true)
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, 'stop', ...REASON.split(' ')], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
     expect(said.join('\n')).toContain('owner.stop')
     expect(busRuns(made)).toMatchObject({ done: true })
     reduce(made.bench.db, 'pending', projectionsOnTheFake())

@@ -1,30 +1,27 @@
+import type { OptionAction, Question } from '../../core/question.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, QUESTION_OWNER, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_CLOSED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import * as intake from '../../intake/bus-intake.js'
 import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
-import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { answerCandidatesOf } from '../bus/answer-detection.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
-import { runRequest, WindowRequests } from '../bus/window-requests-on.js'
+import { WindowRequests } from '../bus/window-requests-on.js'
+import { questionRecord } from '../nodes/question-report.js'
 import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const { appendEvent, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -32,7 +29,6 @@ const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejecti
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const openBusWait = openBusWaitOnFakeStore(Rejection)
-const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 
 const PR = 1800
 const CARD = PR + 100
@@ -55,7 +51,6 @@ interface TaskRow {
 const rooms: Room[] = []
 
 afterEach(() => {
-  vi.unstubAllEnvs()
   for (const { bench, root } of rooms.splice(0)) {
     bench.close()
     rmSync(root, { recursive: true, force: true })
@@ -102,9 +97,18 @@ function changesOn(at: Room, head: string): void {
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:session-1', cardId: CARD, pr: PR, head, dedupeKey: `${REVIEW_RECORDED}:changes-${head}`, payload: { head, verdict: 'changes', reviewer_session: 'session-1', findings: [] }, legacy: false })
 }
 
-function roundLimitWait(at: Room, pr = PR): string {
-  const text = `PR #${pr} of card #${CARD} reached the review round limit (D-104) and was not re-cut: the owner decides`
-  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', text, card: CARD, pr })
+function offering(action?: OptionAction, card: number | null = CARD): Question {
+  return questionRecord('may the card go on?', { kind: 'owner-kept-decision', card, options: [{ label: 'go on', effect: 'the bus makes the move', ...(action === undefined ? {} : { action }) }, { label: 'stop here', effect: 'nothing moves' }] })
+}
+
+function decisionWait(at: Room, action: OptionAction, pr = PR): string {
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', question: offering(action), card: CARD, pr })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
+  return wait
+}
+
+function waitWithoutAQuestion(at: Room): string {
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', text: `PR #${PR} of card #${CARD} waits for the owner`, card: CARD, pr: PR })
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
@@ -116,15 +120,15 @@ function roundLimitQuestionWait(at: Room): string {
   return wait
 }
 
-function mergeWait(at: Room): string {
-  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
+function mergeWait(at: Room, action: OptionAction): string {
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', question: offering(action), card: CARD, pr: PR })
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function cardlessWait(at: Room, need: 'decision' | 'command'): string {
   const asked = need === 'command' ? { command: 'rm .construct/bus.lock' } : { request: CARDLESS_REQUEST }
-  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need, text: 'the bus asks the owner a question bound to no card', ...asked, lift: { on: ['owner-answer'] } })
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need, question: offering(undefined, null), ...asked, lift: { on: ['owner-answer'] } })
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
@@ -157,16 +161,8 @@ function lastRequest(at: Room): number {
   return Number((at.bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(WINDOW_REQUEST) as { id: number }).id)
 }
 
-function ownerAnswers(at: Room, wait: string, answer: string, repo = process.cwd()): { kind: string, detail: string } {
-  sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, repo, at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', projectionsOnTheFake())
-  return outcome!
-}
-
-function ownerAnswerCommand(at: Room, wait: string, answer: string): { kind: string, detail: string } {
-  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
+function ownerAnswers(at: Room, wait: string, ...comment: string[]): { kind: string, detail: string } {
+  expect(runOwnerAnswer([wait, '1', ...comment], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
   const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
@@ -185,13 +181,13 @@ function eventIds(at: Room, type: string): { id: number, payload: Record<string,
     .map(row => ({ id: Number(row.id), payload: JSON.parse(row.payload) as Record<string, unknown> }))
 }
 
-describe('an owner answer that names a node action moves the card in the same close', () => {
+describe('an owner option with a node action moves the card in the same close', () => {
   it('the merge option of a round-limit wait past the limit queues the merge task and no answer task', () => {
     const at = room()
     spendReviewRounds(at.bench, PR, HEAD)
     const wait = roundLimitQuestionWait(at)
 
-    const outcome = ownerAnswerCommand(at, wait, '1')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'merge'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued', task_key: expect.stringMatching(/:decision-[1-9]\d*$/) })])
@@ -200,32 +196,32 @@ describe('an owner answer that names a node action moves the card in the same cl
     expect(tasksOf(at, 'answer')).toEqual([])
   })
 
-  it('an owner answer merge on a merge wait queues the merge, not an answer round', () => {
+  it('the merge option of a merge wait queues the merge, not an answer round', () => {
     const at = room()
-    const wait = mergeWait(at)
+    const wait = mergeWait(at, 'merge')
 
-    const outcome = ownerAnswers(at, wait, 'merge')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'merge'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued' })])
     expect(tasksOf(at, 'answer')).toEqual([])
   })
 
-  it('an owner answer naming review queues a review task on the current PR head after a changes verdict', () => {
+  it('the review option queues a review task on the current PR head after a changes verdict', () => {
     const at = room()
     changesOn(at, HEAD)
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, 'review')
 
-    const outcome = ownerAnswers(at, wait, 'review the current head')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'review'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued' })])
     expect(outcome.detail).toContain(`the review task on PR #${PR} at ${HEAD}`)
   })
 
-  it('an owner answer naming no node action on a card with no live task raises the dead end at once', () => {
+  it('an answer that makes no move on a card with no live task raises the dead end at once', () => {
     const at = room()
-    const wait = roundLimitWait(at)
+    const wait = waitWithoutAQuestion(at)
 
     const outcome = ownerAnswers(at, wait, 'not now, I will think about it')
 
@@ -237,11 +233,11 @@ describe('an owner answer that names a node action moves the card in the same cl
     expect(alarms[0]!.id).toBe(closed[0]!.id + 1)
   })
 
-  it('an owner answer continue on a merge wait queues the answer round carrying the decision', () => {
+  it('the answer option of a merge wait queues the answer round carrying the decision', () => {
     const at = room()
-    const wait = mergeWait(at)
+    const wait = mergeWait(at, 'answer')
 
-    const outcome = ownerAnswers(at, wait, 'continue: rework the PR without the new import')
+    const outcome = ownerAnswers(at, wait, 'rework the PR without the new import')
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'answer'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued', task_key: expect.stringMatching(/:decision-[1-9]\d*$/) })])
@@ -249,12 +245,12 @@ describe('an owner answer that names a node action moves the card in the same cl
   })
 })
 
-describe('an owner answer naming launch queues one launch task of the owner generation', () => {
-  it('an owner answer launch on a card with no session queues the launch task named after the request', () => {
+describe('the launch option queues one launch task of the owner generation', () => {
+  it('on a card with no session it queues the launch task named after the request', () => {
     const at = room()
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, 'launch')
 
-    const outcome = ownerAnswers(at, wait, 'launch it again')
+    const outcome = ownerAnswers(at, wait)
 
     const generation = `owner-${lastRequest(at)}`
     expect(outcome.kind, outcome.detail).toBe('done')
@@ -262,24 +258,24 @@ describe('an owner answer naming launch queues one launch task of the owner gene
     expect(outcome.detail).toContain(`launch:${CARD}:${generation}`)
   })
 
-  it('an owner answer launch on a card whose session runs queues no launch task', () => {
+  it('on a card whose session runs it queues no launch task', () => {
     const at = roomBeforeAnyPr()
     sessionRuns(at)
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, 'launch')
 
-    const outcome = ownerAnswers(at, wait, 'launch it again')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'launch').filter(task => task.state === 'queued'), outcome.detail).toEqual([])
     expect(outcome.detail).toContain(`card #${CARD} runs the session started at event`)
   })
 
-  it('an owner answer launch on a card with a launch task queued already queues no second one', () => {
+  it('on a card with a launch task queued already it queues no second one', () => {
     const at = room()
     launchQueuedAlready(at)
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, 'launch')
 
-    const outcome = ownerAnswers(at, wait, 'launch it again')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'launch'), outcome.detail).toEqual([expect.objectContaining({ state: 'queued', task_key: expect.stringContaining('earlier') })])
@@ -287,125 +283,81 @@ describe('an owner answer naming launch queues one launch task of the owner gene
   })
 })
 
-describe('an owner answer naming merge or review on a PR that cannot take it queues nothing', () => {
-  it.each([
-    ['merge', 'merge'],
-    ['review the current head', 'review'],
-  ])('an owner answer %s on a closed PR queues no %s task', (answer, queue) => {
+describe('a merge or review option on a PR that cannot take it queues nothing', () => {
+  it.each(['merge', 'review'] as const)('the %s option on a closed PR queues no task', (action) => {
     const at = room()
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, action)
     prClosed(at)
 
-    const outcome = ownerAnswers(at, wait, answer)
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect(tasksOf(at, queue), outcome.detail).toEqual([])
-    expect(outcome.detail).toContain(`PR #${PR} is closed, so no ${queue} task is queued`)
+    expect(tasksOf(at, action), outcome.detail).toEqual([])
+    expect(outcome.detail).toContain(`PR #${PR} is closed, so no ${action} task is queued`)
   })
 
-  it.each([
-    ['merge', 'merge'],
-    ['review the current head', 'review'],
-  ])('an owner answer %s on a PR the bus never observed queues no %s task and raises the dead end', (answer, queue) => {
+  it.each(['merge', 'review'] as const)('the %s option on a PR the bus never observed queues no task and raises the dead end', (action) => {
     const at = room()
     const unseen = PR + 1
-    const wait = roundLimitWait(at, unseen)
+    const wait = decisionWait(at, action, unseen)
 
-    const outcome = ownerAnswers(at, wait, answer)
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect(tasksOf(at, queue), outcome.detail).toEqual([])
-    expect(outcome.detail).toContain(`PR #${unseen} is not observed, so no ${queue} task is queued`)
+    expect(tasksOf(at, action), outcome.detail).toEqual([])
+    expect(outcome.detail).toContain(`PR #${unseen} is not observed, so no ${action} task is queued`)
     expect(eventIds(at, BOARD_ALARM)).toEqual([expect.objectContaining({ payload: expect.objectContaining({ reason: DEAD_END }) })])
   })
 
-  it.each([
-    ['merge', 'merge'],
-    ['review the current head', 'review'],
-  ])('an owner answer %s on an open PR whose head the bus has not observed queues no %s task', (answer, queue) => {
+  it.each(['merge', 'review'] as const)('the %s option on an open PR whose head the bus has not observed queues no task', (action) => {
     const at = room()
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, action)
     headUnobserved(at)
 
-    const outcome = ownerAnswers(at, wait, answer)
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect(tasksOf(at, queue), outcome.detail).toEqual([])
-    expect(outcome.detail).toContain(`PR #${PR} is open with no observed head, so no ${queue} task is queued`)
+    expect(tasksOf(at, action), outcome.detail).toEqual([])
+    expect(outcome.detail).toContain(`PR #${PR} is open with no observed head, so no ${action} task is queued`)
   })
 })
 
-describe('an owner answer naming no node action raises no dead end where the card still moves', () => {
+describe('an option whose move cannot be made raises no dead end where the card still moves', () => {
+  const UNSEEN = PR + 1
+
   it.each([
-    ['a merge wait', (at: Room) => mergeWait(at)],
+    ['a merge wait', (at: Room) => {
+      const wait = mergeWait(at, 'review')
+      headUnobserved(at)
+      return wait
+    }],
     ['a card with a queued task', (at: Room) => {
       launchQueuedAlready(at)
-      return roundLimitWait(at)
+      return decisionWait(at, 'review', UNSEEN)
     }],
-  ])('an owner answer naming no node action on %s raises no dead end', (_, waitOf) => {
+  ])('%s', (_, waitOf) => {
     const at = room()
     const wait = waitOf(at)
 
-    const outcome = ownerAnswers(at, wait, 'not now, I will think about it')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
+    expect(outcome.detail).toContain('so no review task is queued')
     expect(eventIds(at, OWNER_WAIT_CLOSED)).toHaveLength(1)
     expect(eventIds(at, BOARD_ALARM), outcome.detail).toEqual([])
   })
 
-  it('an owner answer naming no node action on a card whose session runs raises no dead end', () => {
+  it('a card whose session runs', () => {
     const at = roomBeforeAnyPr()
     sessionRuns(at)
-    const wait = roundLimitWait(at)
+    const wait = decisionWait(at, 'review')
 
-    const outcome = ownerAnswers(at, wait, 'not now, I will think about it')
+    const outcome = ownerAnswers(at, wait)
 
     expect(outcome.kind, outcome.detail).toBe('done')
+    expect(outcome.detail).toContain('so no review task is queued')
     expect(eventIds(at, OWNER_WAIT_CLOSED)).toHaveLength(1)
     expect(eventIds(at, BOARD_ALARM), outcome.detail).toEqual([])
-  })
-})
-
-describe('an owner answer in words widens by the paths of the stop it names', () => {
-  const ROOT_FILE = 'eslint.config.mjs'
-  const NESTED = 'src/board/tail.ts'
-  const OTHER = 'src/board/other.ts'
-  const TOUCH = 'src/board/run.ts'
-
-  function widenedBy(answer: string, stopped: readonly string[]): string[] {
-    const at = emptyRoom()
-    const repo = path.join(at.root, 'repo')
-    mkdirSync(path.join(repo, 'src', 'board'), { recursive: true })
-    for (const file of [ROOT_FILE, NESTED, OTHER, TOUCH])
-      writeFileSync(path.join(repo, file), '')
-    vi.stubEnv(BUS_DB_VARIABLE, at.bench.busPath)
-    vi.stubEnv('HOME', at.root)
-    const { db, clock } = at.bench
-    const body = `card: ${CARD_LINE}\nbranch: feat/card-${CARD}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
-    expect(runAdmit({ file: path.join(at.root, `${CARD}.md`), body, dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db) }, clock.now).status).toBe('admitted')
-    reduce(db, 'pending', projectionsOnTheFake())
-    appendEvent(db, { ts: clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:widen`, payload: { reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [...stopped], detail: 'may the card edit them?' }, legacy: false })
-    reduce(db, 'pending', projectionsOnTheFake())
-    const wait = openBusWait(db, [], clock.now().toISOString(), 'worker:launch:node-1', { need: 'decision', text: 'may the card edit them?', card: CARD, request: 1 })
-    reduce(db, 'pending', projectionsOnTheFake())
-
-    const outcome = ownerAnswers(at, wait, answer, repo)
-
-    expect(outcome.kind, outcome.detail).toBe('done')
-    expect(cardBusOnTheFake(db).ownerWaitOf(wait)?.state).toBe('closed')
-    const touches = /^touches: (.*)$/m.exec(String(eventIds(at, CARD_ADMITTED).at(-1)!.payload.text))![1]!
-    return touches.split(',').map(each => each.trim()).filter(each => each !== TOUCH).sort()
-  }
-
-  it.each([
-    ['a root file of the stop named in words', `widen ${ROOT_FILE}`, [ROOT_FILE, OTHER], [ROOT_FILE]],
-    ['a root file that ends the sentence', `widen it, take "${ROOT_FILE}".`, [ROOT_FILE, OTHER], [ROOT_FILE]],
-    ['a root file beside a path in a folder', `widen ${NESTED} and ${ROOT_FILE}`, [ROOT_FILE, OTHER], [ROOT_FILE, NESTED]],
-    ['a path only the stop names, while the answer names another', `widen ${NESTED}`, [ROOT_FILE], [NESTED]],
-    ['a longer name that only holds the root file', `widen ${NESTED}, not my-${ROOT_FILE}`, [ROOT_FILE], [NESTED]],
-    ['an answer that names no path', 'widen, as asked', [ROOT_FILE, OTHER], [ROOT_FILE, OTHER]],
-  ])('%s', (_, answer, stopped, widened) => {
-    expect(widenedBy(answer, stopped)).toEqual([...widened].sort())
   })
 })
 
@@ -414,19 +366,19 @@ describe('an owner answer closing a wait bound to no card writes a general decis
     const at = emptyRoom()
     const wait = cardlessWait(at, need)
 
-    const outcome = ownerAnswerCommand(at, wait, LOCK_WORDS)
+    const outcome = ownerAnswers(at, wait, LOCK_WORDS)
 
     expect(outcome.kind, outcome.detail).toBe('done')
-    expect(outcome.detail).toContain(`closed ${wait}: ${LOCK_WORDS}; written as a general decision`)
+    expect(outcome.detail).toContain(`closed ${wait}: option 1; written as a general decision`)
     expect(decisionsInForce(at)).toEqual([{ cards: [], text: expect.stringContaining(LOCK_WORDS) }])
   })
 
   it('a second owner answer with the same words on another cardless wait writes no duplicate decision', () => {
     const at = emptyRoom()
-    expect(ownerAnswerCommand(at, cardlessWait(at, 'decision'), LOCK_WORDS).kind).toBe('done')
+    expect(ownerAnswers(at, cardlessWait(at, 'decision'), LOCK_WORDS).kind).toBe('done')
     const second = cardlessWait(at, 'decision')
 
-    const outcome = ownerAnswerCommand(at, second, LOCK_WORDS)
+    const outcome = ownerAnswers(at, second, LOCK_WORDS)
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(outcome.detail).toMatch(new RegExp(`closed ${second}: .*a general decision with these words is in force already as D-\\d+`))

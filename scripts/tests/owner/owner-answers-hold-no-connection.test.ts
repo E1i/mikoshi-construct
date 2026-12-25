@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { askedOwnerMoveOf, ownerMoveCommand } from '../../core/owner-commands.js'
-import { ANSWER_SESSION, answerWord, ownerAnswerProcess, runOwnerAnswer } from '../../owner/answer-process.js'
+import { ANSWER_SESSION, ownerAnswerProcess, runOwnerAnswer } from '../../owner/answer-process.js'
 import { runOwnerInbox } from '../../owner/inbox.js'
 
 const SCRIPTS = path.join(import.meta.dirname, '../..')
@@ -40,8 +39,8 @@ interface AnswersInMemory {
   asked: { ts: string, session: string, request: Record<string, unknown> }[]
 }
 
-function answersInMemory(command: string | null = null): AnswersInMemory {
-  const waits = new Map([[WAIT, { id: WAIT, state: 'open', need: command === null ? 'decision' : 'command', card_id: CARD, pr: null } as OwnerWaitRow]])
+function answersInMemory(): AnswersInMemory {
+  const waits = new Map([[WAIT, { id: WAIT, state: 'open', need: 'decision', card_id: CARD, pr: null } as OwnerWaitRow]])
   const asked: AnswersInMemory['asked'] = []
   return {
     asked,
@@ -49,14 +48,13 @@ function answersInMemory(command: string | null = null): AnswersInMemory {
       answers: {
         openWaitOf: id => waits.get(id) ?? null,
         openWaitsOfCard: card => [...waits.values()].filter(wait => wait.card_id === card),
-        askedMoveOf: id => waits.has(id) ? askedOwnerMoveOf(command) : null,
       },
       toWindow: (ts, session, request) => {
         if (request.kind === 'owner.answer' && typeof request.id === 'string')
           waits.delete(request.id)
         return FIRST_REQUEST + asked.push({ ts, session, request }) - 1
       },
-      optionSaid: () => null,
+      optionSaid: (id, option, comment) => ({ line: `answer ${id}: ${option} ${comment}`, record: { option: Number(option), comment } }),
     },
   }
 }
@@ -73,23 +71,23 @@ describe('the answers of the owner are given a repository', () => {
     const channel = channelInAScratch()
     const out: string[] = []
 
-    expect(runOwnerAnswer([WAIT, 'the', 'second', 'path'], bus, channel, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerAnswer([WAIT, '1', 'the', 'second', 'path'], bus, channel, NOW, line => out.push(line))).toBe(0)
 
-    expect(asked).toEqual([{ ts: NOW.toISOString(), session: ANSWER_SESSION, request: { kind: 'owner.answer', id: WAIT, text: 'the second path', from: ANSWER_SOURCE } }])
+    expect(asked).toEqual([{ ts: NOW.toISOString(), session: ANSWER_SESSION, request: { kind: 'owner.answer', id: WAIT, answer: { option: 1, comment: 'the second path' }, from: ANSWER_SOURCE } }])
     expect(bus.answers.openWaitOf(WAIT)).toBeNull()
-    expect(wordsIn(channel)).toContain(answerWord(WAIT, 'the second path'))
+    expect(wordsIn(channel)).toContain(`answer ${WAIT}: 1 the second path`)
     expect(out.join('\n')).toContain(`window.request ${FIRST_REQUEST} (owner.answer ${WAIT})`)
   })
 
-  it('an answer to a wait that asks for a move writes the move and then the answer', () => {
-    const { bus, asked } = answersInMemory(ownerMoveCommand('stop', CARD))
+  it('an action on a card writes the one move and answers no wait', () => {
+    const { bus, asked } = answersInMemory()
 
-    expect(runOwnerAnswer([`#${CARD}`, 'stop: a wrong path'], bus, channelInAScratch(), NOW, () => {})).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, 'stop', 'a wrong path'], bus, channelInAScratch(), NOW, () => {})).toBe(0)
 
     expect(asked.map(({ request }) => request)).toEqual([
       { kind: 'owner.stop', card: CARD, reason: 'a wrong path', from: ANSWER_SOURCE },
-      { kind: 'owner.answer', card: CARD, text: 'stop: a wrong path', from: ANSWER_SOURCE },
     ])
+    expect(bus.answers.openWaitOf(WAIT)).not.toBeNull()
   })
 
   it('a session that is not the owner is refused before the bus is opened', () => {

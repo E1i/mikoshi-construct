@@ -6,16 +6,16 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { runRequest, WindowRequests } from '../bus/window-requests-on.js'
+import { ownerChooses } from '../bus/option-answer.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { questionRecord } from '../nodes/question-report.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -70,14 +70,13 @@ function tools(at: Room): RequestTools {
 }
 
 function mergeWait(at: Room): string {
-  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', question: questionRecord('policy.denied: a new node:child_process import', { kind: 'owner-merges', card: CARD, options: [{ label: 'a new answer round', effect: 'the card gets an answer round', action: 'answer' }, { label: 'keep it', effect: 'nothing moves', action: 'keep-open' }] }), card: CARD, pr: PR })
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function ownerCloses(at: Room, wait: string, answer: string): { kind: string, detail: string } {
-  sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, at.bench.clock.now().toISOString(), 'test', ownerChooses(at.bench.db, at.channel, wait, 1, at.bench.clock.now(), answer))
   const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
@@ -114,7 +113,7 @@ describe('an owner\'s refusal of a merge reaches an answer round', () => {
 
     const decision = Number(/:decision-(\d+)$/.exec(answerTasks(at)[0]!.task_key)![1])
     const recorded = decisionsInForceAt(at.bench.db, at.bench.clock.now()).find(each => each.decisionId === decision)
-    expect(recorded?.text).toContain(REFUSAL)
+    expect(recorded?.text.replaceAll('\u2011', '-')).toContain(REFUSAL)
     expect(recorded?.cards).toEqual([CARD])
   })
 
@@ -134,7 +133,7 @@ describe('an owner\'s refusal of a merge reaches an answer round', () => {
     at.bench.tick()
     reduce(at.bench.db, 'pending', projectionsOnTheFake())
 
-    expect(ownerCloses(at, wait, REFUSAL)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('is closed already') })
+    expect(ownerCloses(at, wait, REFUSAL)).toMatchObject({ kind: 'refused', detail: `${wait} is no open owner wait; nothing moves` })
     expect(answerTasks(at)).toEqual([])
   })
 
