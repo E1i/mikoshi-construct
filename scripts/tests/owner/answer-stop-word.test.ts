@@ -16,13 +16,14 @@ import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
-import { runOwnerAnswer, stopReasonOf } from '../../owner/answer-process.js'
+import { stopReasonOf } from '../../owner/answer-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { ownerAnswerReads, RequestContext, requestFromWindow } from '../bus/window-requests-on.js'
+import { RequestContext } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -138,7 +139,7 @@ describe('owner:answer with a stop word', () => {
     expect(alive(pid)).toBe(true)
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
     expect(said.join('\n')).toContain('owner.stop')
     expect(busRuns(made)).toMatchObject({ done: true })
     reduce(made.bench.db, 'pending', projectionsOnTheFake())

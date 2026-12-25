@@ -1,4 +1,4 @@
-import type { CardBus, CardReads } from '../core/card-reads.js'
+import type { CardReads } from '../core/card-reads.js'
 import type { Invoker } from '../owner/channel.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
@@ -18,7 +18,6 @@ import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
 import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
-import { optionSaid } from './requests/asked-question.js'
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
@@ -27,6 +26,7 @@ import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, OWNER_ANSWER_USAGE
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 export { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from './requests/allow-merge.js'
+export { optionSaid } from './requests/asked-question.js'
 export type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus, WindowRequestRepository } from './requests/context.js'
 export { ANSWER_SOURCE } from './requests/reach.js'
 export { HEAD_WORD, isRequestKind, OWNER_WORD_NEEDED, PLAN_OPS, REQUEST_KINDS, TAKEOVER_AFTER_MINUTES } from './requests/request.js'
@@ -50,12 +50,6 @@ function isBusBusy(error: unknown): boolean {
 }
 export const HELP_FLAGS = ['--help', '-h']
 const ANSWERED_REQUEST = { prefix: `${WINDOW_REQUEST}:`, suffix: ':answered' }
-export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'> & { optionSaid: (id: string, option: string, comment: string) => ReturnType<typeof optionSaid> }
-
-export function ownerAnswerReads({ cards, events }: Pick<WindowRequestRepository, 'cards' | 'events'>): OwnerAnswerReads {
-  const { ownerWaitOf, openWaitsOfCard } = cards()
-  return { ownerWaitOf, openWaitsOfCard, events: query => events(query), optionSaid: (...said) => optionSaid({ events }, ...said) }
-}
 
 export function requestFromWindow(bus: WindowRequestRepository, ts: string, session: string, request: RequestPayload): number {
   const dedupeKey = `${WINDOW_REQUEST}:${session}:${ts}:${randomUUID()}`

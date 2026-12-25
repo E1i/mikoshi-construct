@@ -13,14 +13,14 @@ import { downgradeWaitId } from '../../core/downgrade-wait.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WINDOW_REQUEST, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../bus/window-requests-on.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -110,7 +110,7 @@ function requestsRun(at: Room): RequestOutcome[] {
 
 function said(at: Room, args: readonly string[]): { exit: number, lines: string } {
   const lines: string[] = []
-  const exit = runOwnerAnswer(args, at.bench.db, at.channel, at.bench.clock.now(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  const exit = runOwnerAnswer(args, at.bench.db, at.channel, at.bench.clock.now(), line => lines.push(line), WINDOW_REQUEST_BUS)
   return { exit, lines: lines.join('\n') }
 }
 
