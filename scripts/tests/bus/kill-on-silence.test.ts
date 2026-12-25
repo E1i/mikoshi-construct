@@ -169,6 +169,7 @@ describe('a live session is warned on silence or over time and only the owner st
       return 0
     }
     const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), {
+      env: {},
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: () => 1,

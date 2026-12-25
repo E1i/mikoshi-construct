@@ -17,7 +17,7 @@ import { REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, SCOPE_WIDENED } from '../../core/
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { widenedByTheReview, widenedOnTheLatestAdmission } from '../../nodes/review/depth-sources.js'
+import { widenedByTheReview } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/review-prompt.js'
@@ -31,6 +31,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
 
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
@@ -138,7 +139,7 @@ class ReviewedCard {
   }
 
   widened(): string[] {
-    return widenedOnTheLatestAdmission(REVIEW_BUS, this.bench.db, CARD)
+    return reviewReadingsOnTheFake(this.bench.db).widenedOnTheLatestAdmission(CARD)
   }
 }
 
@@ -280,7 +281,7 @@ describe('the widening the review writes', () => {
   it('is one event per head and admission, and no event for no path', () => {
     const { bench } = new ReviewedCard()
     const lease = { taskKey: 'review:1', queue: 'review', cardId: CARD, pr: PR, head: sha('c'), leaseGen: 1, actor: 'worker:review:w' }
-    const drafts = (head: string, paths: string[]) => widenedByTheReview(REVIEW_BUS, bench.db, bench.clock.now().toISOString(), { ...lease, head }, paths)
+    const drafts = (head: string, paths: string[]) => widenedByTheReview(reviewReadingsOnTheFake(bench.db), bench.clock.now().toISOString(), { ...lease, head }, paths)
     expect(drafts(sha('c'), [])).toEqual([])
     expect([drafts(sha('c'), [FREE]), drafts(sha('c'), [FREE]), drafts(sha('d'), [FREE])].flat().map(draft => BUS_CONTRACT.appendEvent(bench.db, draft))).toEqual([true, false, true])
   })

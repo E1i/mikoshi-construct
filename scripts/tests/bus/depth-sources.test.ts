@@ -8,12 +8,10 @@ import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
-import { Rejection } from '../../core/stored-event.js'
 import { busVisualSources, geometryGreenOn, gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
-import { BusFakeStore, cardTreeOf as cardTree, reviewExecutorBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT } from './merge-bench.js'
+import { BusFakeStore, cardTreeOf as cardTree } from './bus-fake.js'
+import { reviewReaderOnTheFake, reviewReadingsOnTheFake } from './review-detection.js'
 
-const REVIEW_BUS = { ...reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), cardTree }
 const NO_CATALOG = () => EMPTY_CATALOG
 const roots: string[] = []
 
@@ -161,7 +159,7 @@ describe('git depth sources', () => {
     const db = new DatabaseSync(busPath)
     const store = new BusFakeStore(db, Error)
     const run = (dir: string, args: string[]): string => args[0] === 'fetch' ? '' : git(dir, args)
-    const planned = () => gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), () => body, NO_CATALOG, NOTHING_WIDENED, run, undefined, busVisualSources(REVIEW_BUS, repo, () => body, busPath, run))({ taskKey: `review:80:90:${head}`, queue: 'review', cardId: 80, pr: 90, head, leaseGen: 1, actor: 'worker:review:w' }, null)
+    const planned = () => gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), () => body, NO_CATALOG, NOTHING_WIDENED, run, undefined, busVisualSources(reviewReaderOnTheFake(busPath), cardId => cardTree(process.env, busPath, String(cardId)), repo, () => body, run))({ taskKey: `review:80:90:${head}`, queue: 'review', cardId: 80, pr: 90, head, leaseGen: 1, actor: 'worker:review:w' }, null)
 
     expect(planned()).not.toHaveProperty('visual')
     store.append({ ts: '2026-12-16T00:00:00Z', type: 'witness.recorded', actor: 'worker:witness:w', cardId: 80, pr: 90, head, dedupeKey: 'witness.recorded:80', payload: { verdict: 'green' }, legacy: false })
@@ -178,12 +176,12 @@ describe('git depth sources', () => {
     const store = new BusFakeStore(db, Error)
     const record = (at: string, verdict: string): boolean => store.append({ ts: '2026-12-16T00:00:00Z', type: 'witness.recorded', actor: 'worker:witness:w', cardId: 80, pr: 90, head: at, dedupeKey: `witness.recorded:${at}:${verdict}`, payload: { verdict }, legacy: false })
     record(other, 'green')
-    expect(geometryGreenOn(REVIEW_BUS, db, lease, geometry)).toBe(false)
+    expect(geometryGreenOn(reviewReadingsOnTheFake(db), lease, geometry)).toBe(false)
     record(head, 'green')
-    expect(geometryGreenOn(REVIEW_BUS, db, lease, geometry)).toBe(true)
-    expect(geometryGreenOn(REVIEW_BUS, db, lease, card('node other.mjs'))).toBe(false)
-    expect(geometryGreenOn(REVIEW_BUS, db, lease, null)).toBe(false)
+    expect(geometryGreenOn(reviewReadingsOnTheFake(db), lease, geometry)).toBe(true)
+    expect(geometryGreenOn(reviewReadingsOnTheFake(db), lease, card('node other.mjs'))).toBe(false)
+    expect(geometryGreenOn(reviewReadingsOnTheFake(db), lease, null)).toBe(false)
     record(head, 'red')
-    expect(geometryGreenOn(REVIEW_BUS, db, lease, geometry)).toBe(false)
+    expect(geometryGreenOn(reviewReadingsOnTheFake(db), lease, geometry)).toBe(false)
   })
 })

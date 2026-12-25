@@ -8,13 +8,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { osDescendants, REVIEW_CEILING_MS } from '../../nodes/review/review-session.js'
 import { ReviewTrees } from '../../nodes/review/review-trees.js'
-import { claudeReviewer, realReviewStart, recordReviewSessionBegan } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, recordReviewSessionBegan } from '../../nodes/review/reviewer.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
@@ -22,12 +21,12 @@ import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
 import { beatsOfLeaseOn } from '../bus/bound-supervisor.js'
-import { busOnFakeStore, heartbeatBusOnFakeStore, keyOf, reviewBusOnFakeStore } from '../bus/bus-fake.js'
-import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+import { busOnFakeStore, heartbeatBusOnFakeStore, keyOf } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake, reviewStartOnTheFake } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, failTask, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
@@ -85,7 +84,7 @@ function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
 describe('a review lease names its reviewer session from its start', () => {
   it('a started and live reviewer is never reported as having no live process, and its over_time alarm reads its transcript', () => {
     const { db, lease } = busWithReview()
-    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review'))).toBe(true)
+    expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review'))).toBe(true)
 
     sweep(db, 'live')
 
@@ -135,7 +134,7 @@ describe('the reviewer as production wires it', () => {
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     }
-    const start: ReviewStart = { ...realReviewStart(REVIEW_BUS, busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+    const start: ReviewStart = { ...reviewStartOnTheFake(busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
 
     const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
 
@@ -156,7 +155,7 @@ describe('the reviewer as production wires it', () => {
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     }
-    const start: ReviewStart = { ...realReviewStart(REVIEW_BUS, busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+    const start: ReviewStart = { ...reviewStartOnTheFake(busPath), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
 
     const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
 

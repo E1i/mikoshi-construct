@@ -13,7 +13,6 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_EXPIRED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardFields } from '../../intake/card-contract.js'
@@ -22,7 +21,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { osDescendants, reviewSession } from '../../nodes/review/review-session.js'
 import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, realReviewStart, recordReviewSessionBegan, reviewSessionGauges } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, recordReviewSessionBegan, reviewSessionGauges } from '../../nodes/review/reviewer.js'
 import { measuredSpent } from '../../ports/client/claude/transcript.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
@@ -34,8 +33,9 @@ import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, stillSilent } from './bound-supervisor.js'
-import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
+import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
+import { reviewReadingsOnTheFake, reviewStartOnTheFake } from './review-detection.js'
 
 const changing = vi.hoisted(() => ({ eachRead: false, reads: 0 }))
 
@@ -48,8 +48,6 @@ vi.mock('../../policy/role-contract.js', async (importOriginal) => {
 const { expireLeases, leaseWhileFree, openBus, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_STAMP: RoleStamp = { role: 'review', role_version: 3, instruction_sha: 'c'.repeat(64) }
-const REVIEW_START_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
-const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(HEARTBEAT_BUS, db) })
 const busReviewPulse = reviewPulseOnFakeStore(HEARTBEAT_BUS, { pulseOn: busSessionPulseOn, lineOf: reviewBeatLine })
 
@@ -508,7 +506,7 @@ describe('a session beat names its role contract', () => {
 
     const dir = path.join(root, 'reviews')
     const tools: TreeTools = { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: review.head!, status: [] }) }
-    const start: ReviewStart = { ...realReviewStart(REVIEW_START_BUS, file), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
+    const start: ReviewStart = { ...reviewStartOnTheFake(file), gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants: osDescendants(new InMemoryProcessTable({})), verdictPollMs: 10 }
     const reviewing = async (params: SpawnSessionParams): Promise<number> => {
       for (const beats of [2, 3]) {
         appendFileSync(params.stdoutPath, '{}\n')
@@ -595,7 +593,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root, transcript } = sessionTree('reviewer-1', [replyLine('r1', 2_000, 30_000)])
     const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1')
     expect(gauges).toEqual({ model: REPLY_MODEL, spent: measuredSpent(root, transcript) })
-    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges, REVIEW_STAMP)).toBe(true)
+    expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(1), lease, 'reviewer-1', gauges, REVIEW_STAMP)).toBe(true)
     expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, ...REVIEW_STAMP, model: REPLY_MODEL, spent: gauges.spent })
     db.close()
   })
@@ -626,7 +624,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root } = emptyClientHome()
     for (const client of [null, codexAdapter, claudeClient])
       expect(reviewSessionGauges(client, root, 'reviewer-none')).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
-    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'), REVIEW_STAMP)
+    recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'), REVIEW_STAMP)
     expect(reviewBeganPayload(db)).toMatchObject({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
     db.close()
   })

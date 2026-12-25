@@ -1,5 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions } from '../../core/bus-contract.js'
+import type { ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
 import type { GitHub } from '../../ports/github.js'
 import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
@@ -13,14 +13,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { textSha } from '../../../src/card/text-sha.js'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { closedWaitIds } from '../../core/card-reads.js'
-import { CARD_ADMITTED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
 import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-repository.js'
+import { reviewReaderAt, reviewRepositoryOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
+import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
+import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
@@ -30,11 +31,10 @@ import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifie
 import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
-import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
-import { busUnstartedTails } from './depth-sources.js'
 import { recordForeignDivergences } from './divergence-alarm.js'
 import { keepDryRun } from './dry-run-record.js'
 import { RoundLimitRecutter } from './pr-close.js'
@@ -50,28 +50,37 @@ const BUS_DIR = defaultBusDir()
 
 export { REVIEW_NODE }
 
-export function cardBodyOfKey(db: DatabaseSync, lease: Lease, held: string | null): string | null {
-  const named = REVIEW_BUS.reviewInputOfKey(lease.taskKey)?.cardBody ?? null
-  if (named === null)
-    return held
-  const admitted = REVIEW_BUS.events(db, { types: [CARD_ADMITTED], card: lease.cardId, valid: true, newestFirst: true })
-    .map(row => row.data ?? {})
-    .find(payload => payload.bodySha === named && typeof payload.text === 'string')
-  return admitted !== undefined && admitted.textSha === textSha(admitted.text as string) ? admitted.text as string : null
+type BusConnection = ReturnType<typeof REVIEW_BUS.openReadOnly>
+
+const READ_PORT: ReviewReadPort = {
+  ...REVIEW_BUS,
+  rules: {
+    changesRoundsOf: (db, pr, next) => changesRoundsOf(db, REVIEW_BUS, pr, next),
+    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(db, REVIEW_BUS, pr),
+    decisionsShardActive: (db, now) => activeDecisionsShard(db, REVIEW_BUS, now) !== null,
+    decisionsInForceAt,
+  },
 }
 
-function readingTheKeyedBody<P extends ExecutorParts>(parts: P): P {
-  return { ...parts, reviewer: (lease, plan, card, proven) => parts.reviewer(lease, plan, cardBodyOfKey(parts.db, lease, card ?? null), proven, decisionsOnTheCard(parts.db, lease.cardId, parts.clock(), lease.pr)) }
+export function reviewsOf(db: BusConnection, cards: BusCardTransitions = cardTransitions()): ReviewRepository {
+  return reviewRepositoryOf(db, { ...REVIEW_BUS, ...READ_PORT, cards })
+}
+
+function executorOf({ db, ...parts }: WorkerParts<BusConnection>, reviews: ReviewRepository): ReviewExecutor {
+  const reviewer: ExecutorParts['reviewer'] = (lease, plan, card, proven) => parts.reviewer(lease, plan, reviews.bodyOfKey(lease, card ?? null), proven, decisionsOnTheCard(reviews, lease.cardId, parts.clock(), lease.pr))
+  return new ReviewExecutor({ ...parts, reviewer, reviews, verdicts: pullRequestRepositoryOf(db, REVIEW_BUS), requiredCheck: () => requiredCheckAt() })
 }
 
 const { Node } = REVIEW_BUS
 
 export class ReviewNode extends Node<Step> {
   private readonly executor: ReviewExecutor
+  private readonly reviews: ReviewRepository
 
-  constructor(private readonly reviewParts: ReviewNodeParts) {
+  constructor(private readonly reviewParts: ReviewNodeParts<BusConnection>) {
     super('review', { db: reviewParts.db, clock: reviewParts.clock, session: reviewParts.session, mode: reviewParts.mode, env: reviewParts.env, silentMs: reviewParts.silentMs, supply: nodeSupply() })
-    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...reviewParts, bus: REVIEW_BUS, verdicts: pullRequestRepositoryOf(reviewParts.db, REVIEW_BUS), cards: this.suppliedCards, requiredCheck: () => requiredCheckAt() }))
+    this.reviews = reviewsOf(reviewParts.db, this.suppliedCards)
+    this.executor = executorOf(reviewParts, this.reviews)
     this.declare(REVIEW_NODE, reviewScopeOf)
   }
 
@@ -82,11 +91,11 @@ export class ReviewNode extends Node<Step> {
   protected override before(): void {
     const { db, clearLeftovers } = this.reviewParts
     const { problems, foreign } = shadowReading(db, busProjections(), REVIEW_READS)
-    recordForeignDivergences(REVIEW_BUS, db, this.actor, this.ts(), foreign)
+    recordForeignDivergences(this.reviews, this.actor, this.ts(), foreign)
     if (problems.length > 0)
       throw new ShadowNotClean(problems)
     if (clearLeftovers !== undefined)
-      recordLeftovers(REVIEW_BUS, db, this.actor, this.ts(), clearLeftovers())
+      recordLeftovers(this.reviews, this.actor, this.ts(), clearLeftovers())
   }
 
   protected candidates(scope: ReviewScope = {}): ReviewTask[] {
@@ -116,9 +125,9 @@ export class ReviewWorker {
   private readonly executor: ReviewExecutor
   private readonly cards: BusCardTransitions = cardTransitions()
 
-  constructor(private readonly parts: WorkerParts) {
+  constructor(private readonly parts: WorkerParts<BusConnection>) {
     this.actor = `worker:review:${parts.session}`
-    this.executor = new ReviewExecutor(readingTheKeyedBody({ ...parts, bus: REVIEW_BUS, verdicts: pullRequestRepositoryOf(parts.db, REVIEW_BUS), cards: this.cards, requiredCheck: () => requiredCheckAt() }))
+    this.executor = executorOf(parts, reviewsOf(parts.db, this.cards))
   }
 
   private ts(): string {
@@ -138,7 +147,7 @@ export class ReviewWorker {
   }
 }
 
-export function startReviewWorkers(parts: WorkerParts, slots: number): ReviewWorker[] {
+export function startReviewWorkers(parts: WorkerParts<BusConnection>, slots: number): ReviewWorker[] {
   const { problems } = shadowReading(parts.db, busProjections())
   if (problems.length > 0)
     throw new ShadowNotClean(problems)
@@ -159,35 +168,11 @@ export function busCardBody(busPath: string): CardBodyOf {
   }
 }
 
-function heartbeatKeyPrefixOf(cardId: number): string {
-  return `${SESSION_HEARTBEAT}:${cardId}:`
-}
-
-export function sessionsUnderLiveLeases(db: DatabaseSync): Set<string> {
-  const leases = REVIEW_BUS.tasksOfQueue(db, 'review').filter(task => task.state === REVIEW_BUS.LEASED)
-  const sessions = leases.flatMap(lease => REVIEW_BUS.events(db, { keyPrefix: heartbeatKeyPrefixOf(lease.card_id), task: lease.task_key })
-    .filter(beat => beat.data?.lease_gen === lease.lease_gen)
-    .map(beat => beat.data?.session))
-  return new Set(sessions.flatMap(session => typeof session === 'string' ? [session] : []))
-}
-
-function busSessionsUnderLiveLeases(busPath: string): Set<string> {
-  if (!existsSync(busPath))
-    return new Set()
-  const db = REVIEW_BUS.openReadOnly(busPath)
-  try {
-    return sessionsUnderLiveLeases(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
 export function sparingLiveLeases(busPath: string, tools: TreeTools = GIT_TREE_TOOLS): TreeTools {
   return {
     ...tools,
     worktrees: (repo) => {
-      const live = busSessionsUnderLiveLeases(busPath)
+      const live = reviewReaderAt(REVIEW_BUS, busPath)(new Set<string>(), reviews => reviews.sessionsUnderLiveLeases())
       return tools.worktrees(repo).filter(tree => !live.has(path.basename(tree)))
     },
   }
@@ -225,7 +210,7 @@ export async function dryRun(gitHub: GitHub, reviewer: Reviewer, planner: Review
   return [...dryRunLines(lease, plan, review), ...(review.tree === undefined ? [] : releasedLines(review.tree))]
 }
 
-export async function runReview(argv: string[], run: ReviewRun): Promise<number> {
+export async function runReview(argv: string[], run: ReviewRun<BusConnection>): Promise<number> {
   const mode = reviewMode(argv)
   if (mode.kind === 'refused') {
     console.error(`${PREFIX}${mode.reason}`)
@@ -246,7 +231,7 @@ export async function runReview(argv: string[], run: ReviewRun): Promise<number>
     return 0
   }
   const env = withSlots('review', process.env, run.slots)
-  const build = (db: DatabaseSync, detection: DetectionMode): ReviewNode => new ReviewNode({
+  const build = (db: BusConnection, detection: DetectionMode): ReviewNode => new ReviewNode({
     ...nodeLiveness(),
     db,
     gitHub: run.gitHub,
@@ -291,8 +276,8 @@ async function main(): Promise<number> {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(REVIEW_BUS, busPath, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
-    plan: busReviewPlanner(REVIEW_BUS, cardBodiesAt(busPath), cwd, busPath),
+    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
     slots: nodeSupply().slotsOf('review', process.env),
@@ -302,7 +287,7 @@ async function main(): Promise<number> {
     isolation: realIsolationReader(process.env, cwd, reviewIsolationCommand(client)),
     keepDryRun: keepDryRun(trees.dir),
     recut: db => new RoundLimitRecutter({ repository: pullRequestRepositoryOf(db, REVIEW_BUS), gitHub: ghApi(cwd), post: ghApiPost(cwd), patch: ghApiPatch(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), closedWaits: () => closedWaitIds(db), pushPolicy: () => pushPolicyOf(readThroughPort, cwd), waitText: limitChoiceLine }),
-    tail: db => new BusTailIntake({ bus: REVIEW_BUS, db, gitHub: ghApi(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db), unstartedTails: busUnstartedTails(REVIEW_BUS, db) }),
+    tail: db => new BusTailIntake({ reviews: reviewsOf(db), gitHub: ghApi(cwd), clock: () => new Date(), cardStates: () => cardStatesOfTheBus(db) }),
   })
 }
 

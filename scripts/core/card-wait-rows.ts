@@ -66,6 +66,23 @@ export function foldsOver<Parts>(folds: Readonly<Record<string, FoldOver<Parts>>
   return Object.fromEntries(Object.entries(folds).map(([type, fold]): [string, Fold] => [type, (db, event) => fold(partsOf(db), event)]))
 }
 
+function sequenced(first: Fold, second: Fold): Fold {
+  return (db, event) => {
+    first(db, event)
+    second(db, event)
+  }
+}
+
+export function followedBy(first: Readonly<Record<string, Fold>>, second: Readonly<Record<string, Fold>>): Record<string, Fold> {
+  return {
+    ...first,
+    ...Object.fromEntries(Object.entries(second).map(([type, fold]) => {
+      const before = first[type]
+      return [type, before === undefined ? fold : sequenced(before, fold)]
+    })),
+  }
+}
+
 const STANDING_WAIT = `SELECT id, id = ? AS same_id FROM owner_waits WHERE id = ? OR (? IS NOT NULL AND state = '${OPEN_WAIT}' AND card_id = ? AND need = ? AND text = ? AND id LIKE ? || '%') ORDER BY same_id DESC LIMIT 1`
 const OPENED = `INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, answer, opened_at, event_id) VALUES (?, ?, ?, ?, ?, ?, '${OPEN_WAIT}', NULL, ?, ?)`
 const OPEN_NOW = `SELECT id, card_id AS card, pr, opened_at AS openedAt, event_id AS event FROM owner_waits WHERE state = '${OPEN_WAIT}' ORDER BY event_id, id`

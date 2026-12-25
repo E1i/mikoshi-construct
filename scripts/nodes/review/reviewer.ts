@@ -1,11 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { MachineGate } from '../../core/machine-sessions.js'
+import type { ReviewChildLog, ReviewReadings, ReviewStartRecords } from '../../core/repositories/review-repository.js'
 import type { ClientAdapter, ReportedGauges, RoleStamp, SessionReading } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
-import type { AppendBus, Lease, ReviewChildLog, ReviewStartBus } from './depth-sources.js'
+import type { Lease } from './depth-sources.js'
 import type { ReviewPlan } from './review-depth.js'
 import type { ReviewRecord } from './review-record.js'
 import type { ReviewTrees } from './review-trees.js'
@@ -134,6 +134,7 @@ export interface SessionDescendants {
 }
 
 export interface ReviewStart {
+  env: NodeJS.ProcessEnv
   gate: MachineGate
   keep: (lease: Lease) => boolean
   joinWorkers: (tree: string) => number
@@ -152,8 +153,8 @@ export function missedBeganLine(session: string, error: unknown): string {
   return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function recordReviewSessionBegan(bus: AppendBus, db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges, stamp: RoleStamp): boolean {
-  return bus.appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })
+export function recordReviewSessionBegan(append: ReviewReadings['append'], ts: string, lease: Lease, session: string, gauges: ReportedGauges, stamp: RoleStamp): boolean {
+  return append({ ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...stamp, ...reportedGauges(gauges) }, legacy: false })
 }
 
 export function reviewSessionGauges(client: Pick<ClientAdapter, 'readBudget'> | null, cwd: string, session: string): ReportedGauges {
@@ -211,35 +212,31 @@ async function verdictOfTheSession(run: () => Promise<number>, verdictPath: stri
   return reviewOf(readFileSync(verdictPath, 'utf8'), session)
 }
 
-function renewedWhileHeld(bus: ReviewStartBus, busPath: string, now: () => number = Date.now): (lease: Lease) => boolean {
+function renewedWhileHeld(records: ReviewStartRecords, now: () => number = Date.now): (lease: Lease) => boolean {
   const renewedAt = new Map<string, number>()
   return (lease) => {
     const at = now()
     const key = `${lease.taskKey}:${lease.leaseGen}`
-    if (at - (renewedAt.get(key) ?? 0) < bus.RENEW_MS)
+    if (at - (renewedAt.get(key) ?? 0) < records.renewMs)
       return true
     renewedAt.set(key, at)
-    const db = bus.open(busPath)
     try {
-      bus.renewLease(db, new Date(at).toISOString(), lease)
+      records.renewLease(new Date(at).toISOString(), lease)
       return true
     }
     catch (error) {
-      if (bus.isStaleLease(error))
+      if (records.isStaleLease(error))
         return false
       throw error
-    }
-    finally {
-      db.close()
     }
   }
 }
 
-export function realReviewStart(bus: ReviewStartBus, busPath: string = bus.defaultPath(), client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
-  const write = bus.busWriteAt(busPath)
-  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(bus, busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new bus.ChildLog(write, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => write(db => raiseCeilingAlarm(event => bus.appendEvent(db, event), new Date().toISOString(), lease, session)), began: (lease, session, stamp) => {
+export function realReviewStart(records: ReviewStartRecords, env: NodeJS.ProcessEnv, client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
+  const { append, busPath } = records
+  return { env, gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(records), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: records.children(spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), env), atCeiling: (lease, session) => raiseCeilingAlarm(append, new Date().toISOString(), lease, session), began: (lease, session, stamp) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
-    write(db => recordReviewSessionBegan(bus, db, new Date().toISOString(), lease, session, gauges, stamp))
+    recordReviewSessionBegan(append, new Date().toISOString(), lease, session, gauges, stamp)
   } }
 }
 
@@ -260,7 +257,7 @@ export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, start:
 function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number>, pulse: SessionPulse, beatMs: number, prBodyOf: PrBodyOf, start: ReviewStart): Reviewer {
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
-    const { tree, verdictPath, ...params } = reviewSession(trees.repo, trees.dir, session, lease, plan, process.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
+    const { tree, verdictPath, ...params } = reviewSession(trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
     const stamp = roleStampOf('review')
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)

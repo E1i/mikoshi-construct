@@ -31,7 +31,7 @@ export type { FakeCloseParts, FakeRecordedReview, FileReadsOnFakeStore, MergeExe
 export { closeOpenWaitsOfCardOnFakeStore, detectedOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, FAKE_REVIEWS_OF_A_PR, FakeChildLog, fakeReviewLaunch, REVIEW_INSTANCE_FILE, roundReadsOnFakeStore, taskFoldsOnFakeStore } from './fake/readings.js'
 export type { FakeRestartParts, FakeRestartRun, FakeRestartWiring } from './fake/restart.js'
 export { restartRepositoriesOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, runRestartOnFakeStore } from './fake/restart.js'
-export type { FakeDryRun, FakeReviewNodeWiring, FakeReviewParts, FakeReviewRunWiring, FakeReviewWiring } from './fake/review.js'
+export type { FakeDryRun, FakeReviewNodeWiring, FakeReviewParts, FakeReviewRunWiring, FakeReviewWiring, ReviewNodePartsOnFakeStore, ReviewRunOnFakeStore, WorkerPartsOnFakeStore } from './fake/review.js'
 export { busCardBodyOnFakeStore, dryRunOnFakeStore, FAKE_DRY_RUN_ACTOR, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, reviewPulseOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, sessionsUnderLiveLeasesOnFakeStore, sparingLiveLeasesOnFakeStore, startReviewWorkersOnFakeStore } from './fake/review.js'
 export type { BusEvent, BusFakeOptions, DetectionMode, DetectionScope, FakeFold, FakeProjections, FakeStoreProjections, NodeStep, RejectionClass } from './fake/store.js'
 export { BUS_VERSION_RECORD, BusFake, BusFakeStore, busVersionOf, busVersionOfTheContract, busWorktreeHomeOf, cardTreeOf, HEARTBEATS, IN_ORDER_MARK, latestStoredEvent, NODE_CURSORS, OWNER_WAITS_TABLE, stampBusVersion, UNRECORDED_VERSION } from './fake/store.js'

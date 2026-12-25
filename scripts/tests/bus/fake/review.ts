@@ -1,10 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusLease, BusQueueName, BusReadOnlyPort } from '../../../core/bus-contract.js'
 import type { PullRequestRecordsPort, VerdictPort, verdictRecordsOf } from '../../../core/repositories/pull-request-repository.js'
+import type { ReviewReadPort, ReviewRepository, reviewRepositoryOf, ReviewRules, ReviewStartPort, ReviewTaskBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
-import type { ReadOnlyOpener, ReviewStartBus } from '../../../nodes/review/depth-sources.js'
-import type { DivergenceBus } from '../../../nodes/review/divergence-alarm.js'
-import type { recordLeftovers, ReviewExecutor, ReviewBus as ReviewExecutorBus, Step as ReviewStep } from '../../../nodes/review/review-executor.js'
+import type { recordLeftovers, ReviewExecutor, Step as ReviewStep } from '../../../nodes/review/review-executor.js'
 import type * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import type { CardBodyOf, decisionsOnTheCard, KeepDryRun, reviewBeatLine, ReviewNodeParts, ReviewRun, stepLine as reviewStepLine, WorkerParts } from '../../../nodes/review/review-worker.js'
 import type { ReviewFailed, TreeTools } from '../../../nodes/review/reviewer.js'
@@ -28,12 +27,18 @@ import { busOnFakeStore, taskBusOn, TaskQueueFake } from './queue.js'
 import { busWriteOn, cardBodyIn, childLogOn, closedKeyOf, FAKE_SLOTS_VARIABLE_PREFIX, FAKE_TREE_LEFT, reopeningIn, reviewInputOf, roundReadsOnFakeStore, tasksOf } from './readings.js'
 import { BusFakeStore, EITHER_JOURNAL } from './store.js'
 
-type ReviewBusOnFakeStore = PullRequestRecordsPort & DivergenceBus & ReviewStartBus
-interface VerdictBinding {
+type ReviewBusOnFakeStore = PullRequestRecordsPort & ReviewStartPort & { EITHER_JOURNAL: 'either', defaultPath: () => string }
+
+interface RepositoryBinding {
   verdictRecordsOf: typeof verdictRecordsOf
+  reviewRepositoryOf: typeof reviewRepositoryOf
 }
 
-type VerdictBusOnFakeStore = ReviewExecutorBus & VerdictPort<Lease['queue']> & VerdictBinding
+interface ReviewBinding extends RepositoryBinding {
+  reviewRulesOn: (reads: ReturnType<typeof roundReadsOnFakeStore> & Pick<MergeExecutorBus, 'unendedWindowShardRows'>) => ReviewRules
+}
+
+export type VerdictBusOnFakeStore = ReviewReadPort & ReviewTaskBus & VerdictPort<Lease['queue']> & RepositoryBinding
 
 export interface FakeReviewParts {
   cardsOf: PullRequestRecordsPort['cardsOf']
@@ -68,17 +73,21 @@ export function reviewPulseOnFakeStore(bus: SessionBeatBus, product: { pulseOn: 
   }
 }
 
-export function reviewExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus & VerdictBinding): VerdictBusOnFakeStore & ReadOnlyOpener {
+export function reviewExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus & ReviewBinding): VerdictBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const { supersedeLease } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
+  const rounds = roundReadsOnFakeStore(rejection)
   return {
+    ...rounds,
     ...contract,
-    ...roundReadsOnFakeStore(rejection),
     EITHER_JOURNAL,
+    LEASED,
     TREE_LEFT: FAKE_TREE_LEFT,
-    slicesOf: slicesOnFakeStore(rejection) as unknown as ReviewExecutorBus['slicesOf'],
+    rules: contract.reviewRulesOn({ ...contract, ...rounds }),
+    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }),
+    slicesOf: slicesOnFakeStore(rejection) as unknown as ReviewReadPort['slicesOf'],
     reviewInputOfKey: key => segmentsOfKey('review', key).input,
-    events: (db: DatabaseSync, query: EventsQuery) => storeOf(db).events(query),
+    events: (db, query) => storeOf(db).events(query),
     latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
     inTransaction: (db, work) => storeOf(db).within(work),
     openOwnerWait: openBusWaitOnFakeStore(rejection),
@@ -116,15 +125,23 @@ function keyedBodyOnFakeStore({ bus, rejection, textSha }: FakeReviewWiring, db:
   return admitted !== undefined && admitted.textSha === textSha(admitted.text as string) ? admitted.text as string : null
 }
 
-function reviewExecutorOnFakeStore(wiring: FakeReviewWiring, parts: Omit<WorkerParts, 'session'>): ReviewExecutor {
-  const { bus, cards, requiredCheck, executor: Executor } = wiring
+export type WorkerPartsOnFakeStore = WorkerParts<DatabaseSync>
+export type ReviewNodePartsOnFakeStore = ReviewNodeParts<DatabaseSync>
+export type ReviewRunOnFakeStore = ReviewRun<DatabaseSync>
+
+function reviewsOnFakeStore({ bus, cards }: Pick<FakeReviewWiring, 'bus' | 'cards'>, db: DatabaseSync): ReviewRepository {
+  return bus.reviewRepositoryOf(db, { ...bus, cards })
+}
+
+function reviewExecutorOnFakeStore(wiring: FakeReviewWiring, { db, ...parts }: Omit<WorkerPartsOnFakeStore, 'session'>): ReviewExecutor {
+  const { bus, requiredCheck, executor: Executor } = wiring
+  const reviews = reviewsOnFakeStore(wiring, db)
   return new Executor({
     ...parts,
-    bus,
-    verdicts: bus.verdictRecordsOf(parts.db, bus),
-    cards,
+    reviews,
+    verdicts: bus.verdictRecordsOf(db, bus),
     requiredCheck,
-    reviewer: (lease, plan, card, proven) => parts.reviewer(lease, plan, keyedBodyOnFakeStore(wiring, parts.db, lease, card ?? null), proven, wiring.decisionsOnTheCard(parts.db, lease.cardId, parts.clock(), lease.pr)),
+    reviewer: (lease, plan, card, proven) => parts.reviewer(lease, plan, keyedBodyOnFakeStore(wiring, db, lease, card ?? null), proven, wiring.decisionsOnTheCard(reviews, lease.cardId, parts.clock(), lease.pr)),
   })
 }
 
@@ -138,7 +155,7 @@ export interface FakeReviewNodeWiring extends FakeNodeWiring {
 export class ReviewNodeOnFakeStore extends QueueNodeOnFakeStore {
   private readonly executor: ReviewExecutor
 
-  constructor(private readonly wiring: FakeReviewNodeWiring, private readonly reviewParts: ReviewNodeParts) {
+  constructor(private readonly wiring: FakeReviewNodeWiring, private readonly reviewParts: ReviewNodePartsOnFakeStore) {
     super('review', wiring, reviewParts)
     this.executor = reviewExecutorOnFakeStore(wiring.review, reviewParts)
   }
@@ -147,7 +164,7 @@ export class ReviewNodeOnFakeStore extends QueueNodeOnFakeStore {
     this.wiring.gate?.(this.db, this.actor, this.ts())
     const leftovers = this.reviewParts.clearLeftovers?.()
     if (leftovers !== undefined)
-      this.wiring.recordLeftovers?.(this.wiring.review.bus, this.db, this.actor, this.ts(), leftovers)
+      this.wiring.recordLeftovers?.(reviewsOnFakeStore(this.wiring.review, this.db), this.actor, this.ts(), leftovers)
   }
 
   protected handle(lease: Lease): Promise<NodeStep> {
@@ -180,7 +197,7 @@ export interface FakeReviewRunWiring {
 
 export const FAKE_DRY_RUN_ACTOR = `${FAKE_LIVE_REVIEWER}dry-run`
 
-export interface FakeDryRun extends Pick<ReviewRun, 'gitHub' | 'reviewer' | 'plan'> {
+export interface FakeDryRun extends Pick<ReviewRunOnFakeStore, 'gitHub' | 'reviewer' | 'plan'> {
   pr: number
   cardBodyOf?: CardBodyOf
   keep?: KeepDryRun
@@ -222,7 +239,7 @@ export async function dryRunOnFakeStore(wiring: Pick<FakeReviewRunWiring, 'shape
   return [...dryRunLines(lease, plan, review), ...(review.tree === undefined ? [] : releasedLines(review.tree))]
 }
 
-export async function runReviewOnFakeStore(wiring: FakeReviewRunWiring, argv: string[], run: ReviewRun): Promise<number> {
+export async function runReviewOnFakeStore(wiring: FakeReviewRunWiring, argv: string[], run: ReviewRunOnFakeStore): Promise<number> {
   const prefix = `[${nodeProcess('review')}] `
   const { reviewMode, ShadowNotClean } = wiring.worker
   const mode = reviewMode(argv)
@@ -259,7 +276,7 @@ export class ReviewWorkerOnFakeStore {
   private readonly executor: ReviewExecutor
   private readonly tasks: TaskQueueFake
 
-  constructor(private readonly wiring: FakeReviewWiring, private readonly parts: WorkerParts) {
+  constructor(private readonly wiring: FakeReviewWiring, private readonly parts: WorkerPartsOnFakeStore) {
     this.actor = `worker:review:${parts.session}`
     this.tasks = new TaskQueueFake(new BusFakeStore(parts.db, wiring.rejection), {})
     this.executor = reviewExecutorOnFakeStore(wiring, parts)
@@ -285,7 +302,7 @@ export class ReviewWorkerOnFakeStore {
   }
 }
 
-export function startReviewWorkersOnFakeStore(wiring: FakeReviewWiring, gate: (db: DatabaseSync) => void, parts: WorkerParts, slots: number): ReviewWorkerOnFakeStore[] {
+export function startReviewWorkersOnFakeStore(wiring: FakeReviewWiring, gate: (db: DatabaseSync) => void, parts: WorkerPartsOnFakeStore, slots: number): ReviewWorkerOnFakeStore[] {
   gate(parts.db)
   return Array.from({ length: slots }, (_, slot) => new ReviewWorkerOnFakeStore(wiring, { ...parts, session: `${parts.session}-${slot + 1}` }))
 }
