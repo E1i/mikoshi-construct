@@ -3,7 +3,6 @@ import type { OpenSessionBeats, SessionBeatBus, SessionBeatPort, SessionBeatRepo
 import type { OpenWorkers, WorkerBus, WorkerPort, WorkerRepository } from '../../core/repositories/worker-repository.js'
 import type { HeldLease } from '../../supervisor/heartbeat.js'
 import type { SupervisorWatch } from '../../supervisor/worker-keeper.js'
-import type { AppendToTheBus } from '../../window/window-subagents.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { workerRepositoryOf, workersAt } from '../../core/repositories/worker-repository.js'
 import * as lease from '../../supervisor/executor-lease.js'
@@ -14,7 +13,7 @@ import * as recorded from '../../supervisor/recorded-worker.js'
 import * as signals from '../../supervisor/signal-sent.js'
 import * as subagentTick from '../../supervisor/window-subagent-tick.js'
 import * as keeper from '../../supervisor/worker-keeper.js'
-import { recordWindowSubagent } from '../../window/window-subagents.js'
+import { recordWindowSubagent } from './bound-window.js'
 
 export type BeatsBus = Pick<SessionBeatPort, 'lastPer' | 'BY_CARD' | 'processBeats'>
 
@@ -96,7 +95,7 @@ export class LivenessJudge extends judge.LivenessJudge {
 }
 
 export class WindowSubagentTick extends subagentTick.WindowSubagentTick {
-  constructor(appendEvent: AppendToTheBus, db: DatabaseSync, root: string, now: () => number, prefix: string) {
+  constructor(appendEvent: SessionBeatPort['appendEvent'], db: DatabaseSync, root: string, now: () => number, prefix: string) {
     super((subagent, at) => recordWindowSubagent(appendEvent, db, subagent, at, root), root, now, prefix)
   }
 }

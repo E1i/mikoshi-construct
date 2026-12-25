@@ -11,6 +11,7 @@ import { BUS_PULSE, POLICY_DENIED, PR_OBSERVED, WINDOW_REQUEST, WINDOW_WOKEN, WI
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { machineDir, machineQuiet } from '../core/machine-sessions.js'
 import { WatchCursorRefusal } from '../core/repositories/watch-cursor-repository.js'
+import { windowPresenceAt } from '../core/repositories/window-presence-repository.js'
 import { windowWatchRepositoryOf } from '../core/repositories/window-watch-repository.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -142,7 +143,7 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
-    beat: windowBeat(WINDOW_SESSION_BUS, bus, windowOf(client, process.env), process.env, Date.now),
+    beat: windowBeat(windowPresenceAt(WINDOW_SESSION_BUS), bus, windowOf(client, process.env), process.env, Date.now),
   }
 }
 

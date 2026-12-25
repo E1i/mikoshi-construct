@@ -23,6 +23,7 @@ import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CAR
 import { OWNER } from '../../core/inbox.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
+import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { cardHoldsOf, windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
@@ -48,12 +49,12 @@ import { HOLDS_READ_ONLY, holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
 import * as watch from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as windowPrs from '../../window/window-prs.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestActor, requestFromWindow, requestOf, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { lastProcessBeatsOn } from './bound-supervisor.js'
+import * as heartbeat from './bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
@@ -126,8 +127,8 @@ function room(bench: MergeBench = mergeBench()): Room {
       dryRunOf: dryRunIn(path.join(root, 'dry-run-reviews')),
       addDecision: decisionsAdder(bench.db, path.join(root, '.construct', 'owner-decisions.md'), bench.clock.now, DECISION_EVENT_READS),
       causeHolds: () => made.causes.shift() ?? null,
-      closePr: request => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
-      closeDropped: () => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
+      closePr: request => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
+      closeDropped: () => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
     }, windowRequestBus(), channelOf(made), () => made.releaseVersion, root, bench.gitHub.client),
   }

@@ -19,6 +19,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
+import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -97,7 +98,7 @@ function mergeRulesOnTheFake(): MergeRules & QueueRules {
 export const RULES = mergeRulesOnTheFake()
 
 export const MERGE_EXECUTOR_BUS = mergeExecutorBusOnFakeStore(Rejection, contract, { messageOf, openDecisionWaitsOfCard: (db, cardId) => cardReadsOf(db, journalOf(db)).openDecisionWaitsOfCard(cardId) })
-export const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS)
+export const BUS_CONTRACT = { ...busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS), verdictRecordsOf }
 
 export function cardBusOnTheFake(db: DatabaseSync): CardBus {
   const journal = journalOf(db)

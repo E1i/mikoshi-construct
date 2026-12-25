@@ -85,7 +85,7 @@ const SCOPED_BY_CARD_ON: ReadonlySet<string> = new Set([CARD_ADMITTED])
 
 export const REVIEW_READS: ReadSet = new Set(['prs', 'tasks', 'cards', 'card_bodies', 'mains', 'chains'])
 
-export interface WorkerParts extends Omit<ExecutorParts, 'bus' | 'cards' | 'requiredCheck'> {
+export interface WorkerParts extends Omit<ExecutorParts, 'bus' | 'verdicts' | 'cards' | 'requiredCheck'> {
   session: string
 }
 
@@ -116,7 +116,7 @@ export function decisionsOnTheCard(db: DatabaseSync, cardId: number, now: Date, 
   return decisionsInForceAt(db, now).filter(decision => namesCard(decision, cardId, pr)).map(({ decisionId, text }) => ({ decisionId, text }))
 }
 
-export interface ReviewNodeParts extends Omit<ExecutorParts, 'bus' | 'cards' | 'requiredCheck'> {
+export interface ReviewNodeParts extends Omit<ExecutorParts, 'bus' | 'verdicts' | 'cards' | 'requiredCheck'> {
   session: string
   mode: 'shadow' | 'live'
   env: NodeJS.ProcessEnv

@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_ANSWERED, CARD_STARTED, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { findingsGivenByAReview, unprovedFindingsLine } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, proofsIn, proofsPath, proofsRule, unprovedFindings } from '../../nodes/answer/answerer.js'
@@ -83,7 +84,7 @@ function windowAtTheLimit(): Window {
   bench.gitHub.open({ number: PR, head: HEAD, review: 'failure' })
   spendReviewRounds(bench, PR, HEAD)
   bench.tick()
-  const closer = (): PrCloser => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = (): PrCloser => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   const requests = new WindowRequests(bench.db, bench.clock.now, {
     treeOf: cardId => path.join(root, 'worktrees', `mc-${cardId}`),
     exists: existsSync,
