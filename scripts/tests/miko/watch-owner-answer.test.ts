@@ -10,7 +10,6 @@ import * as holds from '../../core/card-hold.js'
 import { CARD_STARTED, CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED } from '../../core/events.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
@@ -26,8 +25,9 @@ import * as heartbeat from '../bus/bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { WindowRequests } from '../bus/window-requests-on.js'
 import { claudeClient } from '../client/claude-client.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -81,7 +81,7 @@ function tools(at: Room): RequestTools {
 }
 
 function ownerAnswers(at: Room, named: string, words: string): void {
-  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())

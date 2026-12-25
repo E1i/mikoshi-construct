@@ -15,13 +15,13 @@ import { ownerOptionForm } from '../../scripts/core/owner-commands.js'
 import { parseQuestion } from '../../scripts/core/question.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
-import { runOwnerAnswer } from '../../scripts/owner/answer-process.js'
 import { decisionsFileOf } from '../../scripts/policy/decisions/decisions.js'
 import { BusDecisions } from '../../scripts/policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../scripts/policy/decisions/projection.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../scripts/tests/bus/window-requests-on.js'
+import { WindowRequests } from '../../scripts/tests/bus/window-requests-on.js'
+import { runOwnerAnswer } from '../../scripts/tests/owner/owner-answer-on.js'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { printAdmit, runAdmit } from '../../src/commands/intake/admit.js'
 import { createUi } from '../../src/ui/console.js'
@@ -99,7 +99,7 @@ function answered(at: World, wait: string, ...said: string[]): RequestOutcome {
   const clock = (): Date => NOW
   const channel = path.join(at.root, 'channel')
   const lines: string[] = []
-  expect(runOwnerAnswer([wait, ...said], at.db, channel, NOW, line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS)), lines.join('\n')).toBe(0)
+  expect(runOwnerAnswer([wait, ...said], at.db, channel, NOW, line => lines.push(line), WINDOW_REQUEST_BUS), lines.join('\n')).toBe(0)
   const tools: RequestTools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.db, at.busPath, clock, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.db, at.busPath, clock, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
   const [outcome] = new WindowRequests(at.db, clock, tools, WINDOW_REQUEST_BUS, channel, () => null, at.root, {} as never).run()
   reduce(at.db, 'pending', projectionsOnTheFake())

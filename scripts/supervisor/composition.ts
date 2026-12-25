@@ -84,6 +84,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
+import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
 import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { roundReadsOf, roundRepositoryOf } from '../core/repositories/round-repository.js'
@@ -509,6 +510,8 @@ const decisionsAt = (db: BusConnection, ts: string): InForceDecision[] => decisi
 const MERGED_PR_STATE = 'merged'
 
 export const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => prs.ofCard(db, cardId).filter(row => row.state === MERGED_PR_STATE).map(row => row.event_id) }
+
+export const ownerAnswersOfTheBus = (db: BusConnection): ReturnType<typeof ownerAnswerRepositoryOf> => ownerAnswerRepositoryOf(db, { cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS })
 
 export function composeBus(db: BusConnection): BusConnection {
   registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
