@@ -21,7 +21,7 @@ import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
-import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
+import { HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
 import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, releaseWaitsOfTheBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
@@ -923,7 +923,7 @@ describe('the reducer of the owner_waits projection', () => {
     expect(dependencyAlarms(db)).toEqual([expect.objectContaining({ card: 2449, reason: 'dependency_dropped' })])
     const opened = [
       ...released,
-      openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
+      openOwnerWait(db, ts, 'policy', healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
       openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),

@@ -1,47 +1,39 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { SessionBeatBus } from '../core/repositories/session-beat-repository.js'
-import type { WorkerBus } from '../core/repositories/worker-repository.js'
+import type { OpenSupervisor, SupervisorOpeners } from '../core/repositories/supervisor-repository.js'
 import type { BgResult, DetachedLaunch, ProcessList } from './bg.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
-import { workersAt } from '../core/repositories/worker-repository.js'
+import { withOpened } from '../core/repositories/supervisor-repository.js'
 import { thisBus } from './bg.js'
 import { recordedWorker, recordingStart } from './recorded-worker.js'
 
-export interface ReviewBgBus {
-  openBus: (busPath: string) => DatabaseSync
-  shadowProblems: (db: DatabaseSync) => string[]
-  holders: WorkerBus & { heartbeats: SessionBeatBus }
+export interface ReviewBgBus extends SupervisorOpeners {
   reviewProcess: string
   instanceFile: string
   markers: readonly string[]
 }
 
-export function busShadowProblemsOn(bus: Pick<ReviewBgBus, 'openBus' | 'shadowProblems'>, busPath: string): string[] {
+export function busShadowProblemsOn(open: OpenSupervisor, busPath: string): string[] {
   if (!existsSync(busPath))
     return [`there is no bus.db at ${busPath}; the shadow has not run there`]
-  const db = bus.openBus(busPath)
-  try {
-    return bus.shadowProblems(db)
-  }
-  catch (error) {
-    return [`the shadow report could not be read: ${error instanceof Error ? error.message : String(error)}`]
-  }
-  finally {
-    db.close()
-  }
+  return withOpened(open, busPath, (supervisor) => {
+    try {
+      return supervisor.shadowProblems()
+    }
+    catch (error) {
+      return [`the shadow report could not be read: ${error instanceof Error ? error.message : String(error)}`]
+    }
+  })
 }
 
-export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openBus' | 'shadowProblems'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
+export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
   const held = launch.instanceFile === bus.instanceFile
-    ? recordedWorker(sessionBeatsAt(bus.holders.heartbeats), { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes)
+    ? recordedWorker(bus.openBeats, { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes)
     : undefined
   if (held !== undefined)
     return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }
-  return recordingStart(workersAt(bus.holders))(launch, busDir, env, processes)
+  return recordingStart(bus.openWorkers)(launch, busDir, env, processes)
 }
 
-export function reviewBgBusOf(supervisor: Pick<ReviewBgBus, 'openBus' | 'reviewProcess'>, holders: ReviewBgBus['holders'], instanceFile: string, markers: readonly string[], shadowProblems: ReviewBgBus['shadowProblems']): ReviewBgBus {
-  return { openBus: supervisor.openBus, reviewProcess: supervisor.reviewProcess, holders, instanceFile, markers, shadowProblems }
+export function reviewBgBusOf(openers: SupervisorOpeners, reviewProcess: string, instanceFile: string, markers: readonly string[]): ReviewBgBus {
+  return { ...openers, reviewProcess, instanceFile, markers }
 }

@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusSupervisorDb } from '../core/bus-contract.js'
+import type { BusFile, BusFileCopying, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
 import type { ProgramEnd, Programs, StartedProgram } from '../ports/child-process.js'
-import { mkdirSync, renameSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { text } from 'node:stream/consumers'
-import { MERGE_DONE } from '../core/events.js'
 import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { processPrograms } from '../ports/child-process.js'
 import { PREFIX } from './bg.js'
@@ -18,9 +17,11 @@ const SHELL_QUOTE = '\''
 const INTEGRITY_OK = 'ok'
 const MISSING_PROGRAM = 'ENOENT'
 
-export type SnapshotBus = Pick<BusSupervisorDb<unknown>, 'eventsCountUnindexed' | 'lastIdOfEither'>
+export type EventsCount = Pick<BusSupervisorDb<unknown>, 'eventsCountUnindexed'>
 
-function eventsRead(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>): string {
+export type SnapshotSource = Pick<BusFile, 'copyInto' | 'unreadableReason' | 'putInPlace'>
+
+function eventsRead(bus: EventsCount): string {
   return `PRAGMA integrity_check; ${bus.eventsCountUnindexed}`
 }
 
@@ -61,7 +62,7 @@ export async function backupInto(source: string, file: string, shell: string = S
   await runShell([source, `.backup ${SHELL_QUOTE}${file}${SHELL_QUOTE}`], shell, programs)
 }
 
-export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<string | null> {
+export async function unreadableReason(bus: EventsCount, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<string | null> {
   let lines: string[]
   try {
     lines = (await runShell([file, eventsRead(bus)], shell, programs)).trim().split(/\r?\n/)
@@ -74,15 +75,22 @@ export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUninde
   return null
 }
 
-export async function publishSnapshot(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, busPath: string, file: string, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): Promise<void> {
+export function shellCopying(bus: EventsCount, shell: string = SQLITE_SHELL, programs: Programs = processPrograms): BusFileCopying {
+  return {
+    copy: (source, target) => backupInto(source, target, shell, programs),
+    unreadableReason: copy => unreadableReason(bus, copy, shell, programs),
+  }
+}
+
+export async function publishSnapshot(bus: SnapshotSource, file: string): Promise<void> {
   const publishing = `${file}${UNPUBLISHED}`
   rmSync(publishing, { force: true })
   try {
-    await backupInto(busPath, publishing, shell, programs)
-    const reason = await unreadableReason(bus, publishing, shell, programs)
+    await bus.copyInto(publishing)
+    const reason = await bus.unreadableReason(publishing)
     if (reason !== null)
       throw new Error(`the copy failed its gate, so the last good snapshot is kept: ${reason}`)
-    renameSync(publishing, file)
+    bus.putInPlace(publishing, file)
   }
   finally {
     rmSync(publishing, { force: true })
@@ -90,17 +98,11 @@ export async function publishSnapshot(bus: Pick<SnapshotBus, 'eventsCountUnindex
 }
 
 export interface SnapshotParts {
-  bus: SnapshotBus
-  db: DatabaseSync
-  busPath: string
+  records: Pick<SupervisorRepository, 'lastMerge'>
+  bus: SnapshotSource
   file: string
   now: () => number
   paused?: () => boolean
-  programs?: Programs
-}
-
-function lastMerge(bus: SnapshotBus, db: DatabaseSync): number {
-  return bus.lastIdOfEither(db, [MERGE_DONE])
 }
 
 export class BusSnapshot {
@@ -116,7 +118,7 @@ export class BusSnapshot {
     if (this.inFlight !== null || this.parts.paused?.() === true)
       return lines
     try {
-      const merge = lastMerge(this.parts.bus, this.parts.db)
+      const merge = this.parts.records.lastMerge()
       const nowMs = this.parts.now()
       const onTimer = nowMs - this.publishedAt >= SNAPSHOT_MS
       if (!onTimer && merge <= this.mergeSeen)
@@ -136,10 +138,10 @@ export class BusSnapshot {
   }
 
   private start(why: string): void {
-    const { bus, busPath, file, programs } = this.parts
+    const { bus, file } = this.parts
     this.inFlight = (async () => {
       try {
-        await publishSnapshot(bus, busPath, file, SQLITE_SHELL, programs)
+        await publishSnapshot(bus, file)
         this.finished.push(`${PREFIX}published the bus snapshot ${file} through the sqlite backup API ${why}; external tools read it, never the live bus`)
       }
       catch (error) {

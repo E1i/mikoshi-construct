@@ -32,9 +32,9 @@ import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes
 import { requiredCheckOf } from '../../../ports/snapshot.js'
 import { busProjections, openComposedBus, REVIEW_BUS, reviewLaunch, SESSION_BUS } from '../../../supervisor/composition.js'
 import { reviewCandidates } from '../../../supervisor/derive-queues.js'
-import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../../supervisor/review-bg-process.js'
+import { busShadowProblemsOn, startReviewWorkerOn } from '../../../supervisor/review-bg-process.js'
 import { busShadowProblems, startReviewWorker } from '../../../supervisor/review-bg.js'
-import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../bound-supervisor.js'
+import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, reviewBgBusOf, stillSilent } from '../bound-supervisor.js'
 import * as fakeModule from '../bus-fake.js'
 import { FakeStaleLease } from '../bus-fake.js'
 import { FakeGitHub } from '../github-fake.js'
@@ -357,7 +357,7 @@ export function reviewCases(): void {
         return JSON.parse(JSON.stringify({ problems, starts }).replaceAll(root, 'ROOT')) as unknown
       }
       const real = refusedBy(startReviewWorker, busShadowProblems)
-      expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus, file))).toEqual(real)
+      expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
       expect(real).toMatchObject({ problems: [[expect.stringContaining('there is no bus.db')], [expect.any(String)]], starts: [{ exitCode: 1 }, { exitCode: 1 }] })
     })
   })
