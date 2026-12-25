@@ -11,12 +11,13 @@ import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECOR
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { UNFIT, WITNESS_UNFIT } from '../../nodes/witness/witness-executor.js'
-import { GREEN, RED, UNCHECKED, witnessDenial } from '../../policy/policy.js'
+import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
 import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, WitnessNodeOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { witnessDenial } from '../bus/rules-on.js'
 import { WITNESS_NODE_WIRING } from '../bus/witness-detection.js'
 
 const RULE_READS = BUS_CONTRACT

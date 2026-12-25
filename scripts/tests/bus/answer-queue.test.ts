@@ -31,7 +31,7 @@ import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.j
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { roleStampOf } from '../../policy/role-contract.js'
-import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/transcript.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -44,6 +44,7 @@ import { answerCardBodyOf, AnswerNodeOnFakeStore, busOnFakeStore, decisionEventR
 import { recordDecision as recordDecisionWith } from './decisions-on.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState, WINDOW_BOARD_PARTS } from './merge-bench.js'
+import { cardDecisionLines } from './rules-on.js'
 
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

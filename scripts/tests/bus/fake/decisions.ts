@@ -1,13 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
 import type { DecisionPort } from '../../../core/repositories/decision-repository.js'
+import type { ShardPort } from '../../../core/repositories/rule-repository.js'
 import type { StoredEvent } from '../../../core/stored-event.js'
 import type { sayToOwnerChannel } from '../../../owner/channel.js'
 import type { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
 import type * as decisionWriter from '../../../policy/decisions/writer.js'
-import type { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
 import type { runShard, ShardDeps, ShardRequest } from '../../../policy/shard.js'
-import type { ShardReads } from '../../../policy/shards.js'
+import type { observedHeadsOnTheBus } from '../rules-on.js'
 import type { StoreDatabase } from './queue.js'
 import type { SeededWaitAsk } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, RejectionClass } from './store.js'
@@ -83,7 +83,7 @@ export function openOwnerWaitOnFakeStore(rejection: RejectionClass): OwnerWaitOp
   }
 }
 
-export function shardReadsOnFakeStore(rejection: RejectionClass): ShardReads {
+export function shardReadsOnFakeStore(rejection: RejectionClass): ShardPort {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const idsOf = (store: BusFakeStore, types: readonly string[]): Set<unknown> => new Set(store.events({ types, legacy: EITHER_JOURNAL }).map(event => event.data?.id))
   const issuedIn = (store: BusFakeStore): EventRow[] => store.events({ types: [SHARD_ISSUED], legacy: EITHER_JOURNAL })

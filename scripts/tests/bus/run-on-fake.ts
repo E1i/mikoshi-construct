@@ -14,7 +14,7 @@ import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
-import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
@@ -24,6 +24,7 @@ import { composeBusTickOver } from './bound-run.js'
 import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake, stalledRoundsOnTheFake } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
+import { decisionsInForceAt } from './rules-on.js'
 import { realRequestTools, WindowRequests } from './window-requests-on.js'
 
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })

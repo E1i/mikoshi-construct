@@ -7,7 +7,6 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { machineBusPath, snapshotPathOf } from '../../core/bus-path.js'
 import { LAST_STATUS_SET_ON_HEAD } from '../../core/events-query.js'
-import { decisionsInForceAt, withDecisionsHeldAt } from '../../policy/shards.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
@@ -15,6 +14,7 @@ import { busPrFolds, deriveQueuesOfTheBus, NETWATCH_BUS, openComposedBus, SESSIO
 import { BusTick, INLINE_REDUCER_STEP, TICK_STEPS, tickLines, tickOrLocked } from '../../supervisor/run.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+import { decisionsInForceAt, withDecisionsHeldAt } from '../bus/rules-on.js'
 
 const decisionReads = vi.hoisted(() => ({ count: 0 }))
 

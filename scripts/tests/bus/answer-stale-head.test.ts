@@ -19,12 +19,12 @@ import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
-import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { AnswerNodeOnFakeStore, busOnFakeStore, nodeSupplyOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { changesRoundsOf } from './rules-on.js'
 
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)

@@ -1,7 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { SHARD_REVOKED } from '../core/events.js'
+import type { DecisionsInForce, ShardRules, WindowShardRules } from '../core/rule-reads.js'
 import type { InForceDecision } from './decisions/index.js'
-import { decisionReadsOf } from '../core/decision-tables.js'
 import { SHARD_EXPIRED } from '../core/events.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
@@ -53,14 +52,6 @@ export const OWNERS_UNDER_ANY_SHARD = kindsWhere(kind => deciderOf(kind) === OWN
 
 export type WindowScope = typeof WINDOW_SCOPES[number]
 
-export interface ShardReads {
-  unendedWindowShardRows: (db: DatabaseSync) => readonly { id: unknown, by: unknown, scope: unknown, until: unknown }[]
-  unspentShardRows: (db: DatabaseSync, cardId: number, pr: number | null) => readonly { id: unknown, under: unknown }[]
-  shardUsedByRun: (db: DatabaseSync, run: string) => boolean
-}
-
-type WindowShardReads = Pick<ShardReads, 'unendedWindowShardRows'>
-
 export interface UnspentShard {
   id: string
   under: number | null
@@ -77,19 +68,19 @@ export function isWindowScope(value: unknown): value is WindowScope {
   return WINDOW_SCOPES.includes(value as WindowScope)
 }
 
-function unendedWindowShards(db: DatabaseSync, reads: WindowShardReads): WindowShard[] {
-  return reads.unendedWindowShardRows(db).flatMap(row =>
+function unendedWindowShards(reads: WindowShardRules): WindowShard[] {
+  return reads.unendedWindowShardRows().flatMap(row =>
     typeof row.id === 'string' && typeof row.by === 'string' && isWindowScope(row.scope) && typeof row.until === 'string'
       ? [{ id: row.id, by: row.by, scope: row.scope, until: row.until }]
       : [])
 }
 
-export function activeWindowShards(db: DatabaseSync, reads: WindowShardReads, now: Date): WindowShard[] {
-  return unendedWindowShards(db, reads).filter(shard => Date.parse(shard.until) > now.getTime())
+export function activeWindowShards(reads: WindowShardRules, now: Date): WindowShard[] {
+  return unendedWindowShards(reads).filter(shard => Date.parse(shard.until) > now.getTime())
 }
 
-export function activeDecisionsShard(db: DatabaseSync, reads: WindowShardReads, now: Date): WindowShard | null {
-  return activeWindowShards(db, reads, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
+export function activeDecisionsShard(reads: WindowShardRules, now: Date): WindowShard | null {
+  return activeWindowShards(reads, now).find(shard => shard.scope === DECISIONS_SCOPE) ?? null
 }
 
 export function cardDecisionCommand(cardId: number): string {
@@ -112,8 +103,8 @@ export function windowShardEnded(type: typeof SHARD_REVOKED | typeof SHARD_EXPIR
   return { ts: now.toISOString(), type, actor, cardId: null, pr: null, head: null, dedupeKey: `${type}:${id}`, payload: { id }, legacy: false }
 }
 
-export function expiredWindowShards(db: DatabaseSync, reads: WindowShardReads, now: Date, actor: string): WindowShardEnded[] {
-  return unendedWindowShards(db, reads).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
+export function expiredWindowShards(reads: WindowShardRules, now: Date, actor: string): WindowShardEnded[] {
+  return unendedWindowShards(reads).filter(shard => Date.parse(shard.until) <= now.getTime()).map(shard => windowShardEnded(SHARD_EXPIRED, actor, shard.id, now))
 }
 
 interface HeldDecisions {
@@ -121,47 +112,47 @@ interface HeldDecisions {
   decisions: InForceDecision[]
 }
 
-const heldDecisions = new WeakMap<DatabaseSync, HeldDecisions>()
+const heldDecisions = new WeakMap<DecisionsInForce, HeldDecisions>()
 
-export function decisionsInForceAt(db: DatabaseSync, now: Date): InForceDecision[] {
-  const held = heldDecisions.get(db)
+export function decisionsInForceAt(decisions: DecisionsInForce, now: Date): InForceDecision[] {
+  const held = heldDecisions.get(decisions)
   if (held !== undefined && held.at === now.getTime())
     return held.decisions
-  return inForceDecisions(decisionReadsOf(db)).filter(decision => !lapsed(termOf(decision.text), now))
+  return inForceDecisions(decisions).filter(decision => !lapsed(termOf(decision.text), now))
 }
 
-export function withDecisionsHeldAt<T>(db: DatabaseSync, now: Date, work: () => T): T {
-  const outer = heldDecisions.get(db)
-  heldDecisions.set(db, { at: now.getTime(), decisions: decisionsInForceAt(db, now) })
+export function withDecisionsHeldAt<T>(decisions: DecisionsInForce, now: Date, work: () => T): T {
+  const outer = heldDecisions.get(decisions)
+  heldDecisions.set(decisions, { at: now.getTime(), decisions: decisionsInForceAt(decisions, now) })
   try {
     return work()
   }
   finally {
     if (outer === undefined)
-      heldDecisions.delete(db)
+      heldDecisions.delete(decisions)
     else
-      heldDecisions.set(db, outer)
+      heldDecisions.set(decisions, outer)
   }
 }
 
-export function cardDecisionLines(db: DatabaseSync, cardId: number, now: Date): string[] {
-  return decisionsInForceAt(db, now)
+export function cardDecisionLines(decisions: DecisionsInForce, cardId: number, now: Date): string[] {
+  return decisionsInForceAt(decisions, now)
     .filter(decision => visibleToCard(decision, cardId))
     .map(decision => `D-${decision.decisionId}: ${decision.text}`)
 }
 
-export function shardActive(db: DatabaseSync, reads: Pick<ShardReads, 'shardUsedByRun'>, run: string | null): boolean {
+export function shardActive(reads: Pick<ShardRules, 'shardUsedByRun'>, run: string | null): boolean {
   if (run === null)
     return false
-  return reads.shardUsedByRun(db, run)
+  return reads.shardUsedByRun(run)
 }
 
 function covers(under: unknown, decisions: readonly InForceDecision[]): under is number | null {
   return under === null || (typeof under === 'number' && decisions.some(decision => decision.decisionId === under))
 }
 
-export function unspentShard(db: DatabaseSync, reads: Pick<ShardReads, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
-  for (const row of reads.unspentShardRows(db, cardId, pr)) {
+export function unspentShard(reads: Pick<ShardRules, 'unspentShardRows'>, cardId: number, pr: number | null, decisions: readonly InForceDecision[] = []): UnspentShard | null {
+  for (const row of reads.unspentShardRows(cardId, pr)) {
     if (typeof row.id === 'string' && covers(row.under, decisions))
       return { id: row.id, under: row.under }
   }

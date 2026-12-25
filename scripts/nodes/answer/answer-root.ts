@@ -33,7 +33,7 @@ import { promptsDirOf } from '../../ports/prompt-store.js'
 import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
-import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, rulesOf, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { ANSWER_NODE } from '../node-rows.js'
 import { answerCandidates } from './answer-candidates.js'
@@ -99,7 +99,7 @@ export class AnswerNode extends Node<AnswerStep> {
   constructor({ db, ...answerParts }: AnswerNodeOnTheBus, repository: NodeRepository) {
     super('answer', { repository, clock: answerParts.clock, session: answerParts.session, mode: answerParts.mode, env: answerParts.env, silentMs: answerParts.silentMs, supply: nodeSupply() })
     this.answerParts = answerParts
-    this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(on, ANSWER_BUS, now) })
+    this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(rulesOf(on), now) })
     this.bindings = answerBindingsOf(db, this.suppliedCards, answerParts)
     this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree) })
     this.declare(ANSWER_NODE, answerScopeOf)

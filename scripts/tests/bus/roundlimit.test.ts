@@ -7,11 +7,12 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
-import { closedByRounds, pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
+import { pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { recordDecision } from './decisions-on.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, liveBench } from './merge-bench.js'
+import { closedByRounds } from './rules-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)

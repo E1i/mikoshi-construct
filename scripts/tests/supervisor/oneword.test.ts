@@ -18,13 +18,14 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { activeWindowShards, decisionsInForceAt, windowShardEnded } from '../../policy/shards.js'
+import { windowShardEnded } from '../../policy/shards.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { activeWindowShards, decisionsInForceAt } from '../bus/rules-on.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)

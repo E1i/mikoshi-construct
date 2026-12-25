@@ -24,7 +24,7 @@ import { closeWitnessDenial } from '../../policy/policy.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { clientCwdsOf } from '../../ports/process-table.js'
-import { clientAdapterOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { clientAdapterOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply, rulesOf } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { CLOSE_NODE } from '../node-rows.js'
@@ -46,7 +46,7 @@ export function closeRepositoriesOf(db: CloseBusConnection): CloseRepositories {
     cards: {
       contractOf: cardId => cardContract(cardBodyReadsOf(db), reads, cardId),
       sessionOf: cardId => cardSessionOf(answerCardReadsOf(db, CLOSE_BUS), cardId),
-      witnessDenial: (cardId, pr, head) => closeWitnessDenial(db, CLOSE_BUS, cardId, pr, head),
+      witnessDenial: (cardId, pr, head) => closeWitnessDenial(rulesOf(db), cardId, pr, head),
     },
   }
 }

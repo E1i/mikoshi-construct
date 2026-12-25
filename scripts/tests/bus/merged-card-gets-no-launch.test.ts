@@ -26,7 +26,7 @@ import { cardContract } from '../../intake/card-contract.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import * as gh from '../../ports/gh.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
@@ -38,6 +38,7 @@ import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisi
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
+import { decisionsInForceAt } from './rules-on.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
