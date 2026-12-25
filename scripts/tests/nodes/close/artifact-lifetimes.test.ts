@@ -319,7 +319,7 @@ describe('the artifact lifetime table', () => {
     const reviewed = dryRunTree('reviewed', true)
     writeFileSync(path.join(home, 'bus.db'), Buffer.alloc(5000))
     const entry = /export function closeNodeOf\(.*?\n\}/s.exec(sourceOf('nodes/close/close-root.ts'))?.[0]
-    expect(entry).toContain('artifacts: run.artifacts?.(repositories), home: run.home })')
+    expect(entry).toContain('artifacts: run.artifacts?.(repositories), home: run.home }, repository)')
     expect(sourceOf('nodes/close/close-root.ts')).toMatch(/private keepTheHome\(\): void \{\s+this\.freeEndedTrees\(\)\s+this\.freeEndedArtifacts\(\)\s+this\.measureHome\(\)\s+\}\s+protected override before\(\): void \{\s+this\.keepTheHome\(\)/)
     const run = { reported: () => 'run', session: 'node-1', parking: path.join(root, 'parking'), artifacts: () => sweepArtifacts(closeRepositoryOf(bench.db, CLOSE_BUS), places(), gitWorktrees(repo), bench.clock.now()), home: { path: home, budget: 1000, everyMs: 60_000 } }
 

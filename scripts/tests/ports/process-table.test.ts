@@ -24,7 +24,7 @@ import { claudeClient } from '../client/claude-client.js'
 
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
-const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): NodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.snapshotIdentities\(\),\n/
+const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): ComposedNodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.snapshotIdentities\(\),\n/
 
 afterEach(() => {
   vi.unstubAllEnvs()

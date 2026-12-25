@@ -11,10 +11,10 @@ import { openBus, watchLocks } from '../../core/db.js'
 import { NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { LaunchNode } from '../nodes/nodes-over-their-bus.js'
 import { Clock } from './github-fake.js'
 
 const BUSY_EVENTS = 150_000
@@ -89,7 +89,7 @@ class CountingLaunchNode extends LaunchNode {
   computes = 0
   computed: () => void = () => {}
 
-  constructor(db: DatabaseSync, clock: Clock, mode: DetectionMode = 'shadow', session = 'deliver') {
+  constructor(private readonly db: DatabaseSync, clock: Clock, mode: DetectionMode = 'shadow', session = 'deliver') {
     super({ silentMs: SILENT_MS, db, starter: noLaunch, clock: clock.now, session, mode, env: {}, isolation: sandboxed, lanes: () => 1 })
   }
 

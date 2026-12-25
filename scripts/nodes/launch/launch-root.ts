@@ -65,6 +65,7 @@ export { LAUNCH_NODE }
 const { Node } = LAUNCH_BUS
 
 type BusConnection = ReturnType<typeof LAUNCH_BUS.open>
+type NodeRepository = ConstructorParameters<typeof LAUNCH_BUS.Node>[1]['repository']
 type DetectionMode = LaunchDutyParts['mode']
 
 export interface LaunchNodeParts extends Omit<LaunchDutyParts, 'launches'> {
@@ -74,8 +75,8 @@ export interface LaunchNodeParts extends Omit<LaunchDutyParts, 'launches'> {
 export class LaunchNode extends Node<LaunchStep> {
   private readonly duty: LaunchDuty
 
-  constructor({ db, ...parts }: LaunchNodeParts) {
-    super(LAUNCH_NODE.kind, { db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs })
+  constructor({ db, ...parts }: LaunchNodeParts, repository: NodeRepository) {
+    super(LAUNCH_NODE.kind, { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs })
     this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, waitOn: (lease, reason, until) => this.waitOn(lease, reason, until) }, { ...parts, launches: LAUNCH_BUS.launches(db) })
     this.declare(LAUNCH_NODE)
   }
@@ -290,16 +291,16 @@ export function shiftLaunchRun(starter: ShiftCardStarter, run: Omit<LaunchRun, '
 }
 
 export interface LaunchNodeBuilder {
-  build: (db: BusConnection, mode: DetectionMode) => LaunchNode
+  build: (db: BusConnection, mode: DetectionMode, repository: NodeRepository) => LaunchNode
   built: () => LaunchNode | undefined
 }
 
 export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeParts, 'db' | 'mode' | 'starter' | 'continuer'>> = {}): LaunchNodeBuilder {
   let node: LaunchNode | undefined
   const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
-  const build = (db: BusConnection, mode: DetectionMode): LaunchNode => {
+  const build = (db: BusConnection, mode: DetectionMode, repository: NodeRepository): LaunchNode => {
     const waits = launcherWaitsOn(db, `worker:launch:${run.session}`)
-    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over })
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: collectedWithLauncherWait(run.launchDir, waits), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), greenGate: (card, start) => greenGateOfCard(card.worktree, start.cardId, checkCatalogsOf(LAUNCH_BUS), run.busPath), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env, waits), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over }, repository)
     return node
   }
   return { build, built: () => node }
