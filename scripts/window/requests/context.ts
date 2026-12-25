@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { BusEventDraft, BusWaitAsk } from '../../core/bus-contract.js'
 import type { CardBusEvent, CardBusEventsQuery, CardReads, EitherJournal } from '../../core/card-reads.js'
 import type { EventType, PayloadKey } from '../../core/events.js'
-import type { bodyNotFoldedYet, CardAdmissionsPort, ClosedPr, GitHub, HoldBus, LaunchBinding, LaunchReads, OwnerWaitNeed, QueueTaskRow, RoundReads, ShardReads, StoredEvent, WaitLift } from './reach.js'
+import type { bodyNotFoldedYet, CardAdmissionsPort, ClosedPr, GitHub, HoldBus, LaunchBinding, LaunchReads, QueueTaskRow, RoundReads, ShardReads, StoredEvent, WaitLift } from './reach.js'
 import type { Executed, RequestPayload, RequestTask, RequestTools } from './request.js'
 import * as prs from '../../core/pr-readings.js'
 import { startStillOpen } from '../window-session-end.js'
@@ -57,15 +57,7 @@ export interface RequestedTask {
   input?: ReviewedBodies
 }
 
-export interface RequestedWait {
-  need: OwnerWaitNeed
-  text: string
-  request: number
-  lift: WaitLift
-  command?: string
-  card?: number
-  pr?: number
-}
+export type RequestedWait = BusWaitAsk & { request: number, lift: WaitLift }
 
 export interface OpenOwnerStop {
   id: number

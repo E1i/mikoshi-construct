@@ -50,6 +50,7 @@ import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { ANSWER_BUS_PARTS, appendedAndFolded, ARCHIVE_READINGS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
+import { shardTermQuestion } from '../core/bus-questions.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
 import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, readCurrent, readLastReduced, readOnlyBusAt, waitClosedBefore } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
@@ -604,10 +605,7 @@ export function queueSources(): QueueSource[] {
 }
 
 function sourceSelects(source: QueueSource): CardsSelected {
-  return (db, ts) => [
-    ...(source.requeue?.(db, ts) ?? []).map(row => row.card_id),
-    ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId),
-  ]
+  return (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)]
 }
 
 function openOwnerWaitCards(db: DatabaseSync): number[] {
@@ -708,7 +706,7 @@ export function shardTermTick(db: DatabaseSync, ended: () => string | null): Sha
       closeStandingWaits(waitsOfTheBus(db), now, SHARD_TERM_ACTOR, closingOlder)
       if (expiring !== null)
         appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, expiring, now))
-      return openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', ...wait, lift: OWNER_ANSWER_LIFT })
+      return openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', question: shardTermQuestion(wait.text), command: wait.command, lift: OWNER_ANSWER_LIFT })
     }),
     retire: (id, now) => void appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, id, now)),
   }, () => new Date(), PREFIX)

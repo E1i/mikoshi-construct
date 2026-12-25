@@ -29,6 +29,13 @@ const RUNNERS_OF: Record<string, readonly string[]> = { [ADD]: ['runRequest', 'S
 const NOW = new Date('2026-11-21T10:00:00.000Z')
 const GIVEN_REQUEST = 41
 
+let report: ReturnType<typeof repositoryReport> | undefined
+
+function reportOnce(): ReturnType<typeof repositoryReport> {
+  report ??= repositoryReport()
+  return report
+}
+
 const opened: DatabaseSync[] = []
 const dirs: string[] = []
 
@@ -50,7 +57,7 @@ function linesNaming(lines: readonly string[], name: string): number[] {
 }
 
 function decisionsViolationsInto(holder: string): string[] {
-  return repositoryReport().violations.filter(v => v.fromModule === 'decisions' && v.toHolder === holder).map(({ from, to }) => `${from} -> ${to}`)
+  return reportOnce().violations.filter(v => v.fromModule === 'decisions' && v.toHolder === holder).map(({ from, to }) => `${from} -> ${to}`)
 }
 
 function eventCount(db: DatabaseSync): number {
@@ -66,7 +73,7 @@ afterEach(() => {
 
 describe('decisions-add-root.ts and answer.ts take the window runner from their entry block', () => {
   it('the door is imported only by the two entry files and is their only way into the window', () => {
-    const { graph } = repositoryReport()
+    const { graph } = reportOnce()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
     expect(sourceImporters).toEqual([ADD, ANSWER])
     expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
@@ -75,7 +82,7 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
   it('the door carries only the window runners, the session variable, the answer source, the observed heads and the owner answer reads, and answer.ts reaches the door and not the inbox', () => {
     const exported = /export \{([^}]*)\}/.exec(readFileSync(path.join(REPO, DOOR), 'utf8'))![1]!.split(',').map(name => name.trim()).sort()
     expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'observedHeadsOnTheBus', 'ownerAnswerReads', 'requestFromWindow', 'runRequest'])
-    const answerImports = repositoryReport().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
+    const answerImports = reportOnce().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
     expect(answerImports).toContain(DOOR)
     expect(answerImports).not.toContain(INBOX)
   })
@@ -95,7 +102,7 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
     expect(decisionsViolationsInto('window')).toEqual([])
     expect(decisionsViolationsInto('ports')).toEqual([])
     expect(decisionsViolationsInto('composition root')).toEqual([])
-    expect(repositoryReport().graph.imports.some(({ from, to }) => from === DOOR && to === WINDOW_REQUESTS)).toBe(true)
+    expect(reportOnce().graph.imports.some(({ from, to }) => from === DOOR && to === WINDOW_REQUESTS)).toBe(true)
     const ratchet = JSON.parse(readFileSync(path.join(REPO, 'contract/ratchet.json'), 'utf8')) as Record<string, number>
     expect([ratchet['boundary:decisions->window'], ratchet['boundary:decisions->ports'], ratchet['boundary:decisions->composition-root']]).toEqual([undefined, undefined, undefined])
   })

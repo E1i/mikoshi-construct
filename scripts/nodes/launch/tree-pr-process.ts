@@ -14,6 +14,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
+import { growthQuestion } from '../../core/bus-questions.js'
 import { busCardDecisions } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
@@ -35,7 +36,6 @@ import { refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 export const PREFIX = '[shift:tree-pr] '
 
 export const RETURNED_TO_SESSION = 'tree-pr-return'
-
 export const RETURN_CEILING_MINUTES = 60
 
 export interface TreePrBus extends Omit<BusContract, 'events'> {
@@ -243,7 +243,7 @@ export function busCardText(bus: Pick<TreePrBus, 'openReadOnly' | 'cardReads'>, 
 }
 
 export function shiftWaitAsk(cardId: number | null, text: string): LaunchWaitAsk {
-  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
+  return { need: 'decision', question: growthQuestion(cardId, text), ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
 }
 
 export type ShiftWaitOpener = (db: DatabaseSync, ts: string, actor: string, ask: LaunchWaitAsk) => string

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { roleStartQuestion } from '../../core/bus-questions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -129,7 +130,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a start wait opened before the cut-over with the checkout\'s pnpm miko closes on a window heartbeat like one that names the miko bin', () => {
     const bus = roleBus()
-    const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', text: 'miko stopped at its context threshold', command: 'pnpm miko' })
+    const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', question: roleStartQuestion('miko stopped at its context threshold'), command: 'pnpm miko' })
     reduce(bus.db, 'pending', busProjections())
     bus.advance(1_000)
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })

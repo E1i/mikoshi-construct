@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusStoredTask, BusWaitAsk, BusWaitLift, BusWaitLiftKind } from '../core/bus-contract.js'
+import type { BusContract, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusStoredTask, BusWaitAsk, BusWaitLiftKind } from '../core/bus-contract.js'
 import type { HoldBus } from '../core/card-hold.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { EventReads, Shape } from './expected-time.js'
 import type { CardDecision, DeadEndMove, RouteNode } from './route-table.js'
 import { isBackfill } from '../core/backfill-source.js'
+import { deadEndQuestion } from '../core/bus-questions.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { holderOf, holdLayersOn } from '../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
@@ -127,7 +128,7 @@ export function brokenRouteLine(node: RouteNode): string {
 }
 
 export function deadEndWaitAsk(card: number, pr: number | null, text: string): BusWaitAsk {
-  return { need: 'decision', text, command: cardDecisionCommand(card), card, ...(pr === null ? {} : { pr }) }
+  return { need: 'decision', question: deadEndQuestion(card, pr, text), command: cardDecisionCommand(card), card, ...(pr === null ? {} : { pr }) }
 }
 
 export class DeadEnds {
@@ -250,8 +251,7 @@ export class DeadEnds {
     if (standing !== null)
       return standing
     const head = end.pr === null ? null : this.bus.currentHeadOf(this.db, end.pr)
-    const lift: BusWaitLift = { on: DEAD_END_LIFTS, ...(head === null ? {} : { head }) }
-    const ask = { ...deadEndWaitAsk(end.card, end.pr, deadEndWaitText(end)), lift }
+    const ask = { ...deadEndWaitAsk(end.card, end.pr, deadEndWaitText(end)), lift: { on: DEAD_END_LIFTS, ...(head === null ? {} : { head }) } }
     return this.bus.liftHeldAtOpen(this.db, ask) === null ? this.bus.openOwnerWait(this.db, ts, DEAD_END_ACTOR, ask) : null
   }
 

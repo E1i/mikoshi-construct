@@ -13,6 +13,7 @@ import type { AnswerDenial, Answering, AnswerOutcome, AnswerTechnicalReason, Car
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../../src/card/risk.js'
+import { unreadableTreeQuestion } from '../../core/bus-questions.js'
 import { answersWithdrawnByAClosedHoldOn, holdRecheckAt, LIVE_SESSION_IN_THE_TREE, queueAgainOn } from '../../core/card-hold.js'
 import { messageOf } from '../../core/errors.js'
 import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
@@ -331,12 +332,11 @@ export class AnswerExecutor {
   private waiting(lease: Lease, card: CardSession, why: string): AnswerOutcome {
     const detail = `pull request #${lease.pr} conflicts with ${MAIN_BRANCH} at ${lease.head}, and the tree ${card.worktree} of card #${lease.cardId} ${UNREADABLE_TREE}: ${why}`
     this.answers.completeTask(this.ts(), lease, [])
-    const ask = { need: 'decision' as const, text: detail, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }
+    const ask = { need: 'decision' as const, question: unreadableTreeQuestion(lease.cardId, lease.pr, detail), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }
     const held = this.answers.liftHeldAtOpen(ask)
     if (held !== null)
       return { kind: 'waiting', taskKey: lease.taskKey, wait: held, detail: `${detail}; no owner wait opens, its lift ${held} already holds` }
-    const wait = this.answers.openOwnerWait(this.ts(), lease.actor, ask)
-    return { kind: 'waiting', taskKey: lease.taskKey, wait, detail }
+    return { kind: 'waiting', taskKey: lease.taskKey, wait: this.answers.openOwnerWait(this.ts(), lease.actor, ask), detail }
   }
 
   private async session(lease: Lease, source: AnswerSource, widened: Widened | null, card: CardSession, fresh: boolean, leased: number, prove: readonly string[]): Promise<Answered | AnswerDenial> {

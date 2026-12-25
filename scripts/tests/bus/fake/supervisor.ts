@@ -27,6 +27,7 @@ import type { EventsStampOnFakeStore } from './node-run.js'
 import type { StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FakeCloseParts } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, FakeStoreProjections, RejectionClass } from './store.js'
+import { shardTermQuestion, unprovenHolderQuestion } from '../../../core/bus-questions.js'
 import { heartbeatBusOnFakeStore } from './cards.js'
 import { slicesOnFakeStore } from './contract.js'
 import { openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, shardReadsOnFakeStore } from './decisions.js'
@@ -311,7 +312,7 @@ export function shardTermTickOnFakeStore(rejection: RejectionClass, db: Database
       termEnd?.closeStandingWaits(standing, now, actor, closingOlder)
       if (expiring !== null)
         retire(expiring, now)
-      return ownerWaitOpenedOn(store, closedWaitsIn(db), now.toISOString(), actor, { need: 'command', ...wait, lift: FAKE_OWNER_ANSWER_LIFT })
+      return ownerWaitOpenedOn(store, closedWaitsIn(db), now.toISOString(), actor, { need: 'command', question: shardTermQuestion(wait.text), command: wait.command, lift: FAKE_OWNER_ANSWER_LIFT })
     }),
     retire,
   }, () => new Date(), prefix)
@@ -546,7 +547,7 @@ export function runLockBusOnFakeStore(Database: StoreDatabase, rejection: Reject
   return {
     ...runBusOnFakeStore(Database, rejection, stamp, { cards: starting, client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, windowRequests: starting }),
     ...product,
-    ownerWait: (db, ts, text, command) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', text, command, lift: FAKE_OWNER_ANSWER_LIFT }),
+    ownerWait: (db, ts, text, command) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', question: unprovenHolderQuestion(text), command, lift: FAKE_OWNER_ANSWER_LIFT }),
   }
 }
 

@@ -12,16 +12,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
+import { deadEndQuestion } from '../../core/bus-questions.js'
 import * as cardStates from '../../core/card-automaton.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_HELD, CARD_MOVED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
-import { ANSWER_SOURCE, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
@@ -36,6 +36,7 @@ import { closeCandidatesOf } from '../bus/close-detection.js'
 import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, taskRowOnTheFake } from '../bus/merge-bench.js'
 import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, queuesOnTheFake } from '../bus/merge-detection.js'
+import { ownerChooses } from '../bus/option-answer.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
 import { WITNESS_SOURCE } from '../bus/witness-detection.js'
@@ -345,8 +346,7 @@ function windowOf(db: DatabaseSync): WindowBench {
     ownerAnswers: (card, words) => {
       const opened = run({ kind: 'owner.wait', need: 'decision', text: `release #${card}?`, card })
       const wait = /Q\d+/.exec(opened.detail)![0]
-      sayToOwnerChannel(channel, `${wait}: ${words}`, clock())
-      expect(run({ kind: 'owner.wait.close', id: wait, from: ANSWER_SOURCE })).toMatchObject({ kind: 'done' })
+      expect(run(ownerChooses(db, channel, wait, 1, clock(), words))).toMatchObject({ kind: 'done' })
       return wait
     },
     release: card => run({ kind: 'release', card }),
@@ -503,7 +503,7 @@ describe('an owner-answered stop with no pull request is admitted again instead 
     const db = bus()
     admitted(db, ANSWERED.card)
     placed(db, ANSWERED)
-    const wait = openOwnerWait(db, LAST_EVENT_AT, 'netwatch', { need: 'decision', text: 'route?', card: ANSWERED.card })
+    const wait = openOwnerWait(db, LAST_EVENT_AT, 'netwatch', { need: 'decision', question: deadEndQuestion(ANSWERED.card, null, 'route?'), card: ANSWERED.card })
     appendEvent(db, { ts: LAST_EVENT_AT, type: OWNER_WAIT_CLOSED, actor: 'reducer', cardId: ANSWERED.card, pr: null, head: null, dedupeKey: `fixture:bus-closed:${wait}`, payload: { id: wait, answer: 'the card ended' }, legacy: false })
     reduced(db)
     detector(db).step()
@@ -556,7 +556,7 @@ describe('a card with a live or queued task, an owner wait or a merge raises no 
   it('a card with an open owner wait is held by the owner', () => {
     const db = bus()
     placed(db, shape)
-    openOwnerWait(db, LAST_EVENT_AT, 'netwatch', { need: 'decision', text: 'route?', card: shape.card })
+    openOwnerWait(db, LAST_EVENT_AT, 'netwatch', { need: 'decision', question: deadEndQuestion(shape.card, null, 'route?'), card: shape.card })
     expect(detector(db).step()).toEqual([])
   })
 

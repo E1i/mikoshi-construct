@@ -6,6 +6,7 @@ import type { HoldReads } from '../card-hold.js'
 import type { ByCard, CardBusTask, CardBusTaskFilter, CardEventReads, CardReads, EitherJournal } from '../card-reads.js'
 import type { EventType, PayloadKey } from '../events.js'
 import type { PrRow } from '../pr-readings.js'
+import type { Question } from '../question.js'
 import type { OwnerWaitNeed, WaitLift } from '../stored-event.js'
 import { dependencyReadings, generationQueuedBy, unsatisfiedDependencies } from '../card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, cardBodyText, cardOfBranch, pathsOutsideTheBody } from '../card-bodies.js'
@@ -107,12 +108,11 @@ export interface EndedChild {
 
 export interface LaunchWaitAsk {
   need: OwnerWaitNeed
-  text: string
+  question: Question
   lift?: WaitLift
   command?: string
   card?: number
   decision?: string
-  question?: object
 }
 
 export interface LaunchTaskWrites {

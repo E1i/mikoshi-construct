@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { automatonFindings, conditionKey, selectingNodes } from '../../ci/card-automaton.js'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import * as cards from '../../core/card-automaton.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
@@ -152,7 +153,7 @@ function stoppedOn(reason: string): Placed {
     started(bench)
     event(bench, CARD_STOPPED, CARD, { reason, detail: `a ${reason} on card #${CARD}` })
     if (reason === QUESTION_OWNER)
-      openOwnerWait(bench.db, bench.clock.now().toISOString(), 'worker:fixture:automaton', { need: 'decision', text: `card #${CARD} asks`, card: CARD })
+      openOwnerWait(bench.db, bench.clock.now().toISOString(), 'worker:fixture:automaton', { need: 'decision', question: stoppedCardQuestion(CARD, `card #${CARD} asks`), card: CARD })
     return CARD
   }
 }

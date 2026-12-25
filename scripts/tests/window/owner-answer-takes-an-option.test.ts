@@ -1,4 +1,5 @@
 import type { OptionAction, Question } from '../../core/question.js'
+import type { GrownDerived } from '../../policy/derived-files.js'
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
 import { downgradeAction, ownerAllowed, runAdmit } from '../../../src/commands/intake/admit.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { amendOwedQuestion, emptyRoundQuestion, growthQuestion } from '../../core/bus-questions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_WAITING, OWNER_WAIT_CLOSED, WINDOW_REQUEST, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
@@ -17,12 +19,13 @@ import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { answerQuestion } from '../../nodes/answer/answer-questions.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
+import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions, waitsTheDecisionNames } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { allowedEntry } from '../../policy/derived-files.js'
+import { allowedEntry, derivedGrowthLine, unallowedGrowth } from '../../policy/derived-files.js'
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
@@ -449,6 +452,66 @@ describe('a chosen widen', () => {
   })
 })
 
+describe('a chosen growth', () => {
+  const VIOLATION = JSON.stringify({ type: 'dependency', from: 'scripts/core/db.ts', to: 'scripts/ports/git.ts' })
+  const GROWN: GrownDerived[] = [{ file: 'contract/ratchet.json', entries: ['gate:bus (3 → 5)', 'boundary:bus->ports (new: 2)'] }, { file: '.dependency-cruiser-known-violations.json', entries: [VIOLATION] }]
+  const MORE: GrownDerived[] = [{ file: 'contract/ratchet.json', entries: ['gate:bus (3 → 6)', 'gate:other (3 → 5)'] }]
+  const CARD_LINE = `#${CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —`
+  const ASKED: [string, Question][] = [
+    ['update', growthQuestion(CARD, `card #${CARD}, pull request #${PR} at ${HEAD}: ${derivedGrowthLine(GROWN)}`)],
+    ['launch', shiftWaitAsk(CARD, `${CARD_LINE} · pull request #${PR}: ${derivedGrowthLine(GROWN)}`).question],
+  ]
+  const left = (at: Room, grown: GrownDerived[]): GrownDerived[] => unallowedGrowth(grown, cardAllowancesIn(new BusDecisions(at.db), CARD))
+
+  it.each(ASKED)('the option that allows the growth the %s node asks leaves none of it unallowed, and nothing beyond it', (_node, question) => {
+    const at = roomWithAPr()
+    asks(at, question)
+    expect(left(at, GROWN)).toEqual(GROWN)
+
+    const outcome = chosen(at, '1', 'and gate:bus 6 too')
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect(stateOf(at, WAIT)).toBe('closed')
+    expect(left(at, GROWN)).toEqual([])
+    expect(left(at, MORE)).toEqual(MORE)
+  })
+
+  it('the option that cuts the growth allows none of it and queues an answer round', () => {
+    const at = roomWithAPr()
+    asks(at, ASKED[0]![1])
+
+    expect(chosen(at, '2').kind).toBe('done')
+
+    expect(left(at, GROWN)).toEqual(GROWN)
+    expect(queuedOn(at)).toContain('answer')
+  })
+
+  it('a question that names no grown row stays open and leaves the word unused', () => {
+    const at = roomWithAPr()
+    asks(at, growthQuestion(CARD, 'may it grow?'))
+
+    expect(chosen(at, '1')).toMatchObject({ kind: 'refused', detail: expect.stringContaining('names no grown row to allow') })
+
+    expect([stateOf(at, WAIT), decisionsOf(at), unusedWords(at)]).toEqual(['open', [], 1])
+  })
+})
+
+describe('a card with no pull request', () => {
+  it.each([
+    ['an empty round', emptyRoundQuestion(CARD, null, 'the round left nothing'), '1'],
+    ['an amend the window owes', amendOwedQuestion(CARD, null, 'the same question came twice', null), '2'],
+  ])('goes back to the launch by the option of %s, with the comment as a decision', (_asked, question, option) => {
+    const at = roomWithABody()
+    asks(at, question)
+
+    const outcome = chosen(at, option, 'keep the old name')
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect([queuedOn(at), stateOf(at, WAIT)]).toEqual([['launch'], 'closed'])
+    expect(decisionsOf(at)).toEqual([expect.stringContaining('keep the old name')])
+  })
+})
+
 describe('a chosen allow-downgrade', () => {
   const WITNESSES = ['the first witness', 'the second witness']
 
@@ -519,7 +582,7 @@ describe('a session offers itself no right', () => {
       const answering = answerQuestion(raw, { id: 'answer-7:1', card: CARD, worktree: process.cwd() })
       return [launched.refused.flatMap(({ reasons }) => reasons), 'refused' in answering ? answering.refused.reasons : []]
     }
-    for (const action of ['merge', 'allow-downgrade'] as const) {
+    for (const action of ['merge', 'allow-downgrade', 'allow-growth'] as const) {
       const why = ['question.options[0].action: only the bus offers this action, never a session']
       expect(refusedIn(action), action).toEqual([why, why])
     }

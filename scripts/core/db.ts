@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { BusWaitAsk } from './bus-contract.js'
+import type { WordedAsk } from './bus-questions.js'
 import type { BoundReadOnlyBus } from './bus-readings.js'
 import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
@@ -7,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
+import { wordedAsk } from './bus-questions.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
 import { events } from './events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, REJECTED, REVIEW_RECORDED, WITNESS_RECORDED } from './events.js'
@@ -331,17 +334,7 @@ export const OWNER_ANSWER_LIFT: WaitLift = { on: ['owner-answer'] }
 
 const HELD_AT_OPEN: readonly WaitLiftKind[] = ['passed-on-head', 'pr-merged']
 
-export interface OwnerWaitAsk {
-  need: OwnerWaitNeed
-  text: string
-  lift?: WaitLift
-  command?: string
-  card?: number
-  pr?: number
-  request?: number
-  decision?: string
-  question?: object
-}
+export type OwnerWaitAsk = BusWaitAsk
 
 const UNCLOSED_WAIT_OF = `
   SELECT json_extract(opened.payload, '$.id') AS id FROM events AS opened
@@ -356,10 +349,6 @@ const PASSED_REVIEW = 'pass'
 
 function refusedByTheReducer(db: DatabaseSync, id: string): boolean {
   return events(db, { types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
-}
-
-function closedByAnEvent(db: DatabaseSync, id: string): boolean {
-  return events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id === id)
 }
 
 export function currentHeadOf(db: DatabaseSync, pr: number): string | null {
@@ -398,16 +387,20 @@ function nextWaitId(db: DatabaseSync): string {
   return `Q${Math.max(0, ...numbers) + 1}`
 }
 
-function openForTheSameReason(db: DatabaseSync, ask: OwnerWaitAsk, closedWaits: readonly string[] | null): string | null {
+function openForTheSameReason(db: DatabaseSync, ask: WordedAsk, closedWaits: readonly string[] | null): string | null {
   if (ask.card === undefined || closedWaits === null)
     return null
   const sameReason = events(db, { types: [OWNER_WAIT_OPENED], card: ask.card })
     .filter(opened => opened.data?.need === ask.need && (opened.data?.command ?? null) === (ask.command ?? null) && opened.data?.text === ask.text)
     .map(opened => String(opened.data?.id))
-  return sameReason.find(id => !closedWaits.includes(id) && !closedByAnEvent(db, id) && !refusedByTheReducer(db, id)) ?? null
+  return sameReason.find(id => !closedWaits.includes(id) && !events(db, { types: [OWNER_WAIT_CLOSED] }).some(closed => closed.data?.id === id) && !refusedByTheReducer(db, id)) ?? null
 }
 
 export function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: OwnerWaitAsk, closedWaits: readonly string[] | null = null): string {
+  return openedWait(db, ts, actor, wordedAsk(ask), closedWaits)
+}
+
+function openedWait(db: DatabaseSync, ts: string, actor: string, ask: WordedAsk, closedWaits: readonly string[] | null): string {
   if (ask.lift !== undefined && !isWaitLift(ask.lift))
     throw new Error(`an owner wait names a lift that is not one of ${WAIT_LIFT_KINDS.join(' | ')}: ${JSON.stringify(ask.lift)}; nothing written`)
   const standing = openForTheSameReason(db, ask, closedWaits)
@@ -420,8 +413,12 @@ export function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: 
 }
 
 export function openBusWait(db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: OwnerWaitAsk): string {
+  return openWordedWait(db, closedWaits, ts, actor, wordedAsk(ask))
+}
+
+export function openWordedWait(db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: WordedAsk): string {
   const unclosed = db.prepare(UNCLOSED_WAIT_OF).all(ask.need, ask.command ?? null, ask.pr ?? null) as { id: string }[]
-  return unclosed.find(wait => !closedWaits.includes(wait.id) && !refusedByTheReducer(db, wait.id))?.id ?? openOwnerWait(db, ts, actor, ask, closedWaits)
+  return unclosed.find(wait => !closedWaits.includes(wait.id) && !refusedByTheReducer(db, wait.id))?.id ?? openedWait(db, ts, actor, ask, closedWaits)
 }
 
 const UNREDUCED_CLOSE_OF = `
