@@ -73,6 +73,10 @@ export function asksNothing({ records, refused }: AskedQuestions): boolean {
   return records.length === 0 && refused.length === 0
 }
 
+export function onlyLackAWiden({ records, refused }: AskedQuestions): boolean {
+  return refused.length > 0 && refused.every(each => each.lacksWiden === true) && !records.some(isTheOwners)
+}
+
 export function askedPathsOf({ records }: AskedQuestions): string[] {
   return [...new Set(records.flatMap(record => record.paths))]
 }

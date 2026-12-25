@@ -27,7 +27,7 @@ import { sessionReadiness } from '../../ports/prepare-tree.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { CONCEPT_RULES, isNewFile } from '../launch/tree-pr-widening.js'
 import { closeWaitOfAWidenStopTheAmendLifted } from './amended-stop.js'
-import { askedText, pathsSettledByWidening, windowStop } from './answer-questions.js'
+import { askedText, pathsSettledByWidening, sourceOfARefusedQuestion, windowStop } from './answer-questions.js'
 import { admittedScopeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
 import { AnswerOutsideTouches, CardTreeGone, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
 import { CardTreeCarrier, derivedAtTheBranchBase, inHead } from './carried-tree.js'
@@ -233,11 +233,13 @@ export class AnswerExecutor {
       const prove = findingsGivenByAReview(source)
       let answered = await this.session(lease, answering, widened, card, false, leased, prove)
       let free = this.freePathsAsked(lease, card, answered)
-      for (let restarts = 0; (free.length > 0 || restartsAfter(answered)) && restarts < ANSWER_RESTARTS; restarts += 1) {
+      let returned = this.returnedToItsSession(lease, answering, answered)
+      for (let restarts = 0; (free.length > 0 || returned !== null || restartsAfter(answered)) && restarts < ANSWER_RESTARTS; restarts += 1) {
         if (free.length > 0)
           widened = this.widenedByTheQuestion(lease, widened, free, restarts)
-        answered = await this.session(lease, answering, widened, card, endedOnContextWarn(answered), this.parts.clock().getTime(), prove)
+        answered = await this.session(lease, returned ?? answering, widened, card, endedOnContextWarn(answered), this.parts.clock().getTime(), prove)
         free = this.freePathsAsked(lease, card, answered)
+        returned = this.returnedToItsSession(lease, answering, answered)
       }
       if ('kind' in answered)
         return this.carrier.refusedOrDenied(lease, answered, widened, card)
@@ -285,6 +287,12 @@ export class AnswerExecutor {
     const widening = this.outcomes.windowWidens(lease, question)
     const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${widening.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${question.text}`
     return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { ...windowStop(question, widening) }, widened === null ? [] : [widened.event])
+  }
+
+  private returnedToItsSession(lease: Lease, source: Answering, answered: Answered | AnswerDenial): AnswerSource | null {
+    if ('kind' in answered || !leftNoNewHead(answered) || this.answers.onAnOldCardBody(lease))
+      return null
+    return sourceOfARefusedQuestion(source, answered.owner)
   }
 
   private freePathsAsked(lease: Lease, card: CardSession, answered: Answered | AnswerDenial): string[] {
@@ -440,6 +448,7 @@ export class AnswerExecutor {
     if (this.leftWorkWithoutAGate(card, answered))
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'answer_failed', detail: noGateDecisionLine(lease.cardId, answered) })
     const scope = [...(widened === null ? [] : [widened.event]), ...this.widenedInConcept(lease, answered)]
+    const move = (): BusEvent[] => this.carrier.witnessMove(lease, card, answered.before, leftNoNewHead(answered) ? (this.parts.localHead ?? localHead)(card) : answered.after)
     if (answered.after === null || answered.after === answered.before) {
       if (answered.owner !== null && answered.noViolationFreePath === true)
         return this.outcomes.ownersQuestion(lease, answered.owner, scope)
@@ -447,14 +456,15 @@ export class AnswerExecutor {
         return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, source, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
       if (this.dirty(card))
         return this.publishing.leftDirty(lease, card, answered.session)
-      return this.publishing.published(lease, source, card, answered, minutes, scope) ?? this.publishing.leftNothing(lease, answered, scope)
+      return this.publishing.published(lease, source, card, answered, minutes, [...scope, ...move()]) ?? this.publishing.leftNothing(lease, answered, scope)
     }
-    const published = this.dirty(card) ? null : this.publishing.published(lease, source, card, answered, minutes, scope)
+    const completed = [...scope, ...move()]
+    const published = this.dirty(card) ? null : this.publishing.published(lease, source, card, answered, minutes, completed)
     if (published !== null)
       return published
     const reentry = REENTRY_SOURCES.has(source.kind) || source.reentry === true
     const payload = this.publishing.answeredPayload(source, card, answered, minutes, reentry ? { reentry: true } : {})
-    this.answers.completeTask(this.ts(), lease, [...scope, this.outcomes.event(lease, CARD_ANSWERED, payload)])
+    this.answers.completeTask(this.ts(), lease, [...completed, this.outcomes.event(lease, CARD_ANSWERED, payload)])
     return { kind: 'answered', taskKey: lease.taskKey, session: answered.session, resumed: answered.resumed, head: answered.after }
   }
 
