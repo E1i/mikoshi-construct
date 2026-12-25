@@ -12,9 +12,10 @@ export function answerToResumeAfterAmend(bus: ResumeBus, db: Connection, cardId:
 
 export const draftHoldOf = (db: Connection, cardId: number): string | null => draftHoldOn(answerPullReadsOf(db), cardId)
 export const openPrOfCard = (db: Connection, cardId: number): number | null => openPrOn(answerPullReadsOf(db), cardId)
-export { type AdmitResult, CHOICE_BESIDE, keptAsAsked } from '../../../src/commands/intake/admit.js'
+export type { AdmitResult } from '../../../src/commands/intake/admit.js'
 export { ADD, type AmendFlags, listEditsOf, listFlagOf, REMOVE, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
+export { CHOICE_BESIDE, keptAsAsked } from '../../../src/commands/intake/downgrade-answer.js'
 export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/intake/index.js'
 export { parseTaken } from '../../../src/commands/intake/numbers.js'
 export { WEIGHTS_PATH } from '../../ci/weights-law.js'

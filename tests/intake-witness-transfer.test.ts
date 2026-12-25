@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_WAITING, CARD_WAITS, WITNESS_DOWNGRADE } from '../scripts/core/events.js'
 import { InMemoryDecisions } from '../scripts/policy/decisions/decisions.js'
 import { witnessFieldsLine, witnessText } from '../src/card/witness-fields.js'
-import { runAdmit, untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../src/commands/intake/admit.js'
+import { untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../src/commands/intake/admit-witnesses.js'
+import { runAdmit } from '../src/commands/intake/admit.js'
 
 const NOW = new Date('2026-11-12T10:00:00.000Z')
 const SLICE_ONE = 1651
