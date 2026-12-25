@@ -139,6 +139,31 @@ describe('an edited line beside a start through the port', () => {
     }
   })
 
+  it('an argument changed behind a nested template goes to the owner, wherever its braces and brackets stand', () => {
+    for (const program of ['`${pick({ a }).join(`, `)}`', '`${f({}, `)`)}`', '`${x[\'}\'](`, `)}`', '`${f(/}/, `, `)}`', '`${a}${f(`, `)}`']) {
+      const [before, after] = [`outputOf(${program}, ['a'])`, `outputOf(${program}, ['rm'])`]
+      expect(verdictOn(swapped([before], [after])), program).toMatchObject(NEW_START)
+      expect(verdictOn(swapped([before], [before])), program).toMatchObject(ALLOWED)
+      expect(verdictOn(patchOf(FILE, ` outputOf(${program},`, '-  [\'a\'],', '+  [\'rm\'],', ' )')), program).toMatchObject(NEW_START)
+    }
+    for (const program of ['`${a}-${b.c(d)}`', '`${ok ? \'a\' : "b"}`'])
+      expect(verdictOn(swapped([`outputOf(${program}, ['a'], one)`], [`outputOf(${program}, ['a'], two)`])), program).toMatchObject(ALLOWED)
+  })
+
+  it('an argument changed under the unchanged opening line of a call the reader cannot split goes to the owner', () => {
+    const edits = [
+      [' processPrograms.run(pick<A, B>(all),', '-  [\'a\'],', '+  [\'rm\'],', ' )'],
+      [' processPrograms.run(bin, list<A, B>(', '-  \'a\',', '+  \'rm\',', ' ))'],
+      [' processPrograms.run(...pair, [', '-  \'a\',', '+  \'rm\',', ' ])'],
+      [' processPrograms.run(bin, text.replace(/[,)]/g, one).concat(', '-  \'a\',', '+  \'rm\',', ' ))'],
+      [' processPrograms.run(pick<A, B>(all), text.split(/[)]/),', '-  [\'a\'],', '+  [\'rm\'],', ' )'],
+      [' const line = `${processPrograms.run(bin, [', '-  \'a\',', '+  \'rm\',', ' ])}`'],
+    ]
+    for (const lines of edits)
+      expect(verdictOn(patchOf(FILE, ...lines)), lines.join('\n')).toMatchObject(NEW_START)
+    expect(verdictOn(patchOf(FILE, ' processPrograms.run(pick<A, B>(all), [])', '-const a = 1', '+const a = 2'))).toMatchObject(ALLOWED)
+  })
+
   it('a mention of a start in a comment is no open call, and a moved mention closes itself', () => {
     const mention = '// processPrograms.run(bin, [])'
     expect(verdictOn(patchOf(FILE, ` ${mention}`, '-const a = 1', '+const a = 2'))).toMatchObject(ALLOWED)
