@@ -7,9 +7,8 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { CARD_STARTED, CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED } from '../../core/events.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -32,7 +31,7 @@ import { claudeClient } from '../client/claude-client.js'
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
+const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { ownerWaits: { closeOwnerWait } } = WINDOW_REQUEST_BUS
 
