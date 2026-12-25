@@ -1580,6 +1580,7 @@
     "scripts/tests/owner/request-on-channel.ts",
     "scripts/tests/owner/session-view.test.ts",
     "scripts/tests/policy/a-start-through-the-port.test.ts",
+    "scripts/tests/policy/an-edited-line-beside-a-port-start.test.ts",
     "scripts/tests/policy/decisions-home.test.ts",
     "scripts/tests/policy/decisions-seal.test.ts",
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",

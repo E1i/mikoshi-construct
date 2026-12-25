@@ -78,8 +78,9 @@ describe('a start through the port is a command', () => {
 
   it('a start names its line on the side it stands on, also after an empty first line', () => {
     const hunk = ['@@ -10,3 +20,3 @@', ' ', ` ${PORT_IMPORT}`, `-${OUTPUT}`, `+${RUN}`].join('\n')
-    expect(portStartsOn([hunk], '-')).toEqual([{ form: PORT_START, text: OUTPUT, line: OUTPUT, at: 12 }])
-    expect(portStartsOn([hunk], '+')).toEqual([{ form: PORT_START, text: RUN, line: RUN, at: 22 }])
+    const startOf = (method: string): string => [PORT_START, method, '\'pnpm\'', '[\'install\']'].join('\u0000')
+    expect(portStartsOn([hunk], '-')).toEqual([{ form: PORT_START, text: OUTPUT, line: OUTPUT, at: 12, start: startOf('outputOf') }])
+    expect(portStartsOn([hunk], '+')).toEqual([{ form: PORT_START, text: RUN, line: RUN, at: 22, start: startOf('run') }])
   })
 
   it('a direct call on a default import that stands beside named ones is still a spawn call', () => {
