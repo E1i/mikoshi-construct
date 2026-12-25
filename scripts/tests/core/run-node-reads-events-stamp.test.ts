@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { OWNER_WAIT_OPENED, PROCESS_HEARTBEAT } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { reducerRecordsOf } from '../../core/repositories/bus-run-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -187,7 +188,7 @@ describe('the events stamp names only events the reducer has reduced', () => {
         openWait(bus, START)
       requested = false
     }
-    const pass = new ReducerPass(REDUCER_BUS, bus, projections, () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
+    const pass = new ReducerPass(reducerRecordsOf(bus, REDUCER_BUS, projections), () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
     try {
       pass.run()
       requested = true

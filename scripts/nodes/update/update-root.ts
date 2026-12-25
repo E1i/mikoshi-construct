@@ -31,6 +31,7 @@ import { blockFor, inUpdateScope, SETTLE_MS, updateScopeOf, updateStepLine } fro
 const { Node, runNode, cardTree, defaultBusPath } = UPDATE_BUS
 
 type BusConnection = ReturnType<typeof UPDATE_BUS.open>
+type NodeRepository = ConstructorParameters<typeof Node>[1]['repository']
 
 export { UPDATE_NODE }
 
@@ -60,9 +61,11 @@ export function updateRepositoriesOf(db: BusConnection, transitions: BusCardTran
 export class UpdateNode extends Node<UpdateStep> {
   private readonly executor: UpdateExecutor
   private readonly repository: UpdateRepository
+  private readonly hasALiveVerdict: () => boolean
 
-  constructor(parts: UpdateNodeParts<BusConnection>) {
-    super('update', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+  constructor(parts: UpdateNodeParts<BusConnection>, repository: NodeRepository) {
+    super('update', { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+    this.hasALiveVerdict = () => firstLiveVerdict(UPDATE_BUS, parts.db) !== null
     const repositories = updateRepositoriesOf(parts.db, this.suppliedCards, parts.silentMs)
     this.repository = repositories.repository
     this.executor = new UpdateExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, settle: parts.settle, pushPolicy: parts.pushPolicy, mergeMain: parts.mergeMain, post: parts.post, thresholds: parts.thresholds, derived: parts.derived })
@@ -70,7 +73,7 @@ export class UpdateNode extends Node<UpdateStep> {
   }
 
   protected override before(): void {
-    if (firstLiveVerdict(UPDATE_BUS, this.db) === null)
+    if (!this.hasALiveVerdict())
       throw new UPDATE_BUS.NodeRefused(noLiveVerdictLine(UPDATE_BUS, 'update'))
     this.log('the update node updates the turn of each group when it needs an update')
   }
@@ -93,7 +96,7 @@ export class UpdateNode extends Node<UpdateStep> {
 }
 
 export async function runUpdateWorker(argv: string[], run: UpdateRun): Promise<number> {
-  return runNode(argv, 'update', run.busPath, (db, mode) => new UpdateNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), settle: run.settle, session: run.session, mode, env: process.env, pushPolicy: run.pushPolicy, mergeMain: run.mergeMain, post: run.post, thresholds: ratchetThresholdSets(db), derived: derivedHolds(db) }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'update', run.busPath, (db, mode, repository) => new UpdateNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), settle: run.settle, session: run.session, mode, env: process.env, pushPolicy: run.pushPolicy, mergeMain: run.mergeMain, post: run.post, thresholds: ratchetThresholdSets(db), derived: derivedHolds(db) }, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 async function main(): Promise<number> {

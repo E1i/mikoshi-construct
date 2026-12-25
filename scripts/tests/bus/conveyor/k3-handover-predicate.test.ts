@@ -42,6 +42,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { openBus } from '${ROOT}/scripts/core/db.ts'
 import { assertHeld, completeTask, StaleLease } from '${ROOT}/scripts/core/lease.ts'
 import { busWriteAt, ChildLog, Node } from '${ROOT}/scripts/core/node.ts'
+import { nodeRepositoryOf } from '${ROOT}/scripts/core/repositories/node-repository.ts'
 import { cardTransitions } from '${ROOT}/scripts/supervisor/composition.ts'
 import { ownIdentity, tableIdentity } from '${ROOT}/scripts/supervisor/recorded-worker.ts'
 import { all as pullRequests } from '${ROOT}/scripts/core/pr-readings.ts'
@@ -58,6 +59,8 @@ function fencedOr(lease, write) {
     throw error
   }
 }
+
+const db = openBus(config.bus)
 
 class StandInNode extends Node {
   candidates() {
@@ -90,7 +93,7 @@ class StandInNode extends Node {
 
   async deferred(lease) {
     for (;;) {
-      const fenced = fencedOr(lease, () => assertHeld(this.db, lease))
+      const fenced = fencedOr(lease, () => assertHeld(db, lease))
       if (fenced !== undefined)
         return fenced
       await sleep(50)
@@ -101,7 +104,7 @@ class StandInNode extends Node {
     if (code !== 0)
       return { kind: 'failed', taskKey: lease.taskKey }
     return fencedOr(lease, () => {
-      completeTask(this.db, cardTransitions(), new Date().toISOString(), lease, [])
+      completeTask(db, cardTransitions(), new Date().toISOString(), lease, [])
       return { kind: 'completed', taskKey: lease.taskKey }
     })
   }
@@ -118,7 +121,7 @@ const supply = {
   refuses: () => null,
   pullRequests,
 }
-const node = new StandInNode(config.kind, { db: openBus(config.bus), clock: () => new Date(), session: config.session, mode: 'live', env: process.env, silentMs: 600000, supply })
+const node = new StandInNode(config.kind, { repository: nodeRepositoryOf(db), clock: () => new Date(), session: config.session, mode: 'live', env: process.env, silentMs: 600000, supply })
 await node.run({ pause: ms => sleep(ms), supply })
 process.exit(0)
 `

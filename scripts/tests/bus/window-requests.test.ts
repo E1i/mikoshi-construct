@@ -41,7 +41,6 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { pollLine } from '../../ports/netwatch.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
 import { NO_REQUEST_BUS } from '../../window/requests/context.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
@@ -53,6 +52,7 @@ import * as windowPrs from '../../window/window-prs.js'
 import { countLineAppender, worktreesHolding } from '../../window/window-request-tools.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, PREFIX, REQUEST_KINDS, requestActor, requestOf, USAGE } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busTickOver } from './bound-run.js'
 import { lastProcessBeatsOn } from './bound-supervisor.js'
 import * as heartbeat from './bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -278,7 +278,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
     const request = ask(made, { kind: 'tree.cut', card: CARD })
     const outcomes: unknown[] = []
-    const busTick = new BusTickOn(TICK_BUS, bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
+    const busTick = busTickOver(TICK_BUS, bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
 
     expect(busTick.run()?.poll.kind).toBe('ticked')
     expect(outcomes).toEqual([{ kind: 'done', request, detail: `cut ${path.join(made.root, 'worktrees', `mc-${CARD}`)} on feat/card-${CARD}` }])

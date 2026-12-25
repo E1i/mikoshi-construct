@@ -14,9 +14,10 @@ import { headOf, all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
 import { cardBodyReadsOf } from '../../../core/repositories/card-body-repository.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { Rejection } from '../../../core/stored.js'
 import { cardContract } from '../../../intake/card-contract.js'
-import { AnswerNode, answerNodeOf } from '../../../nodes/answer/answer-root.js'
+import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../../nodes/answer/answer-worker.js'
 import { ANSWER_NODE } from '../../../nodes/node-rows.js'
@@ -26,6 +27,7 @@ import { cardAllowancesIn } from '../../../policy/touch-scope.js'
 import { promptsDirOf } from '../../../ports/prompt-store.js'
 import { windowDecisionOfTheCard } from '../../../supervisor/card-waits.js'
 import { ANSWER_BUS, composeBus, nodeSupply } from '../../../supervisor/composition.js'
+import { AnswerNode } from '../../nodes/nodes-over-their-bus.js'
 import { ANSWER_QUEUE_SOURCE, answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from '../answer-detection.js'
 import { busSessionPulseOn } from '../bound-supervisor.js'
 import * as fakeModule from '../bus-fake.js'
@@ -204,7 +206,7 @@ export function answerCases(): void {
         return { state: state(), events: events(bench.db, { types: [NODE_DETECTED, NODE_EQUIVALENCE], legacy: EITHER_JOURNAL }) }
       }
       const real = await detected((db, pause, signal) => {
-        const node = answerNodeOf(run, db, 'shadow')
+        const node = answerNodeOf(run, db, 'shadow', nodeRepositoryOf(db))
         return { state: () => node.getState(), ran: node.run({ pause, signal, supply: nodeSupply() }) }
       })
       expect(await detected((db, pause, signal) => {

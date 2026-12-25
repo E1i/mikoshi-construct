@@ -188,7 +188,19 @@ describe('the watch of GitHub and the start of a task are given a repository', (
       form: { heavyRuns: ['quality'] as const, usage: 'pnpm bus:slot' },
       openSlots: (busPath: string) => {
         calls.push(`open ${busPath}`)
-        return { scheduler: () => ({ run: async (call: { command: () => Promise<number> }) => call.command() }), close: () => void calls.push('close') }
+        return {
+          records: {
+            renewMs: TICK_MS,
+            takeSlot: (_ts: string, { queue, cardId, generation }: { queue: 'quality' | 'vitest', cardId: number, generation: string }, actor: string) => {
+              calls.push(`take ${queue}`)
+              return { taskKey: `${queue}:${cardId}:${generation}`, queue, cardId, pr: null, head: null, leaseGen: 1, actor }
+            },
+            renewSlot: () => {},
+            giveSlotBack: () => void calls.push('give back'),
+            isStaleLease: () => false,
+          },
+          close: () => void calls.push('close'),
+        }
       },
       busPath: 'bus.db',
       session: 's1',
@@ -198,10 +210,10 @@ describe('the watch of GitHub and the start of a task are given a repository', (
       spawn: async () => { throw new Error('the command did not start') },
     }
     await expect(runSlot(['quality', '--card', '41', '--', 'true'], run)).rejects.toThrow('the command did not start')
-    expect(calls).toEqual(['open bus.db', 'close'])
+    expect(calls).toEqual(['open bus.db', 'take quality', 'give back', 'close'])
     vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await runSlot(['quality'], run)).toBe(1)
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(4)
   })
 
   it('a closed pull request is observed with the reopening the repository answers', () => {

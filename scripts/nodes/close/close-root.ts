@@ -33,6 +33,8 @@ import { CloseExecutor } from './close-executor.js'
 import { closeScopeOf, closingVerification, HOME_MEASURED_EVERY_MS, inCloseScope } from './close-worker.js'
 import { cardTreeSweep, gitWorktrees, recordEndedTrees } from './ended-card-trees.js'
 
+type NodeRepository = ConstructorParameters<typeof Node>[1]['repository']
+
 export const PREFIX = prefixOf('close')
 
 export { CLOSE_NODE }
@@ -49,6 +51,10 @@ export function closeRepositoriesOf(db: CloseBusConnection): CloseRepositories {
   }
 }
 
+function closeTasksOn(db: CloseBusConnection, closes: CloseRepository, ts: string): QueuedTask[] {
+  return [...closeCandidatesOfTheBus(db, ts), ...probeCandidates(db, closes)]
+}
+
 function probeCandidates(db: CloseBusConnection, closes: CloseRepository): QueuedTask[] {
   return closes.probesToClose().map(cardId => reportCloseTask(db, closes, cardId))
 }
@@ -59,14 +65,18 @@ function reportCloseTask(db: CloseBusConnection, closes: CloseRepository, cardId
 }
 
 export class CloseNode extends Node<CloseStep> {
+  private readonly closeParts: Omit<CloseNodeParts, 'db'>
   private readonly closes: CloseRepository
+  private readonly tasksAt: (ts: string) => QueuedTask[]
   private readonly executor: CloseExecutor
   private homeMeasuredAt: number | null = null
 
-  constructor(private readonly closeParts: CloseNodeParts) {
-    super('close', { db: closeParts.db, clock: closeParts.clock, session: closeParts.session, mode: closeParts.mode, env: closeParts.env, silentMs: closeParts.silentMs, supply: nodeSupply() })
-    const repositories = closeRepositoriesOf(closeParts.db)
+  constructor({ db, ...closeParts }: CloseNodeParts, repository: NodeRepository) {
+    super('close', { repository, clock: closeParts.clock, session: closeParts.session, mode: closeParts.mode, env: closeParts.env, silentMs: closeParts.silentMs, supply: nodeSupply() })
+    const repositories = closeRepositoriesOf(db)
+    this.closeParts = closeParts
     this.closes = repositories.closes
+    this.tasksAt = ts => closeTasksOn(db, repositories.closes, ts)
     this.executor = new CloseExecutor({ ...repositories, transitions: this.suppliedCards, reported: closeParts.reported, clock: closeParts.clock, parking: closeParts.parking, silentMs: closeParts.silentMs, trees: closeParts.trees, cwds: closeParts.cwds, mergeDiff: closeParts.mergeDiff })
     this.declare(CLOSE_NODE, closeScopeOf)
   }
@@ -118,11 +128,11 @@ export class CloseNode extends Node<CloseStep> {
   }
 
   protected candidates(scope: Scope = {}): QueuedTask[] {
-    return [...closeCandidatesOfTheBus(this.db, this.ts()), ...probeCandidates(this.db, this.closes)].filter(task => inCloseScope(task, scope))
+    return this.tasksAt(this.ts()).filter(task => inCloseScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): QueuedTask[] {
-    return [...closeCandidatesOfTheBus(this.db, ts), ...probeCandidates(this.db, this.closes)]
+    return this.tasksAt(ts)
   }
 
   protected handle(lease: Lease): CloseStep {
@@ -140,13 +150,13 @@ export class CloseNode extends Node<CloseStep> {
   }
 }
 
-export function closeNodeOf(run: CloseRun, db: CloseBusConnection, mode: DetectionMode, clock: () => Date = () => new Date()): CloseNode {
+export function closeNodeOf(run: CloseRun, db: CloseBusConnection, mode: DetectionMode, repository: NodeRepository, clock: () => Date = () => new Date()): CloseNode {
   const repositories = closeRepositoriesOf(db)
-  return new CloseNode({ ...nodeLiveness(), db, reported: run.reported, clock, session: run.session, parking: run.parking, mode, env: process.env, cwds: run.cwds, endedTrees: run.endedTrees?.(repositories), artifacts: run.artifacts?.(repositories), home: run.home })
+  return new CloseNode({ ...nodeLiveness(), db, reported: run.reported, clock, session: run.session, parking: run.parking, mode, env: process.env, cwds: run.cwds, endedTrees: run.endedTrees?.(repositories), artifacts: run.artifacts?.(repositories), home: run.home }, repository)
 }
 
 export async function runCloseWorker(argv: string[], run: CloseRun): Promise<number> {
-  return runNode(argv, 'close', run.busPath, (db, mode) => closeNodeOf(run, db, mode), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'close', run.busPath, (db, mode, repository) => closeNodeOf(run, db, mode, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 async function main(): Promise<number> {

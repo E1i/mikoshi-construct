@@ -36,13 +36,12 @@ import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/schedule
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { BOARD_BUS, BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
-import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
+import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, HEARTBEATS, nodeProcess, watchBusOnFakeStore } from './bus-fake.js'
 
 const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
 const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const { version: BUS_VERSION } = BOARD_PAGE_BUS
 const BOARD_THREAD_BUS = {
-  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   boardTimer: startBoardTimer,
   boardThread: BOARD_THREAD,
   boardPeriodMs: TICK_MS,
@@ -1387,16 +1386,9 @@ describe('board.html', () => {
 
   it('the bus thread no longer listens for a beat from the board timer worker', async () => {
     const worker = new BoardTimerWorker()
-    const busPath = seededBus()
-    const db = new DatabaseSync(busPath)
-    try {
-      const board = startBoardThreadOn(BOARD_THREAD_BUS, db, busPath, 1234, () => worker)
-      expect(worker.listenerCount('message')).toBe(0)
-      await board.stop()
-    }
-    finally {
-      db.close()
-    }
+    const board = startBoardThreadOn(BOARD_THREAD_BUS, { recordBoardThreadDown: () => {} }, seededBus(), 1234, () => worker)
+    expect(worker.listenerCount('message')).toBe(0)
+    await board.stop()
   })
 
   it('a board beat the bus cannot record is reported by the worker, not dropped', () => {

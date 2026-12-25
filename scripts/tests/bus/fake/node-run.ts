@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
-import type { NotifierBus } from '../../../supervisor/reducer-loop.js'
+import type { EventsWakerPort } from '../../../core/repositories/bus-run-repository.js'
+import type { Lease, QueuedTask } from './names.js'
 import type { FakeNodeKind, FakeNodeTurns, NodeOnFakeStore } from './node-base.js'
-import type { DetectionMode, RejectionClass } from './store.js'
+import type { BusEvent, DetectionMode, RejectionClass } from './store.js'
+import { keyOf } from './keys.js'
 import { nodeProcess } from './lease.js'
 import { NODE_DETECTED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_RENEWED } from './names.js'
 import { FakeForeignVersion, FakeNodeRefused } from './node-base.js'
@@ -17,7 +19,7 @@ export interface StampFiles {
   write: (file: string, text: string) => void
 }
 
-export interface EventsStampOnFakeStore extends NotifierBus {
+export interface EventsStampOnFakeStore extends EventsWakerPort {
   readEventsStamp: (busPath: string) => () => string | null
 }
 
@@ -37,6 +39,59 @@ export function eventsStampOnFakeStore(rejection: RejectionClass, { read, write 
       }
     },
   }
+}
+
+export function nodeRepositoryInMemory(busVersion: number) {
+  const appended: BusEvent[] = []
+  const beats: string[] = []
+  const started: string[] = []
+  const queued: QueuedTask[] = []
+  const leased = new Map<string, string>()
+  const cursors = new Map<string, number>()
+  const cursorAt = (kind: string): number | null => cursors.get(kind) ?? null
+  const repository = {
+    busVersion: () => busVersion,
+    append: (event: BusEvent) => appended.push(event) > 0,
+    inTransaction: <T>(work: () => T): T => work(),
+    lastEventId: () => appended.length,
+    matchingEvents: () => [],
+    openCursor: (kind: string) => {
+      cursors.set(kind, cursorAt(kind) ?? appended.length)
+      return cursors.get(kind)!
+    },
+    cursorAt,
+    moveCursor: (kind: string, eventId: number) => void cursors.set(kind, eventId),
+    stillStands: () => true,
+    queueTask: (_ts: string, task: QueuedTask) => {
+      const known = leased.has(keyOf(task)) || queued.some(each => keyOf(each) === keyOf(task))
+      if (!known)
+        queued.push(task)
+      return !known
+    },
+    recordStart: (_ts: string, { worker }: { worker: string }) => started.push(worker) > 0,
+    beat: () => void beats.push('beat'),
+    refusedForAHeldQueue: () => null,
+    refusedCard: () => null,
+    isRetiring: () => false,
+    releaseUnstarted: () => {},
+    leasedBy: (actor: string) => [...leased].filter(([, holder]) => holder === actor).map(([key]) => key),
+    slotsHeldInHandover: () => 0,
+    expireLeases: () => {},
+    drainOpen: () => false,
+    leaseNext: (_supply: unknown, _ts: string, _kind: string, actor: string): Lease | null => {
+      const task = queued.shift()
+      if (task === undefined)
+        return null
+      leased.set(keyOf(task), actor)
+      return { taskKey: keyOf(task), queue: task.queue, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, leaseGen: 1, actor }
+    },
+    renew: () => {},
+    wait: () => {},
+    withdraw: () => {},
+    recordChildStarted: () => true,
+    recordChildEnded: () => true,
+  }
+  return { repository, appended, beats, started }
 }
 
 export async function runNodeOnFakeStore(open: (file: string) => DatabaseSync, stamp: EventsStampOnFakeStore, busPath: string, build: (db: DatabaseSync) => Pick<NodeOnFakeStore, 'run'>, turns: FakeNodeTurns): Promise<number> {

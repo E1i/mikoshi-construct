@@ -72,14 +72,22 @@ function executorOf({ db, ...parts }: WorkerParts<BusConnection>, reviews: Revie
 
 const { Node } = REVIEW_BUS
 
+type NodeRepository = ConstructorParameters<typeof Node>[1]['repository']
+
 export class ReviewNode extends Node<Step> {
   private readonly executor: ReviewExecutor
   private readonly reviews: ReviewRepository
+  private readonly clearLeftovers: ReviewNodeParts<BusConnection>['clearLeftovers']
+  private readonly shadow: () => ReturnType<typeof shadowReading>
+  private readonly tasksAt: (ts: string) => ReviewTask[]
 
-  constructor(private readonly reviewParts: ReviewNodeParts<BusConnection>) {
-    super('review', { db: reviewParts.db, clock: reviewParts.clock, session: reviewParts.session, mode: reviewParts.mode, env: reviewParts.env, silentMs: reviewParts.silentMs, supply: nodeSupply() })
-    this.reviews = reviewsOf(reviewParts.db, this.suppliedCards)
-    this.executor = executorOf(reviewParts, this.reviews)
+  constructor(parts: ReviewNodeParts<BusConnection>, repository: NodeRepository) {
+    super('review', { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+    this.clearLeftovers = parts.clearLeftovers
+    this.shadow = () => shadowReading(parts.db, busProjections(), REVIEW_READS)
+    this.tasksAt = ts => reviewCandidatesOfTheBus(parts.db, ts)
+    this.reviews = reviewsOf(parts.db, this.suppliedCards)
+    this.executor = executorOf(parts, this.reviews)
     this.declare(REVIEW_NODE, reviewScopeOf)
   }
 
@@ -88,21 +96,20 @@ export class ReviewNode extends Node<Step> {
   }
 
   protected override before(): void {
-    const { db, clearLeftovers } = this.reviewParts
-    const { problems, foreign } = shadowReading(db, busProjections(), REVIEW_READS)
+    const { problems, foreign } = this.shadow()
     recordForeignDivergences(this.reviews, this.actor, this.ts(), foreign)
     if (problems.length > 0)
       throw new ShadowNotClean(problems)
-    if (clearLeftovers !== undefined)
-      recordLeftovers(this.reviews, this.actor, this.ts(), clearLeftovers())
+    if (this.clearLeftovers !== undefined)
+      recordLeftovers(this.reviews, this.actor, this.ts(), this.clearLeftovers())
   }
 
   protected candidates(scope: ReviewScope = {}): ReviewTask[] {
-    return reviewCandidatesOfTheBus(this.db, this.ts()).filter(task => inReviewScope(task, scope))
+    return this.tasksAt(this.ts()).filter(task => inReviewScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): ReviewTask[] {
-    return reviewCandidatesOfTheBus(this.db, ts)
+    return this.tasksAt(ts)
   }
 
   protected handle(lease: Lease): Promise<Step> {
@@ -230,7 +237,7 @@ export async function runReview(argv: string[], run: ReviewRun<BusConnection>): 
     return 0
   }
   const env = withSlots('review', process.env, run.slots)
-  const build = (db: BusConnection, detection: DetectionMode): ReviewNode => new ReviewNode({
+  const build = (db: BusConnection, detection: DetectionMode, repository: NodeRepository): ReviewNode => new ReviewNode({
     ...nodeLiveness(),
     db,
     gitHub: run.gitHub,
@@ -247,7 +254,7 @@ export async function runReview(argv: string[], run: ReviewRun<BusConnection>): 
     prompts: promptsDirOf(run.busPath),
     mode: detection,
     env,
-  })
+  }, repository)
   try {
     return await REVIEW_BUS.runNode(argv, 'review', run.busPath, build, { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
   }

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busDirOf } from '../../core/bus-path.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { importClosure } from '../../core/import-closure.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { alive as answersSignal, BUS_FLAG, launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
@@ -21,7 +22,7 @@ import { recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, runLockBusOnFakeStore } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const RUN_BUS = runLockBusOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal })
+const RUN_BUS = runLockBusOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal, sessionBeatsAt })
 const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
 
 function holdRunLock(busPath: string, processes: ProcessList, self?: number, nowMs?: number): BgResult {
