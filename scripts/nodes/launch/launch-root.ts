@@ -31,6 +31,7 @@ import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
+import { decisionsInForceOn } from '../../core/repositories/rule-repository.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
@@ -423,7 +424,7 @@ export function busAdmission(busPath: string): (cardId: number) => Record<string
 }
 
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId, now) => cardDecisionLines(decisionsInForceOn(db), cardId, now))), admissionOf: busAdmission(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {

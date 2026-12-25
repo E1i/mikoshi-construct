@@ -12,7 +12,6 @@ import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runShard } from '../../policy/shard.js'
-import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_DRY_RUN_ACTOR, FakeNodeRefused, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, runShardCliOnFakeStore, runSwitchedNodeOnFakeStore, shardReadsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -20,6 +19,7 @@ import { recordDecision } from './decisions-on.js'
 import { cardBody, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { MERGE_NODE_WIRING } from './merge-detection.js'
+import { activeWindowShards, decisionsInForceAt, unspentShard } from './rules-on.js'
 import { detectUpdate, updateExecutorOf } from './update-detection.js'
 
 const { appendEvent, failTask, leaseNext, leaseQueued, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

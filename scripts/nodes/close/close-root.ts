@@ -19,6 +19,7 @@ import { answerCardBodyOf, cardBodyShaOfCard } from '../../core/queue.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../core/repositories/close-repository.js'
+import { witnessRecordRulesOf } from '../../core/repositories/rule-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { closeWitnessDenial } from '../../policy/policy.js'
 import { loadedCodeSha } from '../../ports/git.js'
@@ -46,7 +47,7 @@ export function closeRepositoriesOf(db: CloseBusConnection): CloseRepositories {
     cards: {
       contractOf: cardId => cardContract(cardBodyReadsOf(db), reads, cardId),
       sessionOf: cardId => cardSessionOf(answerCardReadsOf(db, CLOSE_BUS), cardId),
-      witnessDenial: (cardId, pr, head) => closeWitnessDenial(db, CLOSE_BUS, cardId, pr, head),
+      witnessDenial: (cardId, pr, head) => closeWitnessDenial(witnessRecordRulesOf(db, CLOSE_BUS), cardId, pr, head),
     },
   }
 }

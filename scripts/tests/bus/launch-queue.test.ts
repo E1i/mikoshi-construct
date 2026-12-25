@@ -39,7 +39,6 @@ import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { LAUNCH_LIMIT_MINUTES } from '../../nodes/launch/session-stops.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
-import { cardDecisionLines } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -55,6 +54,7 @@ import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, FAILURES_TO_STOP, fakeReviewLaunch, intakeOnFakeStore, LaunchNodeOnFakeStore, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, starterPortsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { recordDecision } from './decisions-on.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { cardDecisionLines } from './rules-on.js'
 import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -864,7 +864,7 @@ describe('the launch queue', () => {
 
     it('the launch root hands its ports the bodies, the sessions and the decisions of the bus path it is given', () => {
       const root = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
-      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath)')
+      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId, now) => cardDecisionLines(decisionsInForceOn(db), cardId, now))), admissionOf: busAdmission(busPath)')
       expect(root).toContain('read: bodyOf,')
       expect(root).toContain('prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places)')
     })

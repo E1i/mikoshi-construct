@@ -20,6 +20,7 @@ import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
 import { pullRequestRepositoryOf } from '../../core/repositories/pull-request-repository.js'
 import { reviewReaderAt, reviewRepositoryOf, reviewStartRecordsAt } from '../../core/repositories/review-repository.js'
+import { decisionsInForceOn, roundRulesOf, windowShardRulesOf } from '../../core/repositories/rule-repository.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -54,10 +55,10 @@ type BusConnection = ReturnType<typeof REVIEW_BUS.openReadOnly>
 const READ_PORT: ReviewReadPort = {
   ...REVIEW_BUS,
   rules: {
-    changesRoundsOf: (db, pr, next) => changesRoundsOf(db, REVIEW_BUS, pr, next),
-    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(db, REVIEW_BUS, pr),
-    decisionsShardActive: (db, now) => activeDecisionsShard(db, REVIEW_BUS, now) !== null,
-    decisionsInForceAt,
+    changesRoundsOf: (db, pr, next) => changesRoundsOf(roundRulesOf(db, REVIEW_BUS), pr, next),
+    bodiesOwnerAmendedFor: (db, pr) => bodiesOwnerAmendedFor(roundRulesOf(db, REVIEW_BUS), pr),
+    decisionsShardActive: (db, now) => activeDecisionsShard(windowShardRulesOf(db, REVIEW_BUS), now) !== null,
+    decisionsInForceAt: (db, now) => decisionsInForceAt(decisionsInForceOn(db), now),
   },
 }
 

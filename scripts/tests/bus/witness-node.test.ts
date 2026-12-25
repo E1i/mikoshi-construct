@@ -15,12 +15,13 @@ import { CARD_ADMITTED, PR_OBSERVED, WITNESS_PHASE, WITNESS_RECORDED } from '../
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { gitWitnessTrees, realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { GREEN, RED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
+import { GREEN, RED } from '../../policy/policy.js'
 import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
 import { busOnFakeStore, keyOf, LEASE_MS, nodeSupplyOnFakeStore, registerFakeQueueFunctions, RENEW_MS, WitnessNodeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { witnessDenial, witnessRecordOf, witnessSubjectOf } from './rules-on.js'
 import { WITNESS_NODE_WIRING, witnessExecutorOf } from './witness-detection.js'
 
 const RULE_READS = BUS_CONTRACT

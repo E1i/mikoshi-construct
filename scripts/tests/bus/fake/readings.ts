@@ -7,9 +7,8 @@ import type { Question } from '../../../core/question.js'
 import type { BodyAdmission } from '../../../core/repositories/brief-repository.js'
 import type { CloseBus as CardCloseBus } from '../../../core/repositories/close-repository.js'
 import type { MergeBusReads, MergeOrder, MergePr, MergeRow } from '../../../core/repositories/merge-repository.js'
+import type { RoundRulePort, ShardPort } from '../../../core/repositories/rule-repository.js'
 import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../../core/stored-event.js'
-import type { RoundReads } from '../../../policy/round-limit-decision.js'
-import type { ShardReads } from '../../../policy/shards.js'
 import type { DetachedLaunch } from '../../../supervisor/bg.js'
 import type { WindowRequestBus } from '../../../window/window-requests.js'
 import type { ExecutorStart, HolderStart, Queue, QueuedTask, TaskRow, WorkerStart } from './names.js'
@@ -95,7 +94,7 @@ export interface FakeRecordedReview {
   card_body: unknown
 }
 
-export function roundReadsOnFakeStore(rejection: RejectionClass): RoundReads & { reviewsOfPr: (db: DatabaseSync, pr: number) => FakeRecordedReview[] } {
+export function roundReadsOnFakeStore(rejection: RejectionClass): RoundRulePort & { reviewsOfPr: (db: DatabaseSync, pr: number) => FakeRecordedReview[] } {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     all: (db, types, query) => storeOf(db).events({ ...query, types }),
@@ -257,7 +256,7 @@ export function newOwnerWaitOn(store: BusFakeStore, ts: string, actor: string, a
   return id
 }
 
-export type MergeExecutorBus = BusContract & ShardReads & BusTaskContract<Queue, QueuedTask>
+export type MergeExecutorBus = BusContract & ShardPort & BusTaskContract<Queue, QueuedTask>
 
 export function cardBodyAdmissionIn(store: BusFakeStore, card: number): BodyAdmission | null {
   const admitted = store.events({ types: [CARD_ADMITTED, INTAKE_EVENT, INTAKE_MOVE_EVENT], card, legacy: EITHER_JOURNAL })

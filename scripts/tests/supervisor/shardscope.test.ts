@@ -9,9 +9,10 @@ import { decisionRepositoryOf } from '../../core/repositories/decision-repositor
 import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
-import { activeDecisionsShard, activeWindowShards, DECISIONS_SCOPE } from '../../policy/shards.js'
+import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
+import { activeDecisionsShard, activeWindowShards } from '../bus/rules-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = shardReadsOnFakeStore(Rejection)

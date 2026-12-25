@@ -9,6 +9,7 @@ import { defaultBusPath } from '../core/bus-path.js'
 import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { cardBodiesOn } from '../core/repositories/card-body-repository.js'
+import { windowShardRulesOf } from '../core/repositories/rule-repository.js'
 import { windowCountsOf } from '../core/repositories/window-board-repository.js'
 import { windowPresenceReadAt } from '../core/repositories/window-presence-repository.js'
 import { parkedDependsOf } from '../intake/parking-reads.js'
@@ -76,7 +77,7 @@ export function busDecisionsShard(busPath: string, now: Date): WindowShard | nul
   try {
     const db = SESSION_BUS.openBus(busPath)
     try {
-      return activeDecisionsShard(db, RULE_READS, now)
+      return activeDecisionsShard(windowShardRulesOf(db, RULE_READS), now)
     }
     finally {
       db.close()

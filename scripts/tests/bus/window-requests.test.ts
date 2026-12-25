@@ -33,7 +33,6 @@ import { PrCloser } from '../../nodes/review/pr-close.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { stampOf } from '../../policy/decisions/decisions.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { pollLine } from '../../ports/netwatch.js'
@@ -60,6 +59,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { ownerChooses } from './option-answer.js'
+import { decisionsInForceAt } from './rules-on.js'
 import { pendingRequests, realRequestTools, RequestContext, requestFromWindow, runRequest, WindowRequests } from './window-requests-on.js'
 
 const { STALL_MS } = watch

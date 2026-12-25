@@ -20,6 +20,7 @@ import type { DecisionJournal, DecisionPort, DecisionRepository, OwnerDecision }
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { RoundPort } from '../core/repositories/round-repository.js'
+import type { RuleRepository } from '../core/repositories/rule-repository.js'
 import type { WaitPort, WaitRepository } from '../core/repositories/wait-repository.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
@@ -31,7 +32,7 @@ import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor
 import type { WitnessParts } from '../nodes/witness/witness-candidates.js'
 import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
-import type { GhCaller, PullRequestState } from '../ports/gh.js'
+import type { GhCaller } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
 import type { NetWatchBus } from '../ports/netwatch.js'
 import type { BoardReads } from '../window/board.js'
@@ -43,7 +44,7 @@ import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
-import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
+import type { LiftedStop, MergeReadingParts, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
@@ -91,6 +92,7 @@ import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repos
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
 import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { roundReadsOf, roundRepositoryOf } from '../core/repositories/round-repository.js'
+import { decisionsInForceOn, ruleRepositoryOf } from '../core/repositories/rule-repository.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { windowBoardRepositoryOf } from '../core/repositories/window-board-repository.js'
@@ -113,7 +115,7 @@ import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWin
 import { cardAllowancesIn } from '../policy/touch-scope.js'
 import { cardTreeReading, realCardTrees, recordedTreeOf } from '../ports/card-tree.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { execGh, isMerged, mergedPullRequestsOfBranch, mergeOfTheCard, pullRequestState } from '../ports/gh.js'
+import { execGh } from '../ports/gh.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { requiredCheckOf } from '../ports/snapshot.js'
@@ -135,6 +137,7 @@ import { derivedQueues, dueAgainSource, restartSource, settleSource } from './de
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulseOn, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
+import { mergeOnGitHub } from './merge-on-github.js'
 import { ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
@@ -222,6 +225,7 @@ export function refusesForeignCard(db: BusConnection, lease: Lease, understands:
 }
 
 export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, unendedWindowShardRows, unspentShardRows, shardUsedByRun, reviewRounds: REVIEW_ROUNDS } as const
+const rulesOf = (db: BusConnection): RuleRepository => ruleRepositoryOf(db, RULE_READS)
 const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
 export const REVIEW_BUS = { ...REVIEW_NODE_BUS, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus } as const
 const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
@@ -251,7 +255,7 @@ export function boardReadsOfTheBus(db: BusConnection): BoardReads {
     cards,
     slices: new BusRead(db),
     goalAt: now => goalOf(db, now, { busReads: () => reads, cardReads: () => cards }),
-    windowShardsAt: now => activeWindowShards(db, RULE_READS, now),
+    windowShardsAt: now => activeWindowShards(rulesOf(db), now),
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
@@ -507,7 +511,7 @@ function reduceRoles(db: BusConnection): void {
     BUS_CONTRACT.reduceProjection(db, projection)
 }
 
-const decisionsAt = (db: BusConnection, ts: string): InForceDecision[] => decisionsInForceAt(db, new Date(ts))
+const decisionsAt = (db: BusConnection, ts: string): InForceDecision[] => decisionsInForceAt(decisionsInForceOn(db), new Date(ts))
 
 const MERGED_PR_STATE = 'merged'
 
@@ -536,8 +540,8 @@ export function candidateRules(): QueueRules & MergeRules {
     prs: prs.all,
     mayRequeue: mayRequeue(),
     decisionsAt,
-    mergeDecided: (db, ts, pr, head) => mergeDecidedPastRoundLimit(db, RULE_READS, ts, pr, head),
-    outOfRounds: (db, queue, pr) => outOfRounds(db, RULE_READS, queue, pr),
+    mergeDecided: (db, ts, pr, head) => mergeDecidedPastRoundLimit(rulesOf(db), ts, pr, head),
+    outOfRounds: (db, queue, pr) => outOfRounds(rulesOf(db), queue, pr),
     reviewedUnderTheCardDecision: (db, ts) => reviewedUnderTheCardDecision(cardDecisionReads(db, decisionsAt(db, ts), CARD_DECISION_SOURCES)),
     mergedCards: prs.mergedCards,
   }
@@ -553,7 +557,7 @@ export function closeCandidatesOfTheBus(db: BusConnection, ts: string): QueuedTa
 }
 
 export function mayRequeue(): MayRequeue {
-  return (db, ts, task) => mayRequeueUnderTheRounds(db, RULE_READS, ts, task)
+  return (db, ts, task) => mayRequeueUnderTheRounds(rulesOf(db), ts, task)
 }
 
 export const witnessParts = (): WitnessParts => witnessPartsUnder(candidateRules())
@@ -656,7 +660,7 @@ export function deadEndEvents(db: BusConnection): DeadEndEvents {
       const key = named.sort((a, b) => b.id - a.id)[0]?.fields.task_key
       return typeof key === 'string' ? key : null
     },
-    routedByADecision: card => decisionsInForceAt(db, new Date()).some(decision => decision.cards.includes(card)),
+    routedByADecision: card => decisionsInForceAt(decisionsInForceOn(db), new Date()).some(decision => decision.cards.includes(card)),
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
   }
 }
@@ -666,7 +670,7 @@ export function deadEndParts(db: BusConnection, candidates: readonly NodeCandida
 }
 
 export function queuePass(): QueuePass {
-  return { ...QUEUE_PORT, sources: queueSources(), mayRequeue: mayRequeue(), decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(db, new Date(ts), work) }
+  return { ...QUEUE_PORT, sources: queueSources(), mayRequeue: mayRequeue(), decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(decisionsInForceOn(db), new Date(ts), work) }
 }
 
 export function sliceParentsOnce(db: BusConnection, ts: string): SliceParentsBackfill | null {
@@ -698,10 +702,10 @@ export function shardTermTick(db: BusConnection, ended: () => string | null): Sh
   return new ShardTerm({
     noticeHours: SHARD_NOTICE_HOURS,
     renewal: shardRenewalCommand(WINDOW_SHARD_HOURS, FACTORY_MODES[1]),
-    active: now => activeWindowShards(db, RULE_READS, now),
+    active: now => activeWindowShards(rulesOf(db), now),
     expired: (now) => {
-      const ended = new Set(expiredWindowShards(db, RULE_READS, now, SHARD_TERM_ACTOR).map(each => each.payload.id))
-      return activeWindowShards(db, RULE_READS, new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
+      const ended = new Set(expiredWindowShards(rulesOf(db), now, SHARD_TERM_ACTOR).map(each => each.payload.id))
+      return activeWindowShards(rulesOf(db), new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
     },
     noticed: id => events(db, { types: SHARD_TERM_WAITS, actorPrefix: SHARD_TERM_ACTOR }).some(opened => namesNoticeOf(String(opened.data?.text ?? ''), id)),
     termEnd: { ended, asked: since => events(db, { types: SHARD_TERM_WAITS, actorPrefix: SHARD_TERM_ACTOR }).some(opened => namesTermEndOf(String(opened.data?.text ?? ''), since)), ready: () => mergeCandidateRows(db, prs.all(db), prs.mergedCards(db)).length },
@@ -720,7 +724,7 @@ export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftPar
     waits: waitsOfTheBus(db),
     decidedForTheCardSince: (card, eventId) => {
       const recorded = new BusRead(db, { from: eventId + 1 }).slice(DECISION_RECORDED, ['decision_id']).map(each => Number(each.fields.decision_id))
-      return decisionsInForceAt(db, clock()).some(each => each.cards.includes(card) && recorded.includes(each.decisionId))
+      return decisionsInForceAt(decisionsInForceOn(db), clock()).some(each => each.cards.includes(card) && recorded.includes(each.decisionId))
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
     liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
@@ -728,7 +732,7 @@ export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftPar
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
     holds: cardBusOfTheBus(db),
-    liveShards: () => activeWindowShards(db, RULE_READS, clock()),
+    liveShards: () => activeWindowShards(rulesOf(db), clock()),
   }
 }
 
@@ -758,23 +762,6 @@ export function liftOfAWaitOpenedBeforeLifts(wait: UnliftedWait): WaitLift | nul
 }
 
 const UNENDED_STATES: readonly string[] = ['queued', 'stopped']
-
-function mergeSeenOf(pull: PullRequestState, card: number | null): MergeSeen {
-  const commit = pull.mergeCommit?.oid ?? null
-  return { pr: pull.number, card, branch: pull.headRefName, commit: isFullSha(commit) ? commit : null, mergedBy: pull.mergedBy?.login ?? null, mergedAt: pull.mergedAt }
-}
-
-function mergeOnGitHub(gh: GhCaller, ask: MergeAsk): MergeSeen | null {
-  if (ask.pr !== null) {
-    const read = pullRequestState(gh, ask.pr)
-    return read.kind === 'read' && isMerged(read.value) ? mergeSeenOf(read.value, ask.card) : null
-  }
-  if (ask.card === null || ask.branch === null)
-    return null
-  const read = mergedPullRequestsOfBranch(gh, ask.branch)
-  const pull = read.kind === 'read' ? mergeOfTheCard(read.value, ask.card, ask.admittedAt) : null
-  return pull === null ? null : mergeSeenOf(pull, ask.card)
-}
 
 export function mergeReadingParts(db: BusConnection, gh: GhCaller): MergeReadingParts {
   return {

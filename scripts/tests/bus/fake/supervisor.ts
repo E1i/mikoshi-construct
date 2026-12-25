@@ -14,7 +14,7 @@ import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { WaitLift } from '../../../core/stored-event.js'
 import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
-import type * as shardRules from '../../../policy/shards.js'
+import type { windowShardEnded } from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
 import type { GitHub } from '../../../ports/github.js'
@@ -26,6 +26,7 @@ import type { NetWatchReading, RunBus, TickParts, WindowRequestRun } from '../..
 import type { namesNoticeOf, namesTermEndOf, ShardTerm, TermEndParts } from '../../../supervisor/shard-term.js'
 import type { SupervisorProcessBus } from '../../../supervisor/supervisor-process.js'
 import type { closeStandingWaits, MergeAsk, MergeReadingParts, MergeSeen, WaitLiftParts, WaitLifts } from '../../../supervisor/wait-lifts.js'
+import type * as shardRules from '../rules-on.js'
 import type { Lease, QueuedTask } from './names.js'
 import type { EventsStampOnFakeStore } from './node-run.js'
 import type { StoreDatabase } from './queue.js'
@@ -285,7 +286,7 @@ const FAKE_OWNER_ANSWER_LIFT: WaitLift = { on: ['owner-answer'] }
 export interface FakeShardTermProduct {
   term: typeof ShardTerm
   namesNoticeOf: typeof namesNoticeOf
-  shards: Pick<typeof shardRules, 'activeWindowShards' | 'expiredWindowShards' | 'windowShardEnded'>
+  shards: Pick<typeof shardRules, 'activeWindowShards' | 'expiredWindowShards'> & { windowShardEnded: typeof windowShardEnded }
   actor: string
   noticeHours: number
   renewal: string

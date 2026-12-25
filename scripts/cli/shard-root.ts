@@ -4,6 +4,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { appendEvent, defaultBusPath, openBus } from '../core/db.js'
 import { unendedWindowShardRows } from '../core/events-query.js'
+import { decisionsInForceOn, windowShardRulesOf } from '../core/rule-reads.js'
 import { runShard, STOP_FLAG } from '../policy/shard.js'
 import { activeWindowShards, decisionsInForceAt } from '../policy/shards.js'
 import { processGit } from '../ports/git.js'
@@ -42,8 +43,8 @@ function onTheBus<T>(work: (shards: ShardsOnTheBus) => T): T {
   try {
     return work({
       record: event => appendEvent(db, event),
-      activeWindows: now => activeWindowShards(db, { unendedWindowShardRows }, now),
-      inForce: (decisionId, now) => decisionsInForceAt(db, now).some(decision => decision.decisionId === decisionId),
+      activeWindows: now => activeWindowShards(windowShardRulesOf(db, { unendedWindowShardRows }), now),
+      inForce: (decisionId, now) => decisionsInForceAt(decisionsInForceOn(db), now).some(decision => decision.decisionId === decisionId),
     })
   }
   finally {

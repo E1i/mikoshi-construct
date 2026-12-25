@@ -13,6 +13,7 @@ import { asksForHelp } from '../core/consumer-commands.js'
 import { MODE_FLAG } from '../core/owner-commands.js'
 import { shadowReading } from '../core/report.js'
 import { decisionReadsOf } from '../core/repositories/decision-repository.js'
+import { windowShardRulesOf } from '../core/repositories/rule-repository.js'
 import { supervisorOpenersOf, withOpened } from '../core/repositories/supervisor-repository.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
       now: () => new Date(),
       uuid: randomUUID,
       record: recordOn(OPENERS.openSupervisor, busDb),
-      activeWindows: now => withOpened(openBus, busDb, db => activeWindowShards(db, RULE_READS, now)),
+      activeWindows: now => withOpened(openBus, busDb, db => activeWindowShards(windowShardRulesOf(db, RULE_READS), now)),
       addDecision: decisionsAdderOpeningTheBus(busDb, () => new Date(), (file, work) => withOpened(openBus, file, db => work(decisionsOfTheBus(db)))),
       decisionsText: busDecisionsText(busDb),
     }))

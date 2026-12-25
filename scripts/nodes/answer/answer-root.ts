@@ -22,6 +22,7 @@ import { headOf } from '../../core/pr-readings.js'
 import { answerRoundsOf } from '../../core/repositories/answer-repository.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
+import { windowShardRulesOf } from '../../core/repositories/rule-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
@@ -99,7 +100,7 @@ export class AnswerNode extends Node<AnswerStep> {
   constructor({ db, ...answerParts }: AnswerNodeOnTheBus, repository: NodeRepository) {
     super('answer', { repository, clock: answerParts.clock, session: answerParts.session, mode: answerParts.mode, env: answerParts.env, silentMs: answerParts.silentMs, supply: nodeSupply() })
     this.answerParts = answerParts
-    this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(on, ANSWER_BUS, now) })
+    this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(windowShardRulesOf(on, ANSWER_BUS), now) })
     this.bindings = answerBindingsOf(db, this.suppliedCards, answerParts)
     this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree) })
     this.declare(ANSWER_NODE, answerScopeOf)

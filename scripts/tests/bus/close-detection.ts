@@ -16,11 +16,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardSessionOf } from '../../nodes/answer/answer-source.js'
 import { inCloseScope } from '../../nodes/close/close-worker.js'
-import { closeWitnessDenial } from '../../policy/policy.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { answerCardBodyOf, closeBusOnFakeStore, detectedOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT } from './merge-bench.js'
 import { candidatesOnTheFake, QUEUES } from './merge-detection.js'
+import { closeWitnessDenial } from './rules-on.js'
 
 export const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 

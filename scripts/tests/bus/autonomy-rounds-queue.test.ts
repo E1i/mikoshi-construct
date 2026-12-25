@@ -2,10 +2,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ANSWERED, PR_OBSERVED, REVIEW_RECORDED, ROUND_EXTENDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, WITNESS_RECORDED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { busOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { changesRoundsOf } from './rules-on.js'
 
 const RULE_READS = roundReadsOnFakeStore(Rejection)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)

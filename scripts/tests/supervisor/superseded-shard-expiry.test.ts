@@ -8,10 +8,11 @@ import { PREFIX } from '../../supervisor/bg.js'
 import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
 import { FACTORY_MODES } from '../../supervisor/workers.js'
 import { BusFakeStore, shardTermTickOnFakeStore } from '../bus/bus-fake.js'
+import * as rulesOn from '../bus/rules-on.js'
 
 const { DECISIONS_SCOPE } = shards
 const HOUR_MS = 3_600_000
-const SHARD_TERM = { term: ShardTerm, namesNoticeOf, shards, actor: SHARD_TERM_ACTOR, noticeHours: shards.SHARD_NOTICE_HOURS, renewal: shardRenewalCommand(shards.WINDOW_SHARD_HOURS, FACTORY_MODES[1]), prefix: PREFIX }
+const SHARD_TERM = { term: ShardTerm, namesNoticeOf, shards: { ...rulesOn, windowShardEnded: shards.windowShardEnded }, actor: SHARD_TERM_ACTOR, noticeHours: shards.SHARD_NOTICE_HOURS, renewal: shardRenewalCommand(shards.WINDOW_SHARD_HOURS, FACTORY_MODES[1]), prefix: PREFIX }
 const buses: BusFakeStore[] = []
 
 afterEach(() => {

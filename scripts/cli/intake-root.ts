@@ -19,6 +19,7 @@ import { unendedWindowShardRows } from '../core/events-query.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
+import { windowShardRulesOf } from '../core/repositories/rule-repository.js'
 import { INTAKE_ACTOR_PREFIX } from '../intake/admissions.js'
 import * as intake from '../intake/bus-intake.js'
 import { OPEN_A_RELEASE, RELEASE_FLAG } from '../intake/bus-intake.js'
@@ -63,7 +64,7 @@ export function busIntakePorts(db: DatabaseSync, session?: string, release?: str
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
-  return run.windowShardOfRun({ unendedWindowShardRows }, client, db, env, now)
+  return run.windowShardOfRun(windowShardRulesOf(db, { unendedWindowShardRows }), client, env, now)
 }
 
 export async function runBusIntake(db: DatabaseSync, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {
