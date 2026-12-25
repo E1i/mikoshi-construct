@@ -8,12 +8,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { answerCandidatesOf } from './answer-detection.js'
 import { actionOfKey, busOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -21,9 +21,10 @@ import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, taskState } from './merge-bench.js'
 import { mergeCandidatesOf } from './merge-detection.js'
 import { detectUpdate, updateCandidatesOf } from './update-detection.js'
+import { RequestContext } from './window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, leaseNext, queueTaskWithin, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection)
 
 const DEPENDENCY_PR = 1962
@@ -187,7 +188,7 @@ describe('case #2526: an answer to a changes verdict carries the verdict it answ
     const other = ranToTheEnd(made, { queue: 'witness', cardId: VERDICT_CARD, pr: VERDICT_PR, head: VERDICT_HEAD })
     made.db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, (SELECT max(id) FROM events))').run(VERDICT_CARD, 'in_review', VERDICT_PR)
     const at = new Date(made.clock.now().getTime() + PAST_THE_ROUND_MS)
-    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['answer'], events: deadEndEventsOnFakeStore(Rejection, made.db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()
+    const lines = new DeadEnds(() => at, { decisionCommandOf: cardDecisionCommand, selecting: () => ['answer'], events: deadEndEventsOnFakeStore(Rejection, made.db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()
     expect(lines).toHaveLength(1)
     expect(alarmKeysOf(made.db)).toEqual([answer])
     expect(answer).not.toBe(other)

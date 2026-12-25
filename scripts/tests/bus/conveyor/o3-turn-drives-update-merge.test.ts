@@ -18,14 +18,16 @@ import { mainMergeInCardTree } from '../../../ports/main-merge.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { dispatchRequest } from '../../../window/requests/index.js'
 import { answerCandidatesOf } from '../answer-detection.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from '../bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
 import { cardBody, REPO, sha } from '../github-fake.js'
-import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from '../merge-bench.js'
+import { benchOverlaps, BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
 import { MERGE_NODE_WIRING } from '../merge-detection.js'
 import { UPDATE_NODE_WIRING, updateCandidatesOf } from '../update-detection.js'
+import { requestRepositoryOn } from '../window-requests-on.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const CARDS = cardTransitionsOnTheFake()
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const NODE = { rejection: Rejection, supply: nodeSupplyOnFakeStore(CARDS, pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine } }
 const MERGE_WIRING = { ...NODE, ...MERGE_NODE_WIRING, cards: CARDS, overlaps: benchOverlaps }
 const UPDATE_WIRING = { ...NODE, ...UPDATE_NODE_WIRING }
@@ -311,7 +313,7 @@ describe('conveyor O3: declarations of one kind, and the bus-restart area', () =
     open(bench, 1504, ['scripts/ports/o3-four.ts'])
     bench.tick()
     expect(latestGroups(bench)).toEqual([expect.objectContaining({ prs: [1503, 1504] })])
-    const outcome = dispatchRequest({ db: bench.db, now: () => bench.clock.now().toISOString(), bus: BUS_CONTRACT } as never, 'contention.suspend', 9150, { kind: 'contention.suspend', ids: [1503, 1504], area: 'bus-restart' })
+    const outcome = dispatchRequest({ now: () => bench.clock.now().toISOString(), bus: requestRepositoryOn(bench.db, WINDOW_REQUEST_BUS) } as never, 'contention.suspend', 9150, { kind: 'contention.suspend', ids: [1503, 1504], area: 'bus-restart' })
     expect(outcome.done).toBe(true)
     bench.tick()
     expect(latestGroups(bench)).toEqual([expect.objectContaining({ prs: [1503], turn: 1503 }), expect.objectContaining({ prs: [1504], turn: 1504 })])

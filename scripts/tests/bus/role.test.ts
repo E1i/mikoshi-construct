@@ -15,10 +15,10 @@ import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { claimLoop, recordLoopEnded, recordWindowHeartbeat } from './bound-window.js'
 import { busOnFakeStore, LEASE_MS, RestartWorkerOnFakeStore, roleBusOnFakeStore, sessionBusOnFakeStore, watchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { requestFromWindow } from './window-requests-on.js'
 
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
 const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)

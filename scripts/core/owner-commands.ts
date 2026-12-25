@@ -118,7 +118,7 @@ export function windowCommandOf(command: string | null): string | null {
   return command !== null && WINDOW_COMMANDS.some(prefix => command.startsWith(prefix)) ? command : null
 }
 
-export interface AskedOwnerMove {
+interface AskedOwnerMove {
   move: OwnerMove
   target: OwnerCommandArgument
   request: Record<string, unknown>
@@ -126,7 +126,7 @@ export interface AskedOwnerMove {
 
 const MOVE_HEAD = `${BUS_REQUEST_COMMAND} `
 
-export function askedOwnerMoveOf(command: string | null): AskedOwnerMove | null {
+function askedOwnerMoveOf(command: string | null): AskedOwnerMove | null {
   if (command === null || !command.startsWith(MOVE_HEAD))
     return null
   const [kind, ...argv] = command.slice(MOVE_HEAD.length).trim().split(/\s+/)

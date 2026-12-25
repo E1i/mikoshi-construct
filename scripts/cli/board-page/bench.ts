@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BenchBus } from './board-bus.js'
+import type { BenchBus, BenchCopyBus } from './board-bus.js'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,7 +7,7 @@ import { SNAPSHOT_FILE } from '../../core/bus-path.js'
 import { ANSWER_STEP } from '../../core/events.js'
 import { boardProjection, DISK_FILES } from '../board-page.js'
 import { MainUpToDate } from '../board-warnings.js'
-import { BENCH_BUS, BOARD_PAGE_BUS } from './board-bus.js'
+import { BENCH_BUS } from './board-bus.js'
 
 export const BENCH_PREFIX = '[board:bench] '
 export const BENCH_PLANS = ['full', 'cards'] as const
@@ -87,24 +86,22 @@ export function readBenchRun(file: string): BenchRun {
 
 class BenchCopy {
   readonly dir: string
-  readonly bus: string
-  private readonly writer: DatabaseSync
-  readonly reader: DatabaseSync
+  readonly file: string
+  private readonly bus: BenchCopyBus
   private builds = 0
   private touches = 0
 
-  constructor(source: string, private readonly port: BenchBus) {
+  constructor(source: string, port: BenchBus) {
     this.dir = mkdtempSync(path.join(os.tmpdir(), 'board-bench-'))
-    this.bus = path.join(this.dir, COPY_NAME)
-    copyFileSync(source, this.bus)
-    chmodSync(this.bus, COPY_MODE)
-    this.writer = port.openWriter(this.bus)
-    this.reader = port.openReader(this.bus)
+    this.file = path.join(this.dir, COPY_NAME)
+    copyFileSync(source, this.file)
+    chmodSync(this.file, COPY_MODE)
+    this.bus = port.open(this.file)
   }
 
   projection(): (now: Date) => number {
     const main = new MainUpToDate(offlineGithub, Date.now)
-    const projection = boardProjection(BOARD_PAGE_BUS, this.reader, this.bus, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
+    const projection = boardProjection(this.bus.board, this.file, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
       this.builds += 1
     })
     return (now) => {
@@ -113,23 +110,22 @@ class BenchCopy {
       projection.project(now)
       const took = performance.now() - started
       if (this.builds === before)
-        throw new Error(`the board build failed on the copy ${this.bus}`)
+        throw new Error(`the board build failed on the copy ${this.file}`)
       return took
     }
   }
 
   touchCard(card: number, at: Date): void {
     this.touches += 1
-    this.port.touch(this.writer, { ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, card, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 } })
+    this.bus.touch({ ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, card, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 } })
   }
 
   card(): number {
-    return this.port.newestCard(this.reader) ?? NO_CARD
+    return this.bus.newestCard() ?? NO_CARD
   }
 
   close(): void {
-    this.reader.close()
-    this.writer.close()
+    this.bus.close()
     rmSync(this.dir, { recursive: true, force: true })
   }
 }

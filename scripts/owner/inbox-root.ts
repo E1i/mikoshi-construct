@@ -1,8 +1,15 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { cardBusOfTheBus, INBOX_PR_READINGS, openComposedBus } from '../supervisor/composition.js'
+import { openComposedBus, ownerAnswersOfTheBus } from '../supervisor/composition.js'
 import { runOwnerInbox } from './inbox.js'
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runOwnerInbox({ open: () => openComposedBus(), cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS }, line => console.log(line))
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const db = openComposedBus()
+  try {
+    process.exitCode = runOwnerInbox(ownerAnswersOfTheBus(db), line => console.log(line))
+  }
+  finally {
+    db.close()
+  }
+}

@@ -7,12 +7,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, CARD_PLANNED, EVENT_PAYLOADS, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
 import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../scripts/policy/decisions/index.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
@@ -66,7 +67,7 @@ function admit(w: World, id: number, part: number, minute: number): void {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: AT.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (read, event) => byId(read, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(db, { byId }), storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function admittedBus(): World {
@@ -128,7 +129,7 @@ describe('an admitted -slice-N card renders in a slice group on the board', () =
       const text = screenLines(facts, PLAIN_LORE).join('\n')
       expect(text).toContain(`#${ADMITTED_SLICE} ◧ 1/${SLICES} · of #${HELD_SLICE}`)
       expect(text).toContain(`#${HELD_SLICE} ◧ 2/${SLICES} · of #${HELD_SLICE}`)
-      const json = JSON.parse(busJson(BOARD_PAGE_BUS, w.db, NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
+      const json = JSON.parse(busJson(boardOnTheFake(w.db), NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
       expect(json.tally).toEqual({ cards: SLICES, tasks: 1 })
       expect(json.cards.map(card => [card.id, card.mark])).toEqual([
         [HELD_SLICE, `◧ 2/${SLICES} · of #${HELD_SLICE}`],

@@ -15,9 +15,9 @@ import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf, layLanes } from '../../nodes/launch/lane-assign.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({

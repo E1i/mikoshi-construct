@@ -3,7 +3,7 @@ import type { Question, Refused } from '../../core/question.js'
 import type { RequestContext } from './context.js'
 import { isDowngradeWait } from '../../core/downgrade-wait.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
-import { allowMergeOfPrAtHead, changesRoundsOf, openPrOfCard, OWNER_SOURCE } from './reach.js'
+import { allowMergeOfPrAtHead, openPrOfCard, OWNER_SOURCE } from './reach.js'
 
 type LimitedWait = Pick<OwnerWaitRow, 'id' | 'need' | 'pr' | 'card_id'>
 
@@ -16,8 +16,8 @@ export function continueFixesOfPrAtHead(pr: number, head: string): string {
 export function roundLimitedPr(context: RequestContext, wait: LimitedWait, card: number | null): number | null {
   if (!NEEDS_A_DECISION_ANSWERS.has(wait.need) || isDowngradeWait(wait.id))
     return null
-  const pr = wait.pr ?? (card === null ? null : openPrOfCard(context.db, card))
-  return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
+  const pr = wait.pr ?? (card === null ? null : openPrOfCard(context.port, card))
+  return pr !== null && context.port.changesRoundsOf(pr) >= context.port.reviewRounds ? pr : null
 }
 
 function decisionCommands(pr: number, head: string, card: number | null): string {

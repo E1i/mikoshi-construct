@@ -1,12 +1,10 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus } from '../core/card-reads.js'
+import type { OwnerWaitRow } from '../core/card-reads.js'
 import type { CardAction } from '../core/owner-commands.js'
 import type { Invoker } from './channel.js'
 import { cardTargetOf, consumerDecisionCommand, GENERAL_DECISION_TARGET, OWNER_ANSWER_START } from '../core/consumer-commands.js'
 import { isDowngradeWait } from '../core/downgrade-wait.js'
 import { ANSWER_SOURCE } from '../core/inbox.js'
 import { CARD_ACTIONS, cardActionOf, ownerMoveAnswerLine, ownerMoveCommand, ownerOptionForm } from '../core/owner-commands.js'
-import { OPEN_WAIT } from '../core/stored-event.js'
 import { OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { asksForHelp, sayToOwnerChannel } from './channel.js'
 import { REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
@@ -28,16 +26,23 @@ const MOVE_EFFECTS: Readonly<Record<CardAction, string>> = {
   drop: 'bus:run drops the card on its next tick and its number stays taken, or refuses with why: a card that has ended is not dropped, and a card with a live session is stopped first',
 }
 
-export type WindowRequest = (db: DatabaseSync, ts: string, session: string, request: Record<string, unknown>) => number
+export type WindowRequest = (ts: string, session: string, request: Record<string, unknown>) => number
 type OptionSaid = { refused: readonly string[] } | { line: string, record: object }
-export type AnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'> & { optionSaid: (id: string, option: string, comment: string) => OptionSaid }
-export type AnswerReadsOf = (db: DatabaseSync) => AnswerReads
+
+export interface OwnerAnswerReads {
+  openWaitOf: (id: string) => OwnerWaitRow | null
+  openWaitsOfCard: (cardId: number) => readonly OwnerWaitRow[]
+}
+
+export interface OwnerAnswerBus {
+  answers: OwnerAnswerReads
+  toWindow: WindowRequest
+  optionSaid: (id: string, option: string, comment: string) => OptionSaid
+}
 
 export interface OwnerAnswerParts {
   invoker: Invoker
-  withBus: (run: (db: DatabaseSync, channel: string) => number) => number
-  toWindow: WindowRequest
-  readsOf: AnswerReadsOf
+  withBus: (run: (bus: OwnerAnswerBus, channel: string) => number) => number
   now: () => Date
   out: (line: string) => void
   err: (line: string) => void
@@ -123,7 +128,7 @@ function answerBeforeTheBus(args: readonly string[], invoker: Invoker, out: (lin
   return refusedOutsideTheOwner(`${PREFIX}owner:answer`, invoker, err) ? REFUSED_EXIT : null
 }
 
-export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, toWindow: WindowRequest, readsOf: AnswerReadsOf): number {
+export function runOwnerAnswer(args: readonly string[], { answers, toWindow, optionSaid }: OwnerAnswerBus, channel: string, now: Date, out: (line: string) => void): number {
   const asked = answerAsked(args)
   if (asked === null) {
     out(`${PREFIX}${USAGE}`)
@@ -133,28 +138,27 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
     out,
     written: (line, request) => {
       sayToOwnerChannel(channel, line, now)
-      return toWindow(db, now.toISOString(), ANSWER_SESSION, request)
+      return toWindow(now.toISOString(), ANSWER_SESSION, request)
     },
   }
   const { target, word, comment } = asked
   if ('general' in target)
     return decided(said, target.card, word)
-  const reads = readsOf(db)
   if ('id' in target) {
-    return reads.ownerWaitOf(target.id)?.state === OPEN_WAIT
-      ? optionAnswered(said, target.id, reads.optionSaid(target.id, word, comment))
+    return answers.openWaitOf(target.id) !== null
+      ? optionAnswered(said, target.id, optionSaid(target.id, word, comment))
       : refused(said, [`${target.id} is no open owner wait; nothing written`])
   }
   const action = cardActionOf(word)
   if (action !== null)
     return cardMoved(said, action, target.card, comment)
-  const waits = reads.openWaitsOfCard(target.card).map(wait => wait.id)
+  const waits = answers.openWaitsOfCard(target.card).map(wait => wait.id)
   const [only] = waits
   if (only !== undefined && waits.length === 1 && isDowngradeWait(only) && AN_OPTION.test(word))
-    return optionAnswered(said, only, reads.optionSaid(only, word, comment))
+    return optionAnswered(said, only, optionSaid(only, word, comment))
   return noAction(said, target.card, waits)
 }
 
-export function ownerAnswerProcess(args: readonly string[], { invoker, withBus, toWindow, readsOf, now, out, err }: OwnerAnswerParts): number {
-  return answerBeforeTheBus(args, invoker, out, err) ?? withBus((db, channel) => runOwnerAnswer(args, db, channel, now(), out, toWindow, readsOf))
+export function ownerAnswerProcess(args: readonly string[], { invoker, withBus, now, out, err }: OwnerAnswerParts): number {
+  return answerBeforeTheBus(args, invoker, out, err) ?? withBus((bus, channel) => runOwnerAnswer(args, bus, channel, now(), out))
 }

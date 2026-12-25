@@ -3,10 +3,10 @@ import type { OnAConnection } from '../../core/card-wait-rows.js'
 import type { EventType } from '../../core/events.js'
 import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
+import type { RoundJournal, StalledRoundCards, StalledRounds } from '../../core/repositories/round-repository.js'
 import type { Fold, StoredEvent } from '../../core/stored-event.js'
 import type { DecisionEventReads } from '../../policy/decisions/index.js'
 import type { CardWaitParts, OwnerWaitParts } from '../../supervisor/card-waits.js'
-import type { StalledCards } from '../../supervisor/stalled-sessions.js'
 import type { HoldingCardTransitions } from './answer-detection.js'
 import type { FakeStoreProjections, Lease } from './bus-fake.js'
 import type { MergeOutcome } from './merge-detection.js'
@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { blocksJsonOfLine } from '../../../src/card/grammar.js'
+import { goalOf } from '../../../src/commands/board/goal.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { backfillPendingSliceParents, cardOfBranch, foldCardBody } from '../../core/card-bodies.js'
@@ -32,11 +33,15 @@ import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
 import { ownerWaitCommand } from '../../core/owner-commands.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../../core/pr-folds.js'
 import { mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
+import { roundJournalOf, stalledRoundsOf } from '../../core/repositories/round-repository.js'
+import { windowBoardRepositoryOf } from '../../core/repositories/window-board-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
 import { archiveSpentDecisions, decisionFolds } from '../../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
+import { activeWindowShards } from '../../policy/shards.js'
 import { isFullSha, prOf } from '../../ports/identifier-shapes.js'
 import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
 import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, OWNER_WAIT_FOLDS, windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
@@ -45,7 +50,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
 import { ANSWER_BUS, ANSWER_QUEUE_SOURCE } from './answer-detection.js'
-import { busOnFakeStore, closeOpenWaitsOfCardOnFakeStore, decisionRequestsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, LEASE_MS, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, closeOpenWaitsOfCardOnFakeStore, decisionRequestsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, LEASE_MS, leaseHolderReadsOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
 import { candidatesOnTheFake, cardBusOnTheFake, contract, decisionReadsOnTheCard, detectMerge, journalOf, MERGE_SOURCE, mergeCandidatesOf, mergeExecutorOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
@@ -59,11 +64,22 @@ export { BUS_CONTRACT, cardBusOnTheFake } from './merge-detection.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { events: eventsIn } = decisionRequestsOnFakeStore(Rejection)
+export const WINDOW_BOARD_PARTS = { cardsOf: cardBusOnTheFake, repositoryOf: windowBoardRepositoryOf, goalOf, windowShardsOf: activeWindowShards }
 const slicesOf = slicesOnFakeStore(Rejection)
 const MERGED = 'merged'
 
-export function cardTransitionsOnTheFake(): HoldingCardTransitions & StalledCards & { busOf: typeof cardBusOnTheFake } {
+export function cardTransitionsOnTheFake(): HoldingCardTransitions & StalledRoundCards & { busOf: typeof cardBusOnTheFake } {
   return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(contract, db, event), busOf: cardBusOnTheFake }
+}
+
+export function stalledRoundsOnTheFake(db: DatabaseSync): StalledRounds {
+  return stalledRoundsOf(db, cardTransitionsOnTheFake())
+}
+
+const ROUND_PORT = leaseHolderReadsOnFakeStore(Rejection)
+
+export function roundsOnTheFake(db: DatabaseSync): RoundJournal {
+  return roundJournalOf(db, ROUND_PORT)
 }
 
 function mergedAt(db: DatabaseSync, cardId: number): number[] {
@@ -202,7 +218,7 @@ export function projectionsOnTheFake(): FakeStoreProjections {
     waitClosedBefore: () => false,
   })
   const waits = foldsOver(OWNER_WAIT_FOLDS, ownerWaitParts)
-  const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(db, event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (bus, planned) => contract.byId(bus, planned.id)?.actor ?? null })]))
+  const plans = Object.fromEntries(PLAN_EVENTS.map((type): [string, Fold] => [type, (db, event) => foldPlanEvent(planRepositoryOf(db, contract), event, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })]))
   return {
     folds: [releasingTakeoverOnPush(pulls, [PR_OBSERVED, PR_OPENED], slicesOf, cardBusOnTheFake), tasks.folds, CHAINS_PROJECTION.folds, roles.folds, decisions, cards, waits, plans, foldsOver(CARD_WAIT_FOLDS, waitParts), MUTATION_FOLDS],
     incremental: [roles, tasks, CHAINS_PROJECTION, CARDS_PROJECTION],

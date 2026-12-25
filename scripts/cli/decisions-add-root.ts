@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { WindowRequestRepository } from '../core/repositories/window-request-repository.js'
 import type { Invoker } from '../owner/channel.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -9,7 +9,7 @@ import { withOwnerShellBus } from '../owner/shell-bus.js'
 import { roundLimitHeadRefusal } from '../policy/decisions/add.js'
 import { OWNER_SOURCE, PREFIX } from '../policy/decisions/decisions.js'
 import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, FILE_FLAG, parseArgs, SETTLED_FLAG, sourceRefusal, SUPERSEDES_FLAG, UNTIL_FLAG } from '../policy/decisions/writer.js'
-import { observedHeadsOnTheBus, runRequest, SESSION_VARIABLE } from '../window/window-door.js'
+import { OWNER_SHELL_PORTS, runRequest, SESSION_VARIABLE } from '../window/window-door.js'
 
 export const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
 const FLAGS_THE_BUS_KEEPS = [FILE_FLAG, SETTLED_FLAG]
@@ -17,7 +17,7 @@ const FLAGS_THE_BUS_KEEPS = [FILE_FLAG, SETTLED_FLAG]
 const OWNER_SHELL_SESSION = 'owner-shell'
 const CREATES_FLAG = '--creates'
 
-export type WindowRequestRun = (argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void) => number
+export type WindowRequestRun = (requests: WindowRequestRepository, argv: readonly string[], now: Date, session: string, out: (line: string) => void) => number
 
 export function splitCreates(args: readonly string[]): { creates: string[], rest: string[] } {
   const creates: string[] = []
@@ -42,18 +42,18 @@ function cardsNamed(args: readonly string[]): number[] {
   })
 }
 
-function headRefusalIn(args: readonly string[], db: DatabaseSync): string | null {
-  return args.filter(arg => !arg.startsWith('--')).map(arg => roundLimitHeadRefusal(arg.trim(), pr => observedHeadsOnTheBus(db, pr))).find(refusal => refusal !== null) ?? null
+function headRefusalIn(args: readonly string[], requests: WindowRequestRepository): string | null {
+  return args.filter(arg => !arg.startsWith('--')).map(arg => roundLimitHeadRefusal(arg.trim(), pr => requests.observedHeadsOf(pr))).find(refusal => refusal !== null) ?? null
 }
 
-function requestWidening(db: DatabaseSync, cards: readonly number[], creates: readonly string[], now: Date, session: string, out: (line: string) => void, run: WindowRequestRun): boolean {
+function requestWidening(requests: WindowRequestRepository, cards: readonly number[], creates: readonly string[], now: Date, session: string, out: (line: string) => void, run: WindowRequestRun): boolean {
   const change = creates.map(file => `+${file}`).join(',')
-  return cards.every(card => run(['amend', '--card', String(card), '--touches', change, '--auto-confirm'], db, now, session, out) === 0)
+  return cards.every(card => run(requests, ['amend', '--card', String(card), '--touches', change, '--auto-confirm'], now, session, out) === 0)
 }
 
-export function requestDecision(args: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void, run: WindowRequestRun): number {
+export function requestDecision(args: readonly string[], requests: WindowRequestRepository, now: Date, session: string, out: (line: string) => void, run: WindowRequestRun): number {
   const { creates, rest } = splitCreates(args)
-  const headRefusal = headRefusalIn(rest, db)
+  const headRefusal = headRefusalIn(rest, requests)
   if (headRefusal !== null) {
     out(headRefusal)
     return 1
@@ -64,11 +64,11 @@ export function requestDecision(args: readonly string[], db: DatabaseSync, now: 
       out(`${PREFIX}${CREATES_FLAG} names a file a card's decision requires and needs --card; nothing requested`)
       return 2
     }
-    if (!requestWidening(db, cards, creates, now, session, out, run))
+    if (!requestWidening(requests, cards, creates, now, session, out, run))
       return 1
   }
   const lines: string[] = []
-  const code = run(['decisions:add', ...rest], db, now, session, line => lines.push(line))
+  const code = run(requests, ['decisions:add', ...rest], now, session, line => lines.push(line))
   for (const line of lines)
     out(line)
   if (code === 0)
@@ -93,7 +93,7 @@ function decisionBeforeTheBus(args: readonly string[], invoker: Invoker, out: (l
   return refusedOutsideTheOwner(`${PREFIX}${ADD_COMMAND}`, invoker, err) ? REFUSED_EXIT : null
 }
 
-export function requestFromOwnerShell(args: string[], channel: string, db: DatabaseSync, now: Date, out: (line: string) => void, err: (line: string) => void, run: WindowRequestRun): number {
+export function requestFromOwnerShell(args: string[], channel: string, requests: WindowRequestRepository, now: Date, out: (line: string) => void, err: (line: string) => void, run: WindowRequestRun): number {
   const parsed = ownerShellDecisionOf(args)
   if (parsed === null) {
     err(`${PREFIX}${OWNER_SHELL_USAGE}`)
@@ -104,16 +104,16 @@ export function requestFromOwnerShell(args: string[], channel: string, db: Datab
     err(source)
     return 1
   }
-  const headRefusal = headRefusalIn([parsed.text], db)
+  const headRefusal = headRefusalIn([parsed.text], requests)
   if (headRefusal !== null) {
     err(headRefusal)
     return 1
   }
   sayToOwnerChannel(channel, parsed.text.slice(OWNER_SOURCE.length), now)
-  return requestDecision(['--from', 'answer', ...args], db, now, OWNER_SHELL_SESSION, out, run)
+  return requestDecision(['--from', 'answer', ...args], requests, now, OWNER_SHELL_SESSION, out, run)
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   process.exitCode = decisionBeforeTheBus(process.argv.slice(2), invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.log(line), line => console.error(line))
-    ?? withOwnerShellBus((db, channel) => requestFromOwnerShell(process.argv.slice(2), channel, db, new Date(), line => console.log(line), line => console.error(line), runRequest))
+    ?? withOwnerShellBus(OWNER_SHELL_PORTS, ({ requests }, channel) => requestFromOwnerShell(process.argv.slice(2), channel, requests, new Date(), line => console.log(line), line => console.error(line), runRequest))
 }

@@ -22,7 +22,6 @@ import * as intake from '../../intake/bus-intake.js'
 import { answerQuestion } from '../../nodes/answer/answer-questions.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions, waitsTheDecisionNames } from '../../policy/decisions/index.js'
@@ -31,10 +30,11 @@ import { allowedEntry, derivedGrowthLine, unallowedGrowth } from '../../policy/d
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { events } = BUS_CONTRACT
@@ -139,7 +139,7 @@ function stateOf(at: Room, wait: string): string | undefined {
 
 function said(at: Room, ...args: string[]): { code: number, lines: string[] } {
   const lines: string[] = []
-  const code = runOwnerAnswer([WAIT, ...args], at.db, at.channel, at.clock(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  const code = runOwnerAnswer([WAIT, ...args], at.db, at.channel, at.clock(), line => lines.push(line), WINDOW_REQUEST_BUS)
   return { code, lines }
 }
 
@@ -533,7 +533,7 @@ describe('a chosen allow-downgrade', () => {
   }
 
   function answered(at: Room, target: string, ...args: string[]): RequestOutcome {
-    expect(runOwnerAnswer([target, ...args], at.db, at.channel, at.clock(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    expect(runOwnerAnswer([target, ...args], at.db, at.channel, at.clock(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
     return busRuns(at)
   }
 

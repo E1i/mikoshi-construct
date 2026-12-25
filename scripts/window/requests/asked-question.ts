@@ -17,8 +17,8 @@ export interface OptionSaid {
   record: Answer
 }
 
-export function askedOnTheWait({ port, db }: RequestContext, id: string): Question | Refused {
-  return questionOfWait({ events: query => port.events(db, query) }, id)
+export function askedOnTheWait({ port }: RequestContext, id: string): Question | Refused {
+  return questionOfWait({ events: query => port.events(query) }, id)
 }
 
 function printedQuestion(id: string, { text, options, recommended }: Question): string[] {

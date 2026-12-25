@@ -23,10 +23,10 @@ import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { BOARD_BUS } from './board-on-fake.js'
 import { busOnFakeStore, choiceWaitBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })

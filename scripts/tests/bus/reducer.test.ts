@@ -19,6 +19,7 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
@@ -27,8 +28,8 @@ import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { ownerChooses } from './option-answer.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 import { openOwnerWaitInWords as openOwnerWait } from './worded-wait.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
@@ -926,8 +927,8 @@ describe('the reducer of the owner_waits projection', () => {
       openOwnerWait(db, ts, 'policy', healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end')),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end', cardDecisionCommand(2451))),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end', cardDecisionCommand(2452))),
     ]
     reduce(db, 'pending', busProjections())
 

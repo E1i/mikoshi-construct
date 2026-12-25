@@ -16,14 +16,13 @@ import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
-import { ownerAnswerReads, requestFromWindow } from '../../window/window-requests.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { RequestContext } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -130,7 +129,7 @@ describe('owner:answer with the stop action', () => {
     const made = room()
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, words], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+    expect(runOwnerAnswer([`#${CARD}`, words], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(2)
 
     expect(said.join('\n')).toContain('one of launch, takeover, stop, drop')
     expect(made.bench.db.prepare('SELECT id FROM events WHERE type = ?').all(WINDOW_REQUEST)).toEqual([])
@@ -142,7 +141,7 @@ describe('owner:answer with the stop action', () => {
     expect(alive(pid)).toBe(true)
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, 'stop', ...REASON.split(' ')], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, 'stop', ...REASON.split(' ')], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
     expect(said.join('\n')).toContain('owner.stop')
     expect(busRuns(made)).toMatchObject({ done: true })
     reduce(made.bench.db, 'pending', projectionsOnTheFake())

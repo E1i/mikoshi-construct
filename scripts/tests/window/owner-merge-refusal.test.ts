@@ -10,11 +10,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { ownerChooses } from '../bus/option-answer.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { questionRecord } from '../nodes/question-report.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

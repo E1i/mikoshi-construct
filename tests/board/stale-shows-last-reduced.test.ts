@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ANSWERED, MERGE_DONE, OWNER_WAIT_OPENED } from '../../scripts/core/events.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
@@ -79,7 +79,7 @@ describe('a board whose projections are behind their events', () => {
   })
 
   it('renders the rows and the marks in --json', () => {
-    const json = JSON.parse(readBehind(db => busJson(BOARD_PAGE_BUS, db, NOW))) as { waits: { id: string }[], cards: { id: number }[], waitsStale: string, cardsStale: string }
+    const json = JSON.parse(readBehind(db => busJson(boardOnTheFake(db), NOW))) as { waits: { id: string }[], cards: { id: number }[], waitsStale: string, cardsStale: string }
     expect(json.waits.map(wait => wait.id)).toEqual([WAIT])
     expect(json.cards.map(card => card.id)).toEqual([CARD])
     expect(json.waitsStale).toMatch(WAITS_MARK)

@@ -35,7 +35,7 @@ import { startBoardThreadOn } from '../../supervisor/run-process.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { BOARD_BUS, BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
 import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
 
 const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
@@ -1304,7 +1304,7 @@ describe('board.html', () => {
   function projected(busPath: string, now: Date, tickMs: number = TICK_MS): { html: string, data: string } {
     const db = new DatabaseSync(busPath, { readOnly: true })
     try {
-      const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
+      const projection = boardProjection(boardOnTheFake(db), busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
       const data = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
@@ -1338,12 +1338,12 @@ describe('board.html', () => {
     const written: string[] = []
     const reader = new DatabaseSync(busPath, { readOnly: true })
     try {
-      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
+      boardProjection(boardOnTheFake(reader), busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const fullDisk = { write: (): void => {
         throw new Error('no space left on device')
       }, rename: (): void => {} }
-      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
+      boardProjection(boardOnTheFake(reader), busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
     }
     finally {
       reader.close()

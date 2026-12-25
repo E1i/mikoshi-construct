@@ -13,16 +13,16 @@ import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { chosenOption } from '../../core/question.js'
 import { Rejection } from '../../core/stored-event.js'
 import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowMergeOfPrAtHead, closedByRounds, mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)
@@ -82,7 +82,7 @@ function busRuns({ bench, channel }: Room, adder: (add: Adder) => Adder = add =>
 
 function answered(room: Room, args: readonly string[], adder?: (add: Adder) => Adder): RequestOutcome {
   const { bench, channel } = room
-  expect(runOwnerAnswer(args, bench.db, channel, bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  expect(runOwnerAnswer(args, bench.db, channel, bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
   return busRuns(room, adder)
 }
 
@@ -211,7 +211,7 @@ describe('the round limit is answered by an option', () => {
     const { bench, channel, wait } = room
     const lines: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, 'merge'], bench.db, channel, bench.clock.now(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(2)
+    expect(runOwnerAnswer([`#${CARD}`, 'merge'], bench.db, channel, bench.clock.now(), line => lines.push(line), WINDOW_REQUEST_BUS)).toBe(2)
 
     expect(lines.join('\n')).toContain('words move nothing')
     expect(lines.join('\n')).toContain(`${wait} is open on the card`)

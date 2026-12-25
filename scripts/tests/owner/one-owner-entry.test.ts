@@ -11,15 +11,15 @@ import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { CARD_ACTIONS, ownerMergeLine, ownerMoveCommand, ownerOptionForm, ownerWaitCommand } from '../../core/owner-commands.js'
 import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -92,7 +92,7 @@ function ownerRuns(at: Room, printed: string): number {
 }
 
 function answers(at: Room, ...args: string[]): number {
-  return runOwnerAnswer(args, at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  return runOwnerAnswer(args, at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)
 }
 
 function requestsOf(at: Room): Record<string, unknown>[] {

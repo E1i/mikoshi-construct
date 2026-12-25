@@ -49,7 +49,6 @@ import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
 import { HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED } from '../../nodes/launch/session-stops.js'
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
@@ -63,14 +62,15 @@ import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.
 import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
 import { heartbeatEnv, measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
 import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { ghostLinesText } = BUS_CONTRACT
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -792,7 +792,7 @@ describe('the launch node', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-launch-owner-word-'))
     try {
       const channel = path.join(root, 'owner-answers')
-      expect(runOwnerAnswer([wait, '1', 'go on without them'], made.db, channel, made.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+      expect(runOwnerAnswer([wait, '1', 'go on without them'], made.db, channel, made.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
       expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { modeOfArgs } from '../../scripts/ci/gate-runs.js'
 import { ciArgs, recordGateRun } from '../../scripts/ci/prepush.js'
+import { checkCatalogsOf } from '../../scripts/core/repositories/check-catalog-repository.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
@@ -49,7 +50,7 @@ function run(source: GateRun['source'], args: readonly string[], seconds: number
 }
 
 function record(file: string, runs: readonly GateRun[]): void {
-  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), BUS_CONTRACT, file))
+  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), checkCatalogsOf(BUS_CONTRACT), file))
 }
 
 function gateRunsAt(file: string, now: Date) {

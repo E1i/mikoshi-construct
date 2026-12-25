@@ -70,9 +70,9 @@ describe('the bus tick reads the card trees through the client the bus builds', 
   })
 
   it('stalledSessions cannot be built without the reader of the card trees', () => {
-    const parts = { cards: undefined as never, lifeOf: () => 'live' as const }
+    const parts = { rounds: undefined as never, lifeOf: () => 'live' as const }
     // @ts-expect-error trees is a required port, so a caller cannot fall back to a reader that reads nothing
-    const build = (): StalledSessions => new StalledSessions(undefined as never, () => new Date(), parts)
+    const build = (): StalledSessions => new StalledSessions(() => new Date(), parts)
     expect(typeof build).toBe('function')
   })
 })

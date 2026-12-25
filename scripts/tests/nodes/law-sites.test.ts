@@ -34,7 +34,7 @@ import { printBoardOnTheFake } from '../bus/board-on-fake.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { projectionsOnTheFake, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
 import { updateCandidatesOf } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
@@ -172,7 +172,7 @@ function reviewLiveOnOneStaleSignal(): void {
     for (let minute = 1; minute <= line + 1; minute++)
       appendEvent(db, { ts: minuteAt(minute), type: SESSION_HEARTBEAT, actor: 'worker:review:worker-1', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${lease.taskKey}:${lease.leaseGen}:${minute}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, session: 'review-under-watch', context: 62659 }, legacy: false })
     const stopped: string[] = []
-    new StalledSessions(db, () => new Date(leasedAt + (line + 1.5) * MINUTE), { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
+    new StalledSessions(() => new Date(leasedAt + (line + 1.5) * MINUTE), { rounds: stalledRoundsOnTheFake(db), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
     if (stopped.length > 0)
       throw new Error('a live review session whose only stale signal is the context reading was sent SIGTERM')
     if ((db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(lease.taskKey) as { state: string }).state !== 'leased')

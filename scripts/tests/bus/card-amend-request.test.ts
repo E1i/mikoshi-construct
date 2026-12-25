@@ -18,11 +18,12 @@ import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import * as intake from '../../intake/bus-intake.js'
 import { CLIENT_DIR, pathsClosedToSessions } from '../../nodes/launch/sandbox-contract.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, FakeArchiveStore, intakeOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { launchBusWithArchive } from './launch-detection.js'
 import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
 import { cardStandingsOnTheFake } from './run-on-fake.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({

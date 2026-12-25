@@ -1,6 +1,6 @@
-import type { CardsSelected } from '../ci/card-automaton.js'
 import type { CandidateRules, QueueSource } from '../core/queue.js'
 import type { MergeBusReads } from '../core/repositories/merge-repository.js'
+import type { CardsSelected } from '../core/repositories/queue-repository.js'
 import type { WeightsRecomputeParts } from '../intake/intake.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'

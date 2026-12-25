@@ -27,10 +27,11 @@ import { endingShardsText, renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR, Shar
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { ownerWaits } from '../../window/handoff-write.js'
 import { dispatchRequest, REQUEST_EXECUTORS, requestFileOf } from '../../window/requests/index.js'
-import { REQUEST_KINDS, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { REQUEST_KINDS, requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
 import { ownerChooses } from '../bus/option-answer.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { questionRecord } from '../nodes/question-report.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -53,7 +54,7 @@ const SCOPE = 'merge+decisions'
 const roots: string[] = []
 const REQUESTS_DIR = path.resolve(import.meta.dirname, '../../window/requests')
 const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests-root.ts')
-const SHARED_REQUEST_FILES = ['asked-question.ts', 'chosen-action.ts', 'context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts', 'round-limit-answer.ts', 'widened-touches.ts']
+const SHARED_REQUEST_FILES = ['asked-question.ts', 'chosen-action.ts', 'context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts', 'round-limit-answer.ts', 'rules.ts', 'widened-touches.ts']
 const ASKED = 7
 const SEEDED = { kind: 'seeded' }
 const NO_CLOSED_WAITS: readonly string[] = []

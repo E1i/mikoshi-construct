@@ -18,13 +18,13 @@ import { SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
 import { renderAgent } from '../scripts/supervisor/launchd/install-process.js'
 import { gitCode, switchCommand } from '../scripts/supervisor/supervisor-process.js'
 import { switchedOn } from '../scripts/supervisor/workers.js'
-import { BOARD_BUS, BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { BOARD_BUS, boardOnTheFake } from '../scripts/tests/bus/board-on-fake.js'
 import { recordStartedOn } from '../scripts/tests/bus/bound-supervisor.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, recutBusOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../scripts/tests/bus/merge-bench.js'
+import { realRequestTools } from '../scripts/tests/bus/window-requests-on.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
-import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
@@ -184,7 +184,7 @@ describe('per-repository bus home', () => {
     admitCard(gadgetsBus, 9)
     const db = openBus(widgetsBus)
     try {
-      const board = boardProjection(BOARD_PAGE_BUS, db, widgetsBus, TICK_MS, undefined, path.join(scratch, 'no-handoff.md'))
+      const board = boardProjection(boardOnTheFake(db), widgetsBus, TICK_MS, undefined, path.join(scratch, 'no-handoff.md'))
       board.project(NOW)
       expect(board.file).toBe(path.join(home, '.construct', 'acme--widgets', BOARD_FILE))
       expect(statSync(board.file).isFile()).toBe(true)
@@ -301,7 +301,7 @@ describe('the gh token stays with gh', () => {
     try {
       recordStartedOn(SUPERVISOR_PROCESS_BUS, db, NOW.toISOString(), gitCode(repo), line => log.push(line))
       expect(switchCommand(busDir, 'review', true).exitCode).toBe(0)
-      boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, undefined, path.join(scratch, 'no-handoff.md')).project(NOW)
+      boardProjection(boardOnTheFake(db), busPath, TICK_MS, undefined, path.join(scratch, 'no-handoff.md')).project(NOW)
       const events = db.prepare('SELECT type, actor, dedupe_key, payload FROM events').all()
       expect(events.length).toBeGreaterThan(1)
       expect(JSON.stringify(events)).not.toContain(FAKE_TOKEN)

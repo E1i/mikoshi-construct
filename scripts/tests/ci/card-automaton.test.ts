@@ -1,5 +1,5 @@
-import type { CardAutomaton, CardCondition, ConditionSelection, NodeCandidates } from '../../ci/card-automaton.js'
-import type { QueuePass } from '../../core/repositories/queue-repository.js'
+import type { CardAutomaton, CardCondition, ConditionSelection } from '../../ci/card-automaton.js'
+import type { NodeCandidates, QueuePass } from '../../core/repositories/queue-repository.js'
 import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,15 +11,16 @@ import * as cards from '../../core/card-automaton.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
-import { busOnFakeStore, CARD_AUTOMATON_ON_FAKE, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, namedQueueSourcesOnFake, nodeCandidatesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, CARD_AUTOMATON_ON_FAKE, FAKE_OWNER_QUESTION_ANSWERED, namedQueueSourcesOnFake, nodeCandidatesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { closeCandidatesOf } from '../bus/close-detection.js'
 import { cardBody } from '../bus/github-fake.js'
 import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench, taskRowOnTheFake } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, cardVerified, LAUNCH_BUS, mergeBench, roundsOnTheFake, taskRowOnTheFake } from '../bus/merge-bench.js'
 import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, queuesOnTheFake } from '../bus/merge-detection.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
@@ -29,7 +30,6 @@ const { all: pullRequests } = prs
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const openOwnerWait = LAUNCH_BUS.ownerWait
 const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const NAMED_QUEUE_SOURCES = namedQueueSourcesOnFake({
   noCardTree: noCardTreeSource(queuesOnTheFake),
   witness: WITNESS_SOURCE,
@@ -48,7 +48,7 @@ const nodeCandidates = nodeCandidatesOnFakeStore(Rejection, {
   review: (db, ts) => reviewCandidatesOf(db, ts),
   merge: (db, ts) => mergeCandidatesOf(db, ts),
   close: (db, ts) => closeCandidatesOf(db, ts),
-  unendedStarts: db => unendedStarts(LEASE_HOLDER_READS, db),
+  unendedStarts: db => unendedStarts(roundsOnTheFake(db)),
 })
 
 function queuePass(): Pick<QueuePass, 'sources'> {
@@ -226,7 +226,7 @@ function everyConditionPlaced(): PlacedCondition[] {
 
 function selectionsOn(placed: readonly PlacedCondition[], candidates: readonly NodeCandidates[], heldByALiveTask: boolean): ConditionSelection[] {
   return placed.map(({ condition, bench, card }) => {
-    const selecting = selectingNodes(bench.db, bench.clock.now().toISOString(), candidates, card)
+    const selecting = selectingNodes(nodeCandidatesOn(bench.db, candidates), bench.clock.now().toISOString(), card)
     return { ...condition, nodes: [...new Set([...selecting, ...(heldByALiveTask ? liveTaskQueues(bench, card) : [])])] }
   })
 }

@@ -10,6 +10,7 @@ import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_OPENED, WITNESS_RECORDED } from '../../core/events.js'
 import { mergeCandidateRowsWithoutPass } from '../../core/queue.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { recomputedTableWaitText } from '../../nodes/merge/merge-executor.js'
 import { candidateRules, mergeParts, nodeCandidates } from '../../supervisor/composition.js'
@@ -73,7 +74,7 @@ describe('a cheap card in_review after its witness on a green head has exactly o
     expect(stateOf(made)).toBe(IN_REVIEW_CARD)
     expect(routeOf(IN_REVIEW_CARD, 'fast-lane-witness-green', 'auto')).toBe('merge')
     expect(mergedPrs(made)).toEqual([PR])
-    expect(selectingNodes(made.db, made.clock.now().toISOString(), nodeCandidates(), CARD)).toContain('merge')
+    expect(selectingNodes(nodeCandidatesOn(made.db, nodeCandidates()), made.clock.now().toISOString(), CARD)).toContain('merge')
     detectMerge(made)
     const lease = made.lease()!
     expect(lease.cardId).toBe(CARD)

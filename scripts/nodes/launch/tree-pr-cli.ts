@@ -1,4 +1,3 @@
-import type { QualityBus } from '../../ci/card-runs.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { PrOpenedBus, TreePrCliPorts } from './tree-pr-process.js'
 import type { TreePrPorts } from './tree-pr.js'
@@ -9,6 +8,7 @@ import { busCheckCatalog } from '../../ci/card-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
@@ -22,7 +22,7 @@ const TREES = treePullRequestsOf({ ...LAUNCH_BUS, allowancesOf: cardAllowances }
 
 const REAL_BUS: PrOpenedBus = { bus: TREES, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
-const QUALITY_BUS: QualityBus = { openReadOnly: LAUNCH_BUS.openReadOnly, open: LAUNCH_BUS.open, appendEvent: LAUNCH_BUS.appendEvent, events: LAUNCH_BUS.events }
+const CATALOGS = checkCatalogsOf(LAUNCH_BUS)
 
 const REAL_GIT: TreePrPorts['git'] = (cwd, args) => processGit.read(cwd, args)
 
@@ -46,8 +46,8 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     resume: claudeResume(TREES, client, REAL_BUS.busPath, PROCESS_ENVIRONMENT),
     collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved),
     atContextLine: busAtContextLine(TREES, REAL_BUS.busPath),
-    greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, QUALITY_BUS, REAL_BUS.busPath),
-    catalog: () => busCheckCatalog(QUALITY_BUS, REAL_BUS.busPath),
+    greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, CATALOGS, REAL_BUS.busPath),
+    catalog: () => busCheckCatalog(CATALOGS, REAL_BUS.busPath),
   }
 }
 

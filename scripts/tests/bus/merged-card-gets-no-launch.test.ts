@@ -1,5 +1,5 @@
-import type { NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { GhCall, GhCaller, PullRequestState } from '../../ports/gh.js'
 import type { DeadEndParts } from '../../supervisor/dead-ends.js'
 import type { RequestTools } from '../../window/window-requests.js'
@@ -19,23 +19,26 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CAR
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import * as gh from '../../ports/gh.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { MERGES_ASKED_PER_STEP, UnrecordedMerges, WaitLifts } from '../../supervisor/wait-lifts.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -59,8 +62,10 @@ const CANDIDATES: readonly NodeCandidates[] = [
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
   return {
-    selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card),
+    decisionCommandOf: cardDecisionCommand,
+    selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card),
     events: deadEndEventsOnFakeStore(Rejection, db, {
+      roundsOf: roundRepositoryOf,
       cardsOf: cardBusOnTheFake,
       holdsOf: cardBusOnTheFake,
       mergedCards,
@@ -212,7 +217,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
 
     expect(mergesOfTheCard(db)).toEqual([{ pr: PR, card_id: CARD }])
     expect(cardsWithAState(db).get(CARD)).toBe('merged')
-    expect(new DeadEnds(db, () => LATER, deadEndParts(db)).step()).toEqual([])
+    expect(new DeadEnds(() => LATER, deadEndParts(db)).step()).toEqual([])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${BOARD_ALARM}'`).get()).toEqual({ n: 0 })
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get()).toEqual({ n: 0 })
   })

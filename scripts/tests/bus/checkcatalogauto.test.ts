@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildCatalog, catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
+import { buildCatalog, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -15,6 +15,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { CATALOG_REBUILD_FAILED } from '../../nodes/merge/merge-worker.js'
 import { Meter } from '../../ports/meter.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { catalogIn } from '../ci/catalog-in.js'
 import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
@@ -25,7 +26,7 @@ const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const { needsUpdate: NEEDS_UPDATE } = BUS_CONTRACT
 const CARDS = cardTransitionsOnTheFake()
 const NODE = { rejection: Rejection, supply: nodeSupplyOnFakeStore(CARDS, pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine } }
-const CATALOG_WATCH = { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: catalogIsEmpty, changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) }
+const CATALOG_WATCH = { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: (db: DatabaseSync) => catalogIn(db).isEmpty(), changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) }
 const MERGE_WIRING = { ...NODE, catalog: CATALOG_WATCH, ...MERGE_NODE_WIRING, cards: CARDS, overlaps: benchOverlaps }
 const UPDATE_WIRING = { ...NODE, ...UPDATE_NODE_WIRING }
 
@@ -63,7 +64,7 @@ function bench(): MergeBench {
 function rebuildFromTheTree(made: MergeBench, refs: string[]): (ref: string) => void {
   return (ref) => {
     refs.push(ref)
-    writeCatalog(made.db, buildCatalog({ graph: TREE_OF_MAIN, testText: () => '', cards: [], briefs: [], journal: '' }))
+    catalogIn(made.db).write(buildCatalog({ graph: TREE_OF_MAIN, testText: () => '', cards: [], briefs: [], journal: '' }))
   }
 }
 
@@ -88,7 +89,7 @@ function catalogRows(made: MergeBench): Record<string, unknown>[] {
 }
 
 function aFullCatalog(made: MergeBench): void {
-  writeCatalog(made.db, { tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
+  catalogIn(made.db).write({ tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
 }
 
 function aPullRequestOf(made: MergeBench, files: string[]): void {

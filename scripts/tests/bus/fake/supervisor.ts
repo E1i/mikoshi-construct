@@ -7,6 +7,7 @@ import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { PreviousObservation, PullRequestObservationPort } from '../../../core/repositories/pull-request-observation-repository.js'
+import type { RoundPort, roundRepositoryOf } from '../../../core/repositories/round-repository.js'
 import type { BeatWrites, SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
@@ -17,7 +18,7 @@ import type * as shardRules from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
 import type { DetachedLaunch } from '../../../supervisor/bg.js'
-import type { DeadEndBus, DeadEndEvents } from '../../../supervisor/dead-ends.js'
+import type { DeadEndEvents } from '../../../supervisor/dead-ends.js'
 import type { SpoolPlaces } from '../../../supervisor/gate-run-spool.js'
 import type { ReleaseWaits } from '../../../supervisor/release-waits.js'
 import type { RunBus } from '../../../supervisor/run-process.js'
@@ -367,8 +368,9 @@ export function roleBusOnFakeStore(rejection: RejectionClass, roles: BusProjecti
 }
 
 export interface FakeDeadEndProduct extends Pick<FakeWaitLiftProduct, 'holdsOf' | 'mergedCards' | 'decisionsAt'> {
-  cardsOf: DeadEndBus['cards']
-  openOwnerWait: DeadEndBus['openOwnerWait']
+  roundsOf: typeof roundRepositoryOf
+  cardsOf: RoundPort['cards']
+  openOwnerWait: RoundPort['openOwnerWait']
   nobodyHolds: (db: DatabaseSync, ...asked: Parameters<DeadEndEvents['cardsNobodyHolds']>) => ReturnType<DeadEndEvents['cardsNobodyHolds']>
 }
 
@@ -377,7 +379,7 @@ export function deadEndEventsOnFakeStore(rejection: RejectionClass, db: Database
   const store = storeOf(db)
   const tasks = new TaskQueueFake(store, {})
   return {
-    bus: {
+    rounds: product.roundsOf(db, {
       appendEvent: (at, event) => storeOf(at).append(event),
       inTransaction: (at, work) => storeOf(at).within(work),
       byId: (at, id) => storeOf(at).events({ ids: [id], legacy: EITHER_JOURNAL })[0] ?? null,
@@ -386,12 +388,12 @@ export function deadEndEventsOnFakeStore(rejection: RejectionClass, db: Database
       currentHeadOf: (at, pr) => currentHeadIn(storeOf(at), pr),
       liftHeldAtOpen: (at, ask) => new TaskQueueFake(storeOf(at), {}).liftHeldAtOpen(ask),
       openOwnerWait: product.openOwnerWait,
-      tasksOfCard: (at, card) => tasksOf(storeOf(at), { card }) as unknown as ReturnType<DeadEndBus['tasksOfCard']>,
+      tasksOfCard: (at, card) => tasksOf(storeOf(at), { card }) as unknown as ReturnType<RoundPort['tasksOfCard']>,
       cards: product.cardsOf,
       ownerWaitsReduced: (at, read) => ({ rows: read(), behind: staleReadingIn(storeOf(at), [OWNER_WAITS_TABLE]) }),
       leased: LEASED,
-      read: slicesOnFakeStore(rejection) as unknown as DeadEndBus['read'],
-    },
+      read: slicesOnFakeStore(rejection) as unknown as RoundPort['read'],
+    }),
     lastStopReason: (card) => {
       const reason = store.events({ types: [CARD_STOPPED], card }).filter(event => (event.data?.reason ?? null) !== null).at(-1)?.data?.reason
       return typeof reason === 'string' ? reason : null
@@ -522,7 +524,7 @@ export function supervisorDbOnFakeStore(Database: StoreDatabase, rejection: Reje
   }
 }
 
-export type FakeRunProduct = Pick<RunBus<FakeStoreProjections>, 'cards' | 'client' | 'compose' | 'deadEndParts' | 'deriveQueues' | 'netWatchOf' | 'pollLine' | 'projections' | 'windowRequests'>
+export type FakeRunProduct = Pick<RunBus<FakeStoreProjections>, 'client' | 'compose' | 'deadEndParts' | 'deriveQueues' | 'netWatchOf' | 'pollLine' | 'projections' | 'stalledRounds' | 'windowRequests'>
 
 export function runBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: FakeRunProduct): RunBus<FakeStoreProjections> {
   return {
@@ -544,7 +546,7 @@ export function runBusOnFakeStore(Database: StoreDatabase, rejection: RejectionC
 export function runLockBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, stamp: EventsStampOnFakeStore, product: Pick<RunBus<FakeStoreProjections>, 'dirOf' | 'answersSignal'>): RunBus<FakeStoreProjections> {
   const starting = notOnTheFake('a tick while it takes the run lock')
   return {
-    ...runBusOnFakeStore(Database, rejection, stamp, { cards: starting, client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, windowRequests: starting }),
+    ...runBusOnFakeStore(Database, rejection, stamp, { client: starting, compose: starting, deadEndParts: starting, deriveQueues: starting, netWatchOf: starting, pollLine: starting, projections: starting, stalledRounds: starting, windowRequests: starting }),
     ...product,
     ownerWait: (db, ts, text, command) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaitsIn(db), ts, POLICY, { need: 'command', question: unprovenHolderQuestion(text), command, lift: FAKE_OWNER_ANSWER_LIFT }),
   }

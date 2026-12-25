@@ -1,5 +1,5 @@
-import type { CardsSelected, NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { CardsSelected, NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
 import type { RouteNode } from '../../supervisor/route-table.js'
 import type { GitHub } from '../../window/requests/reach.js'
@@ -20,31 +20,31 @@ import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_HELD, CARD_MOVED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
 import { ROUTE_STATES } from '../../supervisor/route-table.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
-import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { closeCandidatesOf } from '../bus/close-detection.js'
 import { LAUNCH_SOURCE } from '../bus/launch-detection.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, taskRowOnTheFake } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, roundsOnTheFake, taskRowOnTheFake } from '../bus/merge-bench.js'
 import { candidatesOnTheFake, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, QUEUES, queuesOnTheFake } from '../bus/merge-detection.js'
 import { ownerChooses } from '../bus/option-answer.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from '../bus/update-detection.js'
+import { RequestContext, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { WITNESS_SOURCE } from '../bus/witness-detection.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
 const COMPOSITION = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/composition.ts'), 'utf8')
 
@@ -87,12 +87,13 @@ const CANDIDATES: readonly NodeCandidates[] = [
   { node: 'review', selects: (db, ts) => reviewCandidatesOf(db, ts).map(task => task.cardId) },
   { node: 'merge', selects: (db, ts) => mergeCandidatesOf(db, ts).map(task => task.cardId) },
   { node: 'close', selects: (db, ts) => closeCandidatesOf(db, ts).map(task => task.cardId) },
-  { node: 'supervisor', selects: db => unendedStarts(LEASE_HOLDER_READS, db).map(start => start.card_id) },
+  { node: 'supervisor', selects: db => unendedStarts(roundsOnTheFake(db)).map(start => start.card_id) },
   { node: OWNER, selects: db => [...deadEndEvents(db).cardsOfUnclosedOwnerWaits(), ...cardsDeferredByTheOwner(db)] },
 ]
 
 function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   return deadEndEventsOnFakeStore(Rejection, db, {
+    roundsOf: roundRepositoryOf,
     cardsOf: cardBusOnTheFake,
     holdsOf: cardBusOnTheFake,
     mergedCards,
@@ -103,7 +104,7 @@ function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { decisionCommandOf: cardDecisionCommand, selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 function cardAutomatonOfTheRoot(): { states: string[], ends: string[] } {
@@ -175,7 +176,7 @@ function waitsOf(db: DatabaseSync, card: number): string[] {
 }
 
 function detector(db: DatabaseSync, at: Date = PAST_THE_ROUND): DeadEnds {
-  return new DeadEnds(db, () => at, deadEndParts(db))
+  return new DeadEnds(() => at, deadEndParts(db))
 }
 
 describe('the route table the dead-end judge reads', () => {
@@ -243,7 +244,7 @@ describe('a fixture card in each dead-end shape raises the dead-end alarm', () =
   it('a card some node selects with no task to show for it names those nodes in the alarm', () => {
     const db = bus()
     placed(db, DEAD_END_SHAPES['ghost session']!)
-    new DeadEnds(db, () => PAST_THE_ROUND, { selecting: () => ['launch'], events: deadEndEvents(db), relaunchesOnItsAnswer }).step()
+    new DeadEnds(() => PAST_THE_ROUND, { decisionCommandOf: cardDecisionCommand, selecting: () => ['launch'], events: deadEndEvents(db), relaunchesOnItsAnswer }).step()
     expect(alarmsOf(db, 2020)[0]).toContain('the candidates of launch select #2020 as a running card, and none of them holds a live or queued task for it')
   })
 })
@@ -442,7 +443,7 @@ describe('a stopped card the window holds, or one already raised, gets no new ow
   it('a dead end whose route an in-force decision already gives raises its alarm and opens no owner wait', () => {
     const db = bus()
     placed(db, FAULT_STOP)
-    const lines = new DeadEnds(db, () => PAST_THE_ROUND, { ...deadEndParts(db), events: { ...deadEndEvents(db), routedByADecision: card => card === FAULT_STOP.card } }).step()
+    const lines = new DeadEnds(() => PAST_THE_ROUND, { ...deadEndParts(db), events: { ...deadEndEvents(db), routedByADecision: card => card === FAULT_STOP.card } }).step()
 
     expect(lines).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
     expect(alarmsOf(db, FAULT_STOP.card)).toHaveLength(1)

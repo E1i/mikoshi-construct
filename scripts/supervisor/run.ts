@@ -13,11 +13,14 @@ import { unprovenHolderQuestion } from '../core/bus-questions.js'
 import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
 import { pullRequestObservationRepositoryOf } from '../core/repositories/pull-request-observation-repository.js'
+import { stalledRoundsOf } from '../core/repositories/round-repository.js'
+import { requestToolRecordsOf } from '../core/repositories/window-request-repository.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
+import { decisionWritesOfBus } from '../policy/decisions/projection.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { realRequestTools } from '../window/window-request-tools.js'
-import { WindowRequests } from '../window/window-requests.js'
+import { requestRepositoryOver, WindowRequests } from '../window/window-requests.js'
 import { alive, psList } from './bg.js'
 import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, recordOwnStart, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
@@ -42,7 +45,7 @@ const RUN_BUS: RunBus<Projections> = {
   deriveQueues: deriveQueuesOfTheBus,
   statusBus: STATUS_BUS,
   client: clientAdapterOfTheBus,
-  cards: cardTransitions,
+  stalledRounds: db => stalledRoundsOf(db, cardTransitions()),
   deadEndParts: db => deadEndParts(db),
   boardThread: busContract().boardTimerProcess,
   boardPeriodMs: WINDOW_SESSION_BUS.BOARD_TIMER_PERIOD_MS,
@@ -52,7 +55,7 @@ const RUN_BUS: RunBus<Projections> = {
   answersSignal: alive,
   windowRequests: (db, busPath, clock, home, repo, env, projections) => {
     const requestBus = windowRequestBus()
-    return new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), requestBus, ownerChannelOfBus(home, busPath))
+    return new WindowRequests(requestRepositoryOver(requestBus)(db), clock, realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(db, busPath, () => new Date(), projections, DECISION_EVENT_READS), busPath, repo, env), ownerChannelOfBus(home, busPath))
   },
 }
 

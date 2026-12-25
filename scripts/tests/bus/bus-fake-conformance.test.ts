@@ -54,6 +54,8 @@ import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
+import { roundReadsOf } from '../../core/repositories/round-repository.js'
+import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
@@ -82,7 +84,7 @@ import * as watchStore from '../../window/watch-store.js'
 import * as watchModule from '../../window/watch.js'
 import * as windowPrs from '../../window/window-prs.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { openWindowQuestion, requestActor } from '../../window/window-requests.js'
+import { requestActor } from '../../window/window-requests.js'
 import { windowOf } from '../../window/window.js'
 import { claudeClient } from '../client/claude-client.js'
 import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
@@ -102,6 +104,7 @@ import { witnessCases, witnessSourceOnTheFake } from './conformance/witness.js'
 import { Clock } from './github-fake.js'
 import { cardBusOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, projectionsOnTheFake } from './merge-bench.js'
 import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES, queuesOnTheFake } from './merge-detection.js'
+import { openWindowQuestion } from './window-requests-on.js'
 
 interface Subject {
   append: (event: BusEvent) => boolean
@@ -2584,7 +2587,8 @@ describe('the tree, report, admission, status and supervisor parts of the fake a
 
   it('the handoff reads the merges of the day and opens its question once, and says why it cannot, as the real one does', () => {
     const requests = fakeModule.windowRequestBusOnFakeStore(Rejection, { contract: FAKE_CONTRACT, cardBusOf: cardBusOnTheFake, launch: FAKE_LAUNCH })
-    const fake = fakeModule.handoffReadingsOnFakeStore({ exists: existsSync, bus: fakeModule.windowSessionBusOnFakeStore(DatabaseSync, Rejection), requests, countOf: windowOf, ask: openWindowQuestion, errorLine })
+    const bus = fakeModule.windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+    const fake = fakeModule.handoffReadingsOnFakeStore({ exists: existsSync, bus, requests, countsOf: db => windowCountsOf(db, bus), countOf: windowOf, ask: openWindowQuestion, errorLine })
     const read = (readings: fakeModule.HandoffReadingsOnFakeStore): unknown => {
       const root = scratch()
       const [file, absent, directory] = ['bus.db', 'absent.db', 'directory.db'].map(name => path.join(root, name)) as [string, string, string]
@@ -2749,7 +2753,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       review: reviewCandidatesOnTheFake,
       merge: mergeCandidatesOnTheFake,
       close: closeCandidatesOnTheFake,
-      unendedStarts: db => unendedStarts(holderReads, db),
+      unendedStarts: db => unendedStarts(roundReadsOf(db, holderReads)),
     })(FAKE_SOURCES)
     composeBus(bench.db)
     const ts = bench.clock.now().toISOString()

@@ -11,6 +11,7 @@ import { CHECK_MS } from '../core/cadence.js'
 import { shadowReading } from '../core/report.js'
 import { sessionBeatRepositoryOf } from '../core/repositories/session-beat-repository.js'
 import { busFileOf, supervisorOpenersOf, supervisorRepositoryOf, withOpened } from '../core/repositories/supervisor-repository.js'
+import { sessionEndRepositoryOf } from '../core/repositories/window-request-repository.js'
 import { workerRepositoryOf } from '../core/repositories/worker-repository.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
@@ -139,7 +140,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       supervisor,
       keeper,
       judge: new LivenessJudge(workers, beats, () => Date.now(), () => expectedRunning(workers, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(workers, beats, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
-      windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
+      windowEnds: new WindowSessionEnds(sessionEndRepositoryOf(db, WINDOW_SESSION_BUS), cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick((subagent, at) => recordWindowSubagent(beats.append, subagent, at, cwd), cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd, () => endedTermOf(busDir)),
       handover: new GenerationHandover(workers, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(workers, beats, DRAIN_WHY)), handedGeneration(generation)),

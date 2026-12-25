@@ -1,7 +1,7 @@
 import type { RequestContext } from './context.js'
 import type { Executed } from './request.js'
 import { ownerMoveExecutor } from './owner-move.js'
-import { CARD_ANSWERED, cardBodyText, CHANGES_CARD, DEFERRED_CARD, FALLEN_CARD, IN_REVIEW_CARD, OWNER, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from './reach.js'
+import { CARD_ANSWERED, CHANGES_CARD, DEFERRED_CARD, FALLEN_CARD, IN_REVIEW_CARD, OWNER, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from './reach.js'
 
 export const OWNER_LAUNCH_SOURCE = 'owner-launch'
 
@@ -24,19 +24,18 @@ export function launchRefusalOfState(cardId: number, state: string | null): stri
 export function backToTheQueue(context: RequestContext, cardId: number, request: number, ts: string): string {
   if (context.heldCard(cardId)?.state !== STOPPED_CARD)
     return ''
-  context.port.appendEvent(context.db, { ts, type: CARD_ANSWERED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_ANSWERED}:${OWNER_LAUNCH_SOURCE}:${cardId}:${request}`, payload: { source: OWNER_LAUNCH_SOURCE }, legacy: false })
+  context.port.appendEvent({ ts, type: CARD_ANSWERED, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${CARD_ANSWERED}:${OWNER_LAUNCH_SOURCE}:${cardId}:${request}`, payload: { source: OWNER_LAUNCH_SOURCE }, legacy: false })
   return `card #${cardId} is back in the queue from its stop; `
 }
 
 export function ownerLaunch(context: RequestContext, request: number, cardId: number, ts: string): Executed {
-  const { db } = context
   const session = context.openSessionOf(cardId)
-  const refusal = context.routeOf(cardId, true) ?? launchRefusalOfState(cardId, context.heldCard(cardId)?.state ?? null) ?? (cardBodyText(db, cardId) === null ? `card #${cardId} has no admitted body in the bus, so there is nothing to launch` : session === null ? null : `card #${cardId} runs the session started at event ${session}; a second session cannot share its tree`)
+  const refusal = context.routeOf(cardId, true) ?? launchRefusalOfState(cardId, context.heldCard(cardId)?.state ?? null) ?? (context.port.bodyOf(cardId) === null ? `card #${cardId} has no admitted body in the bus, so there is nothing to launch` : session === null ? null : `card #${cardId} runs the session started at event ${session}; a second session cannot share its tree`)
   if (refusal !== null)
     return { done: false, why: refusal }
   const queued = backToTheQueue(context, cardId, request, ts)
   if (context.liveTask(cardId)?.queue !== 'launch')
-    context.port.queueTaskWithin(db, ts, { queue: 'launch', cardId, generation: `owner-${request}` })
+    context.port.queueTaskWithin(ts, { queue: 'launch', cardId, generation: `owner-${request}` })
   const task = context.liveTask(cardId)
   return task?.queue === 'launch' ? { done: true, why: `${queued}the launch task ${task.task_key} of card #${cardId} is ${task.state}: the launch node starts it on its next lease, past its launch conditions` } : { done: false, why: `the bus rejected a launch task for card #${cardId}` }
 }

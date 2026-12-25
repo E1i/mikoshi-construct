@@ -13,18 +13,18 @@ import { ANSWER_SOURCE, OWNER } from '../../core/inbox.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { closedByRounds } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { answerLine } from '../../window/requests/asked-question.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventCount, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { questionRecord } from '../nodes/question-report.js'
+import { runOwnerAnswer } from './owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RULE_READS = roundReadsOnFakeStore(Rejection)
@@ -101,7 +101,7 @@ function busRun(room: Room): RequestOutcome[] {
 }
 
 function said(room: Room, ...args: string[]): number {
-  return runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  return runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), WINDOW_REQUEST_BUS)
 }
 
 function answer(room: Room, ...args: string[]): RequestOutcome {

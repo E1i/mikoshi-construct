@@ -70,7 +70,7 @@ async function gateOf({ ran, overloaded = false, touches = [PRINT, WITNESS], car
     suite: { vitest: () => vitestRan(...ran), liveness: () => [], queue: async step => step(), capabilities: async () => new Set(CAPABILITIES), overloaded: () => overloaded },
     log: line => lines.push(line),
     root: path.join(REPO_ROOT, 'no-such-tree'),
-    bus: { open: noBus, appendEvent: noBus },
+    catalogs: { write: noBus },
     busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
     map: { files: {}, folders: {} },
   }
@@ -168,7 +168,7 @@ describe('the gate names the reds a sandbox refusal or an overloaded machine mak
     vi.stubEnv(MACHINE_DIR_VARIABLE, dir)
     vi.spyOn(os, 'availableParallelism').mockReturnValue(8)
     const load = vi.spyOn(os, 'loadavg')
-    const { overloaded } = processParts(async step => step(), { open: noBus, openReadOnly: noBus, appendEvent: noBus, events: noBus }).suite
+    const { overloaded } = processParts(async step => step(), { read: noBus, write: noBus }).suite
 
     load.mockReturnValue([15, 0, 0])
     expect(overloaded?.()).toBe(false)

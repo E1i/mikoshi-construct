@@ -10,15 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER, SHARD_DECIDED, SHARD_ISSUED, WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../bus/window-requests-on.js'
 import { questionRecord } from '../nodes/question-report.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -86,7 +86,7 @@ function windowAnswers(at: Room, wait: string, answer: string): RequestOutcome {
 
 function said({ bench, channel }: Room, ...args: string[]): { code: number, lines: string } {
   const lines: string[] = []
-  const code = runOwnerAnswer(args, bench.db, channel, bench.clock.now(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  const code = runOwnerAnswer(args, bench.db, channel, bench.clock.now(), line => lines.push(line), WINDOW_REQUEST_BUS)
   return { code, lines: lines.join('\n') }
 }
 

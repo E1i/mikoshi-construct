@@ -15,6 +15,7 @@ import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
 import { SCOPE_WIDENED } from '../../core/events.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
@@ -194,10 +195,11 @@ export function busWidenedPaths(read: ReviewReader): WidenedReader {
 
 export type CatalogReader = () => BusCatalog
 
-export type CatalogBus = Parameters<typeof busCheckCatalog>[0]
+export type CatalogBus = Parameters<typeof checkCatalogsOf>[0]
 
 export function catalogOfTheBus(bus: CatalogBus): CatalogReader {
-  return () => busCheckCatalog({ openReadOnly: file => bus.openReadOnly(file) })
+  const catalogs = checkCatalogsOf(bus)
+  return () => busCheckCatalog(catalogs)
 }
 
 export function gitChangedFiles(repo: string, run: GitRun = git): DepthSources['changed'] {

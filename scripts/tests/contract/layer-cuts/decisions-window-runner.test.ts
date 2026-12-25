@@ -1,3 +1,4 @@
+import type { OwnerAnswerBus } from '../../../owner/answer-process.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,11 +12,10 @@ import { sayToOwnerChannel } from '../../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
 import * as writer from '../../../policy/decisions/writer.js'
 import { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
-import { answerReadsOnFakeStore, busOnFakeStore, decisionDoorOnFakeStore } from '../../bus/bus-fake.js'
+import { busOnFakeStore, decisionDoorOnFakeStore } from '../../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
-const readsOf = answerReadsOnFakeStore(Rejection)
 
 const ADD = 'scripts/cli/decisions-add-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'
@@ -79,9 +79,9 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
     expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
-  it('the door carries only the window runners, the session variable, the answer source, the observed heads and the owner answer reads, and answer.ts reaches the door and not the inbox', () => {
+  it('the door carries only the window runners, the session variable, the option an answer names and the ports of the owner shell, and answer.ts reaches the door and not the inbox', () => {
     const exported = /export \{([^}]*)\}/.exec(readFileSync(path.join(REPO, DOOR), 'utf8'))![1]!.split(',').map(name => name.trim()).sort()
-    expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'observedHeadsOnTheBus', 'ownerAnswerReads', 'requestFromWindow', 'runRequest'])
+    expect(exported).toEqual(['OWNER_SHELL_PORTS', 'SESSION_VARIABLE', 'optionSaid', 'requestFromWindow', 'runRequest'])
     const answerImports = reportOnce().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
     expect(answerImports).toContain(DOOR)
     expect(answerImports).not.toContain(INBOX)
@@ -137,22 +137,23 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
   })
 
   it('runOwnerAnswer hands an answer and a stop to the window through the request it is given', () => {
-    const { db, channel } = scratch()
-    const withAnOpenWait = (bus: DatabaseSync): ReturnType<typeof readsOf> => ({ ...readsOf(bus), ownerWaitOf: id => ({ id, state: 'open', need: 'decision', card_id: null, pr: null }) })
-    const before = eventCount(db)
+    const { channel } = scratch()
     const handed: { session: string, request: Record<string, unknown> }[] = []
-    const toWindow = (_db: DatabaseSync, _ts: string, session: string, request: Record<string, unknown>): number => {
-      handed.push({ session, request })
-      return GIVEN_REQUEST
+    const bus: OwnerAnswerBus = {
+      answers: { openWaitOf: id => ({ id, state: 'open', need: 'decision', card_id: null, pr: null }), openWaitsOfCard: () => [] },
+      toWindow: (_ts, session, request) => {
+        handed.push({ session, request })
+        return GIVEN_REQUEST
+      },
+      optionSaid: (id, option, comment) => ({ line: `answer ${id}: ${option}`, record: { option: Number(option), comment } }),
     }
     const out: string[] = []
-    expect(runOwnerAnswer(['Q7', '1', 'go'], db, channel, NOW, line => out.push(line), toWindow, withAnOpenWait)).toBe(0)
-    expect(runOwnerAnswer(['#9', 'stop', 'wrong path'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
+    expect(runOwnerAnswer(['Q7', '1', 'go'], bus, channel, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerAnswer(['#9', 'stop', 'wrong path'], bus, channel, NOW, line => out.push(line))).toBe(0)
     expect(handed).toEqual([
       { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', answer: { option: 1, comment: 'go' }, from: ANSWER_SOURCE } },
       { session: ANSWER_SESSION, request: { kind: 'owner.stop', card: 9, reason: 'wrong path', from: ANSWER_SOURCE } },
     ])
     expect(out.every(line => line.includes(`window.request ${GIVEN_REQUEST}`))).toBe(true)
-    expect(eventCount(db)).toBe(before)
   })
 })

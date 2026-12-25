@@ -10,10 +10,10 @@ import { CARD_STOPPED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js
 import { Rejection } from '../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { cardDecisionCommand, deciderOf, DECISIONS_SCOPE, DROPPED_WITNESS, OWNER_DECIDES, OWNERS_OF_A_STOP, OWNERS_UNDER_ANY_SHARD, RATCHET_GROWTH, STOP_KINDS, WINDOW_DECIDES, WITNESS_MOVED } from '../../policy/shards.js'
-import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { questionRecord } from '../nodes/question-report.js'
 import { busOnFakeStore, openBusWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { runRequest, WindowRequests } from './window-requests-on.js'
 
 const openBusWait = openBusWaitOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
