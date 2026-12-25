@@ -101,7 +101,7 @@ async function exportThroughEntry(w: World, card: string): Promise<{ exit: typeo
   const previousExit = process.exitCode
   try {
     expect(rootSource()).toContain(`const exportAt = argv.indexOf(EXPORT_FLAG)`)
-    expect(rootSource()).toContain(`process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(db) }), text => process.stdout.write(text))`)
+    expect(rootSource()).toContain(`process.exitCode = printExport(ui, runExport({ card: argv[exportAt + 1] ?? '', admissions: busCardAdmissions(intake) }), text => process.stdout.write(text))`)
     process.exitCode = printExport(createUi(resolveTheme({ plain: true })), runExport({ card, admissions: INTAKE.busCardAdmissions(w.db) }), text => process.stdout.write(text))
     return { exit: process.exitCode, output: written.join('') }
   }
@@ -209,7 +209,7 @@ describe('construct-intake limit', () => {
     expect(rootSource()).toContain(`const LIMIT_SUBCOMMAND = 'limit'`)
     expect(rootSource()).toContain(`const LIMIT_ACTOR = \`\${INTAKE_ACTOR_PREFIX}\${LIMIT_SUBCOMMAND}\``)
     expect(rootSource()).toContain('actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false')
-    expect(rootSource()).toContain('limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(db) })')
+    expect(rootSource()).toContain('limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(intake) })')
     const w = world()
     const machine = path.join(w.root, 'machine')
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)

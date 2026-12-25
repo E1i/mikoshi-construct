@@ -87,6 +87,7 @@ import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { decisionJournalOf, decisionReadsOf, decisionRepositoryOf } from '../core/repositories/decision-repository.js'
+import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
@@ -101,7 +102,7 @@ import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
 import { cardContract } from '../intake/card-contract.js'
-import { windowBaseWitnessesOn } from '../intake/intake-ports.js'
+import { INTAKE_BUS, windowBaseWitnessesOn } from '../intake/intake-ports.js'
 import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
@@ -240,7 +241,7 @@ export function busPortAt(busPath: string): BoundReadOnlyBus {
 }
 
 export function cardStatesOfTheBus(db: BusConnection): CardsOfTheBus {
-  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db), slicesOf: BUS_CONTRACT.slicesOf })
+  return busHeldCards(intakeRepositoryOf(db, INTAKE_BUS))
 }
 
 export function cardReadsOfTheBus(db: BusConnection): CardReads<OwnerWaitNeed> {
@@ -689,7 +690,7 @@ export function gateRunSpoolPlaces(env: NodeJS.ProcessEnv, busPath: string, repo
 }
 
 export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: BusConnection) => DriftWatch {
-  return weightsDriftWatchOver(gitHub, busPath, cardStatesOfTheBus)
+  return weightsDriftWatchOver(gitHub, busPath)
 }
 
 export function busOrderTick(db: BusConnection, root: string): PrOrderTick {

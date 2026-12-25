@@ -1,27 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardEvent } from '../../src/card/grammar.js'
-import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { LadderRunPort } from '../../src/commands/run-record.js'
 import type { WindowShardRules } from '../core/rule-reads.js'
 import type { RecomputeFigures, RecomputeLedger, TableOrder } from '../nodes/merge/weights-drift.js'
-import type { BusEvent } from '../ports/bus-shapes.js'
 import type { GitHub } from '../ports/github.js'
 import type { SessionOwner } from '../window/window-heartbeat.js'
-import type { IntakeBus, IntakeSlices } from './bus-intake.js'
+import type { IntakeRepository, OpenIntake } from './bus-intake.js'
 import { parkingFileText, parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { bodySha } from '../../src/commands/intake/confirm.js'
 import { nextCardNumbers } from '../../src/commands/intake/numbers.js'
 import { RECOMPUTE_DRIFTED_SHARE, WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { appendCardEvent, laid } from '../core/card-bodies.js'
-import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN, PR_OPENED } from '../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { latestGitHubNumber } from '../nodes/review/pr-close.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
 import { INTAKE_ACTOR_PREFIX } from './admissions.js'
+import { busHeldCards } from './bus-intake.js'
 
 export const WEIGHTS_DRIFT_SOURCE = 'weights-drift'
 export const WEIGHTS_DRIFT_ACTOR = `${INTAKE_ACTOR_PREFIX}${WEIGHTS_DRIFT_SOURCE}`
@@ -90,9 +87,7 @@ function recomputeEventOf(id: number, text: string, run: number, at: Date): Card
 }
 
 export interface WeightsRecomputeParts {
-  bus: IntakeBus
-  cardStates: (db: DatabaseSync) => CardsOfTheBus
-  db: DatabaseSync
+  intake: IntakeRepository
   gitHub: GitHub
   hand: (cardId: number, file: string, text: string) => void
   clock: () => Date
@@ -101,14 +96,10 @@ export interface WeightsRecomputeParts {
 export class BusWeightsRecompute implements RecomputeLedger {
   constructor(private readonly parts: WeightsRecomputeParts) {}
 
-  private get read(): IntakeSlices {
-    return this.parts.bus.slicesOf(this.parts.db).where({ actor: WEIGHTS_DRIFT_ACTOR })
-  }
-
   decided(run: number): boolean {
     const slug = ` ${recomputeSlug(run)} `
-    return this.read.slice(CARD_ADMITTED, ['card']).some(event => String(event.fields.card).includes(slug))
-      || this.read.slice(BOARD_ALARM, ['reason', 'ref']).some(event => event.fields.reason === WEIGHTS_DRIFT_UNREAD && event.fields.ref === String(run))
+    return this.parts.intake.admissionsBy(WEIGHTS_DRIFT_ACTOR).some(event => String(event.fields.card).includes(slug))
+      || this.parts.intake.alarmsBy(WEIGHTS_DRIFT_ACTOR).some(alarm => alarm.reason === WEIGHTS_DRIFT_UNREAD && alarm.ref === String(run))
   }
 
   tableOrder(head: string): TableOrder {
@@ -116,33 +107,29 @@ export class BusWeightsRecompute implements RecomputeLedger {
   }
 
   openCard(): number | null {
-    const card = this.read.slice(CARD_ADMITTED, [], 'last')[0]?.card ?? null
+    const card = this.parts.intake.admissionsBy(WEIGHTS_DRIFT_ACTOR).at(-1)?.card ?? null
     if (card === null)
       return null
-    const state = this.parts.cardStates(this.parts.db).get(String(card))
+    const state = busHeldCards(this.parts.intake).get(String(card))
     return state !== undefined && ENDED_CARD_STATES.has(state) ? null : card
   }
 
   admit(figures: RecomputeFigures, table: string): number {
     const onGitHub = latestGitHubNumber(this.parts.gitHub)
-    const { bus, cardStates, db } = this.parts
-    return bus.inTransaction(db, () => {
-      const [id] = nextCardNumbers(cardStates(db), [this.latestPrInTheBus(), onGitHub], 1)
+    const { intake } = this.parts
+    return intake.inTransaction(() => {
+      const [id] = nextCardNumbers(busHeldCards(intake), [intake.latestPr(), onGitHub], 1)
       const text = recomputeCardText(id!, figures)
       this.parts.hand(id!, WEIGHTS_PATH, table)
       const at = this.parts.clock()
-      if (!appendCardEvent(bus, db, WEIGHTS_DRIFT_ACTOR, laid(db, recomputeEventOf(id!, text, figures.run, at))))
+      if (!intake.appendCard(WEIGHTS_DRIFT_ACTOR, recomputeEventOf(id!, text, figures.run, at)))
         throw new Error(`the card.admitted of recompute card #${id} was not appended`)
       return id!
     })
   }
 
   unread(run: number, why: string): void {
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: WEIGHTS_DRIFT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${WEIGHTS_DRIFT_UNREAD}:run-${run}`, payload: { reason: WEIGHTS_DRIFT_UNREAD, ref: String(run), detail: why }, legacy: false })
-  }
-
-  private latestPrInTheBus(): number {
-    return this.parts.bus.slicesOf(this.parts.db).where({ pr: 'any' }).slice(PR_OPENED, [], 'last')[0]?.pr ?? 0
+    this.parts.intake.append({ ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: WEIGHTS_DRIFT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${WEIGHTS_DRIFT_UNREAD}:run-${run}`, payload: { reason: WEIGHTS_DRIFT_UNREAD, ref: String(run), detail: why }, legacy: false })
   }
 }
 
@@ -152,19 +139,14 @@ export function windowShardOfRun(shards: WindowShardRules, client: SessionOwner,
   return activeWindowShards(shards, now)[0]?.id ?? null
 }
 
-export interface LadderRunBus {
-  open: (busPath: string) => DatabaseSync
-  appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
-}
-
-export function busLadderRun(bus: LadderRunBus): LadderRunPort {
+export function busLadderRun(open: OpenIntake): LadderRunPort {
   return (busPath, event) => {
-    const db = bus.open(busPath)
+    const intake = open(busPath)
     try {
-      return bus.appendEvent(db, { ...event, type: LADDER_RUN, pr: null, head: null, legacy: false })
+      return intake.append({ ...event, type: LADDER_RUN, pr: null, head: null, legacy: false })
     }
     finally {
-      db.close()
+      intake.close()
     }
   }
 }

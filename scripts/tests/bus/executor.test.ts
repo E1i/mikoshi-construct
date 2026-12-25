@@ -3,6 +3,7 @@ import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
@@ -52,7 +53,7 @@ describe('the merge executor', () => {
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
     const lease = bench.lease()!
-    importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+    importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
     bench.tick()
     const review = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')!
 

@@ -23,12 +23,11 @@ import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { nextTailNumber, SUPERSEDED_TARGET, TAIL_ACTOR, TAIL_PRIORITY, TAIL_SOURCE, tailBodySha, tailCardText, tailParentOf, tailTextSha, tailTouches } from '../../nodes/review/tail-card.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
 import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
 
-const TAIL_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const { cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { cardIdsInEvents } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -304,7 +303,7 @@ describe('the tail card', () => {
     const HELD = LATEST_ON_GITHUB + 1
     appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: HELD, ts: bench.clock.now().toISOString(), dedupeKey: `${CARD_ADMITTED}:held`, payload: { depends: [] } })
     bench.tick()
-    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db, { cards: cardBusOnTheFake(bench.db), cardIdsInEvents: () => cardIdsInEvents(bench.db), slicesOf: TAIL_BUS.slicesOf }))
+    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards({ cardsWithTheirLines: () => cardBusOnTheFake(bench.db).cardsWithTheirLines(), cardIdsInEvents: () => cardIdsInEvents(bench.db), foreignNumbers: () => new Set() }))
     expect(cardStatesOfTheBus(bench.db).has(String(HELD))).toBe(true)
     expect(busTail(bench).file(tail)).toBe(HELD + 1)
   })

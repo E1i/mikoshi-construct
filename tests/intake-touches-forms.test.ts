@@ -23,7 +23,7 @@ const { busCardAdmissions, busCardEvents } = INTAKE
 const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
-  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.repositoryOf(db), release),
   run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
   refused: (line) => {
     process.stderr.write(`${line}\n`)

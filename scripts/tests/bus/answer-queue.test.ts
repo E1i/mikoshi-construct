@@ -20,6 +20,7 @@ import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, C
 import { inboxText } from '../../core/inbox.js'
 import { headOf, all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { importJournal } from '../../intake/import.js'
@@ -151,7 +152,7 @@ function answerBench(storesPrompts = false) {
     startLine: (line: Record<string, unknown>): void => {
       if (typeof line.worktree === 'string')
         mkdirSync(line.worktree, { recursive: true })
-      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
+      importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'path', path: 'cheap', started: ts(), ...line, ts: ts() }))
     },
     question: (cardId: number, pr?: number, head?: string): string => {
       const { stop } = bench.db.prepare(`SELECT max(id) AS stop FROM events WHERE type = '${CARD_STOPPED}' AND card_id = ?`).get(cardId) as { stop: number }

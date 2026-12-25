@@ -1,21 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { ImportCount, RunsImportCount } from '../intake/import.js'
+import type { OpenedIntake } from '../intake/bus-intake.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import * as legacy from '../intake/import.js'
+import { importLegacy } from '../intake/import.js'
 
-export function importJournal(db: DatabaseSync, journal: string): ImportCount {
-  return legacy.importJournal(BUS_CONTRACT, db, journal)
-}
-
-export function importJournalFile(db: DatabaseSync, journal: string): ImportCount | null {
-  return legacy.importJournalFile(BUS_CONTRACT, db, journal)
-}
-
-export function importRuns(db: DatabaseSync, ledger: string): RunsImportCount {
-  return legacy.importRuns(BUS_CONTRACT, db, ledger)
+function openIntake(busPath: string): OpenedIntake {
+  const db = BUS_CONTRACT.open(busPath)
+  return {
+    append: event => BUS_CONTRACT.appendEvent(db, event),
+    inTransaction: work => BUS_CONTRACT.inTransaction(db, work),
+    close: () => db.close(),
+  }
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)
-  process.exitCode = legacy.importLegacy(BUS_CONTRACT)
+  process.exitCode = importLegacy(openIntake)

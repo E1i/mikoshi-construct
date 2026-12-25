@@ -13,7 +13,6 @@ import type { SupervisorPort } from '../../../core/repositories/supervisor-repos
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { WaitLift } from '../../../core/stored-event.js'
-import type { ChoiceWaitBus } from '../../../intake/bus-intake.js'
 import type { windowShardEnded } from '../../../policy/shards.js'
 import type * as ghReadings from '../../../ports/gh.js'
 import type { GhCaller, PullRequestState } from '../../../ports/gh.js'
@@ -96,22 +95,13 @@ export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejecti
   }
 }
 
-export function choiceWaitBusOnFakeStore(rejection: RejectionClass): ChoiceWaitBus {
-  return {
-    slicesOf: slicesOnFakeStore(rejection) as unknown as ChoiceWaitBus['slicesOf'],
-    inTransaction: (db, work) => new BusFakeStore(db, rejection).within(work),
-    openOwnerWait: openOwnerWaitOnFakeStore(rejection),
-    ownerAnswerLift: { on: ['owner-answer'] },
-  }
-}
-
 export function releaseWaitsOnFakeStore(rejection: RejectionClass, db: DatabaseSync): ReleaseWaits {
-  const { inTransaction, openOwnerWait, ownerAnswerLift } = choiceWaitBusOnFakeStore(rejection)
+  const openOwnerWait = openOwnerWaitOnFakeStore(rejection)
   return {
     slices: () => slicesOnFakeStore(rejection)(db) as unknown as ReturnType<ReleaseWaits['slices']>,
-    inTransaction: work => inTransaction(db, work),
+    inTransaction: work => new BusFakeStore(db, rejection).within(work),
     openOwnerWait: (ts, actor, ask) => openOwnerWait(db, ts, actor, ask),
-    ownerAnswerLift,
+    ownerAnswerLift: { on: ['owner-answer'] },
   }
 }
 

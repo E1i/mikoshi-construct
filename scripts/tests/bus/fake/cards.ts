@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventReads } from '../../../core/card-reads.js'
+import type { IntakePort, IntakeRepository, intakeRepositoryOf } from '../../../core/repositories/intake-repository.js'
 import type { RecutPort } from '../../../core/repositories/pull-request-repository.js'
 import type { ReviewSliceBus } from '../../../core/repositories/review-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { TaskStartPort } from '../../../core/repositories/task-start-repository.js'
 import type * as busIntake from '../../../intake/bus-intake.js'
-import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../../intake/bus-intake.js'
 import type { TaskStartFlags } from '../../../ladder/brief-finish.js'
 import type { LaunchReads } from '../../../nodes/launch/launch-executor.js'
 import type { Queue } from './names.js'
@@ -14,7 +14,7 @@ import type { StoreDatabase } from './queue.js'
 import type { FileReadsOnFakeStore, StoredCardTask } from './readings.js'
 import type { EventsQuery, RejectionClass } from './store.js'
 import { slicesOnFakeStore } from './contract.js'
-import { decisionRequestsOnFakeStore, openBusWaitOnFakeStore } from './decisions.js'
+import { decisionRequestsOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore } from './decisions.js'
 import { generationOf } from './keys.js'
 import { LANE_ASSIGNED, LEASED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from './names.js'
 import { busOnFakeStore, TaskQueueFake } from './queue.js'
@@ -118,30 +118,38 @@ export function heartbeatBusOnFakeStore(Database: StoreDatabase, rejection: Reje
 
 export interface FakeIntakeParts {
   intake: Pick<typeof busIntake, 'busCardAdmissions' | 'busCardEvents' | 'busCardHistory' | 'busHeldCards'>
-  contract: BusContract
-  cardsOf: (db: DatabaseSync) => IntakeCardReads['cards']
+  contract: BusContract & { intakeRepositoryOf: typeof intakeRepositoryOf }
+  cardsOf: IntakePort['cardsOf']
 }
 
-type AfterTheBus<Call> = Call extends (bus: never, ...args: infer Args) => infer Answer ? (...args: Args) => Answer : never
+type OnTheConnection<Call> = Call extends (intake: never, ...args: infer Args) => infer Answer ? (db: DatabaseSync, ...args: Args) => Answer : never
 
 export interface IntakeOnFakeStore {
-  bus: IntakeBus
-  busCardAdmissions: AfterTheBus<typeof busIntake.busCardAdmissions>
-  busCardEvents: AfterTheBus<typeof busIntake.busCardEvents>
-  busCardHistory: AfterTheBus<typeof busIntake.busCardHistory>
-  cardStatesOfTheBus: (db: DatabaseSync) => ReturnType<typeof busIntake.busHeldCards>
+  bus: IntakePort
+  repositoryOf: (db: DatabaseSync) => IntakeRepository
+  busCardAdmissions: OnTheConnection<typeof busIntake.busCardAdmissions>
+  busCardEvents: OnTheConnection<typeof busIntake.busCardEvents>
+  busCardHistory: OnTheConnection<typeof busIntake.busCardHistory>
+  cardStatesOfTheBus: OnTheConnection<typeof busIntake.busHeldCards>
 }
 
 export function intakeOnFakeStore(rejection: RejectionClass, { intake, contract, cardsOf }: FakeIntakeParts): IntakeOnFakeStore {
-  const slicesOf = slicesOnFakeStore(rejection) as unknown as IntakeBus['slicesOf']
-  const { inTransaction } = decisionRequestsOnFakeStore(rejection)
-  const bus: IntakeBus = { ...contract, inTransaction, slicesOf }
+  const bus: IntakePort = {
+    ...contract,
+    inTransaction: decisionRequestsOnFakeStore(rejection).inTransaction,
+    slicesOf: slicesOnFakeStore(rejection) as unknown as IntakePort['slicesOf'],
+    cardsOf,
+    cardIdsInEvents: db => cardIdsIn(new BusFakeStore(db, rejection)),
+    ownerWaits: { openOwnerWait: openOwnerWaitOnFakeStore(rejection), ownerAnswerLift: { on: ['owner-answer'] } },
+  }
+  const repositoryOf = (db: DatabaseSync): IntakeRepository => contract.intakeRepositoryOf(db, bus)
   return {
     bus,
-    busCardAdmissions: db => intake.busCardAdmissions(bus, db),
-    busCardEvents: (db, ...admitting) => intake.busCardEvents(bus, db, ...admitting),
-    busCardHistory: db => intake.busCardHistory(bus, db),
-    cardStatesOfTheBus: db => intake.busHeldCards(db, { cards: cardsOf(db), cardIdsInEvents: () => cardIdsIn(new BusFakeStore(db, rejection)), slicesOf }),
+    repositoryOf,
+    busCardAdmissions: db => intake.busCardAdmissions(repositoryOf(db)),
+    busCardEvents: (db, ...admitting) => intake.busCardEvents(repositoryOf(db), ...admitting),
+    busCardHistory: db => intake.busCardHistory(repositoryOf(db)),
+    cardStatesOfTheBus: db => intake.busHeldCards(repositoryOf(db)),
   }
 }
 
@@ -201,7 +209,7 @@ export function composeBusOnFakeStore({ cardFunctions, questionAnswered }: FakeC
   }
 }
 
-type RecutBusOnFakeStore = RecutPort & IntakeBus & ReviewSliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
+type RecutBusOnFakeStore = RecutPort & BusContract & Pick<IntakePort, 'inTransaction' | 'slicesOf'> & ReviewSliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
 
 export function recutBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardsOf: RecutPort['cardsOf']): RecutBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
