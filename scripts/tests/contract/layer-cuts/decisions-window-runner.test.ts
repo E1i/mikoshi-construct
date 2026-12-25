@@ -140,18 +140,18 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
     const { channel } = scratch()
     const handed: { session: string, request: Record<string, unknown> }[] = []
     const bus: OwnerAnswerBus = {
-      answers: { openWaitOf: () => null, openWaitsOfCard: () => [], askedMoveOf: () => null },
+      answers: { openWaitOf: id => ({ id, state: 'open', need: 'decision', card_id: null, pr: null }), openWaitsOfCard: () => [] },
       toWindow: (_ts, session, request) => {
         handed.push({ session, request })
         return GIVEN_REQUEST
       },
-      optionSaid: () => null,
+      optionSaid: (id, option, comment) => ({ line: `answer ${id}: ${option}`, record: { option: Number(option), comment } }),
     }
     const out: string[] = []
-    expect(runOwnerAnswer(['Q7', 'go'], bus, channel, NOW, line => out.push(line))).toBe(0)
-    expect(runOwnerAnswer(['#9', 'stop: wrong path'], bus, channel, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerAnswer(['Q7', '1', 'go'], bus, channel, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerAnswer(['#9', 'stop', 'wrong path'], bus, channel, NOW, line => out.push(line))).toBe(0)
     expect(handed).toEqual([
-      { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', text: 'go', from: ANSWER_SOURCE } },
+      { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', answer: { option: 1, comment: 'go' }, from: ANSWER_SOURCE } },
       { session: ANSWER_SESSION, request: { kind: 'owner.stop', card: 9, reason: 'wrong path', from: ANSWER_SOURCE } },
     ])
     expect(out.every(line => line.includes(`window.request ${GIVEN_REQUEST}`))).toBe(true)

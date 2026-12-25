@@ -81,7 +81,7 @@ export function cardTargetOf(card: number): string {
 export function consumerDecisionCommand(words: string, cards: readonly number[] = []): string {
   if (cards.length === 0)
     return `${commandFor('answer-decide', 'installed')} "${words}"`
-  return cards.map(card => answerBinCommand(cardTargetOf(card), words)).join(COMMAND_JOIN)
+  return cards.map(card => answerBinCommand(`${GENERAL_DECISION_TARGET} ${cardTargetOf(card)}`, words)).join(COMMAND_JOIN)
 }
 
 export function cardDecisionCommandOf(card: number): string {

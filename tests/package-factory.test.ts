@@ -96,7 +96,7 @@ const ANSWERED_CARD = '#1'
 const ANSWER_WORDS = 'go on from the package'
 const ANSWER_BIN = 'construct-answer'
 const TARBALL_ROOT = 'package'
-const OWNER_ANSWER_REQUEST = `owner.answer ${ANSWERED_CARD}`
+const OWNER_ANSWER_REQUEST = `owner.launch ${ANSWERED_CARD}`
 const HELP_FLAG = '--help'
 const USAGE_TEXT = /\busage\b/i
 const MISSING_FILE = /ENOENT|ERR_MODULE_NOT_FOUND|Cannot find module/
@@ -442,7 +442,7 @@ describe('the packed tarball in an empty consumer', () => {
 
     const { bin } = JSON.parse(readFileSync(path.join(consumer.installed, 'package.json'), 'utf8')) as { bin: Record<string, string> }
     const env = cleanEnv(consumer.root, 'home-answer-round')
-    const answer = spawnSync(process.execPath, [path.join(consumer.installed, bin[ANSWER_BIN]!), ANSWERED_CARD, ANSWER_WORDS], { cwd: consumer.directory, env, encoding: 'utf8' })
+    const answer = spawnSync(process.execPath, [path.join(consumer.installed, bin[ANSWER_BIN]!), ANSWERED_CARD, 'launch', ANSWER_WORDS], { cwd: consumer.directory, env, encoding: 'utf8' })
     expect(answer.stderr).not.toMatch(MISSING_FILE)
     expect(answer.status, `${answer.stdout}\n${answer.stderr}`).toBe(0)
     expect(answer.stdout).toContain(OWNER_ANSWER_REQUEST)

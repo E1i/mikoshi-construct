@@ -98,7 +98,7 @@ describe('the board shows the options of a question', () => {
   it('a wait with a question shows each option with its number and the command that gives it', () => {
     const printed = boardWith(QUESTION)('text')
     expect(printed).toContain(LINES.join('\n'))
-    expect(printed).not.toContain('construct-answer Q1 "…"')
+    expect(printed).not.toContain('construct-answer Q1 <option> [comment]')
   })
 
   it('the page and the terminal board print the same options', () => {
@@ -112,12 +112,12 @@ describe('the board shows the options of a question', () => {
   it('construct board prints the same options as pnpm board', async () => {
     const printed = await constructBoard(QUESTION)
     expect(printed).toContain(LINES.join('\n'))
-    expect(printed).not.toContain('construct-answer Q1 "…"')
+    expect(printed).not.toContain('construct-answer Q1 <option> [comment]')
   })
 
-  it('construct board shows a wait without a question with its text and the words command', async () => {
+  it('construct board shows a wait without a question with its text and the option command', async () => {
     const printed = await constructBoard()
-    expect(printed).toContain(`Q1 decision #${CARD} (${WAIT_TEXT} · owner runs: construct-answer Q1 "…")`)
+    expect(printed).toContain(`Q1 decision #${CARD} (${WAIT_TEXT} · owner runs: construct-answer Q1 <option> [comment])`)
     expect(printed).not.toContain('who decides')
   })
 
@@ -128,9 +128,9 @@ describe('the board shows the options of a question', () => {
     expect(silent).not.toHaveProperty('question')
   })
 
-  it('a wait without a question is shown with its text and the words command', () => {
+  it('a wait without a question is shown with its text and the option command', () => {
     const board = boardWith()
-    const shown = `${WAIT_TEXT} · owner runs: construct-answer Q1 "…"`
+    const shown = `${WAIT_TEXT} · owner runs: construct-answer Q1 <option> [comment]`
     expect(board('text')).toContain(`Q1 decision #${CARD} (${shown})`)
     expect(board('html')).toContain(escaped(`Q1 #${CARD} — ${shown}`))
     expect(questionLines(waitWith(), PLAIN_LORE)).toBeNull()

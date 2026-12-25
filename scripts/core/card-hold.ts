@@ -1,6 +1,7 @@
 import type { CardBus, CardBusAppend, EitherJournal } from './card-reads.js'
 import type { WaitLift } from './stored-event.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
+import { answeredWithoutAWiden } from './recorded-answer.js'
 import { isWaitLift, QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
 
 const EITHER_JOURNAL: EitherJournal = 'either'
@@ -51,22 +52,14 @@ function decidedOnTheCardSince(bus: HoldReads, cardId: number, stop: number): bo
   return bus.events({ types: [DECISION_RECORDED], since: stop }).some(decided => Array.isArray(decided.data?.scope) && decided.data.scope.includes(cardId))
 }
 
-const WIDEN_ANSWER = /^\P{L}*widen\b/iu
-
-export function isWidenAnswer(answer: string | null): boolean {
-  return answer !== null && WIDEN_ANSWER.test(answer)
-}
-
 function ownerAnsweredSince(bus: HoldReads, cardId: number, stop: number): boolean {
   if (decidedOnTheCardSince(bus, cardId, stop))
     return true
   const closes = bus.closedWaitsOfCard(cardId).filter(wait => wait.event_id > stop && wait.type !== CARD_ADMITTED)
   if (closes.length === 0)
     return false
-  const widens = new Set(bus.events({ ids: closes.map(wait => wait.event_id), legacy: EITHER_JOURNAL })
-    .filter(close => isWidenAnswer(typeof close.data?.answer === 'string' ? close.data.answer : null))
-    .map(close => close.id))
-  return closes.some(wait => !widens.has(wait.event_id))
+  return closes.some(wait => wait.type !== OWNER_WAIT_CLOSED)
+    || bus.events({ ids: closes.map(wait => wait.event_id), legacy: EITHER_JOURNAL }).some(closed => answeredWithoutAWiden(bus, closed))
 }
 
 export function pathsStillOutsideOn(bus: HoldReads, cardId: number, stop: number, paths: readonly string[]): string[] {

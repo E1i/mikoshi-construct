@@ -196,7 +196,6 @@ export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/core/lease.ts',
   'scripts/core/legacy-history.ts',
   'scripts/core/report.ts',
-  'scripts/window/requests/owner-wait-close.ts',
   'scripts/window/window-requests.ts',
 ]
 

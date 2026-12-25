@@ -7,12 +7,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STOPPED, OWNER_WAIT_CLOSED, QUESTION_OWNER, SHARD_DECIDED, SHARD_ISSUED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { decisionOnAWait, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
+import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { OWNER_WORD_NEEDED } from '../../window/window-requests.js'
+import { questionRecord } from '../nodes/question-report.js'
 import { busOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
-import { runRequest, WindowRequests } from './window-requests-on.js'
+import { ownerChooses } from './option-answer.js'
+import { requestFromWindow, runRequest, WindowRequests } from './window-requests-on.js'
 
 const openBusWait = openBusWaitOnFakeStore(Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -52,7 +54,7 @@ function plainWait({ made }: Room): string {
 
 function stoppedWait({ made }: Room): string {
   const ts = made.clock.now().toISOString()
-  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: may the retry back off?`, command: cardDecisionCommand(CARD), card: CARD })
+  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', question: questionRecord('may the retry back off?', { card: CARD }), command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_OWNER, detail: 'may the retry back off?' }, legacy: false })
   reduce(made.db, 'pending', projectionsOnTheFake())
   return wait
@@ -63,11 +65,21 @@ function liveDecisionsShard({ made }: Room): void {
   appendEvent(made.db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-1`, payload: { id: 'ws-1', by: 'owner', scope: DECISIONS_SCOPE, until: new Date(now.getTime() + 3_600_000).toISOString(), window: 1 }, legacy: false })
 }
 
-function closes({ made, channel }: Room, wait: string, ...flags: string[]): { kind: string, detail: string } {
+function closes(open: Room, wait: string, ...flags: string[]): { kind: string, detail: string } {
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', `1 ${WORDS}`, ...flags], open.made.db, open.made.clock.now(), 'test', () => {})).toBe(0)
+  return executed(open)
+}
+
+function chooses(open: Room, wait: string): { kind: string, detail: string } {
+  const { made, channel } = open
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', ownerChooses(made.db, channel, wait, 1, made.clock.now(), WORDS))
+  return executed(open)
+}
+
+function executed({ made, channel }: Room): { kind: string, detail: string } {
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', WORDS, ...flags], made.db, made.clock.now(), 'test', () => {})).toBe(0)
   const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()
   return outcome!
 }
@@ -91,7 +103,7 @@ describe('closing an owner wait needs the owner\'s word', () => {
 
     expect(outcome.kind).toBe('refused')
     expect(outcome.detail).toContain(OWNER_WORD_NEEDED)
-    expect(outcome.detail).toContain(`--from ${ANSWER_SOURCE}`)
+    expect(outcome.detail).toContain('construct-answer Q<N> <option> [comment]')
     expect(stateOf(open, wait)).toBe('open')
     expect(eventsOf(open.made.db, OWNER_WAIT_CLOSED)).toEqual([])
   })
@@ -127,14 +139,15 @@ describe('closing an owner wait needs the owner\'s word', () => {
     expect(eventsOf(open.made.db, SHARD_DECIDED)).toEqual([])
   })
 
-  it('the owner\'s word from the channel closes the wait', () => {
+  it('the owner\'s words from the channel close no wait, and an option does', () => {
     const open = room()
     const wait = plainWait(open)
     const word = sayToOwnerChannel(open.channel, decisionOnAWait(wait, WORDS), open.made.clock.now())
 
-    expect(closes(open, wait, '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(closes(open, wait, '--from', ANSWER_SOURCE)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('words are not a choice') as unknown })
+    expect([stateOf(open, wait), existsSync(word)]).toEqual(['open', true])
+    expect(chooses(open, wait).kind).toBe('done')
     expect(stateOf(open, wait)).toBe('closed')
-    expect(existsSync(`${word}${USED_WORD}`)).toBe(true)
   })
 
   it('under a live decisions shard the close on a stopped card is recorded as a shard decision', () => {
@@ -150,8 +163,7 @@ describe('closing an owner wait needs the owner\'s word', () => {
   it('a wait already closed is reported as closed, not as a missing word', () => {
     const open = room()
     const wait = plainWait(open)
-    sayToOwnerChannel(open.channel, decisionOnAWait(wait, WORDS), open.made.clock.now())
-    expect(closes(open, wait, '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(chooses(open, wait).kind).toBe('done')
     reduce(open.made.db, 'pending', projectionsOnTheFake())
 
     expect(closes(open, wait)).toMatchObject({ kind: 'refused', detail: `${wait} is closed already` })

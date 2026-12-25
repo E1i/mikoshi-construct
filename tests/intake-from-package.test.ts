@@ -14,7 +14,7 @@ import { machineDir, MachineSessions, setMachineLimit } from '../scripts/core/ma
 import { QUEUE_ACTOR } from '../scripts/core/queue.js'
 import { openDatabase } from '../scripts/core/sqlite.js'
 import { publishedTreePr, taskStartCommand } from '../scripts/nodes/launch/launch-root.js'
-import { PREFIX as ANSWER_PREFIX, answerWord } from '../scripts/owner/answer-process.js'
+import { PREFIX as ANSWER_PREFIX } from '../scripts/owner/answer-process.js'
 import { ownerChannelOfBus } from '../scripts/owner/channel.js'
 import { DISK_FLOOR_BYTES, DISK_LOW, freeBytes, statfsReader } from '../scripts/ports/disk.js'
 import { TREE_PR_ENTRY } from '../scripts/ports/tree-publish.js'
@@ -22,6 +22,7 @@ import { ADOPTED_KIND } from '../scripts/supervisor/recorded-worker.js'
 import { WORKERS_FILE } from '../scripts/supervisor/workers.js'
 import { openOwnerWaitInWords as openOwnerWait } from '../scripts/tests/bus/worded-wait.js'
 import { waitFor } from '../scripts/tests/wait-for.js'
+import { answerLine } from '../scripts/window/requests/asked-question.js'
 import { copyFactoryAssets, factoryBuild, OUT_DIR, productBuild } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
@@ -38,6 +39,7 @@ const STOPPED_WITHIN_MS = 10_000
 const LAUNCH_WORKER = 'launch'
 const LANE_FREED_BY = 'an earlier test launched it, and the next restart needs its lane'
 const ANSWER_WORDS = 'go on from the package'
+const STORED_QUESTION = 'window-question-bus'
 const OWNER_DECIDES = 'pnpm decisions:add "[owner] <decision>"'
 const ANSWERED = ['window.request.done', 'window.request.refused']
 const GITHUB_WITH_NO_PULL_REQUESTS = 'case "$*" in *pulls*) body=\'[]\' ;; *) body=\'{}\' ;; esac\nprintf \'HTTP/2.0 200 OK\\ncontent-type: application/json\\n\\n%s\\n\' "$body"'
@@ -308,17 +310,20 @@ describe('a factory installed from the packed package', () => {
       const db = openBus(foreign.bus)
       const wait = openOwnerWait(db, new Date().toISOString(), QUEUE_ACTOR, { need: 'decision', text: 'which option?', command: OWNER_DECIDES })
       db.close()
+      const reduced = boundedSpawn(process.execPath, [path.join(foreign.installed, OUT_DIR, REDUCER_ENTRY)], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      expect(reduced.status, reduced.stderr).toBe(0)
       const before = eventsOf(foreign.bus, ['window.request']).length
 
-      const run = boundedSpawn(path.join(foreign.prefix, 'bin', ANSWER_BIN), [wait, ANSWER_WORDS], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      const run = boundedSpawn(path.join(foreign.prefix, 'bin', ANSWER_BIN), [wait, '1', ANSWER_WORDS], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
 
       expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0)
       expect(run.stdout.startsWith(ANSWER_PREFIX)).toBe(true)
-      expect(wordsIn(ownerChannelOfBus(foreign.home, foreign.bus))).toContain(answerWord(wait, ANSWER_WORDS))
+      const answer = { contract: 1, question: STORED_QUESTION, option: 1, by: 'owner', comment: ANSWER_WORDS } as const
+      expect(wordsIn(ownerChannelOfBus(foreign.home, foreign.bus))).toContain(answerLine(wait, answer))
       const requests = eventsOf(foreign.bus, ['window.request']).slice(before)
       expect(requests).toHaveLength(1)
       const request = requests[0]!
-      expect(JSON.parse(request.payload)).toEqual({ kind: 'owner.answer', id: wait, text: ANSWER_WORDS, from: 'answer' })
+      expect(JSON.parse(request.payload)).toEqual({ kind: 'owner.answer', id: wait, answer, from: 'answer' })
 
       stub(path.join(foreign.root, 'stub-bin'), 'gh', GITHUB_WITH_NO_PULL_REQUESTS)
       const log = path.join(foreign.root, 'bus-run.log')

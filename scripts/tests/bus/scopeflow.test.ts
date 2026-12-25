@@ -1,4 +1,4 @@
-import type { QuestionKind } from '../../core/question.js'
+import type { Question, QuestionKind } from '../../core/question.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -76,10 +76,10 @@ function issueWindowShard(made: MergeBench): void {
   appendEvent(made.db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-1`, payload: { id: 'ws-1', by: 'Eli', scope: DECISIONS_SCOPE, until: new Date(now.getTime() + 3_600_000).toISOString(), window: 1 }, legacy: false })
 }
 
-function ownerStop(made: MergeBench, cardId: number, detail: string): string {
+function ownerStop(made: MergeBench, cardId: number, detail: string, change: Partial<Question> = {}): string {
   const ts = made.clock.now().toISOString()
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${cardId}`, payload: { reason: QUESTION_OWNER, detail }, legacy: false })
-  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${cardId} asks: ${detail}`, command: cardDecisionCommand(cardId), card: cardId })
+  const wait = openBusWait(made.db, cardBusOnTheFake(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', question: questionRecord(detail, { card: cardId, ...change }), command: cardDecisionCommand(cardId), card: cardId })
   reduce(made.db, 'pending', projectionsOnTheFake())
   return wait
 }
@@ -192,35 +192,35 @@ describe('scope questions settle on the bus', () => {
     const wait = ownerStop(made, 1510, 'may the retry back off the way src/b.ts does?')
     expect(inboxOf(made)).toHaveLength(1)
 
-    expect(windowCloses(made, wait, 'yes, back off as src/b.ts does')).toBe('done')
+    expect(windowCloses(made, wait, '1 back off as src/b.ts does')).toBe('done')
     expect(inboxOf(made)).toEqual(['[bus:inbox] the owner inbox is empty'])
-    expect(shardDecisions(boardReadsOfTheBus(made.db))).toEqual([expect.objectContaining({ card: 1510, shard: 'ws-1', wait, answer: 'yes, back off as src/b.ts does' })])
+    expect(shardDecisions(boardReadsOfTheBus(made.db))).toEqual([expect.objectContaining({ card: 1510, shard: 'ws-1', wait, answer: 'option 1, yes — back off as src/b.ts does' })])
 
     const noShard = bench()
     admitWith(noShard, 1511, ['src/a.ts'], 'body-1')
     const closedOnly = ownerStop(noShard, 1511, 'may the retry back off the way src/b.ts does?')
-    expect(windowCloses(noShard, closedOnly, 'yes')).toBe('refused')
+    expect(windowCloses(noShard, closedOnly, '1')).toBe('refused')
     expect(inboxOf(noShard)).toHaveLength(1)
     expect(shardDecisions(boardReadsOfTheBus(noShard.db))).toEqual([])
   })
 
   it('a question.owner stop on a listed owner path is not lifted by the window', () => {
-    const reserved = [
-      'may I add a row to architecture/security-invariants.md?',
-      'may I edit .claude/agents/implementer.md?',
-      'may I change architecture/owner-merges.md?',
-      'may the version pull request go out?',
-      'may I publish to npm?',
-      'may I edit .github/workflows/release.yml?',
-      'may I drop the third witness, it cannot fail on base?',
+    const reserved: Partial<Question>[] = [
+      { paths: ['architecture/security-invariants.md'] },
+      { paths: ['.claude/agents/implementer.md'] },
+      { paths: ['architecture/owner-merges.md'] },
+      { kind: 'version-pr' },
+      { kind: 'npm-stage' },
+      { paths: ['.github/workflows/release.yml'] },
+      { kind: 'dropped-witness' },
     ]
-    for (const [at, detail] of reserved.entries()) {
+    for (const [at, asked] of reserved.entries()) {
       const made = bench()
       const cardId = 1520 + at
       admitWith(made, cardId, ['src/a.ts'], 'body-1')
       issueWindowShard(made)
-      const wait = ownerStop(made, cardId, detail)
-      expect(windowCloses(made, wait, 'yes')).toBe('refused')
+      const wait = ownerStop(made, cardId, 'may the card go on?', asked)
+      expect(windowCloses(made, wait, '1'), JSON.stringify(asked)).toBe('refused')
       expect(inboxOf(made)).toHaveLength(1)
       expect(shardDecisions(boardReadsOfTheBus(made.db))).toEqual([])
     }

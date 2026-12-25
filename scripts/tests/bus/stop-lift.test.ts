@@ -2,7 +2,7 @@ import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -37,6 +37,7 @@ const CARD = 1492
 const CARD_PR = CARD - 100
 const RESERVED_QUESTION = 'may I change architecture/owner-merges.md?'
 const OWNER_WORDS = 'Q: yes, change it'
+const TO_THE_WINDOW = 1
 
 interface Room {
   made: MergeBench
@@ -103,8 +104,12 @@ function closes(room: Room, answer: string, ...flags: string[]): { kind: string,
   return executed(room)
 }
 
-function chooses(room: Room, option: number): { kind: string, detail: string } {
-  requestFromWindow(WINDOW_REQUEST_BUS, room.made.db, room.made.clock.now().toISOString(), 'test', ownerChooses(room.made.db, room.channel, room.wait, option, room.made.clock.now()))
+function unusedWords({ channel }: Room): number {
+  return readdirSync(channel).filter(file => !file.endsWith(USED_WORD)).length
+}
+
+function chooses(room: Room, option: number, channel = room.channel): { kind: string, detail: string } {
+  requestFromWindow(WINDOW_REQUEST_BUS, room.made.db, room.made.clock.now().toISOString(), 'test', ownerChooses(room.made.db, channel, room.wait, option, room.made.clock.now()))
   return executed(room)
 }
 
@@ -127,43 +132,41 @@ function amendsWithNote(room: Room, generation: string, note: string): void {
 describe('a question.owner stop has a named lift for each route', () => {
   it('owner answer lifts a reserved stop', () => {
     const room = stoppedRoom()
-    const word = sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
     expect(openStop(room)).toBe(room.stop)
 
-    const outcome = closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)
+    const outcome = chooses(room, TO_THE_WINDOW)
 
     expect(outcome.kind).toBe('done')
-    expect(outcome.detail).toContain(`lifted the card #${CARD} stop ${room.stop}`)
+    expect(outcome.detail).toContain(`closed ${room.wait}: option ${TO_THE_WINDOW}`)
     expect(waitState(room)).toBe('closed')
     expect(openStop(room)).toBeNull()
-    expect(existsSync(`${word}${USED_WORD}`)).toBe(true)
+    expect(unusedWords(room)).toBe(0)
   })
 
   it('owner answer lifts a stop with no shard active, where a window close is refused', () => {
     const answered = stoppedRoom('may the retry back off?', false)
-    sayToOwnerChannel(answered.channel, decisionOnAWait(answered.wait, OWNER_WORDS), answered.made.clock.now())
-    expect(closes(answered, OWNER_WORDS, '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(chooses(answered, TO_THE_WINDOW).kind).toBe('done')
     expect(openStop(answered)).toBeNull()
 
     const refused = stoppedRoom('may the retry back off?', false)
-    expect(closes(refused, 'yes').kind).toBe('refused')
+    expect(closes(refused, '1').kind).toBe('refused')
     expect(waitState(refused)).toBe('open')
     expect(openStop(refused)).toBe(refused.stop)
   })
 
-  it('--from answer without the word in the channel is refused and lifts nothing', () => {
+  it('an option without its line in the owner channel is refused and lifts nothing', () => {
     const room = stoppedRoom()
 
-    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(OWNER_WORD_NOT_FOUND) as unknown })
+    expect(chooses(room, TO_THE_WINDOW, `${room.channel}-of-another-bus`)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(OWNER_WORD_NOT_FOUND) as unknown })
     expect(waitState(room)).toBe('open')
     expect(openStop(room)).toBe(room.stop)
   })
 
-  it('--from anything but answer is refused even with the word in the channel', () => {
+  it.each([ANSWER_SOURCE, 'order-file'])('a window close --from %s is refused even with the word in the channel', (source) => {
     const room = stoppedRoom()
     const word = sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
 
-    expect(closes(room, OWNER_WORDS, '--from', 'order-file').kind).toBe('refused')
+    expect(closes(room, '1', '--from', source)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('takes no word of the owner') as unknown })
     expect(waitState(room)).toBe('open')
     expect(openStop(room)).toBe(room.stop)
     expect(existsSync(word)).toBe(true)
@@ -171,31 +174,27 @@ describe('a question.owner stop has a named lift for each route', () => {
 
   it('a wait already closed spends no owner word', () => {
     const room = stoppedRoom('may the retry back off?', false)
-    sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, 'yes'), room.made.clock.now())
-    expect(closes(room, 'yes', '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(chooses(room, TO_THE_WINDOW).kind).toBe('done')
     reduce(room.made.db, 'pending', projectionsOnTheFake())
-    const word = sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
 
-    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)).toMatchObject({ kind: 'refused', detail: `${room.wait} is closed already` })
-    expect(existsSync(word)).toBe(true)
+    expect(chooses(room, TO_THE_WINDOW)).toMatchObject({ kind: 'refused', detail: `${room.wait} is no open owner wait; nothing moves` })
+    expect(unusedWords(room)).toBe(1)
   })
 
   it('a close that fails after the word is claimed leaves the word unused', () => {
     const room = stoppedRoom()
-    const word = sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
     appendEvent(room.made.db, { ts: room.made.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:not-reduced-yet`, payload: { id: room.wait, answer: 'closed elsewhere' }, legacy: false })
 
-    const outcome = closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE)
+    const outcome = chooses(room, TO_THE_WINDOW)
 
     expect(outcome.kind).toBe('refused')
     expect(outcome.detail).toContain('left unused')
-    expect(existsSync(word)).toBe(true)
+    expect(unusedWords(room)).toBe(1)
   })
 
   it('an owner answer before the stop does not lift it', () => {
     const room = stoppedRoom('first question', false)
-    sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
-    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(chooses(room, TO_THE_WINDOW).kind).toBe('done')
     appendEvent(room.made.db, { ts: room.made.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:second`, payload: { reason: QUESTION_OWNER, detail: 'second question' }, legacy: false })
 
     expect(openStop(room)).toBe(lastEventId(room.made))
@@ -203,12 +202,11 @@ describe('a question.owner stop has a named lift for each route', () => {
 
   it('window close of a reserved stop stays refused', () => {
     const room = stoppedRoom()
-    sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
 
-    const outcome = closes(room, OWNER_WORDS)
+    const outcome = closes(room, '1 the owner said yes')
 
     expect(outcome.kind).toBe('refused')
-    expect(outcome.detail).toContain(`stop ${room.stop} on owner-merges`)
+    expect(outcome.detail).toContain('the owner decides owner-kept-decision, not the window')
     expect(waitState(room)).toBe('open')
     expect(openStop(room)).toBe(room.stop)
   })
@@ -250,8 +248,7 @@ describe('a question.owner stop has a named lift for each route', () => {
 
   it('an amend naming the card\'s older wait lifts only the stop of that wait', () => {
     const room = stoppedRoom('first question', false)
-    sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, 'yes'), room.made.clock.now())
-    expect(closes(room, 'yes', '--from', ANSWER_SOURCE).kind).toBe('done')
+    expect(chooses(room, TO_THE_WINDOW).kind).toBe('done')
     reduce(room.made.db, 'pending', projectionsOnTheFake())
     const later = stopWithItsWait(room.made, 'second question', 'second')
     expect(later.wait).not.toBe(room.wait)
@@ -283,12 +280,10 @@ describe('a question.owner stop has a named lift for each route', () => {
       const room = stoppedRoom()
       const other = openOwnerWait(room.made.db, room.made.clock.now().toISOString(), 'policy', ask)
       reduce(room.made.db, 'pending', projectionsOnTheFake())
-      sayToOwnerChannel(room.channel, decisionOnAWait(other, OWNER_WORDS), room.made.clock.now())
 
-      const outcome = closes({ ...room, wait: other }, OWNER_WORDS, '--from', ANSWER_SOURCE)
+      const outcome = chooses({ ...room, wait: other }, TO_THE_WINDOW)
 
       expect(outcome.kind).toBe('done')
-      expect(outcome.detail).not.toContain('lifted')
       expect(waitState({ ...room, wait: other })).toBe('closed')
       expect(waitState(room)).toBe('open')
       expect(openStop(room)).toBe(room.stop)
@@ -299,20 +294,20 @@ describe('a question.owner stop has a named lift for each route', () => {
     const room = stoppedRoom('first question', false)
     const later = stopWithItsWait(room.made, 'second question', 'second')
     expect(later.wait).toBe(room.wait)
-    sayToOwnerChannel(room.channel, decisionOnAWait(room.wait, OWNER_WORDS), room.made.clock.now())
+    expect(openStop(room)).toBe(later.stop)
 
-    expect(closes(room, OWNER_WORDS, '--from', ANSWER_SOURCE).detail).toContain(`lifted the card #${CARD} stop ${later.stop}`)
+    expect(chooses(room, TO_THE_WINDOW).kind).toBe('done')
 
     expect(openStop(room)).toBeNull()
   })
 
-  it('a request with no valid form prints how the owner\'s word closes a wait', () => {
+  it('a request with no valid form prints how an option closes a wait', () => {
     const room = stoppedRoom()
     const lines: string[] = []
 
     expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', room.wait], room.made.db, room.made.clock.now(), 'test', line => lines.push(line))).toBe(2)
 
-    expect(lines.at(-1)).toContain(`--from ${ANSWER_SOURCE}`)
+    expect(lines.at(-1)).toContain('owner.wait.close --id Q<N> --answer "<option> [comment]"')
   })
 
   it('--from reaches the request only when it is given', () => {

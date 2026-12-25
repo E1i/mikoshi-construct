@@ -9,10 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
+import { CARD_ACTIONS, ownerMergeLine, ownerMoveCommand, ownerOptionForm, ownerWaitCommand } from '../../core/owner-commands.js'
 import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
-import { answerWord } from '../../owner/answer-process.js'
-import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
@@ -20,7 +18,7 @@ import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { WindowRequests } from '../bus/window-requests-on.js'
 import { runOwnerAnswer } from './owner-answer-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -37,9 +35,8 @@ const CARD = 2143
 const PR = 2200
 const TASK_KEY = 'answer:2143:2200'
 const SHELL_COMMAND = 'rm /tmp/bus.lock'
-const OWNER_WORDS = 'go on'
-const PRINTED_WORDS = '"…"'
-const PLACEHOLDER = '…'
+const PLACEHOLDER = '"…"'
+const THEN = ' && '
 const MOVE_REASON = 'the owner moves it'
 const rooms: { bench: MergeBench, root: string }[] = []
 
@@ -88,42 +85,18 @@ function printedFor(at: Room, wait: string, asked: string | null = null): string
   return printed
 }
 
-function ownerRuns(at: Room, printed: string, words = OWNER_WORDS): number {
+function ownerRuns(at: Room, printed: string): number {
   expect(printed.startsWith(`${OWNER_ANSWER_START} `)).toBe(true)
-  const [named, ...said] = printed.slice(OWNER_ANSWER_START.length + 1).split(' ')
-  const quoted = said.join(' ')
-  expect(quoted.startsWith('"') && quoted.endsWith(`${PLACEHOLDER}"`)).toBe(true)
-  return answers(at, named!, `${quoted.slice(1, -PLACEHOLDER.length - 1)}${words}`)
+  const filled = printed.slice(OWNER_ANSWER_START.length + 1).replace('<option> [comment]', '1').replace(PLACEHOLDER, MOVE_REASON)
+  return answers(at, ...filled.split(' '))
 }
 
-function answers(at: Room, named: string, words: string): number {
-  return runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)
-}
-
-function written(at: Room, payload: Record<string, unknown>): number {
-  return requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, at.bench.clock.now().toISOString(), 'one-owner-entry', payload)
-}
-
-function ownerSaysMove(at: Room, move: typeof OWNER_MOVES[number], target: string | number): void {
-  sayToOwnerChannel(at.channel, ownerMoveCommand(move, target), at.bench.clock.now())
-}
-
-function confirmedStraight(at: Room, wait: string, words: string): RequestOutcome | undefined {
-  const request = written(at, { kind: 'owner.answer', id: wait, text: words, from: ANSWER_SOURCE })
-  sayToOwnerChannel(at.channel, answerWord(wait, words), at.bench.clock.now())
-  return outcomeOf(busRun(at), request)
+function answers(at: Room, ...args: string[]): number {
+  return runOwnerAnswer(args, at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)
 }
 
 function requestsOf(at: Room): Record<string, unknown>[] {
   return eventsOf(at.bench.db, WINDOW_REQUEST) as Record<string, unknown>[]
-}
-
-function outcomeOf(outcomes: readonly RequestOutcome[], request: number): RequestOutcome | undefined {
-  return outcomes.find(outcome => outcome.request === request)
-}
-
-function requestIds(at: Room): number[] {
-  return (at.bench.db.prepare('SELECT id FROM events WHERE type = ? ORDER BY id').all(WINDOW_REQUEST) as { id: number }[]).map(row => row.id)
 }
 
 function stateOf(at: Room, wait: string): string {
@@ -131,7 +104,7 @@ function stateOf(at: Room, wait: string): string {
 }
 
 function channelWords(at: Room): string {
-  return readdirSync(at.channel).filter(file => file.endsWith('.md')).map(file => readFileSync(path.join(at.channel, file), 'utf8')).join('\n')
+  return readdirSync(at.channel).map(file => readFileSync(path.join(at.channel, file), 'utf8')).join('\n')
 }
 
 const ASKED_BY_NEED: Readonly<Record<typeof OWNER_WAIT_NEEDS[number], string | null>> = {
@@ -157,68 +130,43 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     expect(cardBusOnTheFake(at.bench.db).openOwnerWaits()).toEqual([])
   })
 
-  it.each(OWNER_WAIT_NEEDS)('every owner wait need prints one owner answer command that closes it: %s', (need) => {
+  it.each(OWNER_WAIT_NEEDS)('every owner wait need prints one line that closes it: %s', (need) => {
     const at = room()
     const wait = waitAsking(at, need, ASKED_BY_NEED[need])
 
     const printed = printedFor(at, wait, ASKED_BY_NEED[need])
 
     if (need === 'merge') {
-      const row = cardBusOnTheFake(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
       expect(printed).toBe(ownerMergeLine(PR))
-      expect(row.command).toContain(`merge PR #${PR}`)
-      expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_START)
-      const said: string[] = []
-      expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(2)
-      expect(said.join('\n')).toContain(`${wait} closes when PR #${PR} merges, not on an answer; the owner runs: merge PR #${PR}`)
-      expect(requestsOf(at)).toEqual([])
-      written(at, { kind: 'owner.answer', id: wait, text: OWNER_WORDS, from: ANSWER_SOURCE })
-      sayToOwnerChannel(at.channel, answerWord(wait, OWNER_WORDS), at.bench.clock.now())
-      expect(busRun(at)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(`the owner runs: merge PR #${PR}`) }])
-      expect(stateOf(at, wait)).toBe('open')
       at.bench.gitHub.close(PR, true)
       at.bench.tick()
       reduce(at.bench.db, 'pending', projectionsOnTheFake())
       expect(stateOf(at, wait)).toBe('closed')
       return
     }
-    expect(printed).toBe(`${OWNER_ANSWER_START} ${wait} ${PRINTED_WORDS}`)
+    expect(printed).toBe(`${OWNER_ANSWER_START} ${wait} <option> [comment]`)
     expect(ownerRuns(at, printed)).toBe(0)
     const outcomes = busRun(at)
     expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }])
     expect(stateOf(at, wait)).toBe('closed')
   })
 
-  it.each(OWNER_MOVES)('an owner answer on a move wait writes the move itself for every owner move: %s', (move) => {
+  it.each(CARD_ACTIONS)('a wait that asks a move prints the action and then the answer, and each does its own part: %s', (action) => {
     const at = room()
-    const target = move === 'requeue' ? TASK_KEY : CARD
-    const asked = ownerMoveCommand(move, target)
+    const asked = ownerMoveCommand(action, CARD)
     const wait = waitAsking(at, 'command', asked)
 
     const printed = printedFor(at, wait, asked)
 
-    expect(printed).toBe(`${OWNER_ANSWER_START} ${wait} "${move}: ${PLACEHOLDER}"`)
-    expect(ownerRuns(at, printed, MOVE_REASON)).toBe(0)
-    const kind = OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]
-    const [moved, closing] = requestIds(at)
-    expect(requestsOf(at)).toEqual([
-      expect.objectContaining({ kind, ...(move === 'requeue' ? { task_key: TASK_KEY } : { card: CARD }), reason: MOVE_REASON, from: ANSWER_SOURCE }),
-      expect.objectContaining({ kind: 'owner.answer', id: wait, text: `${move}: ${MOVE_REASON}`, from: ANSWER_SOURCE }),
-    ])
+    const [move, answer] = printed.split(THEN)
+    expect(move).toBe(`${OWNER_ANSWER_START} #${CARD} ${action}${action === 'drop' ? ` ${PLACEHOLDER}` : ''}`)
+    expect(answer).toBe(ownerOptionForm(wait))
+    expect(ownerRuns(at, move!)).toBe(0)
+    expect(requestsOf(at)).toEqual([{ kind: `owner.${action}`, card: CARD, ...(action === 'drop' ? { reason: MOVE_REASON } : {}), from: ANSWER_SOURCE }])
     expect(channelWords(at)).toContain(asked)
-    const outcomes = busRun(at)
-    expect(outcomeOf(outcomes, closing!)?.kind).toBe(outcomeOf(outcomes, moved!)?.kind === 'done' ? 'done' : 'refused')
-    expect(stateOf(at, wait)).toBe(outcomeOf(outcomes, moved!)?.kind === 'done' ? 'closed' : 'open')
-  })
-
-  it.each(OWNER_MOVES)('an owner answer that does not confirm the move closes the wait and writes no move: %s', (move) => {
-    const at = room()
-    const wait = waitAsking(at, 'command', ownerMoveCommand(move, move === 'requeue' ? TASK_KEY : CARD))
-
-    expect(answers(at, wait, 'no, let it run')).toBe(0)
-
-    expect(requestsOf(at)).toEqual([expect.objectContaining({ kind: 'owner.answer', id: wait, text: 'no, let it run' })])
-    expect(busRun(at)).toMatchObject([{ kind: 'done' }])
+    expect(ownerRuns(at, answer!)).toBe(0)
+    expect(requestsOf(at).map(request => request.kind)).toEqual([`owner.${action}`, 'owner.answer'])
+    busRun(at)
     expect(stateOf(at, wait)).toBe('closed')
   })
 
@@ -226,103 +174,57 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const at = room()
     const wait = waitAsking(at, 'command', ownerMoveCommand('stop', CARD))
 
-    expect(answers(at, wait, `stop: ${MOVE_REASON}`)).toBe(0)
+    expect(answers(at, `#${CARD}`, 'stop')).toBe(0)
 
-    const [moved, closing] = requestIds(at)
-    const outcomes = busRun(at)
-    expect(outcomeOf(outcomes, moved!), JSON.stringify(outcomes)).toMatchObject({ kind: 'refused' })
-    expect(outcomeOf(outcomes, closing!)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`window.request ${moved} (owner.stop ${CARD}), was refused`) })
+    expect(busRun(at)).toMatchObject([{ kind: 'refused' }])
     expect(stateOf(at, wait)).toBe('open')
   })
 
-  it('an answer by card with several open move waits writes no move', () => {
+  it('a wait that asks a requeue prints only the answer, for a requeue names a task and no card', () => {
+    const at = room()
+    const asked = ownerMoveCommand('requeue', TASK_KEY)
+    const wait = waitAsking(at, 'command', asked)
+
+    expect(printedFor(at, wait, asked)).toBe(ownerOptionForm(wait))
+  })
+
+  it.each(CARD_ACTIONS)('the action %s takes a comment as the reason of the move', (action) => {
+    const at = room()
+
+    expect(answers(at, `#${CARD}`, action, ...MOVE_REASON.split(' '))).toBe(0)
+
+    expect(requestsOf(at)).toEqual([{ kind: `owner.${action}`, card: CARD, reason: MOVE_REASON, from: ANSWER_SOURCE }])
+  })
+
+  it('a drop with no reason, a requeue and an action with a colon write nothing', () => {
+    const at = room()
+    for (const said of [['drop'], ['requeue', MOVE_REASON], ['launch:', MOVE_REASON], ['Launch'], [`launch ${MOVE_REASON}`]])
+      expect(answers(at, `#${CARD}`, ...said), said.join(' ')).toBe(2)
+    expect(requestsOf(at)).toEqual([])
+  })
+
+  it('an action by card with several open move waits writes the move and answers none of them', () => {
     const at = room()
     waitAsking(at, 'command', ownerMoveCommand('launch', CARD))
     waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
+
+    expect(answers(at, `#${CARD}`, 'launch')).toBe(0)
+
+    expect(requestsOf(at).map(request => request.kind)).toEqual(['owner.launch'])
     expect(cardBusOnTheFake(at.bench.db).openOwnerWaits()).toHaveLength(2)
-
-    expect(answers(at, `#${CARD}`, `launch: ${MOVE_REASON}`)).toBe(0)
-
-    expect(requestsOf(at).map(request => request.kind)).toEqual(['owner.answer'])
-  })
-
-  it('an answer on a closed move wait writes no move', () => {
-    const at = room()
-    const wait = waitAsking(at, 'command', ownerMoveCommand('launch', CARD))
-    answers(at, wait, 'no')
-    busRun(at)
-    expect(stateOf(at, wait)).toBe('closed')
-
-    expect(answers(at, wait, `launch: ${MOVE_REASON}`)).toBe(0)
-
-    expect(requestsOf(at).map(request => request.kind)).toEqual(['owner.answer', 'owner.answer'])
   })
 
   it('a window command and a shell command stay as they were', () => {
     const at = room()
     const amend = `pnpm bus:request amend --card ${CARD}`
     expect(printedFor(at, waitAsking(at, 'command', amend), amend)).toBe(amend)
-    expect(ownerWaitCommand({ id: 'Q9', need: 'command', card: null, pr: null }, SHELL_COMMAND)).toBe(`${OWNER_ANSWER_START} Q9 ${PRINTED_WORDS}`)
+    expect(ownerWaitCommand({ id: 'Q9', need: 'command', card: null, pr: null }, SHELL_COMMAND)).toBe(ownerOptionForm('Q9'))
   })
 
-  it('a move refused once and confirmed again closes its wait on the newest move', () => {
-    const at = room()
-    const wait = waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-    const first = written(at, { kind: 'owner.takeover', card: CARD, reason: MOVE_REASON, from: ANSWER_SOURCE })
-    expect(outcomeOf(busRun(at), first)).toMatchObject({ kind: 'refused' })
-
-    expect(answers(at, wait, `takeover: ${MOVE_REASON}`)).toBe(0)
-
-    const outcomes = busRun(at)
-    expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }, { kind: 'done' }])
-    expect(stateOf(at, wait)).toBe('closed')
-  })
-
-  it('an answer confirming a move with no move request of the owner\'s answer after the wait stays open', () => {
-    const at = room()
-    const wait = waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-
-    expect(confirmedStraight(at, wait, `takeover: ${MOVE_REASON}`)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`no owner.takeover request of the owner's answer follows ${wait}`) })
-    expect(stateOf(at, wait)).toBe('open')
-  })
-
-  it.each([
-    ['from the window', { card: CARD, from: 'window' }, 'after'],
-    ['on another card', { card: CARD + 1, from: ANSWER_SOURCE }, 'after'],
-    ['before the wait opened', { card: CARD, from: ANSWER_SOURCE }, 'before'],
-  ] as const)('a move of the same kind %s is not the move the wait asks for', (_case, move, when) => {
-    const at = room()
-    const before = when === 'before' ? written(at, { kind: 'owner.takeover', reason: MOVE_REASON, ...move }) : null
-    const wait = waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-    if (before === null) {
-      ownerSaysMove(at, 'takeover', move.card)
-      written(at, { kind: 'owner.takeover', reason: MOVE_REASON, ...move })
-    }
-
-    expect(confirmedStraight(at, wait, `takeover: ${MOVE_REASON}`)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`no owner.takeover request of the owner's answer follows ${wait}`) })
-    expect(stateOf(at, wait)).toBe('open')
-  })
-
-  it.each([
-    ['takeover:', 'takeover:'],
-    [`Takeover: ${MOVE_REASON}`, MOVE_REASON],
-  ])('the confirmation %s writes the move with the reason %s', (words, reason) => {
-    const at = room()
-    const wait = waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-
-    expect(answers(at, wait, words)).toBe(0)
-
-    expect(requestsOf(at)).toEqual([expect.objectContaining({ kind: 'owner.takeover', card: CARD, reason }), expect.objectContaining({ kind: 'owner.answer', id: wait })])
-  })
-
-  it('a wait asking an owner move whose arguments do not parse prints it as it is and answers without a move', () => {
+  it('a wait asking an owner move whose arguments do not parse prints it as it is', () => {
     const at = room()
     const unparsed = 'pnpm bus:request owner.stop'
-    const wait = waitAsking(at, 'command', unparsed)
 
-    expect(printedFor(at, wait, unparsed)).toBe(unparsed)
-    expect(answers(at, wait, `stop: ${MOVE_REASON}`)).toBe(0)
-
-    expect(requestsOf(at).map(request => request.kind)).toEqual(['owner.answer'])
+    expect(printedFor(at, waitAsking(at, 'command', unparsed), unparsed)).toBe(unparsed)
   })
 })

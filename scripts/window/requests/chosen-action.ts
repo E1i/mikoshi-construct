@@ -5,6 +5,7 @@ import type { RequestContext } from './context.js'
 import type { Answered, Binding, Move } from './owner-wait-close.js'
 import type { Executed, RequestPayload } from './request.js'
 import { downgradeAskedOn, isDowngradeWait } from '../../core/downgrade-wait.js'
+import { isTheFixedQuestion } from '../../core/recorded-answer.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { writtenGeneralDecision } from './general-decision.js'
 import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
@@ -134,8 +135,9 @@ function growthAllowed(context: RequestContext, choice: CardChoice): Executed {
 const MOVES_WITHOUT_A_CARD = {
   'keep-open': (_context: RequestContext, { id, said }: Choice): Executed => ({ done: true, why: `${id} stays open on the owner's ${said}` }),
   'window-takes': (context: RequestContext, choice: Choice): Executed => {
-    const { id, request, wait, said } = choice
-    return closedAndBound(context, choice, () => raiseDeadEnd(context, { id, request, cardId: wait.card_id, pr: wait.pr, answer: said }, 'the owner leaves it to the window'))
+    const { id, request, wait, said, chosen } = choice
+    const raised = (): string => raiseDeadEnd(context, { id, request, cardId: wait.card_id, pr: wait.pr, answer: said }, 'the owner leaves it to the window')
+    return isTheFixedQuestion(chosen.question) ? closedByTheMove(context, choice, { within: raised, after: () => '' }, () => '') : closedAndBound(context, choice, raised)
   },
 } satisfies Partial<Record<OptionAction, (context: RequestContext, choice: Choice) => Executed>>
 
@@ -163,15 +165,13 @@ function moved(context: RequestContext, choice: Choice): Executed {
   return action === undefined ? downgradeAnswered(context, { ...choice, at }, keptAsAsked) : MOVES_OF_A_CARD[action](context, { ...choice, at })
 }
 
-export function answeredByOption(context: RequestContext, request: number, id: string | null, payload: RequestPayload): Executed | null {
-  const question = id === null ? null : askedOnTheWait(context, id)
-  if (id === null || question === null)
-    return null
+export function answeredByOption(context: RequestContext, request: number, id: string, payload: RequestPayload): Executed {
   const wait = context.cards.ownerWaitOf(id)
   if (wait === null || wait.state !== OPEN_WAIT)
     return { done: false, why: `${id} is no open owner wait; nothing moves` }
   if (text(payload.from) !== ANSWER_SOURCE)
     return { done: false, why: `owner.answer needs the owner's option and --from ${ANSWER_SOURCE}` }
+  const question = askedOnTheWait(context, id)
   const chosen = movedHeadRefused(context, id, question) ?? (payload.answer === undefined ? wordsRefused(id, question) : answerChecked(id, question, payload.answer))
   if ('refused' in chosen)
     return { done: false, why: chosen.refused.join('; ') }

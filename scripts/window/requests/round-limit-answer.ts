@@ -1,15 +1,13 @@
 import type { OwnerWaitRow } from '../../core/card-reads.js'
-import type { Question, QuestionKind, Refused } from '../../core/question.js'
+import type { Question, Refused } from '../../core/question.js'
 import type { RequestContext } from './context.js'
 import { isDowngradeWait } from '../../core/downgrade-wait.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
-import { askedOnTheWait, wordsRefused } from './asked-question.js'
-import { allowMergeOfPrAtHead, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED } from './reach.js'
+import { allowMergeOfPrAtHead, openPrOfCard, OWNER_SOURCE } from './reach.js'
 
 type LimitedWait = Pick<OwnerWaitRow, 'id' | 'need' | 'pr' | 'card_id'>
 
 export const NEEDS_A_DECISION_ANSWERS: ReadonlySet<string> = new Set(['decision', 'command'])
-const HEAD_NOT_OBSERVED = '<full head sha>'
 
 export function continueFixesOfPrAtHead(pr: number, head: string): string {
   return `continue-fixes PR #${pr} at ${head}`
@@ -36,26 +34,4 @@ export function movedHeadRefused(context: RequestContext, id: string, question: 
     return null
   const asked = `${id} asks about PR #${pr} at ${head}`
   return { refused: [now === null ? `${asked}, and the bus has observed no head of it; nothing moves` : `${asked}, and its head is now ${now}; no decision is written; decide on the new head with ${decisionCommands(pr, now, question.card)}`] }
-}
-
-export function kindBoundToAHead(context: RequestContext, id: string): QuestionKind | null {
-  const question = askedOnTheWait(context, id)
-  return question === null || 'refused' in question || question.at === undefined ? null : question.kind
-}
-
-function openedWithACommand(context: RequestContext, id: string): boolean {
-  const [opened] = context.port.events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })
-  return typeof opened?.data?.command === 'string'
-}
-
-export function wordsRefusedAtTheLimit(context: RequestContext, wait: LimitedWait): string | null {
-  if (openedWithACommand(context, wait.id))
-    return null
-  const question = askedOnTheWait(context, wait.id)
-  const pr = roundLimitedPr(context, wait, wait.card_id)
-  if (question !== null && (pr !== null || kindBoundToAHead(context, wait.id) !== null))
-    return wordsRefused(wait.id, question).refused.join('; ')
-  if (question !== null || pr === null)
-    return null
-  return `${wait.id} was opened at the review round limit of PR #${pr} without a question, so words do not answer it; nothing moves; decide with ${decisionCommands(pr, context.observed(pr)?.head ?? HEAD_NOT_OBSERVED, wait.card_id)}`
 }
