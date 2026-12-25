@@ -21,6 +21,7 @@ import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
+import { intakeRepositoryOf } from '../../core/repositories/intake-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
@@ -109,7 +110,7 @@ function reviewRulesOn(reads: Parameters<typeof changesRoundsOf>[1] & Parameters
   }
 }
 
-export const BUS_CONTRACT = { ...busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS), verdictRecordsOf, reviewRepositoryOf, reviewRulesOn }
+export const BUS_CONTRACT = { ...busContractOnFakeStore(DatabaseSync, Rejection, MERGE_EXECUTOR_BUS), verdictRecordsOf, reviewRepositoryOf, reviewRulesOn, intakeRepositoryOf }
 
 export function cardBusOnTheFake(db: DatabaseSync): CardBus {
   const journal = journalOf(db)

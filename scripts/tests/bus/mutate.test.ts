@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mutationJudgedLine } from '../../../src/commands/mutate/journal.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
 import { busMutationJudged } from '../../cli/mutate.js'
+import { intakeOpenedBy } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, LAUNCH_BUS } from './merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
 const { ghostLinesText, openReadOnly } = BUS_CONTRACT
 const { legacyHistory } = LAUNCH_BUS
 
@@ -38,7 +40,7 @@ describe('pnpm mutate judge --card records its verdict in the bus', () => {
     const bus = path.join(root, 'bus.db')
     const line = mutationJudgedLine({ card: '616', id: 'M1', outcome: 'named-red', matched: true }, new Date('2026-10-22T10:00:00.000Z'))
 
-    expect(busMutationJudged(BUS_CONTRACT, bus)(line)).toBe(bus)
+    expect(busMutationJudged(intakeOpenedBy({ ...BUS_CONTRACT, inTransaction }), bus)(line)).toBe(bus)
 
     const db = openBus(bus)
     try {

@@ -15,6 +15,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as legacy from '../../intake/import.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
@@ -74,7 +75,7 @@ function reviewBus(): ReviewBench {
 }
 
 function importJournal(db: DatabaseSync, journal: string): void {
-  legacy.importJournal(IMPORT_BUS, db, journal)
+  legacy.importJournal(intakeWritesOf(db, IMPORT_BUS), journal)
 }
 
 function memoryBus(): DatabaseSync {

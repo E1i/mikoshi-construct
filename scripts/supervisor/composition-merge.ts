@@ -1,7 +1,6 @@
 import type { CandidateRules, QueueSource } from '../core/queue.js'
 import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { CardsSelected } from '../core/repositories/queue-repository.js'
-import type { WeightsRecomputeParts } from '../intake/intake.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
 import type { ModuleRegistry } from '../nodes/merge/mutation-survivors.js'
@@ -23,9 +22,11 @@ import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { releases } from '../core/plan-readings.js'
 import { all as pullRequests } from '../core/pr-readings.js'
 import { decidedPastRoundLimit, holdsTheTurn, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, openCandidates, QUESTION_OPEN, recordedOrder, WITHDRAWN } from '../core/queue.js'
+import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { mergeRepositoryOf } from '../core/repositories/merge-repository.js'
 import { mutationRepositoryOf } from '../core/repositories/mutation-repository.js'
 import * as tasks from '../core/tasks-query.js'
+import { INTAKE_BUS } from '../intake/intake-ports.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
@@ -80,7 +81,7 @@ export function mutationSurvivorsWatch(root: string): Required<MergeRun>['surviv
   })
 }
 
-export function weightsDriftWatch(gitHub: GitHub, busPath: string, cardStatesOfTheBus: WeightsRecomputeParts['cardStates']): Required<MergeRun>['weights'] {
+export function weightsDriftWatch(gitHub: GitHub, busPath: string): Required<MergeRun>['weights'] {
   const ci = new GhCiRuns()
   return db => new WeightsDriftWatch({
     latestRuns: () => ci.successfulRunsOnMain(RUNS_LOOKED_BACK),
@@ -89,6 +90,6 @@ export function weightsDriftWatch(gitHub: GitHub, busPath: string, cardStatesOfT
       return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)
     },
     measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run),
-    ledger: new BusWeightsRecompute({ bus: BUS_CONTRACT, cardStates: cardStatesOfTheBus, db, gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
+    ledger: new BusWeightsRecompute({ intake: intakeRepositoryOf(db, INTAKE_BUS), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
   })
 }

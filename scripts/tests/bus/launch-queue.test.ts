@@ -23,6 +23,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDE
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
@@ -504,7 +505,7 @@ describe('the launch queue', () => {
     bench.admit(916, 'lane-b')
     bench.admit(917, 'lane-c')
     bench.admit(918, 'lane-d')
-    importJournalOn(IMPORT_BUS, bench.db, [
+    importJournalOn(intakeWritesOf(bench.db, IMPORT_BUS), [
       JSON.stringify({ event: 'path', task: '916', path: 'cheap', started: '2026-10-01T05:00:00Z', branch: 'feat/card-916', ts: '2026-10-01T05:00:00Z' }),
       JSON.stringify({ event: 'merge', task: '917', pr: 817, by: 'eli', commit: 'abc', ts: '2026-10-01T06:00:00Z' }),
     ].join('\n'))
@@ -1259,7 +1260,7 @@ describe('the intake journal admits no card', () => {
   it('an intake admit line in the journal imports as a legacy line and queues no launch', () => {
     const bench = launchBench()
     const line = JSON.stringify({ event: 'intake', task: '970', card: '#970 card-970 [implement/netwatch/S/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: 'body1', source: 'admit', ts: '2026-10-10T13:01:00.000Z' })
-    expect(importJournalOn(IMPORT_BUS, bench.db, line)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalOn(intakeWritesOf(bench.db, IMPORT_BUS), line)).toEqual({ imported: 1, present: 0, unreadable: [] })
     bench.tick()
 
     expect(eventsOf(bench.db, CARD_ADMITTED)).toEqual([])

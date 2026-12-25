@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { ghostJournalAt } from '../../core/journal.js'
 import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardStartedLines, parseTasksFile, startedTree } from '../../core/tasks.js'
 import { importJournal } from '../../intake/import.js'
@@ -171,7 +172,7 @@ describe('startedTree reads card.started from the bus', () => {
     const pathLine = line({ worktree: '/w/journal-160', branch: 'feat/journal', session: 'chain-1', shift: '/shift' })
     const db = openBus(bus.file)
     try {
-      importJournal(IMPORT_BUS, db, pathLine)
+      importJournal(intakeWritesOf(db, IMPORT_BUS), pathLine)
       expect(startedTree(pathLine, card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(startedTree(pathLine, card, ghostJournalOf(path.join(path.dirname(bus.file), 'absent.db')).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(cardSessionOf(answerCardReadsOf(db, BUS_CONTRACT), 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })

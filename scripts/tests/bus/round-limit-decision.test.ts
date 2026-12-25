@@ -11,6 +11,7 @@ import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { intakeWritesOf } from '../../core/repositories/intake-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -85,7 +86,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     }
     for (const amend of amends) {
       bench.tick()
-      importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+      importJournal(intakeWritesOf(bench.db, IMPORT_BUS), JSON.stringify({ event: 'intake', task: String(PR + 100), card: `#${PR + 100} a-card [implement/netwatch/S/cheap/auto] · depends — · blocks —`, confirmation: 'auto', corrections: [], bodySha: amend, source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
       bench.tick()
       expect(await worker.step()).toMatchObject({ kind: 'recorded', verdict: 'changes', taskKey: expect.stringContaining(`:card-body-${amend}`) })
     }
