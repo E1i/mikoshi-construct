@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { DecisionEventReads } from '../policy/decisions/index.js'
+import type { OpenSupervisor } from '../core/repositories/supervisor-repository.js'
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { StartedProgram } from '../ports/child-process.js'
@@ -11,9 +10,10 @@ import os from 'node:os'
 import path from 'node:path'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
+import { withOpened } from '../core/repositories/supervisor-repository.js'
 import { consumeOwnerWord, USED_WORD } from '../owner/channel.js'
 import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
-import { decisionsAdderOpeningTheBus, projectionText } from '../policy/decisions/projection.js'
+import { projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
@@ -22,11 +22,6 @@ import { failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_AC
 import { signal } from './signal-sent.js'
 import { SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
-
-export interface StartBus {
-  openBus: (busDb: string) => DatabaseSync
-  appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
-}
 
 export const MIKO_FLAG = '--miko'
 export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'
@@ -46,19 +41,9 @@ const MODE_ACTOR = 'policy'
 
 export type BootTime = () => Date | null
 
-export function withBusOn<T>(bus: Pick<StartBus, 'openBus'>, busDb: string, read: (db: DatabaseSync) => T): T {
-  const db = bus.openBus(busDb)
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-export function recordOn(bus: StartBus, busDb: string): (event: BusEvent) => void {
+export function recordOn(open: OpenSupervisor, busDb: string): ModeParts['record'] {
   return (event) => {
-    withBusOn(bus, busDb, db => bus.appendEvent(db, event))
+    withOpened(open, busDb, supervisor => supervisor.append(event))
   }
 }
 
@@ -457,8 +442,4 @@ export function runMode(command: Exclude<StartCommand, { kind: 'start' }>, parts
 
 export function busDecisionsText(busDb: string): ModeParts['decisionsText'] {
   return () => projectionText(busDb)
-}
-
-export function busDecisionsAdder(reads: DecisionEventReads, busDb: string, now: () => Date): ModeParts['addDecision'] {
-  return decisionsAdderOpeningTheBus(busDb, now, reads)
 }

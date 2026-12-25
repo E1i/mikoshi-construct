@@ -7,6 +7,7 @@ import type { StatusBus } from '../../../core/pr-status.js'
 import type { ReportBus } from '../../../core/report.js'
 import type { MeasureRepository } from '../../../core/repositories/measure-repository.js'
 import type { BeatWrites, SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
+import type { SupervisorPort } from '../../../core/repositories/supervisor-repository.js'
 import type { WorkerBus } from '../../../core/repositories/worker-repository.js'
 import type { RolePort } from '../../../core/roles.js'
 import type { StoredEvent, WaitLift } from '../../../core/stored-event.js'
@@ -64,7 +65,11 @@ function workerBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass
   }
 }
 
-export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, review: DetachedLaunch, defaultBusPath: () => string, cards: SupervisorProcessBus['cards'] = notOnTheFake('the card transitions')): SupervisorProcessBus {
+export interface SupervisorProcessBusOnFakeStore extends Pick<SupervisorProcessBus, 'cards' | 'review' | 'startReviewWorker'> {
+  supervisor: WorkerBus & Omit<SupervisorPort, 'lastIdOfEither' | 'openOwnerWait' | 'ownerAnswerLift' | 'reduceProjections' | 'shadowProblems'> & { heartbeats: SessionBeatBus, defaultBusPath: () => string }
+}
+
+export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, review: DetachedLaunch, defaultBusPath: () => string, cards: SupervisorProcessBus['cards'] = notOnTheFake('the card transitions')): SupervisorProcessBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const { queueHeldByGeneration } = busOnFakeStore(Database, rejection)
   const { openDrain, closeDrain } = drainsOnFakeStore(rejection)
@@ -79,7 +84,7 @@ export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejecti
       retiringPids: db => retiringPidsIn(storeOf(db), new TaskQueueFake(storeOf(db), {})),
       EITHER_JOURNAL,
       latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
-      events: (db, query) => storeOf(db).events(query) as ReturnType<SupervisorProcessBus['supervisor']['events']>,
+      events: (db, query) => storeOf(db).events(query) as ReturnType<SupervisorPort['events']>,
       openDrain,
       closeDrain,
       queueHeldByGeneration,

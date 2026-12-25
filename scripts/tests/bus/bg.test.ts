@@ -17,15 +17,15 @@ import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { UpdateNode } from '../../nodes/update/update-root.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
-import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS } from '../../supervisor/composition.js'
+import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { factoryBusOf } from '../../supervisor/launchd/install-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { startReviewWorker } from '../../supervisor/review-bg.js'
-import { bgCommand, BusSupervisor, entryOf, gitCode, lastMainAdvance, mainAdvancedSince, startUnderAgentEnv, stopInstance, SUPERVISOR_LAUNCH, switchCommand } from '../../supervisor/supervisor.js'
+import { bgCommand, BusSupervisor, entryOf, gitCode, startUnderAgentEnv, stopInstance, SUPERVISOR_LAUNCH, switchCommand } from '../../supervisor/supervisor.js'
 import { busLaunches, switchDetection, switchedOn, switchWorker, wantedLaunches, WORKERS_FILE } from '../../supervisor/workers.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { SYSTEM_CLOCK, waitFor } from '../wait-for.js'
-import { recordProcessHeartbeatOn } from './bound-supervisor.js'
+import { lastMainAdvanceOn, mainAdvancedSinceOn, recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { sha } from './github-fake.js'
 import { mergeBench } from './merge-bench.js'
 
@@ -765,11 +765,11 @@ function supervised(r: Repo, busDir: string, running: RunningProcess[], code: Bu
       return names.map(name => `${FREED_LINE} ${name}`)
     },
     processes: () => alive,
-    mainSince: afterId => mainAdvancedSince(db, afterId),
+    mainSince: afterId => mainAdvancedSinceOn(SUPERVISOR_BUS, db, afterId),
     code,
     journal: entry => journal.push(entry),
     now: () => Date.parse('2026-10-12T10:22:10Z'),
-  }, lastMainAdvance(db))
+  }, lastMainAdvanceOn(SUPERVISOR_BUS, db))
   const advance = (sha: string): void => {
     appendEvent(db, { ts: new Date().toISOString(), type: 'main.advanced', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `main:${sha}`, payload: { sha, touches_mechanics: true }, legacy: false })
   }
