@@ -2,12 +2,13 @@ import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
+import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
 import { MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
 import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { catalogIn } from '../ci/catalog-in.js'
 import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
@@ -45,7 +46,7 @@ function onThisHostAfterMainMerged(mainFiles: string[], prFiles = PR_FILES): Mer
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1070, pr: 970, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-  writeCatalog(made.db, { tests: CATALOG, mutations: [] })
+  catalogIn(made.db).write({ tests: CATALOG, mutations: [] })
   made.gitHub.upToDateRequired = true
   made.gitHub.requiredContexts = []
   made.gitHub.requiredChecks = []

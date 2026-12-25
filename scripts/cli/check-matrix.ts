@@ -1,6 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusReader, BusWriter, QualityBus } from '../ci/card-runs.js'
 import type { Graph } from '../ci/layers.js'
+import type { CheckCatalogReader, CheckCatalogRepository, CheckCatalogs, RecordedMutation } from '../core/check-catalog-tables.js'
 import type { Programs } from '../ports/child-process.js'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -15,13 +14,13 @@ import { CHECKS_MATRIX_EVENT } from '../core/events.js'
 import { processPrograms } from '../ports/child-process.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
-import { MATRIX_CHECK, missingMutationColumns, startBoundCheck } from './check-catalog.js'
+import { MATRIX_CHECK, startBoundCheck } from './check-catalog.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const HELD_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
 export const CHECKS_MATRIX_ACTOR_PREFIX = 'worker:checks-matrix:'
 
-export interface MatrixMutation { card: number, id: string, file: string, layer: string, operator: string, find: string | null, replacement: string | null, killedBy: string | null }
+export type MatrixMutation = RecordedMutation
 
 export type SkipReason = 'no test predicted to kill it' | 'not a find and replace line' | 'its layer is not touched' | 'the catalog predates its find and replace columns; refill it'
 
@@ -50,10 +49,6 @@ export type TestRun = 'passed' | 'failed' | 'error' | 'interrupted'
 
 export type RunTest = (root: string, test: string, signal: AbortSignal) => TestRun | Promise<TestRun>
 
-interface TestRow { test: string, layer: string }
-
-interface MutationRow { card: number, id: string, operator: string, file: string, layer: string, find: string | null, replacement: string | null, killed_by: string | null }
-
 function skipReason(mutation: MatrixMutation, layers: readonly string[], findRecorded: boolean): SkipReason | null {
   if (!layers.includes(mutation.layer))
     return 'its layer is not touched'
@@ -64,15 +59,13 @@ function skipReason(mutation: MatrixMutation, layers: readonly string[], findRec
   return mutation.find === null ? 'not a find and replace line' : null
 }
 
-export function buildMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, db: DatabaseSync): Matrix {
+export function buildMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, catalog: Pick<CheckCatalogRepository, 'layersByTest' | 'missingMutationColumns' | 'mutations'>): Matrix {
   const run = selectRun(changed, graph, testText)
   if (run.kind === 'full')
     return { full: run.why, layers: [], skipped: [] }
-  const catalogTests = db.prepare('SELECT test, layer FROM check_tests').all() as unknown as TestRow[]
-  const missing = missingMutationColumns(db)
-  const column = (name: string) => (missing.includes(name) ? `NULL AS ${name}` : name)
-  const mutations: MatrixMutation[] = (db.prepare(`SELECT card, id, operator, file, layer, ${column('find')}, ${column('replacement')}, killed_by FROM check_mutations ORDER BY card, id`).all() as unknown as MutationRow[])
-    .map(row => ({ card: row.card, id: row.id, operator: row.operator, file: row.file, layer: row.layer, find: row.find, replacement: row.replacement, killedBy: row.killed_by }))
+  const catalogTests = [...catalog.layersByTest()]
+  const missing = catalog.missingMutationColumns()
+  const mutations = catalog.mutations()
   const skipped = mutations.flatMap((mutation) => {
     const why = skipReason(mutation, run.layers, missing.length === 0)
     return why === null ? [] : [{ mutation, why }]
@@ -80,22 +73,17 @@ export function buildMatrix(changed: readonly string[], graph: Graph, testText: 
   const kept = mutations.filter(mutation => !skipped.some(entry => entry.mutation === mutation))
   const layers = run.layers.map(layer => ({
     layer,
-    tests: catalogTests.filter(row => row.layer.split(',').includes(layer) && run.tests.includes(row.test)).map(row => row.test).sort(),
+    tests: catalogTests.filter(([test, own]) => own.includes(layer) && run.tests.includes(test)).map(([test]) => test).sort(),
     mutations: kept.filter(mutation => mutation.layer === layer),
   }))
   return { full: null, layers, skipped }
 }
 
-export function busMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, bus: BusReader, busPath: string = defaultBusPath()): Matrix {
-  if (!existsSync(busPath))
+export function busMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): Matrix {
+  const matrix = catalogs.read<Matrix | null>(busPath, null, catalog => buildMatrix(changed, graph, testText, catalog))
+  if (matrix === null)
     throw new Error(`no bus at ${busPath}`)
-  const db = bus.openReadOnly(busPath)
-  try {
-    return buildMatrix(changed, graph, testText, db)
-  }
-  finally {
-    db.close()
-  }
+  return matrix
 }
 
 export async function vitestRun(root: string, test: string, signal: AbortSignal, programs: Programs = processPrograms): Promise<TestRun> {
@@ -240,9 +228,9 @@ export function matrixCounts(results: readonly MatrixResult[]): Record<MutationO
   return { 'killed': count('killed'), 'survived': count('survived'), 'not-run': count('not-run') }
 }
 
-export function appendMatrix(bus: Pick<BusWriter, 'appendEvent'>, db: DatabaseSync, target: MatrixTarget, matrix: Matrix, results: readonly MatrixResult[], ts: string, session = String(process.pid)): boolean {
+export function appendMatrix(catalog: Pick<CheckCatalogRepository, 'append'>, target: MatrixTarget, matrix: Matrix, results: readonly MatrixResult[], ts: string, session = String(process.pid)): boolean {
   const counts = matrixCounts(results)
-  return bus.appendEvent(db, {
+  return catalog.append({
     ts,
     type: CHECKS_MATRIX_EVENT,
     actor: `${CHECKS_MATRIX_ACTOR_PREFIX}${session}`,
@@ -255,23 +243,16 @@ export function appendMatrix(bus: Pick<BusWriter, 'appendEvent'>, db: DatabaseSy
   })
 }
 
-export async function checkMatrix(args: readonly string[], bus: QualityBus): Promise<void> {
+export async function checkMatrix(args: readonly string[], catalogs: CheckCatalogs): Promise<void> {
   const { changed, target } = matrixArguments(args)
-  const matrix = busMatrix(changed, cruise(), test => readFileSync(path.join(REPO_ROOT, test), 'utf8'), bus)
+  const matrix = busMatrix(changed, cruise(), test => readFileSync(path.join(REPO_ROOT, test), 'utf8'), catalogs)
   const guard = new MutationGuard()
   holdSignalsUntilRestored(guard)
   const results = await runMatrix(matrix, REPO_ROOT, vitestRun, guard)
   const summary = matrixSummary(matrix, results)
   console.log(summary)
-  if (target !== null) {
-    const db = bus.open(defaultBusPath())
-    try {
-      appendMatrix(bus, db, target, matrix, results, new Date().toISOString())
-    }
-    finally {
-      db.close()
-    }
-  }
+  if (target !== null)
+    catalogs.write(defaultBusPath(), catalog => appendMatrix(catalog, target, matrix, results, new Date().toISOString()))
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`)
 }

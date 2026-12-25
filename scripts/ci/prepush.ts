@@ -1,7 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { CheckCatalogReader, CheckCatalogs } from '../core/check-catalog-tables.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { ProgramResult, Programs } from '../ports/child-process.js'
-import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, QualityBus } from './card-runs.js'
+import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, OutsideReading, SandboxFailing } from './sandbox-failing.js'
@@ -13,11 +13,9 @@ import type { TestOutcome } from './vitest-report.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { cardBodyText } from '../core/card-bodies.js'
 import { GATE_RUN } from '../core/events.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { machineSessions } from '../core/machine-sessions.js'
@@ -66,33 +64,20 @@ export function testsOfBranch(graph: Graph, folders: BranchTests['folders']): Br
 
 export type BranchCard = Extract<BranchCardRuns, { kind: 'card' }> & { size?: string }
 
-function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
-  const text = cardBodyText(db, card)
-  const parsed = text === null ? null : readBodyCard(text)
-  return parsed?.kind === 'card' ? parsed.card.size : undefined
-}
-
-export function cardSizeOf(card: number, bus: BusReader, busPath: string = defaultBusPath()): string | undefined {
-  if (!existsSync(busPath))
-    return undefined
-  let db: DatabaseSync | undefined
+export function cardSizeOf(card: number, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): string | undefined {
   try {
-    db = bus.openReadOnly(busPath)
-    return sizeOfCardIn(db, card)
+    return catalogs.read(busPath, undefined, catalog => catalog.sizeOfCard(card))
   }
   catch {
     return undefined
   }
-  finally {
-    db?.close()
-  }
 }
 
-export function cardOfBranch(read: Git, graph: Graph, bus: BusReader, busPath: string = defaultBusPath()): BranchCard | null {
-  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), bus, busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
+export function cardOfBranch(read: Git, graph: Graph, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): BranchCard | null {
+  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), catalogs, busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
   if (found.kind === 'unreadable')
     console.log(`prepush: the card of the branch could not be read, the selection stays the changed paths': ${found.why}`)
-  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, bus, busPath) } : null
+  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, catalogs, busPath) } : null
 }
 
 export function ciArgs(run: Run): string[] {
@@ -441,19 +426,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function drainGateRuns(spool: string, bus: BusWriter, busPath?: string): number {
+export function drainGateRuns(spool: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string): number {
   const waiting = spooledGateRuns(spool)
   for (const event of waiting)
-    appendBusEvent(event, bus, busPath)
+    appendBusEvent(event, catalogs, busPath)
   dropSpool(spool)
   return waiting.length
 }
 
-function drainedNote(spool: string | null, bus: BusWriter, busPath: string | undefined): string {
+function drainedNote(spool: string | null, catalogs: Pick<CheckCatalogs, 'write'>, busPath: string | undefined): string {
   if (spool === null)
     return ''
   try {
-    const drained = drainGateRuns(spool, bus, busPath)
+    const drained = drainGateRuns(spool, catalogs, busPath)
     return drained === 0 ? '' : `; ${drained} earlier run${drained === 1 ? '' : 's'} kept in ${GATE_RUN_SPOOL} recorded with it`
   }
   catch (error) {
@@ -461,11 +446,11 @@ function drainedNote(spool: string | null, bus: BusWriter, busPath: string | und
   }
 }
 
-export function recordGateRun(run: GateRun, ts: string, bus: BusWriter, busPath?: string, spool: string | null = null): string {
+export function recordGateRun(run: GateRun, ts: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string, spool: string | null = null): string {
   const event = gateRunEvent(run, ts)
   try {
-    appendBusEvent(event, bus, busPath)
-    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, bus, busPath)}`
+    appendBusEvent(event, catalogs, busPath)
+    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, catalogs, busPath)}`
   }
   catch (error) {
     if (error instanceof NoBusFile)
@@ -478,37 +463,29 @@ export function recordGateRun(run: GateRun, ts: string, bus: BusWriter, busPath?
   }
 }
 
-export function busGateRunPayloads(cardId: number | null, bus: Pick<QualityBus, 'openReadOnly' | 'events'>, busPath: string = defaultBusPath()): unknown[] {
-  if (cardId === null || !existsSync(busPath))
-    return []
-  const db = bus.openReadOnly(busPath)
-  try {
-    return bus.events(db, { card: cardId, types: [GATE_RUN] }).map(row => row.data)
-  }
-  finally {
-    db.close()
-  }
+export function busGateRunPayloads(cardId: number | null, catalogs: CheckCatalogReader, busPath: string = defaultBusPath()): unknown[] {
+  return cardId === null ? [] : catalogs.read<unknown[]>(busPath, [], catalog => catalog.gateRunsOf(cardId))
 }
 
-function drainedBeforeReading(worktree: string, bus: BusWriter, busPath: string | undefined): void {
+function drainedBeforeReading(worktree: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath: string | undefined): void {
   try {
-    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), bus, busPath)
+    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), catalogs, busPath)
   }
   catch {}
 }
 
-export function greenGateOfCard(worktree: string, cardId: number | null, bus: QualityBus, busPath?: string): string | null {
-  drainedBeforeReading(worktree, bus, busPath)
-  return greenGateOn(worktree, () => busGateRunPayloads(cardId, bus, busPath))
+export function greenGateOfCard(worktree: string, cardId: number | null, catalogs: CheckCatalogs, busPath?: string): string | null {
+  drainedBeforeReading(worktree, catalogs, busPath)
+  return greenGateOn(worktree, () => busGateRunPayloads(cardId, catalogs, busPath))
 }
 
 export function recordedGreenLine(tree: string): string {
   return `prepush: green — a green gate is already recorded on this tree (${tree}); the gate does not run again on the same tree, and the push may go.`
 }
 
-export function sessionRecord(log: (line: string) => void, root: string, bus: BusWriter, busPath?: string): (run: GateRun) => void {
+export function sessionRecord(log: (line: string) => void, root: string, catalogs: Pick<CheckCatalogs, 'write'>, busPath?: string): (run: GateRun) => void {
   const spool = path.join(root, GATE_RUN_SPOOL)
-  return run => log(recordGateRun(run, new Date().toISOString(), bus, busPath, spool))
+  return run => log(recordGateRun(run, new Date().toISOString(), catalogs, busPath, spool))
 }
 
 export interface PrepushParts {
@@ -524,7 +501,7 @@ export interface PrepushParts {
   suite: Omit<Suite, 'log' | 'record'>
   log: (line: string) => void
   root: string
-  bus: BusWriter
+  catalogs: Pick<CheckCatalogs, 'write'>
   busPath?: string
   map?: LayerMap
   tree?: () => string | null
@@ -574,7 +551,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     if (bumped.code !== 0)
       return bumped.code
   }
-  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
+  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.catalogs, parts.busPath), tree)
   const ran: GateOutcome[] = []
   const code = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) }, card)
   ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
@@ -599,21 +576,21 @@ function recordedGreenOn(parts: Pick<PrepushParts, 'recordedGreen'>, tree: strin
   }
 }
 
-export function recordedGreenOfTree(bus: Pick<QualityBus, 'openReadOnly' | 'events'>, busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
-  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, bus, busPath), tree)
+export function recordedGreenOfTree(catalogs: CheckCatalogReader, busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
+  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, catalogs, busPath), tree)
 }
 
 function machineOverloaded(): boolean {
   return machineSessions(() => false).overload() !== null
 }
 
-export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
+export function processParts(queue: Queue, catalogs: CheckCatalogs): PrepushParts {
   return {
     argv: process.argv.slice(2),
     git,
     ci: new GhCiRuns(),
     cruise,
-    card: (read, graph) => cardOfBranch(read, graph, bus),
+    card: (read, graph) => cardOfBranch(read, graph, catalogs),
     testText: readTest,
     exists: existsSync,
     lint: files => eslint(files),
@@ -621,8 +598,8 @@ export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
     suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue, overloaded: machineOverloaded },
     log: line => console.log(line),
     root: REPO_ROOT,
-    bus,
+    catalogs,
     tree: () => workingTreeHash(REPO_ROOT),
-    recordedGreen: recordedGreenOfTree(bus),
+    recordedGreen: recordedGreenOfTree(catalogs),
   }
 }

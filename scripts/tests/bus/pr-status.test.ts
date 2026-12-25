@@ -1,6 +1,6 @@
-import type { NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
 import type { GitHubPost } from '../../core/pr-status.js'
+import type { NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { AuthorityRule } from '../../policy/policy.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Poll } from '../../ports/netwatch.js'
@@ -25,6 +25,7 @@ import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import * as prs from '../../core/pr-readings.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
@@ -119,7 +120,7 @@ const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
     sliceParentsOnce(db, ts)
     return derivedQueues(queuePassOnTheFake(db, NAMED_QUEUE_SOURCES.map(named => named.source)), ts)
   },
-  deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
+  deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
   netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub, clock, name, () => requiredCheckOf(readAttachRecord)),
   pollLine: poll => pollLine(poll as Poll),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),

@@ -1,5 +1,5 @@
-import type { NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -10,6 +10,7 @@ import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
@@ -53,7 +54,7 @@ function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 const LAST_EVENT_AT = '2026-11-26T08:00:00.000Z'

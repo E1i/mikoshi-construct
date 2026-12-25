@@ -1,5 +1,5 @@
-import type { CardsSelected, NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { CardsSelected, NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { DeadEndEvents, DeadEndParts } from '../../supervisor/dead-ends.js'
 import type { RouteNode } from '../../supervisor/route-table.js'
 import type { GitHub } from '../../window/requests/reach.js'
@@ -20,6 +20,7 @@ import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_HELD, CARD_MOVED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
@@ -103,7 +104,7 @@ function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 function cardAutomatonOfTheRoot(): { states: string[], ends: string[] } {
