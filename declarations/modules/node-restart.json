@@ -8,6 +8,7 @@
   "shared": [],
   "contract": [
     "scripts/nodes/restart/restart-worker.ts",
+    "scripts/nodes/restart/restart-executor.ts",
     "scripts/nodes/restart/role.ts"
   ]
 }

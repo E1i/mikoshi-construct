@@ -8,7 +8,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'board': [
     `${FACTORY_ROOT}/cli/board-page.ts`,
     `${FACTORY_ROOT}/cli/board-page/**`,
-    `${FACTORY_ROOT}/cli/board-root.ts`,
     `${FACTORY_ROOT}/cli/board-warnings.ts`,
     'src/commands/board/**',
   ],
@@ -127,7 +126,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/live-decision.ts`,
     `${FACTORY_ROOT}/policy/decisions/**`,
     `${FACTORY_ROOT}/owner/**`,
-    `${FACTORY_ROOT}/cli/decisions-root.ts`,
   ],
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,
@@ -138,7 +136,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'intake': [
     `${FACTORY_ROOT}/intake/**`,
     'src/commands/intake/**',
-    `${FACTORY_ROOT}/cli/import-root.ts`,
   ],
   'ladder': [
     `${FACTORY_ROOT}/ladder/**`,
@@ -311,7 +308,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/witness-denial.ts`,
     `${FACTORY_ROOT}/morse/**`,
     `${FACTORY_ROOT}/core/push-policy.ts`,
-    `${FACTORY_ROOT}/cli/shard-root.ts`,
   ],
   'session': [
     `${FACTORY_ROOT}/core/eddies.ts`,
@@ -327,7 +323,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/window-live.ts`,
     `${FACTORY_ROOT}/core/roles.ts`,
     `${FACTORY_ROOT}/intake/witness-fields-backfill.ts`,
-    `${FACTORY_ROOT}/intake/witness-fields-backfill-root.ts`,
     `${FACTORY_ROOT}/window/eddies-measure.ts`,
     `${FACTORY_ROOT}/window/handoff-check.ts`,
     `${FACTORY_ROOT}/nodes/launch/continuation.ts`,
@@ -345,7 +340,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/conveyor/**`,
     `${FACTORY_ROOT}/supervisor/window-subagent-tick.ts`,
     'src/commands/board/goal.ts',
-    `${FACTORY_ROOT}/cli/measures-root.ts`,
   ],
 }
 
@@ -378,6 +372,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'intake': [
     `${FACTORY_ROOT}/intake/bus-intake.ts`,
+    `${FACTORY_ROOT}/intake/import.ts`,
     `${FACTORY_ROOT}/intake/intake-ports.ts`,
     'src/commands/intake/admit.ts',
     'src/commands/intake/amend.ts',
@@ -402,10 +397,14 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/answer/amended-stop.ts`,
     `${FACTORY_ROOT}/nodes/answer/answer-candidates.ts`,
     `${FACTORY_ROOT}/nodes/answer/answered-stop-route.ts`,
+    `${FACTORY_ROOT}/nodes/answer/answerer.ts`,
     `${FACTORY_ROOT}/nodes/answer/duties/source.ts`,
   ],
   'node-close': [
     `${FACTORY_ROOT}/nodes/close/close-worker.ts`,
+    `${FACTORY_ROOT}/nodes/close/artifact-lifetimes.ts`,
+    `${FACTORY_ROOT}/nodes/close/close-executor.ts`,
+    `${FACTORY_ROOT}/nodes/close/ended-card-trees.ts`,
     `${FACTORY_ROOT}/nodes/close/task-close.ts`,
     `${FACTORY_ROOT}/nodes/close/task-merged.ts`,
   ],
@@ -417,20 +416,36 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/launch-holds.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-starter.ts`,
     `${FACTORY_ROOT}/nodes/launch/owner-waiting-pr.ts`,
+    `${FACTORY_ROOT}/nodes/launch/launch-executor.ts`,
+    `${FACTORY_ROOT}/nodes/launch/launch-withdraw.ts`,
+    `${FACTORY_ROOT}/nodes/launch/prompt.ts`,
+    `${FACTORY_ROOT}/nodes/launch/report-collect.ts`,
+    `${FACTORY_ROOT}/nodes/launch/session-journal.ts`,
+    `${FACTORY_ROOT}/ladder/ladder-starter.ts`,
   ],
   'node-merge': [
     `${FACTORY_ROOT}/nodes/merge/merge-worker.ts`,
     `${FACTORY_ROOT}/nodes/merge/merge-candidates.ts`,
+    `${FACTORY_ROOT}/nodes/merge/merge-executor.ts`,
     `${FACTORY_ROOT}/nodes/merge/mutation-survivors.ts`,
+    `${FACTORY_ROOT}/nodes/merge/version-smoke.ts`,
     `${FACTORY_ROOT}/nodes/merge/weights-drift.ts`,
   ],
   'node-restart': [
     `${FACTORY_ROOT}/nodes/restart/restart-worker.ts`,
+    `${FACTORY_ROOT}/nodes/restart/restart-executor.ts`,
     `${FACTORY_ROOT}/nodes/restart/role.ts`,
   ],
   'node-review': [
     `${FACTORY_ROOT}/nodes/review/review-worker.ts`,
     `${FACTORY_ROOT}/nodes/review/review-executor.ts`,
+    `${FACTORY_ROOT}/nodes/review/bus-tail-intake.ts`,
+    `${FACTORY_ROOT}/nodes/review/depth-sources.ts`,
+    `${FACTORY_ROOT}/nodes/review/divergence-alarm.ts`,
+    `${FACTORY_ROOT}/nodes/review/review-depth.ts`,
+    `${FACTORY_ROOT}/nodes/review/review-session.ts`,
+    `${FACTORY_ROOT}/nodes/review/review-trees.ts`,
+    `${FACTORY_ROOT}/nodes/review/reviewer.ts`,
   ],
   'node-update': [
     `${FACTORY_ROOT}/nodes/update/update-worker.ts`,
@@ -440,6 +455,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
   'node-witness': [
     `${FACTORY_ROOT}/nodes/witness/witness-worker.ts`,
     `${FACTORY_ROOT}/nodes/witness/witness-candidates.ts`,
+    `${FACTORY_ROOT}/nodes/witness/witness-executor.ts`,
   ],
   'ports': [
     `${FACTORY_ROOT}/ports/git.ts`,
@@ -611,6 +627,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     'src/ui/theme.ts',
   ],
   'window': [
+    `${FACTORY_ROOT}/conveyor/measures.ts`,
     `${FACTORY_ROOT}/window/board.ts`,
     `${FACTORY_ROOT}/window/card-measure.ts`,
     `${FACTORY_ROOT}/window/compact-start.ts`,

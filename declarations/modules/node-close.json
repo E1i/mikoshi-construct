@@ -9,6 +9,9 @@
   "shared": [],
   "contract": [
     "scripts/nodes/close/close-worker.ts",
+    "scripts/nodes/close/artifact-lifetimes.ts",
+    "scripts/nodes/close/close-executor.ts",
+    "scripts/nodes/close/ended-card-trees.ts",
     "scripts/nodes/close/task-close.ts",
     "scripts/nodes/close/task-merged.ts"
   ]

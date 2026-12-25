@@ -8,6 +8,7 @@
     "scripts/tests/**"
   ],
   "tooling": [
-    "scripts/scratch/**"
+    "scripts/scratch/**",
+    "!scripts/scratch/run-root.ts"
   ]
 }

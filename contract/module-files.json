@@ -1128,6 +1128,7 @@
     "scripts/tests/contract/contours.test.ts",
     "scripts/tests/contract/debt-counters.test.ts",
     "scripts/tests/contract/events-catalogue.test.ts",
+    "scripts/tests/contract/every-root-is-declared.test.ts",
     "scripts/tests/contract/factory-laws.test.ts",
     "scripts/tests/contract/fixtures-on-fake.test.ts",
     "scripts/tests/contract/git-through-one-port.test.ts",
