@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, QUESTION_OWNER, SHARD_DECIDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -66,7 +66,7 @@ function busEvents(db: DatabaseSync): Record<string, unknown>[] {
 
 interface Asked {
   outcome: AnswerOutcome
-  decided: number
+  grounds: string[]
   waits: unknown[]
 }
 
@@ -92,11 +92,15 @@ async function askedUnderADecisionsShard(question: { record: Question }): Promis
   const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: () => now, trees, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }), shardDecider: () => ({ answer: 'finish inside the touches' }) })
   const outcome = await executor.answer(leaseNext(db, pullRequests(db), ts, 'answer', 'worker:answer:worker-1')!)
   reduce(db, 'pending', busProjections())
-  const decided = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(SHARD_DECIDED) as { n: number }).n)
+  const grounds = busEvents(db).filter(event => event.type === SHARD_DECIDED).map(event => (event.payload as { ground: string }).ground)
   const waits = db.prepare(`SELECT need, text, command, card_id, state FROM ${OWNER_WAITS}`).all().map(row => ({ ...row }))
   db.close()
-  return { outcome, decided, waits }
+  return { outcome, grounds, waits }
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
 describe('a shard delegates one owner merge', () => {
   it('pnpm shard writes shard.issued to the bus for the card and pull request it names', () => {
@@ -138,6 +142,7 @@ describe('a shard delegates one owner merge', () => {
   })
 
   it('pnpm shard --window issues a window shard for six hours of merges by default, or the term and scope named', () => {
+    vi.stubEnv('TZ', 'Asia/Bangkok')
     const world = initWorld()
     const db = openBus(path.join(world.handoff, 'bus.db'))
     const io = captured()
@@ -148,7 +153,7 @@ describe('a shard delegates one owner merge', () => {
       { type: SHARD_ISSUED, actor: 'owner', card_id: null, pr: null, payload: { id: SHARD, by: 'Eli', run: null, window: true, scope: 'merge', until: '2026-10-08T15:00:00.000Z' } },
       { type: SHARD_ISSUED, actor: 'owner', card_id: null, pr: null, payload: { id: `${SHARD}-all`, by: 'Eli', run: null, window: true, scope: 'merge+decisions', until: '2026-10-08T11:00:00.000Z' } },
     ])
-    expect(io.out[0]).toContain('for the window, scope merge, until 2026-10-08T15:00:00.000Z')
+    expect(io.out[0]).toContain('for the window, scope merge, until 2026-10-08T22:00:00.000+07:00;')
     expect(activeWindowShards(db, RULE_READS, new Date('2026-10-08T12:00:00.000Z')).map(shard => shard.id)).toEqual([SHARD])
     db.close()
   })
@@ -231,16 +236,17 @@ describe('a shard delegates one owner merge', () => {
   })
 
   it('a question in the owner boundary opens an owner wait instead of a shard decision', async () => {
+    vi.stubEnv('TZ', 'Asia/Bangkok')
     const r1 = 'may the owner push 03c463cd, which changes .github/workflows/ci.yml?'
     const r1Detail = `${r1} (.github/workflows/ci.yml is R1 and stays the owner's under any shard)`
     const owner = await askedUnderADecisionsShard(asking(r1, { paths: ['.github/workflows/ci.yml'] }))
     expect(owner.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: r1Detail })
-    expect(owner.decided).toBe(0)
+    expect(owner.grounds).toEqual([])
     expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'construct-answer decide #905 "<decision>"', card_id: 905, state: OPEN_WAIT }])
     const windowOwn = 'may the card also touch .claude/settings.json?'
     const decided = await askedUnderADecisionsShard(asking(windowOwn, { kind: 'claude-config' }))
     expect(decided.outcome).toMatchObject({ kind: 'decided', shard: SHARD, question: windowOwn })
-    expect(decided.decided).toBe(1)
+    expect(decided.grounds).toEqual([`window shard ${SHARD} (${DECISIONS_SCOPE}, by Eli, until 2026-10-08T18:00:00.000+07:00) under partial isolation`])
     expect(decided.waits).toEqual([])
   })
 })

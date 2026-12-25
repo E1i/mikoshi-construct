@@ -18,7 +18,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
-import { windowShardEnded } from '../../policy/shards.js'
+import { printedTerm, windowShardEnded } from '../../policy/shards.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
@@ -110,6 +110,9 @@ describe('oneword: the ghost-protocol word is the only owner word', () => {
     const result = ghostProtocol(parts)
 
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    const printed = printedTerm(TERM_END.toISOString())
+    expect(result.stdout[0]).toContain(`until ${printed}`)
+    expect(result.stdout.at(-1)).toContain(`at ${printed} the supervisor returns`)
     expect(onBus(db => activeWindowShards(db, RULE_READS, NOW)).map(shard => shard.id)).toEqual(['shard-1'])
     expect(liveWorkers(parts.busDir)).toEqual(expect.arrayContaining(['merge', 'update']))
     expect(liveScripts(parts.busDir)).toEqual(expect.arrayContaining(['bus:merge', 'bus:update']))

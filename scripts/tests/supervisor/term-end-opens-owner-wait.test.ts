@@ -140,7 +140,7 @@ describe('the end of the mode term reaches the owner as one wait', () => {
 
     expect(switchedOn(factory.busDir)).toEqual(MODE_WORKERS[DEFAULT_MODE])
     expect(factory.waits()).toEqual([expect.objectContaining(TERM_END_WAIT)])
-    expect(TERM_END_WAIT.text).toBe(`merge off since ${SWITCHED.toISOString()}, 2 PRs ready, renew: ${RENEWAL}`)
+    expect(TERM_END_WAIT.text).toBe(`merge off since ${shards.printedTerm(SWITCHED.toISOString())}, 2 PRs ready, renew: ${RENEWAL}`)
     expect(lines).toEqual([`${PREFIX}owner wait Q1: ${TERM_END_WAIT.text}`])
     expect(eventsOf(factory.db, SHARD_EXPIRED).map(expired => expired.id)).toEqual(['shard-1'])
   })
@@ -203,6 +203,17 @@ describe('the end of the mode term reaches the owner as one wait', () => {
     expect(factory.openWaits()).toEqual([])
     expect(eventsOf(factory.db, OWNER_WAIT_CLOSED)).toEqual([expect.objectContaining({ id: 'Q1', answer: expect.stringContaining('the window shard renewed ') })])
     expect(factory.waits()).toHaveLength(1)
+  })
+
+  it('a wait that named the term end in UTC before the update is not opened a second time', () => {
+    const factory = new Factory()
+    factory.ghostProtocol('shard-1', TERM_END)
+    const text = `merge off since ${SWITCHED.toISOString()}, 0 PRs ready, renew: ${RENEWAL}`
+    appendEvent(factory.db, { ts: SWITCHED.toISOString(), type: OWNER_WAIT_OPENED, actor: SHARD_TERM_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:Q1`, payload: { id: 'Q1', need: 'command', text, command: RENEWAL }, legacy: false })
+
+    factory.tick(SWITCHED)
+
+    expect(factory.waits()).toEqual([expect.objectContaining({ id: 'Q1', text })])
   })
 
   it('a factory whose term has not ended opens no such wait', () => {

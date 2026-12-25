@@ -11,7 +11,7 @@ import { CLOSED_WAIT } from '../../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../../policy/decisions/read.js'
 import { reservationOf } from '../../../policy/policy.js'
 import { isTheOwners, r1PathOf } from '../../../policy/question-decider.js'
-import { DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD } from '../../../policy/shards.js'
+import { DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, printedTerm } from '../../../policy/shards.js'
 import { matchGlob } from '../../../policy/shredder/glob.js'
 import { ownerGlobs } from '../../../policy/widening.js'
 import { askedText, windowStop } from '../answer-questions.js'
@@ -120,7 +120,7 @@ export class OwnerQuestions {
     const isolation: Isolation = this.parts.isolation?.() ?? { level: 'none', why: 'the answer worker reads no isolation' }
     if (isolation.level === 'none')
       return ownersStop(`${question} (the ${DECISIONS_SCOPE} shard ${shard.id} is refused without isolation: ${isolation.why})`)
-    const ground = `window shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until}) under ${isolation.level} isolation`
+    const ground = `window shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${printedTerm(shard.until)}) under ${isolation.level} isolation`
     const decision = this.parts.shardDecider?.(lease, question) ?? null
     if (decision === null || decision.answer.trim() === '')
       return ownersStop(heldForTheWindow(question, shard.id, 'the bus has no decision text for it, and a shard decision without one is refused'))

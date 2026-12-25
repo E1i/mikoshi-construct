@@ -8,6 +8,8 @@ import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 
 export const WINDOW_SHARD_HOURS = 6
 export const SHARD_NOTICE_HOURS = 2
+const MINUTE_MS = 60_000
+const MINUTES_PER_HOUR = 60
 export const DECISIONS_SCOPE = 'merge+decisions'
 export const WINDOW_SCOPES = ['merge', DECISIONS_SCOPE] as const
 export const VERSION_PR_RESERVATION = 'version-pr'
@@ -76,7 +78,23 @@ function unendedWindowShards(reads: WindowShardRules): WindowShard[] {
 }
 
 export function activeWindowShards(reads: WindowShardRules, now: Date): WindowShard[] {
-  return unendedWindowShards(reads).filter(shard => Date.parse(shard.until) > now.getTime())
+  return unendedWindowShards(reads)
+    .filter(shard => Date.parse(shard.until) > now.getTime())
+    .sort((one, other) => Date.parse(other.until) - Date.parse(one.until))
+}
+
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
+}
+
+export function printedTerm(stamp: string): string {
+  const at = new Date(stamp)
+  if (Number.isNaN(at.getTime()))
+    return stamp
+  const minutesEast = -at.getTimezoneOffset()
+  const local = new Date(at.getTime() + minutesEast * MINUTE_MS).toISOString().replace('Z', '')
+  const distance = Math.abs(minutesEast)
+  return `${local}${minutesEast < 0 ? '-' : '+'}${twoDigits(Math.floor(distance / MINUTES_PER_HOUR))}:${twoDigits(distance % MINUTES_PER_HOUR)}`
 }
 
 export function activeDecisionsShard(reads: WindowShardRules, now: Date): WindowShard | null {
