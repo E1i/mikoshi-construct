@@ -3,9 +3,10 @@ import type { UnselectedWitness } from '../../../ports/witnesses.js'
 import type { CardSession } from '../answer-source.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { witnessFieldsOf } from '../../../../src/card/witness-fields.js'
 import { processGit, throughGitPort } from '../../../ports/git.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
-import { unselectedWitnessesLine, unselectedWitnessesOf } from '../../../ports/witnesses.js'
+import { declaredTestNames, unselectedWitnessesLine, unselectedWitnessesOf } from '../../../ports/witnesses.js'
 
 export type TreeMerge = { kind: 'none' } | { kind: 'mid-merge', files: string[] } | { kind: 'unreadable', why: string }
 
@@ -16,6 +17,8 @@ interface PendingPath {
 
 const UNTRACKED = '??'
 const TREE_GIT_MAX_BUFFER = 64 * 1024 * 1024
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/
+const TITLE_QUOTES = ['\'', '"', '`']
 
 export const git = throughGitPort((cwd, args) => processGit.readBytes(cwd, args, TREE_GIT_MAX_BUFFER).toString('utf8'))
 
@@ -29,17 +32,93 @@ function pushes(card: CardSession): boolean {
   }
 }
 
-function headFileOf(worktree: string, file: string): string | null {
+function fileAt(worktree: string, commit: string, file: string): string | null {
   try {
-    return git(worktree, ['show', `HEAD:${file}`])
+    return git(worktree, ['show', `${commit}:${file}`])
   }
   catch {
     return null
   }
 }
 
+type FileReader = (file: string) => string | null
+
+interface TestChange {
+  changed: string[]
+  before: FileReader
+  after: FileReader
+}
+
+function declaresTitle(source: string | null, title: string): boolean | 'unreadable' {
+  if (source === null)
+    return false
+  const inASuite = TITLE_QUOTES.some(quote => source.includes(`${quote}${title}${quote}`))
+  return declaredTestNames(source)?.some(name => name === title || (inASuite && name.endsWith(` ${title}`))) ?? 'unreadable'
+}
+
+function newFileOfTheTitle({ file, test }: Pick<UnselectedWitness, 'file' | 'test'>, { changed, before, after }: TestChange): string | null {
+  const declaring = changed.filter(each => TEST_FILE.test(each) && each !== file && declaresTitle(after(each), test) === true && declaresTitle(before(each), test) === false)
+  return declaring.length === 1 ? declaring[0]! : null
+}
+
+function pathsOf(output: string): string[] {
+  return output.split('\0').filter(file => file !== '')
+}
+
+function mergeBaseWithMain(worktree: string): string | null {
+  try {
+    return git(worktree, ['merge-base', `origin/${MAIN_BRANCH}`, 'HEAD']).trim()
+  }
+  catch {
+    return null
+  }
+}
+
+function changedBetween(worktree: string, from: string, to: string): string[] {
+  return pathsOf(git(worktree, ['diff', '--name-only', '--no-renames', '-z', from, to]))
+}
+
+function changedInTreeSince(worktree: string, base: string): string[] {
+  return pathsOf(`${git(worktree, ['diff', '--name-only', '--no-renames', '-z', base])}\0${git(worktree, ['ls-files', '--others', '--exclude-standard', '-z'])}`)
+}
+
+function withoutTheMoved(worktree: string, cardBody: string | null, after: FileReader, changedSince: (base: string) => string[]): UnselectedWitness[] {
+  const unselected = cardBody === null ? [] : unselectedWitnessesOf(cardBody, after)
+  const base = unselected.length === 0 ? null : mergeBaseWithMain(worktree)
+  if (base === null)
+    return unselected
+  const change: TestChange = { changed: changedSince(base), before: file => fileAt(worktree, base, file), after }
+  return unselected.filter(witness => newFileOfTheTitle(witness, change) === null)
+}
+
 export function unselectedAtHead(worktree: string, cardBody: string | null): UnselectedWitness[] {
-  return cardBody === null ? [] : unselectedWitnessesOf(cardBody, file => headFileOf(worktree, file))
+  return withoutTheMoved(worktree, cardBody, file => fileAt(worktree, 'HEAD', file), base => changedBetween(worktree, base, 'HEAD'))
+}
+
+function runOver(run: string, file: string, moved: string): string {
+  return run.split(/(\s+)/).map(token => token === file ? moved : token).join('')
+}
+
+function titledWitnessesOf(cardBody: string): UnselectedWitness[] {
+  return unselectedWitnessesOf(cardBody, () => null)
+}
+
+export function witnessesMovedByTheRound(worktree: string, cardBody: string | null, before: string | null, head: string | null): string[] {
+  const from = before ?? mergeBaseWithMain(worktree)
+  if (cardBody === null || from === null || head === null || from === head)
+    return []
+  const fields = witnessFieldsOf(cardBody) ?? []
+  try {
+    const change: TestChange = { changed: changedBetween(worktree, from, head), before: file => fileAt(worktree, from, file), after: file => fileAt(worktree, head, file) }
+    return titledWitnessesOf(cardBody).flatMap((witness) => {
+      const moved = newFileOfTheTitle(witness, change)
+      const field = fields.find(each => each.id === witness.id)
+      return moved === null || field === undefined ? [] : [`${field.id}=${JSON.stringify({ ...field, run: runOver(field.run, witness.file, moved) })}`]
+    })
+  }
+  catch {
+    return []
+  }
 }
 
 function treeFileOf(worktree: string, file: string): string | null {
@@ -52,7 +131,7 @@ function treeFileOf(worktree: string, file: string): string | null {
 }
 
 export function unselectedInTree(worktree: string, cardBody: string | null): UnselectedWitness[] {
-  return cardBody === null ? [] : unselectedWitnessesOf(cardBody, file => treeFileOf(worktree, file))
+  return withoutTheMoved(worktree, cardBody, file => treeFileOf(worktree, file), base => changedInTreeSince(worktree, base))
 }
 
 export class WitnessUnselected extends Error {

@@ -1,4 +1,4 @@
-import type { Question } from '../core/question.js'
+import type { OptionAction, Question } from '../core/question.js'
 import type { Role } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -9,11 +9,13 @@ import { mayDecide } from './role-contract.js'
 
 export const WIDENED_KIND = 'outside-touches'
 export const GROWTH_KIND = 'ratchet-growth'
+const WIDEN_ACTION: OptionAction = 'widen'
 
 export interface RefusedQuestion {
   raw: string
   reasons: string[]
   owners: boolean
+  lacksWiden?: true
 }
 
 export type SessionQuestion = { record: Question } | { refused: RefusedQuestion }
@@ -87,6 +89,12 @@ function ownDecisionFaults(question: Question, role: Role): string[] {
     : []
 }
 
+function widenFaults({ kind, paths, options }: Question): string[] {
+  return kind === GROWTH_KIND || paths.length === 0 || options.some(option => option.action === WIDEN_ACTION)
+    ? []
+    : [`question.options: the question names ${paths.join(', ')} in paths and no option has "action": "${WIDEN_ACTION}", so a yes would not widen the card; put it on the option that allows the paths`]
+}
+
 export function readSessionQuestion(raw: string, { role, id, card, worktree, notJson }: AskedIn): SessionQuestion {
   const json = jsonOf(raw)
   if (json === null)
@@ -97,7 +105,10 @@ export function readSessionQuestion(raw: string, { role, id, card, worktree, not
     return refused(parsed.refused)
   const record = { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file)))] }
   const faults = [...rowFaults(record, worktree), ...ownDecisionFaults(record, role)]
-  return faults.length > 0 ? refused(faults) : { record }
+  const unwidened = widenFaults(record)
+  if (faults.length > 0)
+    return refused([...faults, ...unwidened])
+  return unwidened.length > 0 ? { refused: { raw, reasons: unwidened, owners: isTheOwners(record), lacksWiden: true } } : { record }
 }
 
 export function growthAsked(question: Question): string[] {
@@ -110,6 +121,10 @@ export function growthIn(questions: unknown): string[] {
 
 export function refusedLine({ raw, reasons }: RefusedQuestion): string {
   return `${raw}; the question record is refused: ${reasons.join('; ')}`
+}
+
+export function writeAgainLine({ raw, reasons }: RefusedQuestion): string {
+  return `The bus refused your question record and opened no wait for it: ${reasons.join('; ')}. If the question still stands, write the whole record again with that repaired, beside every other question you still ask. The refused record was: ${raw}`
 }
 
 export function mayBeWidened(question: Question): boolean {

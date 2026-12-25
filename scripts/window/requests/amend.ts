@@ -59,7 +59,7 @@ function textList(value: unknown): string[] | undefined {
 }
 
 function amendFlagsOf(payload: RequestPayload): AmendFlags {
-  const flags = { touches: text(payload.touches), depends: text(payload.depends), ownerWords: typeof payload.owner_words === 'string' ? payload.owner_words : null, addWitnesses: textList(payload.add_witness), removeWitnesses: textList(payload.remove_witness), priority: text(payload.priority), clearUnclear: textList(payload.clear_unclear), revive: payload.revive === true ? true : undefined }
+  const flags = { touches: text(payload.touches), depends: text(payload.depends), ownerWords: typeof payload.owner_words === 'string' ? payload.owner_words : null, witness: textList(payload.witness), addWitnesses: textList(payload.add_witness), removeWitnesses: textList(payload.remove_witness), priority: text(payload.priority), clearUnclear: textList(payload.clear_unclear), revive: payload.revive === true ? true : undefined }
   return Object.fromEntries(Object.entries(flags).filter(([, value]) => value !== null && value !== undefined))
 }
 
@@ -189,7 +189,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
   const flags = amendFlagsOf(payload)
   const paths = amendedPaths(context, cardId, flags)
-  const result = runAmend({ card: `#${cardId}`, flags: withAmendedPaths(flags, paths), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request, paths.narrowed.length > 0), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: bus.archivedCards, baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: { inForce: bus.ownerWordsInForce }, cardStates, cardWaits: launchWaitsOf(bus.launches(), context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => bus.pullRequestsOf(card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: bus.bodyOf }) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: withAmendedPaths(flags, paths), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request, paths.narrowed.length > 0), admissions: Object.assign(latestAdmissionOf(context, archived), { archivedCards: bus.archivedCards, baseWitnesses: bus.baseWitnesses, closedPaths: bus.closedPaths }), decisions: { inForce: bus.ownerWordsInForce }, cardStates, cardWaits: launchWaitsOf(bus.launches(), context.repository), cardHead: cardHeadOf(context.repository, { prHead: card => bus.byId(request)?.head ?? bus.pullRequestsOf(card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: bus.bodyOf }) }, context.clock)
   const answered = withCarriedNamed(amendAnswer(cardId, result, lane), paths)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }
