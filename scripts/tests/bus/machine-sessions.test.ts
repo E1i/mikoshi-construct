@@ -196,6 +196,7 @@ function reviewerWith(dir: string, spawned: SpawnSessionParams[], pause: () => P
     keep: () => true,
     joinWorkers: () => 1,
     leaveWorkers: () => {},
+    env: process.env,
   }, async (params) => {
     spawned.push(params)
     writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')

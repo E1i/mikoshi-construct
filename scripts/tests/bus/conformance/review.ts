@@ -1,7 +1,7 @@
 import type { BusEvent } from '../../../core/db.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
-import type { ReviewRun, WorkerParts } from '../../../nodes/review/review-worker.js'
 import type { Review, ReviewedTree, TreeState, TreeTools } from '../../../nodes/review/reviewer.js'
+import type { ReviewRunOnFakeStore as ReviewRun, WorkerPartsOnFakeStore as WorkerParts } from '../bus-fake.js'
 import type { NodeOnBothBuses } from './shared.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -23,7 +23,7 @@ import { Rejection } from '../../../core/stored.js'
 import { REVIEW_NODE } from '../../../nodes/node-rows.js'
 import { fullReview } from '../../../nodes/review/review-depth.js'
 import { recordLeftovers, ReviewExecutor } from '../../../nodes/review/review-executor.js'
-import { busReviewPulse, ReviewNode, ReviewWorker, runReview, sessionsUnderLiveLeases, sparingLiveLeases, startReviewWorkers } from '../../../nodes/review/review-root.js'
+import { busReviewPulse, ReviewNode, reviewsOf, ReviewWorker, runReview, sparingLiveLeases, startReviewWorkers } from '../../../nodes/review/review-root.js'
 import * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import { ReviewFailed } from '../../../nodes/review/reviewer.js'
 import { roleStampOf } from '../../../policy/role-contract.js'
@@ -112,7 +112,7 @@ export function reviewCases(): void {
       for (const [cardId, session, beating, leaseGen] of beats)
         appendEvent(db, event({ type: SESSION_HEARTBEAT, dedupeKey: `${SESSION_HEARTBEAT}:${cardId}:${String(session)}`, cardId, payload: { session, task_key: beating, lease_gen: leaseGen } }))
       const readByBoth = (): Set<string> => {
-        const real = sessionsUnderLiveLeases(db)
+        const real = reviewsOf(db).sessionsUnderLiveLeases()
         expect(fakeModule.sessionsUnderLiveLeasesOnFakeStore(Rejection)(db)).toEqual(real)
         return real
       }

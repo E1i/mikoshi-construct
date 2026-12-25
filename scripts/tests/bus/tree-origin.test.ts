@@ -12,7 +12,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -23,22 +22,21 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/review-trees.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, realReviewStart } from '../../nodes/review/reviewer.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { cutTree, FREE_TREE_CAPACITY, treeOriginIn, treeOriginLine } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTickOn } from '../../supervisor/run-process.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, cutTreeOriginsOnFake, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, cutTreeOriginsOnFake, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
-import { detectReview } from './review-detection.js'
+import { detectReview, reviewStartOnTheFake } from './review-detection.js'
 import { RUN_BUS_ON_THE_FAKE } from './run-on-fake.js'
 
 const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const REVIEW_START_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const LAUNCH_ROOT = path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts')
 const ROOT_TREE_ORIGINS = `export class CutTreeOrigins {
@@ -180,7 +178,7 @@ describe('the origin of a tree is recorded on the event that starts its work', (
     const head = git(repo, ['rev-parse', 'HEAD']).trim()
     const dir = path.join(root, 'reviews')
     const { db, gitHub, tick, worker } = reviewBench(root)
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_START_BUS), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), reviewStartOnTheFake(), async (params) => {
       writeFileSync(params.stdoutPath, '')
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0

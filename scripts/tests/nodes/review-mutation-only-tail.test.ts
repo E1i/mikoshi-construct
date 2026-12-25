@@ -16,7 +16,6 @@ import * as intake from '../../intake/bus-intake.js'
 import { busHeldCards } from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { BusTailIntake } from '../../nodes/review/bus-tail-intake.js'
-import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
@@ -26,6 +25,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
 
 const TAIL_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
@@ -60,7 +60,7 @@ function withIssues(client: GitHub): GitHub {
 }
 
 function busTail(bench: MergeBench): BusTailIntake {
-  return new BusTailIntake({ bus: TAIL_BUS, db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(TAIL_BUS, bench.db) })
+  return new BusTailIntake({ reviews: reviewReadingsOnTheFake(bench.db), gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db) })
 }
 
 interface Reviewed {

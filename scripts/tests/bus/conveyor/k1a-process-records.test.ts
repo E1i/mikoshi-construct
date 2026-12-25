@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
+import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
 import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
@@ -21,7 +21,6 @@ import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
 import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
-import { realReviewStart } from '../../../nodes/review/reviewer.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
@@ -33,14 +32,14 @@ import { detachedChildIdentity, generationEnv, ownIdentity, sameStart, snapshotI
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { recordingStart, recordSpawned } from '../bound-supervisor.js'
-import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, reviewBusOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
-import { projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { reviewStartOnTheFake } from '../review-detection.js'
 import { WITNESS_NODE_WIRING } from '../witness-detection.js'
 
 const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog, instanceOf } = LAUNCH_BUS
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity, uuid: randomUUID })
 const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities() })
@@ -426,7 +425,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
     expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env).children).toBeInstanceOf(FakeChildLog)
-    expect(realReviewStart(REVIEW_BUS, busPath).children).toBeInstanceOf(FakeChildLog)
+    expect(reviewStartOnTheFake(busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })
 
