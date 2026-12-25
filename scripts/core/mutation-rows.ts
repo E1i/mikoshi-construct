@@ -68,48 +68,60 @@ function seenIn(event: StoredEvent, state: SeenState): MutationRecord {
   return 'refused' in parsed ? reject(parsed.refused.join('; ')) : parsed.record
 }
 
-function seenAs(state: SeenState): Fold {
-  return (db, event) => {
-    const seen = seenIn(event, state)
-    const { file, line, operator, source, replacement, card, pr, release, module, reason } = seen
-    const id = mutationIdOf(seen)
-    const run = runOf(event)
-    const standing = standingOf(db, id)
-    if (standing === null) {
-      db.prepare(RECORDED).run(id, file, line, operator, source, replacement, card, pr, release, module, state, reason, event.id, run)
-      return
-    }
-    const knownToSurvive = state === UNCHECKED_MUTATION && standing.state === OPEN_MUTATION
-    if (knownToSurvive || orderOf(run) < orderOf(standing.run))
-      return
-    if (standing.state !== state)
-      db.prepare(SEEN_AGAIN).run(line, card, pr, release, module, state, reason, event.id, run, id)
-    else if (orderOf(run) > orderOf(standing.run))
-      db.prepare(SEEN_THE_SAME).run(reason, run, id)
+function seeAs(db: DatabaseSync, event: StoredEvent, state: SeenState): void {
+  const seen = seenIn(event, state)
+  const { file, line, operator, source, replacement, card, pr, release, module, reason } = seen
+  const id = mutationIdOf(seen)
+  const run = runOf(event)
+  const standing = standingOf(db, id)
+  if (standing === null) {
+    db.prepare(RECORDED).run(id, file, line, operator, source, replacement, card, pr, release, module, state, reason, event.id, run)
+    return
   }
+  const knownToSurvive = state === UNCHECKED_MUTATION && standing.state === OPEN_MUTATION
+  if (knownToSurvive || orderOf(run) < orderOf(standing.run))
+    return
+  if (standing.state !== state)
+    db.prepare(SEEN_AGAIN).run(line, card, pr, release, module, state, reason, event.id, run, id)
+  else if (orderOf(run) > orderOf(standing.run))
+    db.prepare(SEEN_THE_SAME).run(reason, run, id)
 }
 
-function closedAs(state: ClosedState): Fold {
-  return (db, event) => {
-    const { id } = payloadOf(event)
-    if (typeof id !== 'string' || id === '')
-      reject('id is not the id of a mutation')
-    const run = runOf(event)
-    const standing = standingOf(db, id) ?? reject(`mutation ${id} was never recorded`)
-    if (orderOf(run) < orderOf(standing.run))
-      return
-    if (standing.state === OPEN_MUTATION || standing.state === UNCHECKED_MUTATION)
-      db.prepare(CLOSED).run(state, event.id, run, id)
-    else if (orderOf(run) > orderOf(standing.run))
-      db.prepare(CLOSED_THE_SAME).run(run, id)
-    else
-      reject(`mutation ${id} is already ${standing.state}`)
-  }
+function closeAs(db: DatabaseSync, event: StoredEvent, state: ClosedState): void {
+  const { id } = payloadOf(event)
+  if (typeof id !== 'string' || id === '')
+    reject('id is not the id of a mutation')
+  const run = runOf(event)
+  const standing = standingOf(db, id) ?? reject(`mutation ${id} was never recorded`)
+  if (orderOf(run) < orderOf(standing.run))
+    return
+  if (standing.state === OPEN_MUTATION || standing.state === UNCHECKED_MUTATION)
+    db.prepare(CLOSED).run(state, event.id, run, id)
+  else if (orderOf(run) > orderOf(standing.run))
+    db.prepare(CLOSED_THE_SAME).run(run, id)
+  else
+    reject(`mutation ${id} is already ${standing.state}`)
+}
+
+function foldSurvived(db: DatabaseSync, event: StoredEvent): void {
+  seeAs(db, event, OPEN_MUTATION)
+}
+
+function foldUnchecked(db: DatabaseSync, event: StoredEvent): void {
+  seeAs(db, event, UNCHECKED_MUTATION)
+}
+
+function foldKilled(db: DatabaseSync, event: StoredEvent): void {
+  closeAs(db, event, KILLED_MUTATION)
+}
+
+function foldGone(db: DatabaseSync, event: StoredEvent): void {
+  closeAs(db, event, GONE_MUTATION)
 }
 
 export const MUTATION_FOLDS: Record<string, Fold> = {
-  [MUTATION_SURVIVED]: seenAs(OPEN_MUTATION),
-  [MUTATION_UNCHECKED]: seenAs(UNCHECKED_MUTATION),
-  [MUTATION_KILLED]: closedAs(KILLED_MUTATION),
-  [MUTATION_GONE]: closedAs(GONE_MUTATION),
+  [MUTATION_SURVIVED]: foldSurvived,
+  [MUTATION_UNCHECKED]: foldUnchecked,
+  [MUTATION_KILLED]: foldKilled,
+  [MUTATION_GONE]: foldGone,
 }
