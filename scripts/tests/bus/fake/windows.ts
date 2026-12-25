@@ -5,8 +5,8 @@ import type { BusContract } from '../../../core/bus-contract.js'
 import type * as cardHold from '../../../core/card-hold.js'
 import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
+import type { BeatWrites } from '../../../core/repositories/session-beat-repository.js'
 import type { Fold, StoredEvent } from '../../../core/stored-event.js'
-import type { BeatsBus, HeartbeatBus, lastProcessBeatsOn } from '../../../supervisor/heartbeat.js'
 import type { BoardReads as WindowBoardReads } from '../../../window/board.js'
 import type { MergedReading, QuestionReading } from '../../../window/handoff-write.js'
 import type { TurnWatchBus } from '../../../window/turn-watch.js'
@@ -21,6 +21,7 @@ import type { BusActivityReads } from '../../../window/window-heartbeat.js'
 import type * as windowPrs from '../../../window/window-prs.js'
 import type { OpenOwnerStop, openWindowQuestion, requestActor, WindowRequestBus } from '../../../window/window-requests.js'
 import type { windowOf } from '../../../window/window.js'
+import type { BeatsBus, lastProcessBeatsOn } from '../bound-supervisor.js'
 import type { Queue } from './names.js'
 import type { BusOnFakeStore, StoreDatabase } from './queue.js'
 import type { ClosedPrOnTheBus, FileReadsOnFakeStore, StaleReading, StoredCardTask } from './readings.js'
@@ -338,7 +339,7 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
   }
 }
 
-export interface SessionBusOnFakeStore extends Pick<BusOnFakeStore, 'appendEvent' | 'reduce'>, Pick<HeartbeatBus, 'recordBeat'> {
+export interface SessionBusOnFakeStore extends Pick<BusOnFakeStore, 'appendEvent' | 'reduce'>, Pick<BeatWrites, 'recordBeat'> {
   storedByKey: (db: DatabaseSync, dedupeKey: string) => StoredEvent
   TASK_FOLDS: Record<string, Fold>
 }

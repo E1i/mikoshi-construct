@@ -12,11 +12,10 @@ import { openBus } from '../../core/db.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { GENERATION_VARIABLE, nodeProcess, UNHANDED } from '../../core/node.js'
 import { builtStart, checkoutBuildOf, installedPackage, isRunningCheckout, pnpmBuild, startDetached } from '../../supervisor/bg.js'
-import { LEASE_HOLDER_BUS, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
-import { recordedWorker } from '../../supervisor/recorded-worker.js'
+import { LEASE_HOLDER_BUS, REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS } from '../../supervisor/composition.js'
 import { builtStarts } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { recordedWorker, recordProcessHeartbeatOn } from '../bus/bound-supervisor.js'
 
 const HEAD = 'c'.repeat(40)
 const NEXT_HEAD = 'd'.repeat(40)
@@ -232,7 +231,7 @@ describe('a bus node starts from the built entry of its checkout', () => {
     const busPath = path.join(root, 'bus.db')
     const db = openBus(busPath)
     const nowMs = Date.parse('2026-11-28T08:00:00Z')
-    recordProcessHeartbeat(db, new Date(nowMs).toISOString(), nodeProcess('review'))
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date(nowMs).toISOString(), nodeProcess('review'))
     db.close()
     const file = path.join(root, 'review.pid')
     const pid = process.pid + 100_000

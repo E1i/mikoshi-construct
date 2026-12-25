@@ -1,11 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract } from '../core/bus-contract.js'
+import type { BeatRecorder } from '../core/repositories/session-beat-repository.js'
+import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { ProcessList, RunningProcess } from './bg.js'
-import type { WorkerRecords } from './recorded-worker.js'
 import process from 'node:process'
 import { SIGNAL_SENT } from '../core/events.js'
 import { QUEUE_ACTOR } from '../core/stored-event.js'
-import { childrenNotEnded } from './recorded-worker.js'
 
 const STOP_WAIT_MS = 10_000
 const STOP_POLL_MS = 100
@@ -15,8 +13,6 @@ export const RESTART_WHY = 'restart'
 export type SignalSent = (pid: number, name: NodeJS.Signals) => void
 
 export const NOTHING_RECORDED: SignalSent = () => {}
-
-export type SignalBus = Pick<BusContract, 'appendEvent'> & WorkerRecords
 
 export interface SignalledChild {
   instance: string
@@ -36,20 +32,20 @@ export interface SentSignal {
   why: string
 }
 
-export function recordSignalSent(bus: Pick<BusContract, 'appendEvent'>, db: DatabaseSync, ts: string, sent: SentSignal): boolean {
+export function recordSignalSent(beats: Pick<BeatRecorder, 'append'>, ts: string, sent: SentSignal): boolean {
   const { child, signal, why } = sent
-  return bus.appendEvent(db, { ts, type: SIGNAL_SENT, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${SIGNAL_SENT}:${child.instance}:${child.pid}:${child.lstart}:${signal}`, payload: { pid: child.pid, lstart: child.lstart, signal, why, instance: child.instance, task_key: child.taskKey }, legacy: false })
+  return beats.append({ ts, type: SIGNAL_SENT, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${SIGNAL_SENT}:${child.instance}:${child.pid}:${child.lstart}:${signal}`, payload: { pid: child.pid, lstart: child.lstart, signal, why, instance: child.instance, task_key: child.taskKey }, legacy: false })
 }
 
-export function childrenSignalledWith(bus: WorkerRecords, db: DatabaseSync, group: number): SignalledChild[] {
-  return childrenNotEnded(bus, db).filter(child => child.pgid === group || child.pid === group)
+export function childrenSignalledWith(workers: Pick<WorkerRepository, 'childrenNotEnded'>, group: number): SignalledChild[] {
+  return workers.childrenNotEnded().filter(child => child.pgid === group || child.pid === group)
 }
 
-export function signalLog(bus: SignalBus, db: DatabaseSync, why: string, clock: () => Date = () => new Date()): SignalSent {
+export function signalLog(workers: Pick<WorkerRepository, 'childrenNotEnded'>, beats: Pick<BeatRecorder, 'append'>, why: string, clock: () => Date = () => new Date()): SignalSent {
   return (pid, name) => {
     try {
-      for (const child of childrenSignalledWith(bus, db, pid))
-        recordSignalSent(bus, db, clock().toISOString(), { child, signal: name, why })
+      for (const child of childrenSignalledWith(workers, pid))
+        recordSignalSent(beats, clock().toISOString(), { child, signal: name, why })
     }
     catch {}
   }

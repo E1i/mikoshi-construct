@@ -15,7 +15,6 @@ import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { runSession } from '../../window/loop.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
@@ -27,6 +26,7 @@ import { busActivitySince, lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, 
 import * as prs from '../../window/window-prs.js'
 import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { lastProcessBeatsOn } from './bound-supervisor.js'
 import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from './bus-fake.js'
 
 const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)

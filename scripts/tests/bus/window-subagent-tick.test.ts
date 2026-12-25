@@ -8,9 +8,9 @@ import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { superviseUntilReplacedOn } from '../../supervisor/supervisor-process.js'
-import { WindowSubagentTick } from '../../supervisor/window-subagent-tick.js'
 import { AGENTS_FILE } from '../../window/window-agents.js'
 import { BOARD_BUS } from './board-on-fake.js'
+import { WindowSubagentTick } from './bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)

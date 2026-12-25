@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft, BusInTransaction } from '../core/bus-contract.js'
 import type { Status } from '../core/handoff-status.js'
+import type { BeatWrites } from '../core/repositories/session-beat-repository.js'
 import type { WindowSigns } from '../core/window-live.js'
 import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, Refusal, Role, RoleStamp, WindowCommand } from '../ports/client/contract.js'
@@ -17,6 +18,7 @@ import { readManifest } from '../../src/manifest.js'
 import { isOwnerCheckout } from '../core/bus-path.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
+import { beatRecorderOf } from '../core/repositories/session-beat-repository.js'
 import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
@@ -159,7 +161,7 @@ export interface LoopBus extends WindowSigns {
   openBus: (busPath: string) => DatabaseSync
   inTransaction: BusInTransaction
   appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
-  recordBeat: Parameters<typeof recordProcessHeartbeatOn>[0]['recordBeat']
+  recordBeat: BeatWrites['recordBeat']
 }
 
 export function liveLoop(bus: WindowSigns, db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
@@ -174,7 +176,7 @@ export function claimLoop(bus: LoopBus, db: DatabaseSync, pid: number, now: Date
   return bus.inTransaction(db, () => {
     const live = liveLoop(bus, db, pid, now.getTime())
     if (live === null) {
-      recordProcessHeartbeatOn(bus, db, ts, own)
+      recordProcessHeartbeatOn(beatRecorderOf(db, bus), ts, own)
       return null
     }
     bus.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
@@ -217,7 +219,7 @@ export function loopInstance(bus: LoopBus, busPath: string, pid: number, now: ()
       })
       return refusal
     },
-    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(bus, db, now().toISOString(), loopProcess(pid))),
+    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(beatRecorderOf(db, bus), now().toISOString(), loopProcess(pid))),
     end: () => onBus(PROCESS_ENDED, db => recordLoopEnded(bus, db, pid, now())),
   }
 }

@@ -12,12 +12,12 @@ import { importClosure } from '../../core/import-closure.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { alive as answersSignal, BUS_FLAG, launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { holdRunLockOn, lockBreakerOf, RUN_LOCK } from '../../supervisor/run-process.js'
 import { BusSupervisor, entryOf, gitCode, LOCAL_MAIN_REF } from '../../supervisor/supervisor-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches, workerLaunches } from '../../supervisor/workers.js'
+import { recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, runLockBusOnFakeStore } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
