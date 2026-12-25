@@ -151,6 +151,25 @@ describe('bus:request amend edits a card in the bus with no file', () => {
     w.db.close()
   })
 
+  it('one request changes one witness or several in place, and one wrong change admits none', () => {
+    const w = world()
+    admitted(w, 80)
+    const moved = (id: string): Record<string, unknown> => ({ ...witness(id), run: 'pnpm exec vitest run scripts/tests/W3.test.ts' })
+    const change = (id: string): string => `${id}=${JSON.stringify(moved(id))}`
+    const fields = (): unknown => JSON.parse(/^witnesses: (.*)$/m.exec(latest(w, 80).text)![1]!)
+
+    expect(asked(w, { card: 80, witness: [change('W1')] }).type).toBe(REQUEST_DONE)
+    expect(fields()).toEqual([moved('W1'), witness('W2')])
+
+    const count = admissionCount(w, 80)
+    expect(asked(w, { card: 80, witness: [change('W2'), `W9=${JSON.stringify(moved('W9'))}`] })).toEqual({ type: REQUEST_REFUSED, detail: expect.stringContaining('the id one of W1, W2') })
+    expect([admissionCount(w, 80), fields()]).toEqual([count, [moved('W1'), witness('W2')]])
+
+    expect(asked(w, { card: 80, witness: [change('W1'), change('W2')] }).type).toBe(REQUEST_DONE)
+    expect(fields()).toEqual([moved('W1'), moved('W2')])
+    w.db.close()
+  })
+
   it('an amend builds on the latest intake admission that names its card as text, past a newer one that does not', () => {
     const w = world()
     admitted(w, 80)

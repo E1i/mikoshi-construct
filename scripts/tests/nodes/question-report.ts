@@ -1,5 +1,9 @@
 import type { Question } from '../../core/question.js'
 
+function asksForPaths({ kind, paths = [] }: Partial<Question>): boolean {
+  return paths.length > 0 && kind !== 'ratchet-growth'
+}
+
 export function questionRecord(text: string, change: Partial<Question> = {}): Question {
   return {
     contract: 1,
@@ -8,7 +12,7 @@ export function questionRecord(text: string, change: Partial<Question> = {}): Qu
     card: null,
     text,
     paths: [],
-    options: [{ label: 'yes', effect: 'the card goes on' }, { label: 'no', effect: 'the card is cut' }],
+    options: [{ label: 'yes', effect: 'the card goes on', ...(asksForPaths(change) ? { action: 'widen' as const } : {}) }, { label: 'no', effect: 'the card is cut' }],
     recommended: 1,
     why: 'The card cannot go on without it.',
     ...change,

@@ -580,7 +580,7 @@ describe('a chosen allow-downgrade', () => {
 describe('a session offers itself no right', () => {
   it('a question written by a session with a merge or a downgrade action is refused', () => {
     const refusedIn = (action: OptionAction): string[][] => {
-      const raw = JSON.stringify(questionWith(action))
+      const raw = JSON.stringify(questionWith(action, { paths: action === 'widen' ? [NESTED] : [] }))
       const launched = sessionQuestions(`\`\`\`question\n${raw}\n\`\`\``, { role: 'answer', start: 'launch-7', card: CARD, worktree: process.cwd() })
       const answering = answerQuestion(raw, { id: 'answer-7:1', card: CARD, worktree: process.cwd() })
       return [launched.refused.flatMap(({ reasons }) => reasons), 'refused' in answering ? answering.refused.reasons : []]

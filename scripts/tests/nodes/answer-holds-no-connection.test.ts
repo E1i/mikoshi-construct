@@ -69,6 +69,7 @@ function roundsInMemory(worktree: string, stop: Record<string, unknown>) {
   const answers = {
     ...writes,
     cards: () => cards,
+    bodyOf: () => null,
     slices: () => NO_SLICES,
     holds: () => ({ events: () => [] }) as unknown as ReturnType<AnswerRounds['holds']>,
     events: () => [],
