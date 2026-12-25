@@ -47,7 +47,7 @@ describe('the order and the shape of the mutants of a change', () => {
     const lines = new Set([2, 3])
     await mutationGate(gateParts({ changed: new Map([[FILE, lines], [OTHER_FILE, lines]]) }, ran))
 
-    expect(ran.map(({ file, rank }) => `${rank} ${file}`)).toEqual([`0 ${FILE}`, `0 ${OTHER_FILE}`, `1 ${FILE}`, `1 ${FILE}`, `1 ${OTHER_FILE}`, `1 ${OTHER_FILE}`])
+    expect(ran.map(({ file, rank }) => `${rank} ${file}`)).toEqual([`0 ${FILE}`, `0 ${OTHER_FILE}`, `2 ${FILE}`, `2 ${FILE}`, `2 ${OTHER_FILE}`, `2 ${OTHER_FILE}`])
   })
 
   it('counts a mutant as judged when it was killed or survived, and as unchecked otherwise', async () => {
