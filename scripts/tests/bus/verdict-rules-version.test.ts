@@ -9,6 +9,7 @@ import { boardProjection } from '../../cli/board-page.js'
 import { boardWarnings, MainUpToDate, stalePassCountOf, stalePassText } from '../../cli/board-warnings.js'
 import { REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
@@ -61,7 +62,7 @@ describe('the version of the review rules on a verdict', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 1701 })
     bench.tick()
-    const executor = new ReviewExecutor({ bus: REVIEW_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, publish: () => {}, reviewer: async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, isolation: SPAWNS_NO_SESSION, requiredCheck: () => requiredCheckOf(readAttachRecord) })
+    const executor = new ReviewExecutor({ bus: REVIEW_BUS, verdicts: verdictRecordsOf(bench.db, REVIEW_BUS), cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, publish: () => {}, reviewer: async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, isolation: SPAWNS_NO_SESSION, requiredCheck: () => requiredCheckOf(readAttachRecord) })
 
     expect(await executor.review(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:worker-1')!)).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toMatchObject([{ verdict: 'pass', rules_version: REVIEW_RULES_VERSION }])
