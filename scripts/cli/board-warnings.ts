@@ -12,6 +12,7 @@ import { boardFacts } from '../../src/commands/board/bus.js'
 import { BY_CARD } from '../../src/commands/board/index.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
 import { all as everyPr } from '../core/pr-readings.js'
+import { overheadReadsOf } from '../core/repositories/window-board-repository.js'
 import { cardHoldsOf, windowPullRequestsOf } from '../core/repositories/window-watch-repository.js'
 import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-holds.js'
 import { ownerWaitingLine } from '../nodes/launch/owner-waiting-pr.js'
@@ -20,7 +21,7 @@ import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
-import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
+import { WindowOverhead } from '../window/board.js'
 import { holdsReadBy } from '../window/watch-holds.js'
 import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
@@ -159,6 +160,14 @@ export function stallLines(bus: BoardBus, db: DatabaseSync, pulse: string | null
   return stalledOf(cards, pulse ?? undefined, now.getTime()).map(stall => stallLine(stall, now.getTime()))
 }
 
+const OVERHEADS = new WeakMap<DatabaseSync, WindowOverhead>()
+
+export function windowOverheadOf(bus: Pick<BoardBus, 'busReads'>, db: DatabaseSync): WindowOverhead {
+  const overhead = OVERHEADS.get(db) ?? new WindowOverhead(overheadReadsOf(db, bus))
+  OVERHEADS.set(db, overhead)
+  return overhead
+}
+
 export interface LaunchStalls {
   planned: (db: DatabaseSync, nowMs: number) => PlannedStall[]
   released: (db: DatabaseSync, nowMs: number) => QuestionReleasedOverlap[]
@@ -167,7 +176,7 @@ export interface LaunchStalls {
 
 export function plannedStallLines(bus: Pick<BoardBus, 'busReads'>, launch: LaunchStalls, db: DatabaseSync, now: Date): string[] {
   const stalls = readOr(() => launch.planned(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => launch.released(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => launch.ownerWaiting(db, now.getTime()), []).map(ownerWaitingLine), ...readOr(() => overheadWarningLines(bus, db, now), [])]
+  return [...stalls, ...readOr(() => launch.released(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => launch.ownerWaiting(db, now.getTime()), []).map(ownerWaitingLine), ...readOr(() => windowOverheadOf(bus, db).warningLinesAt(now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {
@@ -206,5 +215,5 @@ export function savingOff(env: NodeJS.ProcessEnv, main: MainUpToDate): boolean {
 }
 
 export function overheadBusFacts(bus: BoardBus, db: DatabaseSync, now: Date): BusFacts {
-  return boardFacts({ ...bus, overhead: (read, at) => overheadReadingOf(bus, read, at) }, db, now)
+  return boardFacts({ ...bus, overhead: (read, at) => windowOverheadOf(bus, read).readingAt(at) }, db, now)
 }

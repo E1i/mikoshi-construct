@@ -45,6 +45,7 @@ import { cardBodyReadsOf, cardWitnessReadsOf } from '../core/repositories/card-b
 import { checkCatalogReadsOf } from '../core/repositories/check-catalog-repository.js'
 import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
 import { roundReadsOf } from '../core/repositories/round-repository.js'
+import { planCardReadsOf } from '../core/repositories/window-board-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
@@ -658,7 +659,7 @@ export function exportedPlan(bus: BoardPageBus, db: DatabaseSync, release: strin
   if (goal === null || goal === undefined || plan === undefined)
     return null
   const sections = EXPORT_ORDER.map(mark => ({ heading: MARK_WORDS[mark], cards: plan.cards.filter(card => card.mark === mark).map(card => card.card) }))
-  return planMarkdown(cardBodyReadsOf(db), bus.board.cardReads(db), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
+  return planMarkdown(planCardReadsOf(db, bus.board), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
 }
 
 export function printPlan(bus: BoardPageBus, busPath: string, release: string, now: Date, write: (text: string) => void): number {

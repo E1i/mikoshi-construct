@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, CARD_PLANNED, EVENT_PAYLOADS, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
 import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
@@ -66,7 +67,7 @@ function admit(w: World, id: number, part: number, minute: number): void {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: AT.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (read, event) => byId(read, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(db, { byId }), storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function admittedBus(): World {

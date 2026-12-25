@@ -16,13 +16,13 @@ import { cardWaits, readAtLine, readBoard, waitText } from '../../window/board.j
 import { stateLines } from '../../window/handoff-write.js'
 import { stillSilent } from './bound-supervisor.js'
 import { busOnFakeStore, IN_ORDER_MARK, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake, WINDOW_BOARD_PARTS } from './merge-bench.js'
 
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const { CARDS, OWNER_WAITS, readCurrent } = WATCH_BUS
 const { markReduced } = BUS_CONTRACT
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 const PROJECTIONS = projectionsOnTheFake()
 const BOARD_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)

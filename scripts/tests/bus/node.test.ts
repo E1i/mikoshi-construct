@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -282,7 +283,7 @@ describe('a node', () => {
     node.derived = [task(972)]
     await once(node)
 
-    const window = windowOf(WINDOW_SESSION_BUS, db, 'merge')
+    const window = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'merge')
     expect(window.run.map(entry => entry.key)).toEqual([key])
     expect(window.ticks).toBe(1)
     expect(window.oneSided.map(({ only_node, only_derive }) => ({ only_node, only_derive }))).toEqual([{ only_node: [keyOf(task(970))], only_derive: [keyOf(task(972))] }])

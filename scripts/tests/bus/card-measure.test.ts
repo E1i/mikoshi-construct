@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { boardJournalAt } from '../../core/repositories/window-board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardMeasure, categoryOf, findingsOf, measureLines, runCardMeasure } from '../../window/card-measure.js'
 import { busContractOnFakeStore, busOnFakeStore } from './bus-fake.js'
@@ -14,6 +15,7 @@ import { contract } from './merge-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
+const OPEN_JOURNAL = boardJournalAt(BUS_CONTRACT)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const CUT = '2026-11-07T00:00:00.000Z'
@@ -152,7 +154,7 @@ describe('sessions and tokens per merged card', () => {
     const digest = (): string => createHash('sha256').update(readFileSync(file)).digest('hex')
     const before = digest()
     const lines: string[] = []
-    expect(runCardMeasure(BUS_CONTRACT, ['--before', CUT, '--after', CUT], file, line => lines.push(line))).toBe(0)
+    expect(runCardMeasure(OPEN_JOURNAL, ['--before', CUT, '--after', CUT], file, line => lines.push(line))).toBe(0)
     expect(lines.join('\n')).toContain('cards, sessions and tokens')
     expect(digest()).toBe(before)
   })
@@ -160,15 +162,15 @@ describe('sessions and tokens per merged card', () => {
   it('asks for both times and a known category', () => {
     const { file } = bus()
     const lines: string[] = []
-    expect(runCardMeasure(BUS_CONTRACT, ['--before', CUT], file, line => lines.push(line))).toBe(2)
-    expect(runCardMeasure(BUS_CONTRACT, ['--before', CUT, '--after', CUT, '--list', 'nonsense'], file, line => lines.push(line))).toBe(2)
+    expect(runCardMeasure(OPEN_JOURNAL, ['--before', CUT], file, line => lines.push(line))).toBe(2)
+    expect(runCardMeasure(OPEN_JOURNAL, ['--before', CUT, '--after', CUT, '--list', 'nonsense'], file, line => lines.push(line))).toBe(2)
     expect(lines[1]).toContain('unclassified')
   })
 
   it('the usage names no pnpm command, so the generated contract/factory.json holds no owner-commands row for the measure and that ratchet does not grow', () => {
     const { file } = bus()
     const lines: string[] = []
-    runCardMeasure(BUS_CONTRACT, [], file, line => lines.push(line))
+    runCardMeasure(OPEN_JOURNAL, [], file, line => lines.push(line))
     expect(lines[0]).toMatch(/^usage: card:measure /)
     const { overlaps } = recordedFactory(REPO_ROOT) as { overlaps: Record<string, Record<string, number>> }
     expect(Object.keys(overlaps['owner-commands']!)).not.toContain('scripts/window/card-measure.ts')
@@ -220,7 +222,7 @@ describe('verdict reasons', () => {
     review(db, 2, HEAD_TWO, 'changes', ['not merged: another is outside the touches'])
     expect(findingsOf(eventsIn(db), WINDOW, 'touches').map(found => found.text)).toEqual([OUTSIDE])
     const lines: string[] = []
-    expect(runCardMeasure(BUS_CONTRACT, ['--before', CUT, '--after', CUT, '--list', 'form'], file, line => lines.push(line))).toBe(0)
+    expect(runCardMeasure(OPEN_JOURNAL, ['--before', CUT, '--after', CUT, '--list', 'form'], file, line => lines.push(line))).toBe(0)
     expect(lines).toEqual(['before #1 PR 1: the rendered block is stale'])
   })
 })

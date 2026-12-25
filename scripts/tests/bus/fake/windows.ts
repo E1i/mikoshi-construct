@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../../src/commands/board/bus-binding.js'
+import type { goalOf } from '../../../../src/commands/board/goal.js'
 import type { BoardDecisions, BoardPageBus } from '../../../cli/board-page/bus-port.js'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type * as cardHold from '../../../core/card-hold.js'
@@ -7,9 +8,11 @@ import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { BeatWrites } from '../../../core/repositories/session-beat-repository.js'
 import type { OpenStore } from '../../../core/repositories/watch-cursor-repository.js'
+import type { windowBoardRepositoryOf, WindowCountRepository } from '../../../core/repositories/window-board-repository.js'
 import type { WindowPresenceFile } from '../../../core/repositories/window-presence-repository.js'
 import type { HeldCardReads, WindowTurnBus, WindowWatchRepository, windowWatchRepositoryOf } from '../../../core/repositories/window-watch-repository.js'
 import type { Fold, StoredEvent } from '../../../core/stored-event.js'
+import type { activeWindowShards } from '../../../policy/shards.js'
 import type { BoardReads as WindowBoardReads } from '../../../window/board.js'
 import type { MergedReading, QuestionReading } from '../../../window/handoff-write.js'
 import type { TurnWatchBus } from '../../../window/turn-watch.js'
@@ -177,19 +180,24 @@ const WAITING_FOR_THE_LOCK = 'PRAGMA busy_timeout = 30000;'
 
 export interface FakeWindowBoardProduct {
   cardsOf: (db: DatabaseSync) => ReturnType<typeof cardReadsOf>
+  repositoryOf: typeof windowBoardRepositoryOf
+  goalOf: typeof goalOf
+  windowShardsOf: typeof activeWindowShards
   stillSilent: (db: DatabaseSync) => ReturnType<WindowBoardReads['stillSilent']>
 }
 
-export function windowBoardReadsOnFakeStore(rejection: RejectionClass, { cardsOf, stillSilent }: FakeWindowBoardProduct): (db: DatabaseSync) => WindowBoardReads {
+export function windowBoardReadsOnFakeStore(rejection: RejectionClass, { cardsOf, repositoryOf, goalOf, windowShardsOf, stillSilent }: FakeWindowBoardProduct): (db: DatabaseSync) => WindowBoardReads {
   return (db) => {
     const store = new BusFakeStore(db, rejection)
     const reads = boardReadsIn(store)
+    const cards = cardsOf(db) as WindowBoardReads['cards']
     return {
       ...reads,
-      db,
-      cards: cardsOf(db) as WindowBoardReads['cards'],
+      ...repositoryOf(db, reads),
+      cards,
       slices: new FakeSlices(store) as unknown as WindowBoardReads['slices'],
-      shardRows: shardReadsOnFakeStore(rejection),
+      goalAt: now => goalOf(db, now, { busReads: () => reads, cardReads: () => cards }),
+      windowShardsAt: now => windowShardsOf(db, shardReadsOnFakeStore(rejection), now),
       lastPer: (key, query) => lastPerKeyIn(store, key, query),
       countOf: query => store.events(query).length,
       latestTs: query => store.events(query).map(event => event.ts).filter(ts => ts !== null).sort().at(-1) ?? null,
@@ -244,6 +252,7 @@ export interface FakeHandoffReadingParts {
   exists: (busPath: string) => boolean
   bus: WindowSessionBusOnFakeStore
   requests: WindowRequestBus
+  countsOf: (db: DatabaseSync) => WindowCountRepository
   countOf: typeof windowOf
   ask: typeof openWindowQuestion
   errorLine: (error: unknown) => string
@@ -254,7 +263,7 @@ export interface HandoffReadingsOnFakeStore {
   busOpenQuestion: (busPath: string, session: string, now: Date, question: string) => QuestionReading
 }
 
-export function handoffReadingsOnFakeStore({ exists, bus, requests, countOf, ask, errorLine }: FakeHandoffReadingParts): HandoffReadingsOnFakeStore {
+export function handoffReadingsOnFakeStore({ exists, bus, requests, countsOf, countOf, ask, errorLine }: FakeHandoffReadingParts): HandoffReadingsOnFakeStore {
   const readOn = <Reading>(busPath: string, broken: string, read: (db: DatabaseSync) => Reading): Reading | { kind: 'unread', why: string } => {
     if (!exists(busPath))
       return { kind: 'unread', why: `no bus at ${busPath}` }
@@ -268,7 +277,8 @@ export function handoffReadingsOnFakeStore({ exists, bus, requests, countOf, ask
   return {
     busMerged: (busPath, since) => readOn<MergedReading>(busPath, 'unreadable', (db) => {
       const merged = bus.events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: EITHER_JOURNAL }).map(event => event.card_id!)
-      const [merges, updates] = (['merge', 'update'] as const).map(queue => countOf(bus, db, queue).run.length)
+      const counts = countsOf(db)
+      const [merges, updates] = (['merge', 'update'] as const).map(queue => countOf(counts, queue).run.length)
       return { kind: 'read', cards: [...new Set(merged)].sort((a, b) => a - b), merges: merges!, updates: updates! }
     }),
     busOpenQuestion: (busPath, session, now, question) => readOn<QuestionReading>(busPath, 'unwritable', db => ({ kind: 'read', id: ask(requests, db, now.toISOString(), session, question) })),

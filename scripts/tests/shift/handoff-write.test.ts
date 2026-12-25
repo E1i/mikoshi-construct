@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CARD_WAITS, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOf } from '../../core/handoff-status.js'
+import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
 import { OWNERS_OF_A_STOP } from '../../policy/shards.js'
 import { waitText } from '../../window/board.js'
@@ -30,7 +31,8 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { closeOwnerWait } = WINDOW_REQUEST_BUS.ownerWaits
-const { busMerged, busOpenQuestion } = handoffReadingsOnFakeStore({ exists: existsSync, bus: windowSessionBusOnFakeStore(DatabaseSync, Rejection), requests: WINDOW_REQUEST_BUS, countOf: windowOf, ask: openWindowQuestion, errorLine })
+const bus = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+const { busMerged, busOpenQuestion } = handoffReadingsOnFakeStore({ exists: existsSync, bus, requests: WINDOW_REQUEST_BUS, countsOf: db => windowCountsOf(db, bus), countOf: windowOf, ask: openWindowQuestion, errorLine })
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []

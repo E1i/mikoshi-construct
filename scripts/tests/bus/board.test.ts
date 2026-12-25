@@ -24,6 +24,7 @@ import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
 import * as prs from '../../core/pr-readings.js'
+import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
@@ -47,7 +48,7 @@ import { busSessionPulseOn, recordHeartbeatOn, recordJudged, recordProcessHeartb
 import { recordWindowHeartbeat } from './bound-window.js'
 import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake, WINDOW_BOARD_PARTS } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
@@ -63,7 +64,7 @@ const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const ROLE_BUS = { ...BUS_CONTRACT, ...roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS)) }
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const { heartbeats: HEARTBEAT_BUS } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
 const TICK_BUS = {
   supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   compose: (db: DatabaseSync): DatabaseSync => {
@@ -213,7 +214,7 @@ function stopCard(bench: BoardBench, cardId: number): void {
 function planEvent(bench: BoardBench, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(bench.db, { ts: bench.ts(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(bench.db, storedByKey(bench.db, dedupeKey)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(bench.db, { byId }), storedByKey(bench.db, dedupeKey)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function openPlan(bench: BoardBench, cards: number[]): void {

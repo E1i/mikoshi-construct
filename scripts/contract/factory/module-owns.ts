@@ -202,6 +202,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/window/plan-export.ts`,
     `${FACTORY_ROOT}/window/plan-folds.ts`,
     `${FACTORY_ROOT}/core/plan-readings.ts`,
+    `${FACTORY_ROOT}/core/plan-writes.ts`,
     `${FACTORY_ROOT}/cli/card-chain.ts`,
     'src/card/slice-depends.ts',
     `${FACTORY_ROOT}/core/order/**`,

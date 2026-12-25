@@ -49,6 +49,7 @@ import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
+import { goalOf } from '../../src/commands/board/goal.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { ANSWER_BUS_PARTS, appendedAndFolded, ARCHIVE_READINGS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
@@ -84,10 +85,12 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
+import { planRepositoryOf } from '../core/repositories/plan-repository.js'
 import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { roundReadsOf, roundRepositoryOf } from '../core/repositories/round-repository.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
+import { windowBoardRepositoryOf } from '../core/repositories/window-board-repository.js'
 import { rolesProjection } from '../core/roles.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
@@ -237,12 +240,14 @@ export function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
 }
 
 export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
+  const [reads, cards] = [busCardReads(db), cardReadsOfTheBus(db)]
   return {
-    ...busCardReads(db),
-    db,
-    cards: cardReadsOfTheBus(db),
+    ...reads,
+    ...windowBoardRepositoryOf(db, reads),
+    cards,
     slices: new BusRead(db),
-    shardRows: RULE_READS,
+    goalAt: now => goalOf(db, now, { busReads: () => reads, cardReads: () => cards }),
+    windowShardsAt: now => activeWindowShards(db, RULE_READS, now),
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
@@ -340,10 +345,10 @@ export function cardSessionPulse(busPath: string, clock: () => Date, measure: Se
   return busSessionPulseOn(sessionBeatsAt(SESSION_BUS), busPath, clock, measure)
 }
 
-const PLAN_PARTS: PlanParts = { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null }
+const PLAN_PARTS: PlanParts = { owner: OWNER, recut: RECUT_ACTOR, payloadOf }
 
 function foldPlanByItsActors(db: DatabaseSync, event: StoredEvent): void {
-  foldPlanEvent(db, event, PLAN_PARTS)
+  foldPlanEvent(planRepositoryOf(db, { byId }), event, PLAN_PARTS)
 }
 
 function planFolds(): Record<string, Fold> {
