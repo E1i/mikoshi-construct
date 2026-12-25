@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { REJECTED, ROLE_RETURNED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { replayDifferences } from '../../core/report.js'
+import { windowRolesAt } from '../../core/repositories/window-presence-repository.js'
 import { roleRepositoryOf, rolesProjection, WINDOW_ENDS } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cloudOn } from '../../ladder/cloud-key.js'
@@ -14,8 +15,8 @@ import { roleOutcome } from '../../ladder/role.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, roleToOwner } from '../../nodes/restart/role.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
-import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../window/window-requests.js'
+import { recordWindowHeartbeat } from '../bus/bound-window.js'
 import { busOnFakeStore, LEASE_MS, reportBusOnFakeStore, roleBusOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 
@@ -170,7 +171,7 @@ describe('the window role with the owner', () => {
 
     const bus = ownerBus()
     const lines: string[] = []
-    windowEndObserver({ writes: ROLE_BUS, open: openBus, busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
+    windowEndObserver({ open: windowRolesAt({ ...ROLE_BUS, open: openBus }), busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
     expect(roleRow(bus.db)).toMatchObject({ state: 'stopped' })
     expect(lines).toEqual(['the window ended by close: role miko returned to the bus'])
     bus.close()

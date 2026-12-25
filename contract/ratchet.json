@@ -8,7 +8,7 @@
   "debt:db:scripts/policy": 7,
   "debt:db:scripts/ports": 2,
   "debt:db:scripts/supervisor": 15,
-  "debt:db:scripts/window": 17,
+  "debt:db:scripts/window": 11,
   "debt:env:scripts/nodes/launch": 1,
   "debt:env:scripts/nodes/review": 2,
   "debt:env:scripts/supervisor": 13,

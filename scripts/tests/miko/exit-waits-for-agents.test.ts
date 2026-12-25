@@ -13,6 +13,7 @@ import { taskWorktree } from '../../ports/worktree.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
 import { SESSION_VARIABLE } from '../../window/window-requests.js'
+import { presenceAt } from '../bus/bound-window.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore, cardTreeOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -171,7 +172,7 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
       execFileSync('git', ['init', '-q', tree])
       writeFileSync(path.join(tree, 'dirty.txt'), 'x')
     }
-    expect(dirtyOpenCardTrees({ open: openBus, treeOf: cardTreeOf }, { [WORKTREE_HOME_VARIABLE]: home }, busPath)).toEqual([taskWorktree(home, '1')])
+    expect(dirtyOpenCardTrees({ open: presenceAt({ openBus }), treeOf: cardTreeOf }, { [WORKTREE_HOME_VARIABLE]: home }, busPath)).toEqual([taskWorktree(home, '1')])
   })
 
   it('names only dirty trees of open bus cards: a dirty merged card tree, a card with no state or a clean open one does not count', () => {
@@ -197,7 +198,7 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
         writeFileSync(path.join(tree, 'dirty.txt'), 'x')
     }
     const env = { [WORKTREE_HOME_VARIABLE]: home }
-    expect(dirtyOpenCardTrees({ open: openBus, treeOf: cardTreeOf }, env, busPath)).toEqual([taskWorktree(home, '1')])
+    expect(dirtyOpenCardTrees({ open: presenceAt({ openBus }), treeOf: cardTreeOf }, env, busPath)).toEqual([taskWorktree(home, '1')])
   })
 
   it('reads no agents from a missing journal', () => {
