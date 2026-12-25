@@ -19,10 +19,10 @@ import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
 import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
 import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
-import { startBusOn } from '../../supervisor/supervisor-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
+import { startBusOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)

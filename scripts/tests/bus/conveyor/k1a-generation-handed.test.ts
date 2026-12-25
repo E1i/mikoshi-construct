@@ -15,9 +15,9 @@ import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-p
 import { handedIdentity, spawnedActor } from '../../../supervisor/bg.js'
 import { installedGeneration, packageGeneration } from '../../../supervisor/package-generation.js'
 import { generationEnv } from '../../../supervisor/recorded-worker.js'
-import { gitCode, startBusOn, superviseUntilReplacedOn } from '../../../supervisor/supervisor-process.js'
+import { gitCode } from '../../../supervisor/supervisor-process.js'
 import { SUPERVISOR_LAUNCH } from '../../../supervisor/worker-keeper.js'
-import { recordSpawned } from '../bound-supervisor.js'
+import { recordSpawned, startBusOn, superviseUntilReplacedOn } from '../bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus-fake.js'
 import { eventsOf } from '../merge-bench.js'
 

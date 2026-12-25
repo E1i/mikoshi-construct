@@ -1,6 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusSupervisorDb, BusWaitAsk } from '../core/bus-contract.js'
-import type { EventPayload } from '../core/events.js'
+import type { BusWaitAsk } from '../core/bus-contract.js'
+import type { BusFile, BusFileCheck, LiveBusFile, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
 import type { BgResult, DetachedLaunch } from './bg.js'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -9,26 +8,18 @@ import path from 'node:path'
 import process from 'node:process'
 import { backupsDirOf, BUS_FILE, busDirOf } from '../core/bus-path.js'
 import { busRepairQuestion } from '../core/bus-questions.js'
-import { BUS_HEAL_HELD, BUS_HEALED } from '../core/events.js'
+import { BUS_HEAL_HELD } from '../core/events.js'
 import { PREFIX } from './bg.js'
-import { backupInto } from './bus-snapshot.js'
-
-export type HealBus<P> = Pick<BusSupervisorDb<P>, 'appendEvent' | 'openOwnerWait' | 'ownerAnswerLift' | 'openReadOnly' | 'openExisting' | 'eventRowsUnindexed' | 'duplicateKeyUnindexed' | 'lastEventIdUnindexed' | 'watermarkRows' | 'reduce'>
-
-type EventsReading = Pick<HealBus<unknown>, 'eventRowsUnindexed'>
-type WatermarkReading = Pick<HealBus<unknown>, 'lastEventIdUnindexed' | 'watermarkRows'>
 
 export const CORRUPT_SIGNATURE = /SQLITE_CORRUPT|database disk image is malformed|errcode:?\s*11\b/
 export const NODES_RECORD = 'bus-nodes.json'
 export const HEAL_FLAG = 'bus-heal.stop'
 export const CONTROL_FILE = 'control.json'
-export const HEAL_ACTOR = 'policy'
 export const HEAL_WAIT_MS = 5 * 60_000
 export const NODE_STOP_WAIT_MS = 10_000
 export const NODE_STOP_POLL_MS = 100
 const INTEGRITY_OK = 'ok'
 const INTERRUPTED_HEAL = 'a heal that stopped the nodes did not finish'
-const BROKEN_SHOWN = 20
 const READ_CHUNK = 64 * 1024
 
 export class CorruptionWatch {
@@ -222,11 +213,11 @@ export interface EventsControl {
   digest: string
 }
 
-export function eventsControl(bus: EventsReading, db: DatabaseSync, throughId = Number.MAX_SAFE_INTEGER): EventsControl {
+export function eventsControl(file: Pick<BusFileCheck, 'eventRows'>, throughId?: number): EventsControl {
   const hash = createHash('sha256')
   let maxId = 0
   let count = 0
-  for (const row of bus.eventRowsUnindexed(db, throughId)) {
+  for (const row of file.eventRows(throughId)) {
     hash.update(`${JSON.stringify(Object.values(row))}\n`)
     maxId = Math.max(maxId, Number(row.id))
     count += 1
@@ -234,26 +225,19 @@ export function eventsControl(bus: EventsReading, db: DatabaseSync, throughId = 
   return { maxId, count, digest: hash.digest('hex') }
 }
 
-export function integrityOf(db: DatabaseSync): string[] {
-  return (db.prepare(`PRAGMA integrity_check(${BROKEN_SHOWN})`).all() as { integrity_check: string }[]).map(row => row.integrity_check)
-}
-
-export function laggingWatermarks(bus: WatermarkReading, db: DatabaseSync): string[] {
-  const through = bus.lastEventIdUnindexed(db)
-  const reduced = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version)
-  const rows = bus.watermarkRows(db)
+export function laggingWatermarks(file: Pick<BusFileCheck, 'lastEventId' | 'reducedThrough' | 'watermarks'>): string[] {
+  const through = file.lastEventId()
+  const reduced = file.reducedThrough()
   return [
     ...reduced === through ? [] : [`user_version ${reduced}`],
-    ...rows.filter(row => Number(row.through_event_id) !== through).map(row => `${row.projection} ${row.through_event_id}`),
+    ...file.watermarks().filter(row => Number(row.through_event_id) !== through).map(row => `${row.projection} ${row.through_event_id}`),
   ].map(lag => `${lag} ≠ max(id) ${through}`)
 }
 
-export interface HealParts<P> {
-  bus: HealBus<P>
-  busPath: string
+export interface HealParts {
+  file: BusFile
   nodes: NodeControl
   now: () => Date
-  projections: P
 }
 
 export type HealOutcome
@@ -287,10 +271,10 @@ function demand(ok: boolean, failure: string): void {
     throw new HealStepFailed(failure)
 }
 
-async function backedUp(busPath: string, at: Date): Promise<string> {
-  const dir = path.join(backupsDirOf(busPath), stampOf(at))
+async function backedUp(file: BusFile, at: Date): Promise<string> {
+  const dir = path.join(backupsDirOf(file.busPath), stampOf(at))
   try {
-    await backupInto(busPath, path.join(dir, BUS_FILE))
+    await file.copyInto(path.join(dir, BUS_FILE))
   }
   catch (error) {
     throw new HealStepFailed(`the backup into ${dir} through the sqlite backup API failed: ${errorText(error)}`)
@@ -303,14 +287,14 @@ interface BackupReading {
   broken: string[]
 }
 
-function readBackup(bus: Pick<HealBus<unknown>, 'openReadOnly' | 'eventRowsUnindexed' | 'duplicateKeyUnindexed'>, dir: string): BackupReading {
-  const copy = bus.openReadOnly(path.join(dir, BUS_FILE))
+function readBackup(file: BusFile, dir: string): BackupReading {
+  const copy = file.check(path.join(dir, BUS_FILE))
   try {
-    const control = step('reading the events table of the backup whole NOT INDEXED', () => eventsControl(bus, copy))
+    const control = step('reading the events table of the backup whole NOT INDEXED', () => eventsControl(copy))
     writeFileSync(path.join(dir, CONTROL_FILE), `${JSON.stringify({ max_id: control.maxId, count: control.count, digest: control.digest })}\n`)
-    const duplicate = step('looking for a duplicate dedupe_key', () => bus.duplicateKeyUnindexed(copy))
+    const duplicate = step('looking for a duplicate dedupe_key', () => copy.duplicateKey())
     demand(duplicate === null, `the events table holds the dedupe_key ${duplicate} twice, so REINDEX cannot rebuild its unique index`)
-    return { control, broken: integrityOf(copy).filter(line => line !== INTEGRITY_OK) }
+    return { control, broken: copy.integrity().filter(line => line !== INTEGRITY_OK) }
   }
   finally {
     copy.close()
@@ -319,9 +303,9 @@ function readBackup(bus: Pick<HealBus<unknown>, 'openReadOnly' | 'eventRowsUnind
 
 export const REDUCE_IN_PROCESS = 'the projections reduced in process'
 
-export function reduceInProcess<P>(bus: Pick<HealBus<P>, 'reduce'>, db: DatabaseSync, projections: P, prefix: string): string[] {
+export function reduceInProcess(supervisor: Pick<SupervisorRepository, 'reduce'>, prefix: string): string[] {
   try {
-    const count = bus.reduce(db, 'rebuild', projections)
+    const count = supervisor.reduce('rebuild')
     return [`${prefix}${REDUCE_IN_PROCESS}: applied ${count.applied}, rejected ${count.rejected}`]
   }
   catch (error) {
@@ -329,22 +313,17 @@ export function reduceInProcess<P>(bus: Pick<HealBus<P>, 'reduce'>, db: Database
   }
 }
 
-function repair(bus: EventsReading & WatermarkReading, live: DatabaseSync, control: EventsControl, reduceBus: (db: DatabaseSync) => void): string[] {
-  step('REINDEX events', () => live.exec('REINDEX events'))
-  step('VACUUM', () => live.exec('VACUUM'))
-  const integrity = step('pragma integrity_check', () => integrityOf(live))
+function repair(live: LiveBusFile, control: EventsControl): string[] {
+  step('REINDEX events', () => live.reindexEvents())
+  step('VACUUM', () => live.vacuum())
+  const integrity = step('pragma integrity_check', () => live.integrity())
   demand(integrity.length === 1 && integrity[0] === INTEGRITY_OK, `pragma integrity_check is not ok after REINDEX and VACUUM: ${integrity.join('; ')}`)
-  const after = step('reading the events back', () => eventsControl(bus, live, control.maxId))
+  const after = step('reading the events back', () => eventsControl(live, control.maxId))
   demand(after.count === control.count && after.maxId === control.maxId && after.digest === control.digest, `the events after the repair are not the events of the backup: ${after.count} through ${after.maxId}, the backup holds ${control.count} through ${control.maxId}`)
-  step(REDUCE_IN_PROCESS, () => reduceBus(live))
-  const lagging = laggingWatermarks(bus, live)
+  step(REDUCE_IN_PROCESS, () => live.records.reduce('pending'))
+  const lagging = laggingWatermarks(live)
   demand(lagging.length === 0, `the projection watermarks are not at max(id) after ${REDUCE_IN_PROCESS}: ${lagging.join(', ')}`)
   return ['REINDEX events', 'VACUUM', 'integrity_check ok', `${control.count} events in place through ${control.maxId}`, REDUCE_IN_PROCESS, 'watermarks at max(id)']
-}
-
-function recordHealed(bus: Pick<HealBus<unknown>, 'appendEvent'>, live: DatabaseSync, at: string, payload: EventPayload<typeof BUS_HEALED>, reduceBus: (db: DatabaseSync) => void): void {
-  bus.appendEvent(live, { ts: at, type: BUS_HEALED, actor: HEAL_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BUS_HEALED}:${at}`, payload, legacy: false })
-  reduceBus(live)
 }
 
 export function healQuestion(busPath: string, failure: string, backup: string | null, flag: string): string {
@@ -355,12 +334,11 @@ export function healWaitAsk(question: string, flag: string): BusWaitAsk {
   return { need: 'decision', question: busRepairQuestion(question), command: `rm ${flag}` }
 }
 
-function recordHeld(bus: Pick<HealBus<unknown>, 'appendEvent' | 'openExisting' | 'openOwnerWait' | 'ownerAnswerLift'>, busPath: string, at: string, failure: string, backup: string | null, question: string, flag: string): string[] {
-  let live: DatabaseSync | null = null
+function recordHeld(file: BusFile, at: string, failure: string, backup: string | null, question: string, flag: string): string[] {
+  let live: LiveBusFile | null = null
   try {
-    live = bus.openExisting(busPath)
-    bus.appendEvent(live, { ts: at, type: BUS_HEAL_HELD, actor: HEAL_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BUS_HEAL_HELD}:${at}`, payload: { failure, backup }, legacy: false })
-    bus.openOwnerWait(live, at, HEAL_ACTOR, { ...healWaitAsk(question, flag), lift: bus.ownerAnswerLift })
+    live = file.open()
+    live.records.recordHeldRepair(at, { failure, backup }, healWaitAsk(question, flag))
     return []
   }
   catch (error) {
@@ -371,24 +349,23 @@ function recordHeld(bus: Pick<HealBus<unknown>, 'appendEvent' | 'openExisting' |
   }
 }
 
-export async function healBus<P>(parts: HealParts<P>, cause: string): Promise<HealOutcome> {
-  const { bus, busPath, nodes } = parts
-  const reduceBus = (db: DatabaseSync): void => void bus.reduce(db, 'pending', parts.projections)
-  const at = parts.now()
+export async function healBus({ file, nodes, now }: HealParts, cause: string): Promise<HealOutcome> {
+  const { busPath } = file
+  const at = now()
   const lines = [`${PREFIX}SQLITE_CORRUPT on ${busPath}: ${cause.trim()}; healing it`, ...await nodes.stop()]
   const unrecorded = nodes.stillRunning()
   const waitedMs = at.getTime() - (nodes.stoppedSince() ?? at).getTime()
   if (unrecorded.length > 0 && waitedMs < HEAL_WAIT_MS)
     return { kind: 'deferred', lines: [...lines, `${PREFIX}bus processes outside the process record still run on ${busPath}: ${unrecorded.join(', ')}; nothing is repaired while they hold it, the supervisor stops them as switched off and the heal retries on the next tick`] }
   let backup: string | null = null
-  const live = bus.openExisting(busPath)
+  const live = file.open()
   try {
     demand(unrecorded.length === 0, `bus processes outside the process record still run on it after ${Math.round(waitedMs / 60_000)} min: ${unrecorded.join(', ')}`)
-    backup = await backedUp(busPath, at)
-    const { control, broken } = readBackup(bus, backup)
+    backup = await backedUp(file, at)
+    const { control, broken } = readBackup(file, backup)
     lines.push(`${PREFIX}backed up into ${backup} through the sqlite backup API: max(id) ${control.maxId}, count(*) ${control.count}`)
-    const steps = broken.length === 0 ? ['integrity_check ok on the backup; nothing to repair'] : repair(bus, live, control, reduceBus)
-    recordHealed(bus, live, at.toISOString(), { backup, max_id: control.maxId, count: control.count, broken, steps }, reduceBus)
+    const steps = broken.length === 0 ? ['integrity_check ok on the backup; nothing to repair'] : repair(live, control)
+    live.records.recordRepair(at.toISOString(), { backup, max_id: control.maxId, count: control.count, broken, steps })
     return { kind: 'healed', backup, broken, steps, lines: [...lines, `${PREFIX}healed ${busPath}: ${broken.length === 0 ? 'nothing was broken' : `broken: ${broken.join('; ')}`}; done: ${steps.join(' → ')}`, ...nodes.restart()] }
   }
   catch (error) {
@@ -397,20 +374,19 @@ export async function healBus<P>(parts: HealParts<P>, cause: string): Promise<He
     const flag = path.join(busDirOf(busPath), HEAL_FLAG)
     const question = healQuestion(busPath, failure, backup, flag)
     nodes.hold(question, backup)
-    return { kind: 'held', backup, question, lines: [...lines, ...recordHeld(bus, busPath, at.toISOString(), failure, backup, question, flag), question] }
+    return { kind: 'held', backup, question, lines: [...lines, ...recordHeld(file, at.toISOString(), failure, backup, question, flag), question] }
   }
   finally {
-    if (live.isOpen)
-      live.close()
+    live.close()
   }
 }
 
-export interface HealerParts<P> extends HealParts<P> {
+export interface HealerParts extends HealParts {
   watch: CorruptionWatch
 }
 
-export class BusHealer<P> {
-  constructor(private readonly parts: HealerParts<P>) {}
+export class BusHealer {
+  constructor(private readonly parts: HealerParts) {}
 
   async step(lines: readonly string[]): Promise<string[]> {
     if (this.parts.nodes.heldForOwner())
@@ -422,7 +398,7 @@ export class BusHealer<P> {
       return (await healBus(this.parts, cause)).lines
     }
     catch (error) {
-      return [`${PREFIX}healing ${this.parts.busPath} failed before it began: ${errorText(error)}; tried again on the next SQLITE_CORRUPT`]
+      return [`${PREFIX}healing ${this.parts.file.busPath} failed before it began: ${errorText(error)}; tried again on the next SQLITE_CORRUPT`]
     }
   }
 }

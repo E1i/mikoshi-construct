@@ -1,6 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ProgramEnd, Programs, StartedProgram } from '../../ports/child-process.js'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import type { SnapshotSource } from '../../supervisor/bus-snapshot.js'
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,7 +11,7 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { BUSY_TIMEOUT_MS } from '../../ports/bus-shapes.js'
 import { InMemoryPrograms } from '../../ports/child-process.js'
 import { BUILD_TIMEOUT_MS, BUS_RUN_LAUNCH, pnpmBuild, SHADOW_LOG, startDetached } from '../../supervisor/bg.js'
-import { backupInto, BusSnapshot, publishSnapshot, unreadableReason } from '../../supervisor/bus-snapshot.js'
+import { backupInto, BusSnapshot, publishSnapshot, shellCopying, unreadableReason } from '../../supervisor/bus-snapshot.js'
 import { HEARTBEAT_ROOT, startHeartbeatRoot } from '../../supervisor/heartbeat.js'
 import { machineProbe } from '../../supervisor/host-vitals.js'
 import { systemDiff, systemLaunchctl } from '../../supervisor/launchd/install-process.js'
@@ -62,6 +62,11 @@ function heldProgram(): { program: StartedProgram, end: (end: Partial<ProgramEnd
       await new Promise(resolve => setImmediate(resolve))
     },
   }
+}
+
+function snapshotSource(programs: Programs): SnapshotSource {
+  const copying = shellCopying(SNAPSHOT_READS, 'sqlite3', programs)
+  return { copyInto: target => copying.copy('/bus.db', target), unreadableReason: copying.unreadableReason, putInPlace: renameSync }
 }
 
 function killsSeen(): Array<[number, string | number | undefined]> {
@@ -161,7 +166,7 @@ describe('scripts/supervisor starts its programs through the port', () => {
       writeFileSync(backup, 'copied')
       return {}
     })
-    await publishSnapshot(SNAPSHOT_READS, '/bus.db', file, 'sqlite3', programs)
+    await publishSnapshot(snapshotSource(programs), file)
     expect(readFileSync(file, 'utf8')).toBe('copied')
     const shell = ['-bail', '-cmd', `.timeout ${BUSY_TIMEOUT_MS}`]
     expect(programs.calls).toEqual([
@@ -173,8 +178,7 @@ describe('scripts/supervisor starts its programs through the port', () => {
   it('the snapshot step hands the port it is given to the sqlite shell', async () => {
     const file = path.join(scratch(), 'bus.db')
     const programs = new InMemoryPrograms(() => MISSING)
-    const bus = { ...SNAPSHOT_READS, lastIdOfEither: () => 0 }
-    const snapshot = new BusSnapshot({ bus, db: {} as DatabaseSync, busPath: '/bus.db', file, now: () => 0, programs })
+    const snapshot = new BusSnapshot({ records: { lastMerge: () => 0 }, bus: snapshotSource(programs), file, now: () => 0 })
     expect(snapshot.step()).toEqual([])
     await snapshot.settled()
     expect(programs.calls.map(call => call.program)).toEqual(['sqlite3'])

@@ -14,10 +14,11 @@ import { MERGE_QUEUE } from '../../nodes/merge/merge-executor.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionFolds } from '../../policy/decisions/index.js'
+import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { activeWindowShards, decisionsInForceAt, windowShardEnded } from '../../policy/shards.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { busDecisionsAdder, busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
+import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -77,7 +78,7 @@ function bench(decisionsUnreadable = false): Bench {
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: busDecisionsAdder(DECISION_READS, busDb, () => NOW),
+      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, DECISION_READS),
       decisionsText: busDecisionsText(busDb),
     },
   }
