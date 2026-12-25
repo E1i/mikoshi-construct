@@ -147,7 +147,7 @@ class Room implements CardStarter, SessionContinuer {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.made.db, () => false, () => this.made.clock.now().getTime(), () => {}, [], () => LANES, this.machine).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.made.db), () => false, () => this.made.clock.now().getTime(), () => {}, [], () => LANES, this.machine).map(candidate => candidate.cardId)
   }
 
   board(): BusFacts {
@@ -185,7 +185,7 @@ describe('a freed session slot', () => {
     const claim = room.machine.claim(newLaunch(OTHER))
     expect(claim).toEqual({ kind: 'refused', hold: { live: 0, limit: 1, ahead: [{ bus: busNameOfDb(room.made.db), role: 'launch', cardId: STARTED, continues: true }] } })
     expect(claim.kind === 'refused' ? machineHoldLine(claim.hold) : '').toBe(`machine session order: 0 of 1 live sessions across every bus on this machine, and the free places go first to the continuation of #${STARTED}; the start waits until a place is left`)
-    expect(plannedStalls(LAUNCH_BUS, room.made.db, room.made.clock.now().getTime(), () => false, [], () => LANES, room.machine).map(card => card.cardId)).toEqual([NEW])
+    expect(plannedStalls(LAUNCH_BUS.launches(room.made.db), room.made.clock.now().getTime(), () => false, [], () => LANES, room.machine).map(card => card.cardId)).toEqual([NEW])
 
     room.node.stopOverdue()
     expect(room.continued).toEqual([STARTED])

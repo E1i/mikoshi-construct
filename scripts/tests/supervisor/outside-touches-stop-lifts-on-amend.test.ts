@@ -2,7 +2,7 @@ import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../node
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -13,28 +13,28 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AG
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../bus/answer-detection.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { questionBlock } from '../nodes/question-report.js'
+import { questionBlock, widening } from '../nodes/question-report.js'
 
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const LAUNCH_WIRING = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 
 function waitLifts(db: DatabaseSync, clock: () => Date): WaitLifts {
-  return new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+  return new WaitLifts(clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS.launches(bus), card) }))
 }
 
 const CARD = 2324
 const TOUCHED = 'scripts/a.ts'
-const READER = 'eslint.config.mjs'
+const READER = 'scripts/ports/isolation.ts'
 const OUTSIDE_QUESTION = `the touches do not cover ${READER}, which reads contract/factory.json; widen them`
 const HANDOFF = ['current card: #2324', 'queue: #2324', 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: context warn at the third step', 'continue when: now'].join('\n')
 const AMEND = 'amend'
@@ -111,7 +111,7 @@ async function stoppedByTheAnswerNode(): Promise<MergeBench> {
   made.tick()
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop })
-  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => ({ session: 'answer-1', resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: OUTSIDE_QUESTION }), ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, READER] })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => ({ session: 'answer-1', resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: widening(OUTSIDE_QUESTION, READER) }), ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [TOUCHED, READER] })
   await executor.answer(leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)
   made.tick()
   return made

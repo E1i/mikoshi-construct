@@ -9,17 +9,19 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isTest, selectRun } from '../../ci/layers.js'
 import { cruise } from '../../ci/select.js'
-import { catalogDocumentReads, catalogModules, catalogTests, writeCatalog } from '../../cli/check-catalog.js'
+import { catalogDocumentReads, catalogModules, catalogTests } from '../../cli/check-catalog.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
+import { MAY_USE_KIND, MODULES_KIND } from '../../core/declarations.js'
 import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
+import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, isRowRegistry, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, ROW_REGISTRIES, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
 import { readLayerMap, recordsOf } from '../../core/layer-map.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
+import { catalogIn } from '../ci/catalog-in.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const OWNER = 'scripts/core/generated-files.ts'
@@ -103,7 +105,7 @@ const catalog = ((): (() => Catalog) => {
       const text = (test: string): string => readFileSync(path.join(REPO_ROOT, test), 'utf8')
       const tests = catalogTests({ graph, testText: text, cards: [], briefs: [], journal: '' })
       const db = new DatabaseSync(':memory:')
-      writeCatalog(db, { tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
+      catalogIn(db).write({ tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
       built = { db, graph, text }
     }
     return built
@@ -149,7 +151,8 @@ describe('the one list of generated files', () => {
     const manifest = sharedAppendFiles(REPO_ROOT)
     const derived = orderDeclarationsAt(REPO_ROOT).derived
     expect(SHARED_APPEND_PATHS).toEqual([...REBUILT_ON_UPDATE.map(row => row.path), ...APPEND_ONLY_LOGS])
-    expect([...SHARED_APPEND_PATHS, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
+    expect(manifest).toEqual(expect.arrayContaining([...ROW_REGISTRIES]))
+    expect([...SHARED_APPEND_PATHS, ...ROW_REGISTRIES, ...GENERATED_PATHS, GENERATED_FILES.knownViolations.path]).toEqual(expect.arrayContaining(manifest))
     expect(SHARED_APPEND_PATHS.filter(file => !manifest.includes(file)).filter(file => !derived.includes(file))).toEqual([])
     expect(derived.every(file => isRebuiltOnUpdate(file))).toBe(true)
   })
@@ -160,6 +163,15 @@ describe('the one list of generated files', () => {
       expect(rebuildsOf([log])).toEqual([])
     }
     expect(isRebuiltOnUpdate(GENERATED_FILES.factory.path)).toBe(true)
+  })
+
+  it('a row registry is one of the two folders of declarations the modules are read from, and is never rebuilt on an update', () => {
+    expect(ROW_REGISTRIES).toEqual([MODULES_KIND, MAY_USE_KIND].map(kind => `declarations/${kind}/**`))
+    expect(isRowRegistry('declarations/modules/ports.json')).toBe(true)
+    expect(isRowRegistry('declarations/may-use/ui.json')).toBe(true)
+    expect(isRowRegistry('declarations/modules-of-old/ports.json')).toBe(false)
+    expect(isRowRegistry('declarations/generated/factory.json')).toBe(false)
+    expect(isRebuiltOnUpdate('declarations/modules/ports.json')).toBe(false)
   })
 
   it('every file in the concept folder of the factory contract is rebuilt by contract:update, and a file beside the folder is not', () => {

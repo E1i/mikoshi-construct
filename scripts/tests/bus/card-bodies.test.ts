@@ -20,7 +20,7 @@ import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake,
 const { appendEvent, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardAdmissions } = INTAKE
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const PROJECTIONS = busProjections()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 

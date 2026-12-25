@@ -14,11 +14,13 @@ import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUD
 import { weightOf } from '../../ci/shard.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const CATALOGS = checkCatalogsOf(BUS_CONTRACT)
 
 interface RecordedGateRun { seconds: number, tests: number }
 interface Fixture { card: number, changed: string[], witnesses: string[], gateRun: RecordedGateRun | null }
@@ -174,22 +176,22 @@ describe('the size of the branch card is read from the bus', () => {
   }
 
   it('a card body that reads S gives S, and one that reads M gives M', () => {
-    expect(cardSizeOf(CARD, BUS_CONTRACT, busWithCard('S'))).toBe('S')
-    expect(cardSizeOf(CARD, BUS_CONTRACT, busWithCard('M'))).toBe('M')
+    expect(cardSizeOf(CARD, CATALOGS, busWithCard('S'))).toBe('S')
+    expect(cardSizeOf(CARD, CATALOGS, busWithCard('M'))).toBe('M')
   })
 
   it('an unparsable body, an unknown card, a missing bus and a file that is no bus give no size', () => {
-    expect(cardSizeOf(CARD, BUS_CONTRACT, busWithCard('S', 'not a card line'))).toBeUndefined()
-    expect(cardSizeOf(CARD + 1, BUS_CONTRACT, busWithCard('S'))).toBeUndefined()
-    expect(cardSizeOf(CARD, BUS_CONTRACT, path.join(freshDir(), 'absent.db'))).toBeUndefined()
+    expect(cardSizeOf(CARD, CATALOGS, busWithCard('S', 'not a card line'))).toBeUndefined()
+    expect(cardSizeOf(CARD + 1, CATALOGS, busWithCard('S'))).toBeUndefined()
+    expect(cardSizeOf(CARD, CATALOGS, path.join(freshDir(), 'absent.db'))).toBeUndefined()
     const notABus = path.join(freshDir(), 'not-a-bus.db')
     writeFileSync(notABus, 'plain text, not sqlite')
-    expect(cardSizeOf(CARD, BUS_CONTRACT, notABus)).toBeUndefined()
+    expect(cardSizeOf(CARD, CATALOGS, notABus)).toBeUndefined()
   })
 
   it('the prepush card of an S branch carries its size, which turns the budget on', () => {
     const read = (): string => `${BRANCH}\n`
-    const card = cardOfBranch(read, new Map(), BUS_CONTRACT, busWithCard('S'))
+    const card = cardOfBranch(read, new Map(), CATALOGS, busWithCard('S'))
     expect(card?.card).toBe(CARD)
     expect(card?.size).toBe('S')
     const fixture = TODAYS_S_CARDS[3]!

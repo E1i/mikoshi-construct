@@ -2,6 +2,7 @@
   "module": "program",
   "may_use": ["atlas", "command-tree", "commands", "detect", "failure", "known-flags", "presets", "ui", "version"],
   "may_use_factory": [
+    "cli/board-page/question-options.js",
     "core/bus-path.js",
     "core/bus-readings.js",
     "core/eddies.js",

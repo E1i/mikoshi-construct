@@ -91,10 +91,10 @@ describe('every command the factory runs or prints in a consumer is one the inst
       'construct-answer',
       'construct-answer Q1 "…"',
       'construct-answer #1 "…"',
-      'construct-answer #1 "<decision>"',
+      'construct-answer decide #1 "<decision>"',
       'construct-answer decide "<decision>"',
     ])
-    expect(consumerDecisionCommand('go', [3, 4])).toBe('construct-answer #3 "go" && construct-answer #4 "go"')
+    expect(consumerDecisionCommand('go', [3, 4])).toBe('construct-answer decide #3 "go" && construct-answer decide #4 "go"')
   })
 
   it('a script only the checkout of mikoshi carries resolves to nothing', () => {

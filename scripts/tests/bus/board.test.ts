@@ -1,5 +1,6 @@
 import type { BoardFiles } from '../../cli/board-page.js'
 import type { CardText } from '../../nodes/answer/answerer.js'
+import type { RoleStamp } from '../../ports/client/contract.js'
 import type { Poll } from '../../ports/netwatch.js'
 import type { Heartbeat, SessionMeasure } from '../../supervisor/heartbeat.js'
 import type { Board, LeaseOrders, Watched } from '../../window/board.js'
@@ -23,28 +24,31 @@ import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
 import * as prs from '../../core/pr-readings.js'
+import { planRepositoryOf } from '../../core/repositories/plan-repository.js'
 import { rolesProjection } from '../../core/roles.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
 import { answerLeaseOrderAmong } from '../../nodes/answer/answer-worker.js'
 import { reviewBeatLine } from '../../nodes/review/review-worker.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { pollLine } from '../../ports/netwatch.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { busSessionPulseOn, measureCardSession, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../../supervisor/heartbeat.js'
-import { recordJudged } from '../../supervisor/liveness-judge.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
+import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
-import { cardGauges, recordWindowHeartbeat, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
+import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
 import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
-import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { busTickOver } from './bound-run.js'
+import { busSessionPulseOn, recordHeartbeatOn, recordJudged, recordProcessHeartbeatOn, stillSilent } from './bound-supervisor.js'
+import { recordWindowHeartbeat } from './bound-window.js'
 import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake, WINDOW_BOARD_PARTS } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
@@ -60,7 +64,7 @@ const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const ROLE_BUS = { ...BUS_CONTRACT, ...roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS)) }
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const { heartbeats: HEARTBEAT_BUS } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
 const TICK_BUS = {
   supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   compose: (db: DatabaseSync): DatabaseSync => {
@@ -76,7 +80,7 @@ const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(Data
 const busProjections = (): typeof REPORTED_PROJECTIONS => REPORTED_PROJECTIONS
 
 function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files?: BoardFiles, handoffFile?: string): page.BoardProjection {
-  return page.boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, files, handoffFile)
+  return page.boardProjection(boardOnTheFake(db), busPath, tickMs, files, handoffFile)
 }
 
 function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
@@ -107,9 +111,9 @@ function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMea
   return busSessionPulseOn(HEARTBEAT_BUS, busPath, clock, measure)
 }
 
-function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: SessionMeasure): (lease: Lease, session: string) => void {
+function busReviewPulse(busPath: string, clock: () => Date, say: (line: string) => void, measure: SessionMeasure): (lease: Lease, session: string, stamp: RoleStamp) => void {
   const pulse = busSessionPulse(busPath, clock, measure)
-  return (lease, session) => say(reviewBeatLine(lease, session, pulse(lease, session)))
+  return (lease, session, stamp) => say(reviewBeatLine(lease, session, pulse(lease, session, stamp)))
 }
 
 const SNAPSHOT = 'snapshot'
@@ -160,7 +164,7 @@ function boardBench(): BoardBench {
   const gitHub = new FakeGitHub()
   const clock = new Clock()
   const bench: BoardBench = { db, gitHub, clock, watched: [reviewWorker(REVIEW_PID)], leaseOrders: {}, boards: [], tick: () => bench.boards.at(-1)!, ts: () => clock.now().toISOString() }
-  const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = busTickOver(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   bench.tick = () => {
     const before = bench.boards.length
     busTick.run()
@@ -210,7 +214,7 @@ function stopCard(bench: BoardBench, cardId: number): void {
 function planEvent(bench: BoardBench, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(bench.db, { ts: bench.ts(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(bench.db, storedByKey(bench.db, dedupeKey)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(bench.db, { byId }), storedByKey(bench.db, dedupeKey)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function openPlan(bench: BoardBench, cards: number[]): void {
@@ -556,8 +560,8 @@ describe('the factory board', () => {
     const measured = { context: 80_000, spent: 400_000 }
     const review = leaseWhileFree(bench.db, bench.ts(), { queue: 'review', cardId: 880, pr: 980, head: sha('8') }, 'worker:review:node-1', 1)!
     const answer = leaseWhileFree(bench.db, bench.ts(), { queue: 'answer', cardId: 881 }, 'worker:answer:node-1', 1)!
-    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880')
-    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881')
+    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880', roleStampOf('review'))
+    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881', roleStampOf('answer'))
     const written: string[] = []
     expect(printBoard(busPath, bench.clock.now(), text => written.push(text), undefined, 'html')).toBe(0)
     const tiles = written.join('').split('<div class="svc bevel" ').slice(1)

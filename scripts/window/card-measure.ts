@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardBusEvent, CardBusEventsQuery } from '../core/card-reads.js'
+import type { BoardJournal, OpenBoardJournal } from '../core/repositories/window-board-repository.js'
 import { parseArgs } from 'node:util'
 import { readBodyCard, SIZES } from '../../src/card/grammar.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
@@ -16,12 +15,7 @@ export type Category = typeof CATEGORIES[number]
 export type Column = typeof COLUMNS[number]
 type SizeRow = typeof SIZE_ROWS[number]
 
-export type MeasuredEvents = (query: CardBusEventsQuery) => CardBusEvent[]
-
-export interface MeasuredBus {
-  openReadOnly: (busPath: string) => DatabaseSync
-  events: (db: DatabaseSync, query: CardBusEventsQuery) => CardBusEvent[]
-}
+export type MeasuredEvents = BoardJournal
 
 const CODE_NAMES = /`[^`]*`|'[^' ]*'|\S*[/.]\w\S*/g
 
@@ -343,7 +337,7 @@ function isCategory(value: string): value is Category {
   return (CATEGORIES as readonly string[]).includes(value)
 }
 
-export function runCardMeasure(bus: MeasuredBus, args: readonly string[], busPath: string, write: (line: string) => void): number {
+export function runCardMeasure(open: OpenBoardJournal, args: readonly string[], busPath: string, write: (line: string) => void): number {
   const { values } = parseArgs({ args: [...args], options: { before: { type: 'string' }, after: { type: 'string' }, list: { type: 'string' } } })
   if (values.before === undefined || values.after === undefined) {
     write('usage: card:measure --before <ts> --after <ts> [--list <category>]')
@@ -354,9 +348,8 @@ export function runCardMeasure(bus: MeasuredBus, args: readonly string[], busPat
     return 2
   }
   const window = { before: values.before, after: values.after }
-  const db = bus.openReadOnly(busPath)
+  const { events, close } = open(busPath)
   try {
-    const events: MeasuredEvents = query => bus.events(db, query)
     const lines = values.list === undefined
       ? measureLines(cardMeasure(events, window), window)
       : findingsOf(events, window, values.list).map(({ card, pr, column, text }) => `${column} #${card} PR ${pr ?? '—'}: ${text}`)
@@ -365,6 +358,6 @@ export function runCardMeasure(bus: MeasuredBus, args: readonly string[], busPat
     return 0
   }
   finally {
-    db.close()
+    close()
   }
 }

@@ -2,6 +2,7 @@ import type { BusEventDraft } from '../../core/bus-contract.js'
 import type { ChainObservation } from '../../core/chain.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { roleStartQuestion } from '../../core/bus-questions.js'
 import { OWNER_WAIT_CLOSED, ROLE_LEASED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER } from '../../core/events.js'
 import { chainRepositoryOf } from '../../core/repositories/chain-repository.js'
 import { roleRepositoryOf, rolesProjection, windowRoleRows } from '../../core/roles.js'
@@ -82,7 +83,7 @@ describe('the role repository', () => {
   it('a wait is among the closed ones once its close is folded', () => {
     const db = openBus(':memory:')
     const roles = roleRepositoryOf(db, ROLE_BUS)
-    const ask = { need: 'command', text: 'miko stopped', command: 'miko' } as const
+    const ask = { need: 'command', question: roleStartQuestion('miko stopped'), command: 'miko' } as const
     const [closed, open] = [roles.openOwnerAnswerWait(at(0), 'policy', ask), roles.openOwnerAnswerWait(at(1), 'policy', { ...ask, command: 'miko again' })]
     expect([closed, open]).toEqual(['Q1', 'Q2'])
     roles.append(roleEvent(2, OWNER_WAIT_CLOSED, { id: closed, answer: 'started' }))

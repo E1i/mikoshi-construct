@@ -20,6 +20,9 @@ function ghostLines(busPath: string): Record<string, unknown>[] {
 const BASE_ENTRY = {
   task: 'g1',
   session: 'sess-1',
+  role: 'ghost' as const,
+  role_version: 1,
+  instruction_sha: 'c'.repeat(64),
   baseSha: 'abc123',
   sketch: null,
   install: 0,
@@ -49,7 +52,7 @@ const journalOf = () => ghostJournalAt(busOf(), BUS_CONTRACT, ghostLinesText)
 describe('taskLine', () => {
   it('builds the task line with the documented keys', () => {
     const row = taskLine(BASE_ENTRY)
-    expect(Object.keys(row).sort()).toEqual(['baseSha', 'class', 'contour', 'duration_ms', 'event', 'exit', 'install', 'iterations', 'ladder', 'num_turns', 'resultLine', 'review', 'run', 'session', 'sketch', 'task', 'total_cost_usd', 'ts', 'usage', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'rangeDiff', 'argsSha256', 'expected', 'actual'].sort())
+    expect(Object.keys(row).sort()).toEqual(['baseSha', 'class', 'contour', 'duration_ms', 'event', 'exit', 'install', 'iterations', 'ladder', 'num_turns', 'resultLine', 'review', 'role', 'role_version', 'instruction_sha', 'run', 'session', 'sketch', 'task', 'total_cost_usd', 'ts', 'usage', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'rangeDiff', 'argsSha256', 'expected', 'actual'].sort())
     expect(row.event).toBe('task')
     expect(row.review).toBeNull()
     expect(row.ts).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/)

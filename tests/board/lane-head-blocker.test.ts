@@ -1,4 +1,4 @@
-import type { StartableHold } from '../../scripts/nodes/launch/launch-candidates.js'
+import type { StartableHold } from '../../scripts/nodes/launch/launch-holds.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,8 +9,9 @@ import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../sc
 import { Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
+import { holdReason } from '../../scripts/nodes/launch/launch-holds.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { textSha } from '../../src/card/text-sha.js'
@@ -58,7 +59,7 @@ class FixtureBus {
   admit(id: number, touches: string, depends: number[] = []): this {
     const text = cardText(id, touches, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.settle()
   }
 
@@ -73,14 +74,14 @@ class FixtureBus {
   }
 
   tick(): this {
-    launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
+    launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   private settle(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -123,7 +124,7 @@ describe('the board prints no lane head outside QUEUE, though the bus still read
     const waits = laneTree(reading.facts, { priorityOf: () => null, cardOfPr: pr => pr === OPEN_PR ? PR_CARD : null }).chains.flatMap(chain => chain.rows).filter(row => row.card.id === PR_HELD).map(row => row.wait)
     expect(waits).toEqual([{ kind: 'card', card: PR_CARD, file: SHARED_PATH }])
 
-    const json = JSON.parse(busJson(BOARD_PAGE_BUS, bus.db, NOW)) as { laneHeads?: unknown }
+    const json = JSON.parse(busJson(boardOnTheFake(bus.db), NOW)) as { laneHeads?: unknown }
     expect(json.laneHeads).toBeUndefined()
   })
 })

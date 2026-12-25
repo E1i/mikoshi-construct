@@ -11,8 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_ANSWERED, CARD_STARTED, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor, findingsGivenByAReview, unprovedFindingsLine } from '../../nodes/answer/answer-executor.js'
+import { findingsGivenByAReview, unprovedFindingsLine } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, proofsIn, proofsPath, proofsRule, unprovedFindings } from '../../nodes/answer/answerer.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
@@ -21,11 +22,14 @@ import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestOf } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { asking } from '../nodes/question-report.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, spendReviewRounds } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
@@ -81,7 +85,7 @@ function windowAtTheLimit(): Window {
   bench.gitHub.open({ number: PR, head: HEAD, review: 'failure' })
   spendReviewRounds(bench, PR, HEAD)
   bench.tick()
-  const closer = (): PrCloser => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = (): PrCloser => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   const requests = new WindowRequests(bench.db, bench.clock.now, {
     treeOf: cardId => path.join(root, 'worktrees', `mc-${cardId}`),
     exists: existsSync,
@@ -249,7 +253,7 @@ describe('autonomy rounds at the window and the answer', () => {
   })
 
   it('a round the window decides under a shard still owes a proof of every finding', async () => {
-    const question = 'may the card also touch contract/factory-permissions.json?'
+    const question = asking('may the card also touch contract/factory-permissions.json?', { kind: 'owner-path' })
     const decide: ShardDecider = () => ({ answer: 'the one the finding names' })
     const unproved = changesOnTheHead(true)
     const asked: AnswerRequest[] = []

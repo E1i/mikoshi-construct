@@ -1,11 +1,12 @@
 import type { CardStart, CardStarter, ChildExit, QueuedCard, QueuedLaunch, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { DetachedSpawn, SessionContinuer, StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts, LaunchStep } from '../../nodes/launch/launch-worker.js'
+import type { LaunchStep } from '../../nodes/launch/launch-worker.js'
 import type { NextCardDecision } from '../../nodes/launch/overlap.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { Lease } from './bus-fake.js'
+import type { LaunchNodeParts } from './fake/launch.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -27,7 +28,6 @@ import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card-automa
 import { cardBodyText } from '../../core/card-bodies.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_MOVED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OPENED, TASK_ENQUEUED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { eddiesJournalPath, reportPath, treeReportPath } from '../../core/places.js'
@@ -44,12 +44,13 @@ import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchDuty, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
+import { AMENDED_AFTER_START, BODY_NOT_FOLDED, LaunchDuty, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP } from '../../nodes/launch/launch-worker.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../nodes/launch/report-collect.js'
+import { HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED } from '../../nodes/launch/session-stops.js'
 import { LAUNCH_NODE } from '../../nodes/node-rows.js'
-import { sayToOwnerChannel } from '../../owner/channel.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIsolationCommand as launchIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { carryTranscript, clientLastSteps, transcriptFile } from '../../ports/client/claude/transcript.js'
@@ -59,15 +60,17 @@ import { fixedThermal } from '../../ports/host-thermal.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
 import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
-import { heartbeatEnv, measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { heartbeatEnv, measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
+import { recordHeartbeatOn } from './bound-supervisor.js'
 import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedOnCardTextOnFake, handoffBuilderOnFakeStore, handoffLadderStepsOnFakeStore, heartbeatBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, launchNodeBuilderOnFakeStore, LaunchNodeOnFakeStore, launchPlacesOnFake, nodeSupplyOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, reportCollectorOnFakeStore, reportSinceOnFakeStore, sessionResultsOnFake, shiftLaunchRunOnFake as shiftLaunchRun, starterPortsOnFakeStore, takingPartsOnFake, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { ghostLinesText } = BUS_CONTRACT
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -76,7 +79,7 @@ const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: Launch
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions(), pullRequests)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 
 const REPORTS = {
   reportPath,
@@ -266,7 +269,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return launchTasks(LAUNCH_BUS, made.db).map(keyOf)
+  return launchTasks(LAUNCH_BUS.launches(made.db)).map(keyOf)
 }
 
 function launchRows(made: MergeBench, cardId: number): number {
@@ -447,14 +450,14 @@ describe('the launch node', () => {
     roots.push(root)
     const prompt = 'Shift task 970\n\nthe card body'
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt, stamp: roleStampOf('launch') } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED) as { prompt_sha: string, prompt_path: string, input?: unknown }[]
@@ -472,14 +475,14 @@ describe('the launch node', () => {
     const blocker = path.join(root, 'a-file')
     writeFileSync(blocker, '')
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt' } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt', stamp: roleStampOf('launch') } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(made.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED)
@@ -716,7 +719,7 @@ describe('the launch node', () => {
     const asked = [questionRecord('may the card widen its touches to src/card?'), questionRecord('which lane takes the follow-up?')]
     const report = `#1225 a-card\nresult: stopped before PR\nno PR\n${asked.map(record => blockOf(JSON.stringify(record))).join('\n')}\n`
     const { made, node } = await endedWithReport(1225, report)
-    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225 }))
+    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225, text: `card #1225 session s-1225 asks: ${record.text}` }))
 
     expect(node.stopOverdue()).toEqual([1225])
     expect(node.stopOverdue()).toEqual([])
@@ -789,9 +792,8 @@ describe('the launch node', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-launch-owner-word-'))
     try {
       const channel = path.join(root, 'owner-answers')
-      sayToOwnerChannel(channel, `${wait}: go on without them`, made.clock.now())
-      requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
-      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
+      expect(runOwnerAnswer([wait, '1', 'go on without them'], made.db, channel, made.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
+      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
       rmSync(root, { recursive: true, force: true })
@@ -1088,7 +1090,7 @@ describe('the launch node', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
     const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c claude -p --session-id ${[...live].at(-1)}`, signalGroup: () => {} }
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
     return { node, spawned, live }
@@ -1161,7 +1163,7 @@ describe('the launch node', () => {
     live.clear()
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
-    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1 }])
+    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1, ...roleStampOf('launch') }])
     expect(spawned.map(run => run.cwd)).toEqual(['/trees/mc-1129', '/trees/mc-1129'])
     expect(spawned[1]!.input).toContain(CONTINUE_PROMPT)
     expect(spawned[1]!.input).toContain(`${CARD_TEXT_HEADING}\n\nDo the amended text.`)
@@ -1836,7 +1838,7 @@ describe('what a launched session left behind', () => {
       readTranscript: () => null,
       treeFile: () => null,
     }
-    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports)
+    const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'tree-pr' }, ports, process.env)
     const from: StartedCard = { session: 'sess-first', worktree: '/trees/mc-1123', branch: 'feat/a-card', base: 'b'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }
 
     const begun = starter.continueFrom({ cardId: 1123, lane: 'lane-a' }, from)
@@ -2102,7 +2104,7 @@ describe('the launch node picks the next card when one ends', () => {
         return carries
       },
     }
-    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports), spawned, carried }
+    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports, process.env), spawned, carried }
   }
 
   function startedOf(start: CardStart): StartedCard {

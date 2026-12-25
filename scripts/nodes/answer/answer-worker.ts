@@ -1,12 +1,11 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Priority } from '../../../src/card/parking.js'
 import type { BusAfterFailure } from '../../core/bus-contract.js'
 import type { NOT_MINE } from '../../core/card-automaton.js'
+import type { AnswerTask } from '../../core/repositories/answer-repository.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { LauncherWaits } from '../../ports/tree-publish.js'
-import type { AnswerTask } from './answer-candidates.js'
 import type { AnswerParts } from './answer-executor.js'
 import type { Answerer, CardText } from './answerer.js'
 import type { AnswerOutcome, TreePublishing } from './duties/index.js'
@@ -62,7 +61,6 @@ export const AMEND_NOT_FOLDED = 'amend_not_folded'
 export type AnswerStep = AnswerOutcome | { kind: 'denied', taskKey: string, denial: NotMineDenial | StaleHeadDenial, next: BusAfterFailure } | { kind: 'faulted', taskKey: string, detail: string }
 
 export interface AnswerNodeParts {
-  db: DatabaseSync
   answerer: Answerer
   ownerMerges: () => string
   clock: () => Date

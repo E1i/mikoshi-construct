@@ -34,7 +34,7 @@ function admit(db: DatabaseSync, id: number, touches: string, priority: string |
   const line = priority === null ? '' : `priority: ${priority}\n`
   const text = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${id}\ntouches: ${touches}\ncontinue: stop\nwho: shift\n${line}\nDo the thing.\n`
   busCardEvents(db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-  layLanes(LAUNCH_BUS, db, LANES, TS, 'worker:launch:s1', id)
+  layLanes(LAUNCH_BUS.launches(db), LANES, TS, 'worker:launch:s1', id)
   reduce(db, 'pending', projectionsOnTheFake())
 }
 
@@ -155,6 +155,6 @@ describe('startOrder', () => {
     start(db, 1)
     admit(db, 2, 'src/b.ts')
     admit(db, 3, 'src/a.ts', 'p0')
-    expect(launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)).toEqual([2])
+    expect(launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)).toEqual([2])
   })
 })

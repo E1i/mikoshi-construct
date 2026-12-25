@@ -8,6 +8,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SCOPE_WIDENED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { HELD_TREE_CHANGED, LAUNCH_REFUSAL_LIFTS_ITSELF, LaunchExecutor } from '../../nodes/launch/launch-executor.js'
@@ -110,10 +111,10 @@ function refusedLaunch(reason: LaunchTechnicalReason, paths?: string[]): MergeBe
   admit(made, [TOUCHED])
   made.tick()
   const executor = new LaunchExecutor({
-    bus: LAUNCH_BUS,
+    launches: LAUNCH_BUS.launches(made.db),
+    env: {},
     cards: cardTransitionsOnTheFake(),
     silentMs: SILENT_MS,
-    db: made.db,
     starter: { start: () => ({ kind: 'refused', denial: { kind: 'technical', reason, detail: `the start of ${CARD} is refused`, ...(paths === undefined ? {} : { paths }) } }), stop: () => {} },
     clock: made.clock.now,
     disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }),
@@ -154,7 +155,7 @@ describe('a merge refusal that does not lift itself wakes the window', () => {
     expect(eventsOf(made.db, POLICY_DENIED)).toHaveLength(2)
     expect(raised(made)).toEqual(first)
 
-    put(made, SCOPE_WIDENED, { paths: ['package.json'], admission: cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId, detail: 'in the concept of the card' }, { pr: PR })
+    put(made, SCOPE_WIDENED, { paths: ['package.json'], admission: cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), CARD)!.admissionEventId, detail: 'in the concept of the card' }, { pr: PR })
     recheck(made)
     refuseTheMerge(made)
     const both = raised(made)

@@ -13,7 +13,7 @@ import { AnswerOutsideTouches, claudeAnswerer, realAnswererTools } from '../../n
 import { bodyListing, CONCEPT_RULES, conceptWidening, listWidenedOnPr, NO_IMPORT_LINK, unlistedWidened, widenedPaths } from '../../nodes/launch/tree-pr-widening.js'
 import { createPr, treePr } from '../../nodes/launch/tree-pr.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { reviewPrompt, WIDENED_CHECK_LINE } from '../../nodes/review/reviewer.js'
+import { reviewPrompt, WIDENED_CHECK_LINE } from '../../nodes/review/review-prompt.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { answererBusOnFakeStore } from '../bus/bus-fake.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
@@ -290,7 +290,7 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     execGh.mockImplementation(args => ({ kind: 'ran', stdout: github.gh(args), attempts: 1 }))
     const bus = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 
-    realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => null).listWidened?.(PR, LISTED)
+    realAnswererTools(bus, claudeClient, path.join(tmpdir(), 'no-bus.db'), () => null, {}).listWidened?.(PR, LISTED)
 
     expect(github.calls).toEqual(['view', 'edit', 'view'])
     expect(execGh.mock.calls.map(([args]) => args[2])).toEqual([String(PR), String(PR), String(PR)])

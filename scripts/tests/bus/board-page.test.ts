@@ -10,9 +10,10 @@ import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runsFieldLine, witnessFieldsLine } from '../../../src/card/witness-fields.js'
-import { boardFacts, busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
+import { boardFacts, busReaderAt } from '../../../src/commands/board/bus.js'
 import { planLine, RELEASE_STAGES } from '../../../src/commands/board/goal.js'
 import { printBoard as printConstructBoard, readBoard } from '../../../src/commands/board/index.js'
+import { CARD_STAGES } from '../../../src/commands/board/live-view.js'
 import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.js'
 import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { WINDOW_SILENT_MS } from '../../../src/commands/liveness.js'
@@ -34,14 +35,13 @@ import { startBoardThreadOn } from '../../supervisor/run-process.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { BOARD_BUS, BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
-import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, HEARTBEATS, nodeProcess, watchBusOnFakeStore } from './bus-fake.js'
 
 const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
 const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const { version: BUS_VERSION } = BOARD_PAGE_BUS
 const BOARD_THREAD_BUS = {
-  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   boardTimer: startBoardTimer,
   boardThread: BOARD_THREAD,
   boardPeriodMs: TICK_MS,
@@ -974,9 +974,9 @@ describe('board.html', () => {
     expect(html.indexOf('id="slot-goal"')).toBeLessThan(html.indexOf('id="slot-waits"'))
     expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
     expect(paneOf(slotsOf(html).get('waits')!, 'you')).toBe([
-      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
+      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: construct-answer Q1 &lt;option&gt; [comment]</span><span class="open-hint">open ›</span></button>',
       '<span class="ask" data-static><span class="kind">M</span><span class="what">Q2 PR #669 — changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)</span></span>',
-      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: construct-answer Q3 &quot;…&quot;</span></span>',
+      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: construct-answer Q3 &lt;option&gt; [comment]</span></span>',
     ].join(''))
     expect(templatesOf(html).has('dialog-card-870')).toBe(true)
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
@@ -991,8 +991,8 @@ describe('board.html', () => {
       { id: 'Q2', need: 'decision', text: 'widen to the importer?', command: null, card: null, pr: null, decision: 'D-441' },
     ])
     const waits = slotsOf(pageText(busPath)).get('waits')!
-    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span></span>')
-    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: construct-answer Q2 &quot;…&quot;</span></span>')
+    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: construct-answer Q1 &lt;option&gt; [comment]</span></span>')
+    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: construct-answer Q2 &lt;option&gt; [comment]</span></span>')
     expect(waits).toContain('<span class="l">waits for Miko<span class="n">1</span></span>')
   })
 
@@ -1303,7 +1303,7 @@ describe('board.html', () => {
   function projected(busPath: string, now: Date, tickMs: number = TICK_MS): { html: string, data: string } {
     const db = new DatabaseSync(busPath, { readOnly: true })
     try {
-      const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
+      const projection = boardProjection(boardOnTheFake(db), busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
       const data = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
@@ -1337,12 +1337,12 @@ describe('board.html', () => {
     const written: string[] = []
     const reader = new DatabaseSync(busPath, { readOnly: true })
     try {
-      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
+      boardProjection(boardOnTheFake(reader), busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const fullDisk = { write: (): void => {
         throw new Error('no space left on device')
       }, rename: (): void => {} }
-      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
+      boardProjection(boardOnTheFake(reader), busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
     }
     finally {
       reader.close()
@@ -1386,16 +1386,9 @@ describe('board.html', () => {
 
   it('the bus thread no longer listens for a beat from the board timer worker', async () => {
     const worker = new BoardTimerWorker()
-    const busPath = seededBus()
-    const db = new DatabaseSync(busPath)
-    try {
-      const board = startBoardThreadOn(BOARD_THREAD_BUS, db, busPath, 1234, () => worker)
-      expect(worker.listenerCount('message')).toBe(0)
-      await board.stop()
-    }
-    finally {
-      db.close()
-    }
+    const board = startBoardThreadOn(BOARD_THREAD_BUS, { recordBoardThreadDown: () => {} }, seededBus(), 1234, () => worker)
+    expect(worker.listenerCount('message')).toBe(0)
+    await board.stop()
   })
 
   it('a board beat the bus cannot record is reported by the worker, not dropped', () => {

@@ -10,6 +10,7 @@ import { realDeps } from '../../cli/task-start.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { busAdmittedBodies } from '../../core/card-bodies.js'
 import { CARD_STARTED, CARD_STOPPED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
@@ -26,7 +27,7 @@ const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync,
 const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const TASK_START_BUS = { ...taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds }), cardTree: cardTreeOf }
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const RUNTIME_ROOTS = ['scripts', 'src']
@@ -36,6 +37,7 @@ const INTAKE_SIDE = new Set([
   'src/command-tree.ts',
   'src/commands/intake/index.ts',
   'src/commands/intake/admit.ts',
+  'src/commands/intake/admit-text.ts',
   'src/commands/intake/move.ts',
   'scripts/intake/intake.ts',
   'scripts/intake/admissions.ts',
@@ -130,7 +132,7 @@ function unreadable(file: string): void {
 function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
-    for (const task of launchTasks(LAUNCH_BUS, db))
+    for (const task of launchTasks(LAUNCH_BUS.launches(db)))
       queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())
@@ -175,10 +177,10 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     })
     unreadable(path.join(w.parking, '90.md'))
 
-    expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(busPortAt(w.bus))).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
+    expect(cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus)))(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), {}).cardText(90)).toBe(TEXT)
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(cardBodiesOn(busPortAt(w.bus))), catalogOfTheBus(BUS_CONTRACT)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(cardBodiesOn(busPortAt(w.bus))).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })

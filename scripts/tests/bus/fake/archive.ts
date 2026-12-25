@@ -11,7 +11,7 @@ export const FAKE_ARCHIVE_GRACE_MS = 24 * 60 * 60_000
 const FAKE_ARCHIVED_STATES: readonly (string | null)[] = ['merged', 'closed', 'dropped']
 const FAKE_LIVE_TASK_STATES = ['queued', 'leased']
 const FAKE_CARD_TABLES = ['cards', 'card_bodies', 'card_releases', 'tasks', 'prs'] as const
-const FAKE_KEPT_LIVE_TYPES: readonly string[] = ['owner.wait.opened', 'owner.wait.closed', 'decision.recorded'] satisfies readonly EventType[]
+const FAKE_KEPT_LIVE_TYPES: readonly string[] = ['owner.wait.opened', 'owner.wait.closed', 'decision.recorded', 'mutation.survived', 'mutation.killed', 'mutation.gone'] satisfies readonly EventType[]
 const ARCHIVE_STORE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, ts TEXT, type TEXT NOT NULL, actor TEXT, card_id INTEGER, pr INTEGER, head TEXT, dedupe_key TEXT NOT NULL, payload TEXT NOT NULL, legacy INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS ${FAKE_ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL);

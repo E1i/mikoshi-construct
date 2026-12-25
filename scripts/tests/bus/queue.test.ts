@@ -2,14 +2,16 @@ import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busOnFakeStore, LEASE_MS, RENEW_MS, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
@@ -224,7 +226,7 @@ describe('a launch stop with no pull request is lifted by the queue', () => {
   }
 
   function asked(made: MergeBench, cardId: number): string {
-    return openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', text: `card #${cardId} asks`, command: `pnpm decide ${cardId}`, card: cardId })
+    return openOwnerWait(made.db, at(made), 'worker:launch:launch-1', { need: 'decision', question: stoppedCardQuestion(cardId, `card #${cardId} asks`), command: `pnpm decide ${cardId}`, card: cardId })
   }
 
   function bench(): MergeBench {

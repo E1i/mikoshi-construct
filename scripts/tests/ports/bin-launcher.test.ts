@@ -152,7 +152,7 @@ describe('a launcher the host kills', () => {
     const repaired = repairedLauncher(made.command, made.tree, 137)
     chmodSync(path.dirname(made.launcher), 0o755)
     expect(repaired).toMatchObject({ file: made.launcher, recreated: false })
-    expect(launcherWait(repaired!, 137, CARD)?.text).toContain('the bus could not recreate it')
+    expect(launcherWait(repaired!, 137, CARD)?.question.text).toContain('the bus could not recreate it')
     expect(readdirSync(path.dirname(made.launcher))).toEqual([TOOL])
   })
 })
@@ -179,6 +179,15 @@ describe('a step repaired without a card', () => {
     expect(lifecycleEnd({ status, signal: null, stdout: null, stderr: said }).status).toBe(read)
     expect(lifecycleEnd({ status, signal: null, stdout: said, stderr: null }).status).toBe(read)
     expect(lifecycleEnd({ status, signal: null, stdout: null, stderr }).status).toBe(status)
+  })
+
+  it('a kill pnpm names is read as a kill wherever pnpm wraps the line', () => {
+    const wraps = ['exited with exit status: 137', 'exited with signal: 9 (SIGKILL)'].flatMap((ending) => {
+      const words = ending.split(' ')
+      return words.map((_, at) => `prepack: \`tool\` ${words.slice(0, at).join(' ')}\n      ${words.slice(at).join(' ')}`)
+    })
+    const read = wraps.map(said => lifecycleEnd({ status: 1, signal: null, stdout: null, stderr: `Error: ERR_PNPM_EXECUTOR_LIFECYCLE_SCRIPT_FAILED\n${said}\n` }).status)
+    expect(read).toEqual(wraps.map(() => 137))
   })
 
   it('names the launcher, its repair and the command that checks it when the repeated step ends with 137 again', () => {

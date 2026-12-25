@@ -1,4 +1,4 @@
-import type { CheckTest } from '../../cli/check-catalog.js'
+import type { CheckTest } from '../../core/repositories/check-catalog-repository.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
@@ -12,7 +12,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
+import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, PR_OBSERVED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
@@ -27,6 +27,7 @@ import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
+import { catalogIn } from '../ci/catalog-in.js'
 import { busOnFakeStore, keyOf, MergeNodeOnFakeStore, NODE_CURSORS, nodeSupplyOnFakeStore, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
@@ -119,7 +120,7 @@ const PR_FILES = ['scripts/nodes/merge/merge-worker.ts', 'scripts/tests/bus/merg
 const A_MATRIX_COUNT_LINE = '■ 4 □ 1 · 1'
 
 function mainMovedUnder(made: MergeBench, moved: Moved): void {
-  writeCatalog(made.db, { tests: CATALOG, mutations: [] })
+  catalogIn(made.db).write({ tests: CATALOG, mutations: [] })
   made.gitHub.upToDateRequired = moved.upToDateRequired ?? false
   made.gitHub.main = MAIN_2
   made.gitHub.mainFiles = { [MAIN_2]: moved.mainFiles }

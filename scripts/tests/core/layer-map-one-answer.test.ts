@@ -12,7 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { cardRunsOf } from '../../ci/card-runs.js'
 import { selectRun } from '../../ci/layers.js'
-import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
+import { changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { BOARD_ALARM, MERGE_DONE, REVIEW_RECORDED } from '../../core/events.js'
 import { DOCS_LAYER, isCheckPipeline, isTestInfrastructure, layersInOf } from '../../core/layer-map.js'
@@ -26,6 +26,7 @@ import { busOnFakeStore, MergeNodeOnFakeStore, nodeSupplyOnFakeStore } from '../
 import { cardBody, MAIN_2, sha } from '../bus/github-fake.js'
 import { benchOverlaps, cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
 import { MERGE_NODE_WIRING } from '../bus/merge-detection.js'
+import { catalogIn } from '../ci/catalog-in.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const CARDS = cardTransitionsOnTheFake()
@@ -36,7 +37,7 @@ const MERGE_WIRING = {
   cards: CARDS,
   overlaps: benchOverlaps,
   verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
-  catalog: { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: catalogIsEmpty, changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) },
+  catalog: { mainTip: MAIN_TIP, rebuildFailed: CATALOG_REBUILD_FAILED, isEmpty: (db: DatabaseSync) => catalogIn(db).isEmpty(), changedBy: (gitHub: GitHub, nowMs: () => number, pr: number) => changesTheCatalog(changedPaths(new Meter(gitHub, nowMs), pr)) },
 }
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -152,7 +153,7 @@ function aMergeOfANewTest(): MergeBench {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1070, pr: 970, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-  writeCatalog(made.db, { tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
+  catalogIn(made.db).write({ tests: [{ test: 'tests/cli.test.ts', layer: 'src', kind: 'unit', what: '', witness: '' }], mutations: [] })
   made.gitHub.upToDateRequired = false
   made.gitHub.open({ number: 970, review: 'success', files: [NEW_TEST], body: `${cardBody(970)}\n\n■ 4 □ 1 · 1` })
   made.tick()

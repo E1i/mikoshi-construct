@@ -10,6 +10,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
@@ -122,7 +123,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
     { launchDir, claude, treePr },
     {
       client: claudeClient,
-      read: cardBodyReaderOf(busPortAt(busPath)),
+      read: cardBodyReaderOf(cardBodiesOn(busPortAt(busPath))),
       cut: () => worktree,
       base: tree => git(tree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: (run) => {
@@ -141,6 +142,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
       readTranscript: () => null,
       treeFile: () => null,
     },
+    env,
   )
   return { origin, worktree, ghArgs, log: path.join(launchDir, `log-${CARD_ID}.txt`), start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
 }

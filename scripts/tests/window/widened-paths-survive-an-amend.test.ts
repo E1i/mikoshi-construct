@@ -14,9 +14,10 @@ import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { carriedTouches, createsNoLongerCarried } from '../../window/requests/widened-touches.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, FakeArchiveStore, intakeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { launchBusWithArchive } from '../bus/launch-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const composeBus = composeBusOnFakeStore({
@@ -24,7 +25,7 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
-const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: { ...LAUNCH_BUS, archivedInState: ARCHIVE_STORE.archivedInState(existsSync, archivePathOf) }, archivedCardOf: ARCHIVE_STORE.archivedCardOf(existsSync, archivePathOf) })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: launchBusWithArchive(ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)), archivedCardOf: ARCHIVE_STORE.archivedCardOf(existsSync, archivePathOf) })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-12-24T09:00:00.000Z')

@@ -9,13 +9,15 @@ import { boardProjection } from '../../cli/board-page.js'
 import { boardWarnings, MainUpToDate, stalePassCountOf, stalePassText } from '../../cli/board-warnings.js'
 import { REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
+import { reviewRepositoryOf } from '../../core/repositories/review-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
@@ -47,7 +49,7 @@ function updated(bench: MergeBench): Record<string, unknown>[] {
 function projectedPage(bench: MergeBench): string {
   const written = new Map<string, string>()
   const files: BoardFiles = { write: (file, text) => written.set(file, text), rename: (from, to) => written.set(to, written.get(from)!) }
-  const projection = boardProjection(BOARD_PAGE_BUS, bench.db, bench.busPath, 1_000, files, path.join(path.dirname(bench.busPath), 'handoff.md'), new MainUpToDate(bench.gitHub.client, () => bench.clock.now().getTime()))
+  const projection = boardProjection(boardOnTheFake(bench.db), bench.busPath, 1_000, files, path.join(path.dirname(bench.busPath), 'handoff.md'), new MainUpToDate(bench.gitHub.client, () => bench.clock.now().getTime()))
   projection.project(bench.clock.now())
   return projectedScript(projection.dataFile, file => written.get(file))
 }
@@ -61,7 +63,7 @@ describe('the version of the review rules on a verdict', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 1701 })
     bench.tick()
-    const executor = new ReviewExecutor({ bus: REVIEW_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, publish: () => {}, reviewer: async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, isolation: SPAWNS_NO_SESSION, requiredCheck: () => requiredCheckOf(readAttachRecord) })
+    const executor = new ReviewExecutor({ reviews: reviewRepositoryOf(bench.db, { ...REVIEW_BUS, cards: cardTransitionsOnTheFake() }), verdicts: verdictRecordsOf(bench.db, REVIEW_BUS), silentMs: SILENT_MS, gitHub: bench.gitHub.client, publish: () => {}, reviewer: async () => ({ verdict: 'pass', findings: [], session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, isolation: SPAWNS_NO_SESSION, requiredCheck: () => requiredCheckOf(readAttachRecord) })
 
     expect(await executor.review(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:worker-1')!)).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toMatchObject([{ verdict: 'pass', rules_version: REVIEW_RULES_VERSION }])
@@ -106,7 +108,7 @@ describe('the version of the review rules on a verdict', () => {
     carriedVerdict(bench, 1714, sha('e'), sha('4'), { carried: 'pass' })
     recordedVerdict(bench, 1715, sha('5'), { verdict: 'changes' })
 
-    expect(stalePassCountOf(BOARD_PAGE_BUS.board, bench.db)).toBe(3)
+    expect(stalePassCountOf(boardOnTheFake(bench.db))).toBe(3)
     expect(projectedPage(bench)).toContain(stalePassText(3))
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 2 })).toEqual([{ level: 'amber', text: stalePassText(2) }])
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 0 })).toEqual([])
@@ -123,7 +125,7 @@ describe('the version of the review rules on a verdict', () => {
     const prs = prRows(bench.db)
     const stored = eventsOf(bench.db, REVIEW_RECORDED)
 
-    expect(stalePassCountOf(BOARD_PAGE_BUS.board, bench.db)).toBe(1)
+    expect(stalePassCountOf(boardOnTheFake(bench.db))).toBe(1)
     expect(eventCount(bench.db)).toBe(events)
     expect(prRows(bench.db)).toEqual(prs)
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toEqual(stored)

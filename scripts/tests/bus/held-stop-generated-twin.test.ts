@@ -36,10 +36,10 @@ function stoppedNaming(paths: string[]): MergeBench {
 
 describe('a generated twin named by an outside-touches stop counts as covered', () => {
   it('an outside-touches stop naming only the factory twin does not hold launch', () => {
-    expect(heldSessionStop(LAUNCH_BUS, stoppedNaming([FACTORY_TWIN]).db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS.launches(stoppedNaming([FACTORY_TWIN]).db), CARD)).toBeNull()
   })
 
   it('the factory twin beside a real outside path still holds launch on that path only', () => {
-    expect(heldSessionStop(LAUNCH_BUS, stoppedNaming([FACTORY_TWIN, REAL_OUTSIDE]).db, CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [REAL_OUTSIDE] })
+    expect(heldSessionStop(LAUNCH_BUS.launches(stoppedNaming([FACTORY_TWIN, REAL_OUTSIDE]).db), CARD)).toMatchObject({ code: OUTSIDE_TOUCHES, paths: [REAL_OUTSIDE] })
   })
 })

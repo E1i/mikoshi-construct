@@ -1,5 +1,5 @@
 import type { Lore } from './types.js'
-import { constructCommand, pnpmCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand, ownerOptionForm, pnpmCommand } from '../../../scripts/core/owner-commands.js'
 import { BUS_PICKER_MARK } from '../header-lore.js'
 import { PLAIN_LIMIT_LORE } from '../limit-lore.js'
 import { EXPECT_LORE } from './expect.js'
@@ -10,6 +10,11 @@ export const PLAIN_LORE: Lore = {
   boardAgentsLine: (count: number, largest: string, limit: string) => `CRAWLERS ${count} · top spend ${largest} / ${limit} cap`,
   boardWindowRole: 'window',
   boardWindowName: 'Miko',
+  boardQuestionAsks: (wait: string, text: string) => `${wait} asks: ${text}`,
+  boardQuestionOption: (number: number, label: string, effect: string, command: string) => `  ${number}. ${label} — ${effect} · ${command}`,
+  boardQuestionRecommended: (number: number, why: string) => `  recommended: ${number} — ${why}`,
+  boardQuestionDecider: (decider: 'owner' | 'window') => `  who decides: ${decider === 'owner' ? 'the owner' : 'the window'}`,
+  boardQuestionUnreadable: (wait: string, text: string, reasons: string) => `${wait} — ${text} · its question cannot be read, so no answer is taken: ${reasons}`,
   expectNoneRaisedBy,
   expectRoleForecast,
   expectRoleMinutes,
@@ -234,11 +239,10 @@ export const PLAIN_LORE: Lore = {
     ? `Not admitted yet ${file}: ${card}. It depends on ${depends}, not merged yet, so it stays parked and a card.waiting naming them is in the bus. Run --admit again once they merge.`
     : `Not admitted yet ${file}: ${card}. It depends on ${depends}, not merged yet, so it stays parked; no bus is wired to this run, so nothing was written. Run --admit again once they merge.`,
   intakeAdmitWaitingDryRun: (file: string, card: string, depends: string) => `Dry run: ${file}: ${card} depends on ${depends}, not merged yet, so --admit would leave it parked and write a card.waiting. Nothing was written.`,
-  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, inBus: boolean) => inBus
-    ? `Not admitted ${file}: ${card}. The amend removes, or drops red on main from, ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so the admitted body stands and an owner wait for the downgrade is in the bus. Run --admit again once the owner records the decision below.`
-    : `Not admitted ${file}: ${card}. The amend removes, or drops red on main from, ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so the admitted body stands; no bus is wired to this run, so nothing was written. Run --admit again once the owner records the decision below.`,
-  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number) => `Dry run: ${file}: ${card} lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so --admit would leave the admitted body standing and open an owner wait. Nothing was written.`,
-  intakeAdmitDowngradeAction: (cardId: number, action: string) => `The owner allows it with ${pnpmCommand('owner:answer')} #${cardId} "${action}"`,
+  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, wait: 'open' | 'kept' | 'noBus') =>
+    `Not admitted ${file}: ${card}. The amend removes, or drops red on main from, ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so the admitted body stands${{ open: ' and an owner wait for the downgrade is in the bus', kept: '; the owner answered to keep the old witness, so no wait was opened', noBus: '; no bus is wired to this run, so nothing was written' }[wait]}. Run --admit again once the owner ${wait === 'open' ? 'allows it' : 'records the decision below'}.`,
+  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number, asks: boolean) => `Dry run: ${file}: ${card} lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so --admit would leave the admitted body standing and open ${asks ? 'an owner wait' : 'no owner wait, because the owner answered to keep the old witness'}. Nothing was written.`,
+  intakeAdmitDowngradeAction: (cardId: number, action: string, waitIsOpen: boolean) => `${action}: ${waitIsOpen ? `the owner answers with the number of an option, ${ownerOptionForm(`#${cardId}`)}; when several waits of the card are open, ${ownerOptionForm('W<event>.<n>')} names one` : 'this run opened no wait for it; the decision below allows it'}`,
   notCarried: 'Not claimed here: this preset can make these and this repository does not carry them. They have no level, because nothing is enforced by a claim that was never made.',
   notCarriedDoesNotHold: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} does not carry what it would stand on.`,
   notCarriedUnevaluable: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} could not be read, so whether it would stand cannot be determined.`,

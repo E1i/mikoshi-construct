@@ -10,6 +10,7 @@ import type { VerdictOnHead } from '../../ports/snapshot.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
 import type { Lease } from './update-candidates.js'
 import { Buffer } from 'node:buffer'
+import { growthQuestion } from '../../core/bus-questions.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { messageOf } from '../../core/errors.js'
 import { CI_RERUN_REQUESTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, QUESTION_OWNER, REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
@@ -153,7 +154,7 @@ export function recordedVerdictOn(eventsOf: (query: BusEventsQuery) => BusEventR
   const row = eventsOf({ types: [REVIEW_RECORDED, UPDATE_DONE], pr, newestFirst: true }).find(recordsAVerdictOn(head))
   if (row === undefined)
     return null
-  const payload = JSON.parse(row.payload) as { verdict?: unknown, carried?: unknown, rules_version?: unknown }
+  const payload = row.data ?? {}
   const verdict = row.type === REVIEW_RECORDED ? payload.verdict : payload.carried
   return typeof verdict === 'string' ? { verdict, rulesVersion: typeof payload.rules_version === 'number' ? payload.rules_version : null } : null
 }
@@ -308,9 +309,8 @@ export class UpdateExecutor {
   }
 
   private grownForTheOwner(lease: Lease, detail: string): UpdateOutcome {
-    const ts = this.ts()
-    this.parts.tasks.openOwnerWait(this.parts.cards.closedWaitIds(), ts, lease.actor, { need: 'decision', text: `card #${lease.cardId}, ${detail}`, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
-    this.parts.tasks.complete(ts, lease, [])
+    this.parts.tasks.openOwnerWait(this.parts.cards.closedWaitIds(), this.ts(), lease.actor, { need: 'decision', question: growthQuestion(lease.cardId, `card #${lease.cardId}, ${detail}`), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
+    this.parts.tasks.complete(this.ts(), lease, [])
     return { kind: 'stopped', taskKey: lease.taskKey, reason: QUESTION_OWNER, detail }
   }
 

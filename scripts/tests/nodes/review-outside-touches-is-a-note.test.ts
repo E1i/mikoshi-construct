@@ -15,14 +15,15 @@ import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, SCOPE_WIDENED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { widenedByTheReview, widenedOnTheLatestAdmission } from '../../nodes/review/depth-sources.js'
+import { widenedByTheReview } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/review-prompt.js'
 import { reviewOf } from '../../nodes/review/review-record.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { REVIEW_BAR_LINE, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { acceptedMarks, findingsThatCount, mutationOnlyFindings, notesNeverMakeChanges } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
@@ -31,6 +32,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
+import { reviewReadingsOnTheFake } from '../bus/review-detection.js'
 
 const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const REVIEW = { rejection: Rejection, bus: REVIEW_BUS, executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
@@ -138,7 +140,7 @@ class ReviewedCard {
   }
 
   widened(): string[] {
-    return widenedOnTheLatestAdmission(REVIEW_BUS, this.bench.db, CARD)
+    return reviewReadingsOnTheFake(this.bench.db).widenedOnTheLatestAdmission(CARD)
   }
 }
 
@@ -147,7 +149,7 @@ describe('a file outside the touches that nothing reserves', () => {
     const card = new ReviewedCard()
     expect(await card.round({ changed: [TOUCHED, FREE], review: { findings: [outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'pass', findings: [outsideFinding(FREE)] })
     expect(card.tails).toEqual([])
-    const { admissionEventId } = cardContract(card.bench.db, cardBusOnTheFake(card.bench.db), CARD)!
+    const { admissionEventId } = cardContract(cardBodyReadsOf(card.bench.db), cardBusOnTheFake(card.bench.db), CARD)!
     expect(eventsOf(card.bench.db, SCOPE_WIDENED)).toEqual([{ paths: [FREE], admission: admissionEventId, detail: expect.stringContaining('neither R1') }])
     expect(card.widened()).toEqual([FREE])
   })
@@ -280,7 +282,7 @@ describe('the widening the review writes', () => {
   it('is one event per head and admission, and no event for no path', () => {
     const { bench } = new ReviewedCard()
     const lease = { taskKey: 'review:1', queue: 'review', cardId: CARD, pr: PR, head: sha('c'), leaseGen: 1, actor: 'worker:review:w' }
-    const drafts = (head: string, paths: string[]) => widenedByTheReview(REVIEW_BUS, bench.db, bench.clock.now().toISOString(), { ...lease, head }, paths)
+    const drafts = (head: string, paths: string[]) => widenedByTheReview(reviewReadingsOnTheFake(bench.db), bench.clock.now().toISOString(), { ...lease, head }, paths)
     expect(drafts(sha('c'), [])).toEqual([])
     expect([drafts(sha('c'), [FREE]), drafts(sha('c'), [FREE]), drafts(sha('d'), [FREE])].flat().map(draft => BUS_CONTRACT.appendEvent(bench.db, draft))).toEqual([true, false, true])
   })

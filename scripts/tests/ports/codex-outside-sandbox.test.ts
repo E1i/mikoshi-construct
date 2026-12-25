@@ -9,7 +9,8 @@ import { policyOf } from '../../policy/role-contract.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
-import { AdapterRoleSession, OUTSIDE_SANDBOX, sandboxHostsOf, secondClientStep, SMOKE_ROLES, smokePlan } from '../../release/consumer-smoke.js'
+import { SMOKE_ROLES, smokePlan } from '../../release/consumer-smoke.js'
+import { AdapterRoleSession, OUTSIDE_SANDBOX, sandboxHostsOf, secondClientStep } from '../../release/smoke-client.js'
 
 interface SessionSandbox {
   excludedCommands?: string[]

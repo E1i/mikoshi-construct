@@ -7,25 +7,25 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_CLOSED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
-import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
 import * as watch from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as prs from '../../window/window-prs.js'
-import { requestActor, requestFromWindow, requestSession, WindowRequests } from '../../window/window-requests.js'
+import { requestActor, requestSession } from '../../window/window-requests.js'
+import { lastProcessBeatsOn } from '../bus/bound-supervisor.js'
+import * as heartbeat from '../bus/bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { ownerChooses } from '../bus/option-answer.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -37,10 +37,9 @@ const openBusWait = openBusWaitOnFakeStore(Rejection)
 const PR = 1800
 const CARD = PR + 100
 const OWNER_TERMINAL = 'owner-terminal'
-const NO_ACTION = 'not now, I will think about it'
 const OUTCOMES = [REQUEST_DONE, REQUEST_REFUSED]
 const OWNER_MOVES = [
-  { kind: 'owner.answer', card: CARD, text: NO_ACTION, from: ANSWER_SOURCE },
+  { kind: 'owner.answer', id: 'Q1', from: ANSWER_SOURCE },
   { kind: 'owner.takeover', card: CARD },
   { kind: 'owner.launch', card: CARD },
   { kind: 'owner.requeue', task_key: `launch:${CARD}` },
@@ -90,7 +89,7 @@ function tools(at: Room): RequestTools {
 }
 
 function watching(at: Room, quiet: boolean): watch.WatchDeps {
-  return watchDepsOnFakeStore(WATCH_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => quiet, env: process.env })(at.root, at.bench.busPath, claudeClient)
+  return watchDepsOnFakeStore(WATCH_BUS, { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => quiet, env: process.env })(at.root, at.bench.busPath, claudeClient)
 }
 
 function cursorOf(at: Room): number {
@@ -112,9 +111,8 @@ function cardStopped(at: Room): void {
   folded(at)
 }
 
-function ownerClosesWait(at: Room, wait: string, answer: string): void {
-  sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, now(at), OWNER_TERMINAL, { kind: 'owner.wait.close', id: wait, from: ANSWER_SOURCE })
+function ownerLeavesItToTheWindow(at: Room, wait: string): void {
+  requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, now(at), OWNER_TERMINAL, ownerChooses(at.bench.db, at.channel, wait, 1, at.bench.clock.now()))
   const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   folded(at)
   expect(outcomes.map(outcome => outcome.kind), JSON.stringify(outcomes)).toEqual(['done'])
@@ -135,7 +133,7 @@ describe('an owner move written into the bus wakes the window that must act on i
     const at = room()
     const wait = waitOpened(at, CARD)
     const beforeTheClose = cursorOf(at)
-    ownerClosesWait(at, wait, 'launch it again')
+    ownerLeavesItToTheWindow(at, wait)
     expect(wokenBy(at, beforeTheClose, true)).toMatch(new RegExp(`^bus ${OWNER_WAIT_CLOSED} card ${CARD} `))
 
     for (const move of OWNER_MOVES) {
@@ -156,10 +154,10 @@ describe('an owner move written into the bus wakes the window that must act on i
       const wait = waitOpened(at, card)
       const from = cursorOf(at)
 
-      ownerClosesWait(at, wait, NO_ACTION)
+      ownerLeavesItToTheWindow(at, wait)
 
       const alarms = alarmsOf(at)
-      expect(alarms).toEqual([{ card, reason: 'dead_end', detail: expect.stringContaining(`the owner's answer to ${wait} queues no action: "${NO_ACTION}"`) }])
+      expect(alarms).toEqual([{ card, reason: 'dead_end', detail: expect.stringContaining(`the owner's answer to ${wait} queues no action: "option 1"`) }])
       expect(alarms[0]!.detail).toContain('the window is the one to act on it')
       const quiet = watching(at, true)
       expect(quiet.busEventsAfter(from).filter(watch.quietLets(quiet)).filter(event => event.type === BOARD_ALARM)).toHaveLength(1)

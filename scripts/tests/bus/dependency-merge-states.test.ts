@@ -9,6 +9,7 @@ import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -25,7 +26,7 @@ const mergedOrArchived = (db: DatabaseSync): number[] => [...mergedCards(db), ..
 const ARCHIVING_RULES = { ...RULES, mergedCards: mergedOrArchived }
 const MERGE_RULES = { ...ARCHIVING_RULES, bus: mergeReadsOnFakeStore(Rejection, journalOf, ARCHIVING_RULES) }
 const ANSWER = answerPartsOf(ARCHIVING_RULES)
-const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards: mergedOrArchived, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards: mergedOrArchived, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
 
 const DEPENDENCY_PR = 1756
@@ -157,8 +158,7 @@ describe('the admission whose depends stand', () => {
 describe('the merged cards the composition passes', () => {
   it('hold a pull request on its dependency by the list the rules carry, not by a read of the prs table', () => {
     const bench = openDependent([DEPENDENCY], { review: 'failure' })
-    const parts = ANSWER
-    const mergedByTheComposition = { ...parts, rules: { ...parts.rules, mergedCards: () => [DEPENDENCY] } }
+    const mergedByTheComposition = answerPartsOf({ ...ARCHIVING_RULES, mergedCards: () => [DEPENDENCY] })
 
     expect(mergedCards(bench.db)).toEqual([])
     expect(answersOfTheCard(bench)).toEqual([])
@@ -180,8 +180,7 @@ function closedBeforeTheHead(merged: boolean, card = DEPENDENCY): MergeBench {
 }
 
 function answersWithNoMergedCardsRead(bench: MergeBench): (string | undefined)[] {
-  const parts = ANSWER
-  const noMergedCards = { ...parts, rules: { ...parts.rules, mergedCards: () => [] } }
+  const noMergedCards = answerPartsOf({ ...ARCHIVING_RULES, mergedCards: () => [] })
   return answerCandidatesOf(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
 }
 

@@ -11,10 +11,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { ALLOW_MERGE_RECORD, allowMergeRuleInForce, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from '../../window/window-requests.js'
 import { decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, spendReviewRounds } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

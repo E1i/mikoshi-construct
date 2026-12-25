@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { Meter, RateLimited } from '../../ports/meter.js'
 import { requiredCheckOf, takeSnapshot } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { BusFakeStore } from './bus-fake.js'
 
 const ACTOR = 'netwatch'
@@ -31,8 +31,6 @@ type SkippedPoll = Extract<BenchPoll, { kind: 'skipped' }>
 export interface BenchNetWatch {
   poll: () => BenchPoll | null
 }
-
-export const NO_PR_HISTORY = { knownOpenPrs: (): number[] => [], lastMainSha: (): null => null, lastObservation: (): null => null }
 
 function observed(ts: string, type: string, fields: Pick<BusEvent, 'cardId' | 'pr' | 'head' | 'dedupeKey' | 'payload'>): BusEvent {
   return { ts, type, actor: ACTOR, legacy: false, ...fields }

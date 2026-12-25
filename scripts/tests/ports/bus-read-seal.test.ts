@@ -210,7 +210,7 @@ describe('the seal of the bus read', () => {
     const READ_BY_THEIR_OWN_WITNESS = ['events-query.ts', 'lease.ts', 'queue.ts'].map(file => `${CORE}${file}`)
     const OWN_TABLE_OF_READER: Record<string, string> = {
       'scripts/core/dependency-wait.ts': 'events',
-      'scripts/core/node.ts': 'tasks',
+      'scripts/core/node-readings.ts': 'tasks',
       'scripts/core/observations.ts': 'events',
       'scripts/core/stored.ts': 'events',
       'scripts/core/tasks-query.ts': 'tasks',

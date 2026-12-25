@@ -1,4 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { Question } from '../../core/question.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome, AnswerRun, TreeMerge } from '../../nodes/answer/duties/index.js'
@@ -10,50 +11,51 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { SECURITY_INVARIANTS, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
-import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions, withDecidedContinuations } from '../../core/card-decisions.js'
+import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '../../core/card-decisions.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
 import { inboxText } from '../../core/inbox.js'
-import { headOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { headOf, all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { importJournal } from '../../intake/import.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
+import { questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf, NO_RECORDED_SESSION } from '../../nodes/answer/answer-source.js'
 import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, STALE_ANSWER_HEAD, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
 import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/transcript.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
-import { stillSilent } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
-import { answerCardBodyOf, AnswerNodeOnFakeStore, answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { writtenQuestion } from '../nodes/question-report.js'
+import { answerCandidatesOf, AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
+import { stillSilent } from './bound-supervisor.js'
+import { answerCardBodyOf, AnswerNodeOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_REVIEW_ROUNDS, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, reportBusOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, taskState, WINDOW_BOARD_PARTS } from './merge-bench.js'
 
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_ROUNDS = FAKE_REVIEW_ROUNDS
+const ON_THE_OWNERS_FILE = { paths: ['architecture/owner-merges.md'] }
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 const PROJECTIONS = busProjections()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const CARDS = cardTransitions()
 const ANSWER_BUS = CARDS.bus
 const ANSWER_WIRING = {
@@ -61,11 +63,11 @@ const ANSWER_WIRING = {
   supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
   declared: ANSWER_NODE,
   scopeOf: answerScopeOf,
-  candidates: (db: DatabaseSync, ts: string) => answerCandidates(db, ts, ANSWER),
+  candidates: (db: DatabaseSync, ts: string) => answerCandidatesOf(db, ts),
   executor: AnswerExecutor,
   cards: CARDS,
   contract: BUS_CONTRACT,
-  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(db, cardBusOnTheFake(db), cardId), 'answer'),
+  notMine: (db: DatabaseSync, cardId: number) => notMine(cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), cardId), 'answer'),
   headOf,
   bodyNotFoldedYet,
   sourceOf: answerSourceOf,
@@ -232,7 +234,7 @@ describe('the answer queue', () => {
     expect(run!.cwd).toBe(bench.treeOf(1093))
     expect(run!.argv.slice(-3, -1)).toEqual(['--resume', CARD_SESSION])
     expect(run!.argv).not.toContain('--session-id')
-    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1093), resumed: true, source: 'changes', from: sha('a'), to: PUSHED, steps: SILENT_SESSION_STEPS }])
+    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1093), resumed: true, source: 'changes', from: sha('a'), to: PUSHED, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer') }])
     expect(taskState(bench.db, answer(1093, 993, sha('a'))).state).toBe('completed')
     bench.close()
   })
@@ -285,7 +287,7 @@ describe('the answer queue', () => {
     bench.tick()
     const lease = bench.leaseAnswer()!
 
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs', 'scripts/core/queue.ts has no test for the owner stop'] })
     await bench.answer(lease)
     const prompt = bench.tools.runs[0]!.argv.at(-1)!
     expect(prompt).toContain('- the lease is not renewed while the session runs')
@@ -355,7 +357,7 @@ describe('the answer queue', () => {
     expect(answerTaskCount(bench)).toBe(0)
     expect(bench.leaseAnswer()).toBeNull()
     expect(admitCommandOf(910, 'lane-a')).toBe('pnpm intake --admit <parking>/lane-a/910.md')
-    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([{ id: 'Q1', need: 'command', text: expect.stringContaining('card #910 asks to widen its touches: the lease query must admit a card with no pull request'), command: 'pnpm intake --admit <parking>/lane-a/910.md', card: 910, decision: WIDEN_DECIDED_BY_THE_WINDOW, lift: { on: ['amend', 'decision'] } }])
+    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([{ id: 'Q1', need: 'command', text: expect.stringContaining('card #910 asks to widen its touches: the lease query must admit a card with no pull request'), command: 'pnpm intake --admit <parking>/lane-a/910.md', card: 910, decision: WIDEN_DECIDED_BY_THE_WINDOW, question: expect.objectContaining({ kind: 'outside-touches', decision: WIDEN_DECIDED_BY_THE_WINDOW }), lift: { on: ['amend', 'decision'] } }])
     reduce(bench.db, 'pending', busProjections())
     expect(bench.db.prepare('SELECT id, need, command, card_id, state FROM owner_waits').all().map(row => ({ ...row }))).toEqual([{ id: 'Q1', need: 'command', command: 'pnpm intake --admit <parking>/lane-a/910.md', card_id: 910, state: 'open' }])
     bench.close()
@@ -412,7 +414,7 @@ describe('the answer queue', () => {
     expect(await bench.answer(bench.leaseAnswer()!)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: expect.stringContaining('.claude/settings.json is an owner path') })
     expect(bench.tools.runs).toHaveLength(0)
     expect(ownerInbox(bench.db).map(line => line.card_id)).toEqual([914])
-    expect(eventsOf(bench.db, OWNER_WAIT_OPENED).at(-1)).toEqual({ id: 'Q2', need: 'decision', text: 'card #914 asks: .claude/settings.json is an owner path: the ladder must know the answer queue', command: cardDecisionCommand(914), card: 914, lift: { on: ['decision', 'amend'] } })
+    expect(eventsOf(bench.db, OWNER_WAIT_OPENED).at(-1)).toEqual({ id: 'Q2', need: 'decision', text: 'card #914 asks: .claude/settings.json is an owner path: the ladder must know the answer queue', command: cardDecisionCommand(914), card: 914, question: expect.objectContaining({ kind: 'owner-kept-decision', card: 914 }), lift: { on: ['decision', 'amend'] } })
     bench.close()
   })
 
@@ -424,7 +426,7 @@ describe('the answer queue', () => {
     bench.stopped(921, { reason: 'question.agent', detail: repeated })
     bench.tick()
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${repeated}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(repeated))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: repeated })
     bench.tick()
     bench.tick()
@@ -663,11 +665,11 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     expect(queued).toEqual([answer(1101, 1001, sha('a'))])
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toMatchObject({ kind: 'ci', failedChecks: ['lint', 'vitest (1/2)'] })
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1101, 1001, sha('a')), head: PUSHED })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain('The failed checks: lint, vitest (1/2).')
-    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1101), resumed: true, source: 'ci', from: sha('a'), to: PUSHED, reentry: true, steps: SILENT_SESSION_STEPS }])
+    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1101), resumed: true, source: 'ci', from: sha('a'), to: PUSHED, reentry: true, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer') }])
     bench.tick()
     expect(bench.leaseAnswer()).toBeNull()
     bench.close()
@@ -700,7 +702,7 @@ describe('the answer queue', () => {
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
     const verdict = (bench.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${REVIEW_RECORDED}' AND pr = 1004`).get() as { id: number }).id
     expect(queued).toEqual([`${answer(1104, 1004, sha('a'))}:act-${answerActionOf(verdict)}`])
-    expect(answerSourceOf(ANSWER_BUS, bench.db, bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
     bench.close()
   })
 
@@ -739,7 +741,7 @@ describe('the answer queue', () => {
     bench.gitHub.open({ number: 1042, review: 'failure' })
     bench.tick()
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${ownerQuestion}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(ownerQuestion, ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
 
     const states: Record<number, () => void> = {
@@ -835,7 +837,7 @@ describe('the answer queue', () => {
     bench.tick()
     const key = answer(1170, 1070, sha('a'))
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), 'may the card touch architecture/owner-merges.md?\n')
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion('may the card touch architecture/owner-merges.md?', ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', taskKey: key, reason: 'question.owner' })
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('completed')
@@ -866,7 +868,7 @@ describe('the answer queue', () => {
     bench.tick()
     const key = answer(1170, 1070, sha('a'))
     const lease = bench.leaseAnswer()!
-    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), 'may the card touch architecture/owner-merges.md?\n')
+    bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion('may the card touch architecture/owner-merges.md?', ON_THE_OWNERS_FILE))
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', taskKey: key, reason: 'question.owner' })
     bench.tick()
     const blocksTheStoppedCard = '#1171 adopt-mode [implement/netwatch/S/cheap/auto] · depends — · blocks #1170'
@@ -1106,7 +1108,7 @@ describe('a decision on a card is an event, and the card body stays as admitted'
 
     const lease = bench.leaseAnswer()!
     expect(lease).toMatchObject({ taskKey: decided })
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease, bench.clock.now())).toMatchObject({ kind: 'decision', decisionId: DECISION, text: DECIDED })
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease, bench.clock.now())).toMatchObject({ kind: 'decision', decisionId: DECISION, text: DECIDED })
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', head: PUSHED })
     const answerPromptText = bench.tools.runs[0]!.argv.at(-1)!
     expect(answerPromptText).toContain(block)
@@ -1228,11 +1230,11 @@ describe('the answer executor', () => {
     bench.tick()
     const lease = bench.leaseAnswer()!
     const ownerQuestion = ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen)
-    bench.tools.during = () => writeFileSync(ownerQuestion, `${reason}\n`)
+    bench.tools.during = () => writeFileSync(ownerQuestion, writtenQuestion(reason, ON_THE_OWNERS_FILE))
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'stopped', reason: 'question.owner', detail: reason })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain(ownerQuestion)
-    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([{ reason: 'question.owner', detail: reason }])
+    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([{ reason: 'question.owner', detail: reason, questions: [expect.objectContaining({ text: reason, card: 1097, ...ON_THE_OWNERS_FILE })] }])
     expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([])
     expect(bench.tools.published).toEqual([])
     const inbox = ownerInbox(bench.db)
@@ -1241,20 +1243,19 @@ describe('the answer executor', () => {
     bench.close()
   })
 
-  it('a session question about touches stops the card as question.agent, and only R1, an owner path or a reserved item goes to question.owner, delegated or not', async () => {
+  it('a session question of a window kind stops the card as question.agent, and only a path of risk R1, an owner kind or a card a decision reserves goes to question.owner, delegated or not', async () => {
     const bench = answerBench()
-    const ownerPath = 'the finding asks for a change to contract/factory-permissions.json'
-    const reserved = (cardId: number): string => `card #${cardId} reserved by the owner: may the answer go on?`
-    const questions: Record<number, string> = {
-      1120: 'may the card also touch scripts/core/lease.ts, scripts/tests/bus/lease.test.ts and package.json?',
-      1121: 'the finding needs src/materialize/plan.ts.',
-      1122: ownerPath,
-      1123: reserved(1123),
-      1124: reserved(1124),
-      1125: ownerPath,
-      1126: 'may the card also touch .claude/settings.json?',
-      1127: 'the finding needs eslint.config.mjs',
-      1128: 'may the card also touch scripts/core/lease.ts?',
+    const WORDS = 'the finding needs it, reserved by the owner: may the answer go on?'
+    const questions: Record<number, Partial<Question>> = {
+      1120: { paths: ['scripts/core/lease.ts', 'package.json'] },
+      1121: { paths: ['src/materialize/plan.ts'] },
+      1122: { kind: 'owner-path', paths: ['contract/factory-permissions.json'] },
+      1123: { kind: 'owner-kept-decision' },
+      1124: { kind: 'owner-kept-decision' },
+      1125: { kind: 'owner-path', paths: ['contract/factory-permissions.json'] },
+      1126: { kind: 'claude-config', paths: ['.claude/settings.json'] },
+      1127: { paths: ['eslint.config.mjs'] },
+      1128: { paths: ['scripts/core/lease.ts'] },
     }
     const delegated = [1124, 1125, 1127, 1128]
     const cards = Object.keys(questions).map(Number)
@@ -1271,9 +1272,9 @@ describe('the answer executor', () => {
     const reasons: Record<number, string> = {}
     for (const _ of cards) {
       const lease = bench.leaseAnswer()!
-      bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), `${questions[lease.cardId]}\n`)
+      bench.tools.during = () => writeFileSync(ownerQuestionPath(bench.answers, CARD_SESSION, lease.leaseGen), writtenQuestion(WORDS, questions[lease.cardId]))
       const outcome = await bench.answer(lease)
-      expect(outcome).toMatchObject({ kind: 'stopped', detail: questions[lease.cardId] })
+      expect(outcome).toMatchObject({ kind: 'stopped', detail: WORDS })
       reasons[lease.cardId] = (outcome as { reason: string }).reason
     }
 
@@ -1314,7 +1315,7 @@ describe('the answer executor', () => {
     expect(queued).toEqual([answer(1130, 1030, PUSHED)])
     bench.tools.heads = [PUSHED, sha('f')]
     const lease = bench.leaseAnswer()!
-    expect(answerSourceOf(ANSWER_BUS, bench.db, lease)).toBeNull()
+    expect(answerSourceOf(ANSWER_BUS.answers(bench.db), lease)).toBeNull()
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1130, 1030, PUSHED), head: sha('f') })
     expect(bench.tools.runs[1]!.argv.at(-1)).toContain(`pull request #1030 conflicts with main at ${PUSHED}`)
     expect(eventsOf(bench.db, POLICY_DENIED)).toEqual([{ command: 'update_branch', kind: 'technical', reason: MERGE_REFUSED, detail: 'the card tree could not take main' }])

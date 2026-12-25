@@ -1,4 +1,5 @@
 import type { Question } from '../../core/question.js'
+import type { Contour } from '../../nodes/launch/card-lives.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { MergeBench } from '../bus/merge-bench.js'
@@ -8,15 +9,17 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { KINDS_ONLY_THE_BUS_ASKS } from '../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
 import { Rejection } from '../../core/stored-event.js'
-import { inRepositorySpelling } from '../../nodes/launch/asked-paths.js'
 import { BUILT_HANDOFF_HEADING } from '../../nodes/launch/continuation.js'
-import { heldSessionStop } from '../../nodes/launch/launch-candidates.js'
+import { heldSessionStop } from '../../nodes/launch/launch-holds.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
+import { ROLE_CONTRACTS } from '../../policy/role-contract.js'
+import { inRepositorySpelling } from '../../policy/session-question.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
@@ -108,12 +111,16 @@ async function sessionEndingOn(...blocks: readonly ReportBlock[]): Promise<Ended
 }
 
 async function sessionOfACardTouching(touches: readonly string[], ...blocks: readonly ReportBlock[]): Promise<Ended> {
+  return sessionOn('cheap', touches, ...blocks)
+}
+
+async function sessionOn(contour: Contour, touches: readonly string[], ...blocks: readonly ReportBlock[]): Promise<Ended> {
   const made = mergeBench()
   benches.push(made)
   const worktree = treeWithTheAskedFiles()
   const starter = new ContinuingStarter(worktree)
-  const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
-  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
+  const text = `card: #${CARD} a-card [implement/construct/M/${contour}/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour, depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
   made.tick()
   const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ladder: starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => false, handedOff: () => true, reportOf: () => `${HANDOFF}\n${blocks.map(block => typeof block === 'string' ? block : block(worktree)).join('\n')}\n`, machine: new MachineSessions(scratch(), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
@@ -122,10 +129,10 @@ async function sessionOfACardTouching(touches: readonly string[], ...blocks: rea
   const { dedupe_key: start } = made.db.prepare('SELECT dedupe_key FROM events WHERE type = ?').get(CARD_STARTED) as { dedupe_key: string }
   node.stopOverdue()
   made.tick()
-  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS, made.db, CARD), worktree }
+  return { stops: eventsOf(made.db, CARD_STOPPED), waits: eventsOf(made.db, OWNER_WAIT_OPENED), widened: eventsOf(made.db, SCOPE_WIDENED).map(event => event.paths), continued: starter.continued, start, held: heldSessionStop(LAUNCH_BUS.launches(made.db), CARD), worktree }
 }
 
-const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { card: CARD, start: START, worktree: TREE })
+const read = (report: string): ReturnType<typeof sessionQuestions> => sessionQuestions(report, { role: 'launch', card: CARD, start: START, worktree: TREE })
 const asRead = (record: Question, at: number, start = START): Question => ({ ...record, id: `${start}:${at}`, card: CARD })
 const named = (kinds: string): string[] => [...kinds.matchAll(/`([^`]+)`/g)].map(([, kind]) => kind!)
 
@@ -138,9 +145,10 @@ describe('the launch node reads the question record (#3088)', () => {
 
     expect(ended.continued).toBe(0)
     expect(ended.stops).toEqual([expect.objectContaining({ code: OPEN_QUESTION, reason: QUESTION_OWNER, blocker: `${CHOICE}; ${WIDEN}`, paths: [], widen: [], window: [{ question: CHOICE, decision: 'D-441' }], questions: records })])
+    const texts = [`card #${CARD} session s-1 asks the window, under D-441: ${CHOICE}`, `card #${CARD} session s-1 asks: ${WIDEN}`]
     expect(ended.waits).toEqual([
-      expect.objectContaining({ card: CARD, need: 'decision', text: `card #${CARD} session s-1 asks the window, under D-441: ${CHOICE}`, decision: 'D-441', question: records[0] }),
-      expect.objectContaining({ card: CARD, need: 'decision', text: `card #${CARD} session s-1 asks: ${WIDEN}`, question: records[1] }),
+      expect.objectContaining({ card: CARD, need: 'decision', text: texts[0], decision: 'D-441', question: { ...records[0], text: texts[0] } }),
+      expect.objectContaining({ card: CARD, need: 'decision', text: texts[1], question: { ...records[1], text: texts[1] } }),
     ])
     expect(ended.waits[1]).not.toHaveProperty('decision')
   })
@@ -162,6 +170,22 @@ describe('the launch node reads the question record (#3088)', () => {
     }
   })
 
+  it('a question is read by the contract of the role its card runs on', async () => {
+    const { ladder } = ROLE_CONTRACTS
+    const kept = ladder.decides
+    ladder.decides = ['agent-question']
+    try {
+      const refused = await sessionOn('ladder', ['scripts/a.ts'], questionBlock(CHOICE))
+      expect(refused.stops).toEqual([expect.objectContaining({ blocker: expect.stringContaining('the role ladder decides agent-question itself') })])
+      expect(refused.stops[0]).not.toHaveProperty('questions')
+      const launched = await sessionOn('cheap', ['scripts/a.ts'], questionBlock(CHOICE))
+      expect(launched.stops).toEqual([expect.objectContaining({ blocker: CHOICE })])
+    }
+    finally {
+      ladder.decides = kept
+    }
+  })
+
   it('a refused record and an old question line open a wait with the raw text and the reasons', async () => {
     const { why: _why, ...noReason } = questionRecord(CHOICE, { kind: 'ratchet-growth' })
     const raw = JSON.stringify(noReason)
@@ -169,7 +193,7 @@ describe('the launch node reads the question record (#3088)', () => {
     expect(owners.stops).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION, blocker: `${raw}; the question record is refused: question.why: missing` })])
     expect(owners.stops[0]).not.toHaveProperty('questions')
     expect(owners.waits).toEqual([expect.objectContaining({ text: `card #${CARD} session s-1 asks: ${raw}; the question record is refused: question.why: missing` })])
-    expect(owners.waits[0]).not.toHaveProperty('question')
+    expect(owners.waits[0]).toMatchObject({ question: { kind: 'owner-kept-decision', options: [{ label: 'go on' }, { label: 'do not go on' }] } })
 
     const windows = await sessionEndingOn(blockOf(JSON.stringify({ ...noReason, kind: 'agent-question' })))
     expect(windows.stops).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION })])
@@ -310,7 +334,7 @@ describe('the launch node reads the question record (#3088)', () => {
 
     for (const decider of ['owner', 'window']) {
       const listed = new RegExp(`^- the ${decider} decides: (.*)$`, 'm').exec(header)?.[1] ?? ''
-      expect(named(listed)).toEqual(Object.entries(QUESTION_KINDS).filter(([, by]) => by === decider).map(([kind]) => kind))
+      expect(named(listed)).toEqual(Object.entries(QUESTION_KINDS).filter(([kind, by]) => by === decider && !(KINDS_ONLY_THE_BUS_ASKS as readonly string[]).includes(kind)).map(([kind]) => kind))
     }
     expect(header).not.toMatch(/`(?:window-)?question:/)
   })
@@ -373,7 +397,7 @@ describe('the question blocks of a report', () => {
 
   it('nothing after the heading of the handoff the bus built is read, and no report asks nothing', () => {
     expect(read(`done: x\n${BUILT_HANDOFF_HEADING}\n${questionBlock(CHOICE)}\nquestion: ${WIDEN}`)).toEqual({ records: [], refused: [] })
-    expect(sessionQuestions(null, { card: CARD, start: START, worktree: TREE })).toEqual({ records: [], refused: [] })
+    expect(sessionQuestions(null, { role: 'launch', card: CARD, start: START, worktree: TREE })).toEqual({ records: [], refused: [] })
   })
 
   it('each old line with its continuation is one refused question', () => {

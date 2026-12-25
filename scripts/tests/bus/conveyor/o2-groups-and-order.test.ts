@@ -14,18 +14,20 @@ import { declaredPayload, MAIN_ADVANCED, PR_OBSERVED, PR_OPENED, PR_ORDERED, TAS
 import { groupOf } from '../../../core/order/group.js'
 import { overlapDeclarationsOf, overlaps } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, prOrderTickAt, readOrder, turnOf } from '../../../core/order/turn.js'
+import { cardBodyReadsOf } from '../../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { cardContract } from '../../../intake/card-contract.js'
 import { PREFIX } from '../../../supervisor/bg.js'
-import { superviseUntilReplacedOn } from '../../../supervisor/supervisor-process.js'
 import { dispatchRequest } from '../../../window/requests/index.js'
 import { requestOf } from '../../../window/window-requests.js'
 import { BOARD_PAGE_BUS } from '../board-on-fake.js'
+import { superviseUntilReplacedOn } from '../bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, slicesOnFakeStore, supervisorProcessBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../merge-bench.js'
 import { contract } from '../merge-detection.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+import { requestRepositoryOn } from '../window-requests-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
@@ -50,7 +52,7 @@ function busEvents(db: DatabaseSync): OrderEventSource {
 }
 
 function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
-  return prOrderTickAt(contract, db, root, PREFIX, busEvents(db), () => cardBusOnTheFake(db).openOwnerWaits(), card => cardContract(db, cardBusOnTheFake(db), card)?.touches ?? null)
+  return prOrderTickAt(contract, db, root, PREFIX, busEvents(db), () => cardBusOnTheFake(db).openOwnerWaits(), card => cardContract(cardBodyReadsOf(db), cardBusOnTheFake(db), card)?.touches ?? null)
 }
 
 function busFacts(db: DatabaseSync, now: Date): ReturnType<typeof boardFacts> {
@@ -197,7 +199,7 @@ describe('conveyor O2: the order runs in the bus, on the board and through the w
     const payload = requestOf(['order.move', '--pr', '2002', '--before', '2001'])
     expect(payload).toEqual({ kind: 'order.move', pr: 2002, before: 2001 })
     expect(declaredPayload(WINDOW_REQUEST, payload!)).toEqual(payload)
-    const outcome = dispatchRequest({ db, now: () => '2026-11-14T00:02:00Z', bus: WINDOW_REQUEST_BUS } as never, 'order.move', 9001, payload!)
+    const outcome = dispatchRequest({ now: () => '2026-11-14T00:02:00Z', bus: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as never, 'order.move', 9001, payload!)
     expect(outcome.done).toBe(true)
     const moved = slicesOf(db).slice(PR_ORDERED, ['before', 'by'] as never)
     expect(moved.at(-1)).toMatchObject({ pr: 2002, fields: { before: 2001, by: 'window' } })

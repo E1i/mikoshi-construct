@@ -8,16 +8,15 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOfFile } from '../../core/handoff-status.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable } from '../../ports/process-table.js'
 import { gitIn, runTaskStart } from '../../ports/task-start.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { chainRowsOf, endSession, loopRequestOf, mtimeOf, runMikoExit, SANDBOX_REFUSAL, sessionClaudeOf, stopReasonOf } from '../../window/exit.js'
 import { runHandoffWrite } from '../../window/handoff-write.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
@@ -25,10 +24,11 @@ import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
 import * as watchModule from '../../window/watch.js'
 import { tick, watchState } from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as prs from '../../window/window-prs.js'
 import { requestActor } from '../../window/window-requests.js'
 import { printBoardOnTheFake as printBoard } from '../bus/board-on-fake.js'
+import { lastProcessBeatsOn } from '../bus/bound-supervisor.js'
+import * as heartbeat from '../bus/bound-window.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
@@ -37,7 +37,7 @@ import { claudeClient } from '../client/claude-client.js'
 const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const EXIT_ROOT = path.resolve(import.meta.dirname, '../../window/exit-root.ts')
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -189,7 +189,7 @@ describe('the window commands under the sandbox law', () => {
     const worktreeHome = path.join(world.root, 'worktrees')
     const calls: string[][] = []
     const result = runTaskStart(['feat/x', '--card', CARD, '--without-intake', 'sandbox law'], {
-      contract: TASK_START_CONTRACT,
+      starts: taskStartsAt(TASK_START_CONTRACT),
       flags: TASK_START_FLAGS,
       cwd: world.repo,
       git: (cwd, args) => {

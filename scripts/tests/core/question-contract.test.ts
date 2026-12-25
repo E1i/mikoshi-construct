@@ -1,8 +1,8 @@
 import type { Answer, Question } from '../../core/question.js'
 import { describe, expect, it } from 'vitest'
 import { readContourSchema, violations } from '../../contract/contours.js'
-import { chosenOption, parseAnswer, parseQuestion, QUESTION_KINDS } from '../../core/question.js'
-import { CARD_RECUT, OWNER_DECIDES, OWNER_KEPT_DECISION, OWNER_PATH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS } from '../../policy/shards.js'
+import { chosenOption, OPTION_ACTIONS, parseAnswer, parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../../core/question.js'
+import { deciderOf, OWNER_DECIDES, STOP_KINDS } from '../../policy/shards.js'
 
 const QUESTION: Question = {
   contract: 1,
@@ -15,11 +15,13 @@ const QUESTION: Question = {
   recommended: 1,
   why: 'The file belongs to the same concept.',
 }
+const AT = { pr: 40, head: 'a'.repeat(40) }
 const ANSWER: Answer = { contract: 1, question: 'Q1', option: 2, by: 'window', comment: null }
 const UNKNOWN_KIND = `question.kind: expected a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`
 
 const without = (record: object, key: string): object => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
 const question = (change: object): object => ({ ...QUESTION, ...change })
+const acting = (change: object): object => question({ options: [{ ...QUESTION.options[0], ...change }, QUESTION.options[1]] })
 const answer = (change: object): object => ({ ...ANSWER, ...change })
 
 interface Sample {
@@ -35,11 +37,18 @@ const SAMPLES: Sample[] = [
   { of: 'question', name: 'a whole question', value: QUESTION, refused: [] },
   { of: 'question', name: 'no card and no paths', value: question({ card: null, paths: [] }), refused: [] },
   { of: 'question', name: 'the last option recommended', value: question({ recommended: 2 }), refused: [] },
-  ...Object.keys(QUESTION_KINDS).map((kind): Sample => ({ of: 'question', name: `kind ${kind}`, value: question({ kind }), refused: [] })),
+  ...Object.keys(QUESTION_KINDS).map((kind): Sample => ({ of: 'question', name: `kind ${kind}`, value: question({ kind, at: AT }), refused: [] })),
+  { of: 'question', name: 'a round limit with no head', value: question({ kind: 'round-limit' }), refused: ['question.at: a round-limit question names the head it is asked for'], schemaCannotState: true },
+  { of: 'question', name: 'a head with no pull request', value: question({ at: { head: AT.head } }), refused: ['question.at.pr: missing'] },
+  { of: 'question', name: 'a short head', value: question({ at: { ...AT, head: 'abc1234' } }), refused: ['question.at.head: expected a full head sha'] },
+  { of: 'question', name: 'an unknown key beside the head', value: question({ at: { ...AT, base: 'main' } }), refused: ['question.at.base: unknown key'] },
   ...Object.keys(QUESTION).map((key): Sample => ({ of: 'question', name: `no ${key}`, value: without(QUESTION, key), refused: [`question.${key}: missing`] })),
   { of: 'question', name: 'a decision in force', value: question({ decision: 'D-441' }), refused: [] },
   { of: 'question', name: 'no decision in force', value: question({ decision: null }), refused: [] },
   ...['', '441', 'D-', 'D-441 and more', 'under D-441', 441].map((decision): Sample => ({ of: 'question', name: `the decision ${JSON.stringify(decision)}`, value: question({ decision }), refused: ['question.decision: expected a decision in force, D-<N>'] })),
+  { of: 'question', name: 'the ratchet rows it asks to grow', value: question({ kind: 'ratchet-growth', rows: ['debt:db:scripts/a', 'gate:bus'] }), refused: [] },
+  { of: 'question', name: 'rows in text', value: question({ rows: 'gate:bus' }), refused: ['question.rows: expected a list'] },
+  { of: 'question', name: 'an empty row', value: question({ rows: ['gate:bus', ''] }), refused: ['question.rows[1]: expected text that is not empty'] },
   { of: 'question', name: 'text in place of a record', value: 'Q1', refused: ['question: expected an object'] },
   { of: 'question', name: 'null in place of a record', value: null, refused: ['question: expected an object'] },
   { of: 'question', name: 'a list in place of a record', value: [], refused: ['question: expected an object'] },
@@ -59,6 +68,10 @@ const SAMPLES: Sample[] = [
   { of: 'question', name: 'one option', value: question({ options: QUESTION.options.slice(0, 1) }), refused: ['question.options: fewer than 2 options'] },
   { of: 'question', name: 'an option with no effect and an unknown key', value: question({ options: [QUESTION.options[0], { label: 'cut', risk: 'R1' }] }), refused: ['question.options[1].effect: missing', 'question.options[1].risk: unknown key'] },
   { of: 'question', name: 'an option with empty texts', value: question({ options: [{ label: '', effect: '' }, QUESTION.options[1]] }), refused: ['question.options[0].label: expected text that is not empty', 'question.options[0].effect: expected text that is not empty'] },
+  ...OPTION_ACTIONS.map((action): Sample => ({ of: 'question', name: `an option with the action ${action}`, value: acting({ action }), refused: [] })),
+  { of: 'question', name: 'an option with an unknown action', value: acting({ action: 'close' }), refused: [`question.options[0].action: expected a known action, one of ${OPTION_ACTIONS.join(', ')}`] },
+  { of: 'question', name: 'a widen with no path', value: { ...acting({ action: 'widen' }), paths: [] }, refused: ['question.options[0].action: widen needs a path in question.paths'], schemaCannotState: true },
+  { of: 'question', name: 'another action with no path', value: { ...acting({ action: 'launch' }), paths: [] }, refused: [] },
   { of: 'question', name: 'a recommendation in text', value: question({ recommended: '3' }), refused: ['question.recommended: expected a whole number'] },
   { of: 'question', name: 'a recommendation between two numbers', value: question({ recommended: 2.5 }), refused: ['question.recommended: expected a whole number'] },
   { of: 'question', name: 'a recommendation past the options', value: question({ recommended: 3 }), refused: ['question.recommended: 3 is not one of the 2 options'], schemaCannotState: true },
@@ -89,9 +102,9 @@ function reasonsOf(sample: Sample): string[] {
 describe('the kinds of a question', () => {
   it('every stop kind of the policy is a question kind with the same decider', () => {
     expect(Object.keys(STOP_KINDS).length).toBeGreaterThan(0)
-    expect(Object.keys(STOP_DECIDERS_UNDER_A_SHARD)).toEqual(Object.keys(STOP_KINDS))
-    const besideTheStops = Object.fromEntries([CARD_RECUT, OWNER_KEPT_DECISION, OWNER_PATH].map(kind => [kind, OWNER_DECIDES]))
-    expect(QUESTION_KINDS).toEqual({ ...STOP_DECIDERS_UNDER_A_SHARD, ...besideTheStops })
+    const stops = Object.fromEntries(Object.entries(STOP_KINDS).map(([name, kind]) => [name, deciderOf(kind)]))
+    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path', 'owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question', 'round-limit'].map(kind => [kind, OWNER_DECIDES]))
+    expect(QUESTION_KINDS).toEqual({ ...stops, ...besideTheStops })
   })
 
   it('the schema lists the same kinds', () => {
@@ -122,6 +135,14 @@ describe('the parsers', () => {
       return schemaRefuses !== (sample.schemaCannotState !== true && reasonsOf(sample).length > 0)
     })
     expect(disagreements.map(({ of, name }) => `${of}: ${name}`)).toEqual([])
+  })
+})
+
+describe('the reader of a session question', () => {
+  it('refuses the two actions only the bus offers, beside every other fault', () => {
+    const refusedActions = OPTION_ACTIONS.filter(action => 'refused' in parseSessionQuestion(acting({ action })))
+    expect(refusedActions).toEqual(['merge', 'allow-downgrade', 'allow-growth'])
+    expect(parseSessionQuestion({ ...acting({ action: 'merge' }), why: '' })).toEqual({ refused: ['question.why: expected text that is not empty', 'question.options[0].action: only the bus offers this action, never a session'] })
   })
 })
 

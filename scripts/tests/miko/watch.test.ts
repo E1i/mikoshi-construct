@@ -10,28 +10,25 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
-import { recordJudged } from '../../supervisor/liveness-judge.js'
-import { recordWorkerDown } from '../../supervisor/worker-keeper.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
-import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import * as watchModule from '../../window/watch.js'
 import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as prs from '../../window/window-prs.js'
 import { requestActor } from '../../window/window-requests.js'
+import { lastProcessBeatsOn, recordJudged, recordWorkerDown } from '../bus/bound-supervisor.js'
+import * as heartbeat from '../bus/bound-window.js'
 import { busOnFakeStore, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -41,7 +38,7 @@ const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { ghostLinesText, queueActor: QUEUE_ACTOR } = BUS_CONTRACT
 const SUPERVISOR_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const { events: busEventsOf, EITHER_JOURNAL } = WINDOW_SESSION_BUS
 const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const RELAUNCH_ACTOR = 'worker:relaunch:'

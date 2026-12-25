@@ -2,19 +2,17 @@ import type { RecutOutcome } from '../../nodes/review/pr-close.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../../src/card/parking.js'
+import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { plans } from '../../core/plan-readings.js'
-import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { recutRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
-import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { repeatStopLine, ReviewExecutor } from '../../nodes/review/review-executor.js'
@@ -23,12 +21,11 @@ import { allFindingsRepeat, isNote, jaccard, REPEAT_JACCARD } from '../../policy
 import { changesRoundsOf, closedByRounds, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { answerPartsOnFakeStore, intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
+import { answerCandidatesOf } from './answer-detection.js'
+import { intakeOnFakeStore, recutBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench } from './merge-bench.js'
-import { RULES } from './merge-detection.js'
 
-const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 const RULE_READS = roundReadsOnFakeStore(Rejection)
@@ -90,7 +87,7 @@ function fixture(decision = 'owner'): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.startsWith(ISSUES) ? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds(), planOfCard: plans.ofCard })
+  const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(bench.db, RECUT_BUS), gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds() })
   const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', notePr: (pr, line) => notes.push([pr, line]), recut: { recut: (at) => {
     const outcome = recutter.recut(at)
     recuts.push(outcome)
@@ -109,7 +106,7 @@ async function reviewRound(fixed: Fixture, head: string, findings: string[]): Pr
 
 function answersOfThePr(fixed: Fixture): number {
   fixed.bench.tick()
-  return answerCandidates(fixed.bench.db, fixed.bench.clock.now().toISOString(), ANSWER).filter(task => task.pr === PR).length
+  return answerCandidatesOf(fixed.bench.db, fixed.bench.clock.now().toISOString()).filter(task => task.pr === PR).length
 }
 
 describe('a late review round that repeats an earlier one', () => {

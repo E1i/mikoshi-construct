@@ -11,12 +11,12 @@ import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, writtenBeforeHistoryEnds } f
 import { Rejection } from '../../core/stored-event.js'
 import { cardTreeSweep } from '../../nodes/close/ended-card-trees.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../ports/session.js'
-import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
 import { openingItsDirectory } from './bus-fake-dirs.js'
 import { busOnFakeStore, busWorktreeHomeOf as busWorktreeHome, cardTreeOnFakeStore, closeBusOnFakeStore, decisionEventReadsOnFakeStore, ladderTreeOnFakeStore, readOnlyPortOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeRepositoriesOnTheFake } from './close-detection.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { realRequestTools } from './window-requests-on.js'
 
 const { appendEvent, openBus, reduce } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const portAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)

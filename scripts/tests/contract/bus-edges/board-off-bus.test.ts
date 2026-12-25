@@ -24,6 +24,8 @@ const CUT_FILES = [
   'src/commands/board/bus-panel.ts',
   'src/commands/board/goal.ts',
   'src/commands/board/bus.ts',
+  'src/commands/board/bus-sessions.ts',
+  'src/commands/board/bus-lanes.ts',
   'src/commands/board/screens.ts',
   'src/commands/board/view.ts',
   'src/commands/board/table.ts',
@@ -40,7 +42,7 @@ const ROOT_BINDS_THE_BOARD_BUS = /export const BOARD_BUS = boardBusBindingOf\(bu
 const ROOT_TAKES_THE_READINGS = /import \* as busReadings from '[./]*(?:scripts\/)?core\/bus-readings\.js'/
 const ROOT_TAKES_THE_BINDING = /import \{ boardBusBindingOf \} from '[./]*(?:src\/)?commands\/board\/bus-binding\.js'/
 const PAGE_BUS_BOUND_AT_THE_PORT = /export const BOARD_PAGE_BUS: BoardPageBus = \{\s*board: BOARD_BUS,/
-const ROOT_TAKES_THE_PAGE_BUS = /import \{ BOARD_BUS, BOARD_PAGE_BUS \} from '\.\/board-page\/board-bus\.js'/
+const ROOT_TAKES_THE_PAGE_BUS = /import \{ BOARD_PAGE_BUS, boardOf \} from '\.\/board-page\/board-bus\.js'/
 const BINDS_THE_CORE = /boardBusOf\(|readLastReduced\(|function lastReducedAsLine/
 const BOARD_ROOTS = [PROGRAM, BOARD_ROOT, BOARD_PORT, BINDING]
 const BINDERS = [PROGRAM, BOARD_PORT]
@@ -48,7 +50,7 @@ const ROOT_IS_THE_ENTRY = /if \(process\.argv\[1\] !== undefined && realpathSync
 const BOARD_SCRIPT = /"board": "[^"]*scripts\/cli\/board-root\.ts"/
 const PAGE_PERIOD = /BOARD_PERIOD_MS|BOARD_TIMER_PERIOD_MS|\b10_000\b/
 const TIMER_TAKES_THE_PERIOD = /export function startBoardTimer\(busPath: string, periodMs: number,/
-const BUS_PASSES_THE_PORT_PERIOD = /startBoardThread = \(db: DatabaseSync, busPath: string, periodMs: number = RUN_BUS\.boardPeriodMs/
+const BUS_PASSES_THE_PORT_PERIOD = /startBoardThread = \(db: BusConnection, busPath: string, periodMs: number = RUN_BUS\.boardPeriodMs/
 const BUS_PORT_PERIOD = /boardPeriodMs: WINDOW_SESSION_BUS\.BOARD_TIMER_PERIOD_MS,/
 const WINDOW_SESSION_BUS_PERIOD = /export const WINDOW_SESSION_BUS = \{[^\n]*\bBOARD_TIMER_PERIOD_MS\b/
 const COMPOSITION = 'scripts/supervisor/composition.ts'

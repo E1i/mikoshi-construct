@@ -13,8 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { eddiesJournalPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { ANSWER_RESTARTS, AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { ANSWER_RESTARTS } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { MAX_RESTARTS, reachedContextLine } from '../../nodes/launch/continuation.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
@@ -22,6 +23,7 @@ import { busAtContextLine, runTreePr } from '../../nodes/launch/tree-pr-process.
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
@@ -29,7 +31,7 @@ import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './me
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, leaseNext, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection))
 
 const benches: MergeBench[] = []
 const roots: string[] = []

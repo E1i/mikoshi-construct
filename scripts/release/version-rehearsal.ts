@@ -1,10 +1,11 @@
-import type { SpawnSyncReturns } from 'node:child_process'
-import { spawnSync } from 'node:child_process'
+import type { ProgramFailure, ProgramResult, Programs } from '../ports/child-process.js'
+import type { StepEnd } from '../ports/tree-publish.js'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { processPrograms } from '../ports/child-process.js'
 import { killedAgainLine, launchLine, repairedStep } from '../ports/tree-publish.js'
 import { CHANGESET_DIR, pendingChangesets } from './changesets.js'
 import { isVersionPr } from './version-pr-guard.js'
@@ -38,6 +39,7 @@ export interface RehearsalOptions {
   tests?: readonly string[]
   progress?: (line: string) => void
   packageStepMs?: number
+  programs?: Programs
 }
 
 export type RehearsalVerdict
@@ -48,17 +50,19 @@ interface PackageLaunch { launcher: string, owner: string }
 
 interface Ran { status: number | null, output: string, timedOutAfter: number | null }
 
-function ranOf(ran: SpawnSyncReturns<string>, timeoutMs: number, killed: string): Ran {
-  const timedOut = (ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
-  return { status: ran.status, output: `${ran.stdout ?? ''}${ran.stderr ?? ''}${ran.error === undefined ? '' : `\n${ran.error.message}`}${killed}`, timedOutAfter: timedOut ? timeoutMs : null }
+interface CommandEnd extends StepEnd { said: string, failure: ProgramFailure | null }
+
+function ranOf({ status, said, failure }: CommandEnd, timeoutMs: number, killed: string): Ran {
+  return { status, output: `${said}${failure === null ? '' : `\n${failure.message}`}${killed}`, timedOutAfter: failure?.code === 'ETIMEDOUT' ? timeoutMs : null }
 }
 
-function withoutItsOwnStop(ran: SpawnSyncReturns<string>): SpawnSyncReturns<string> {
-  return ran.error === undefined ? ran : { ...ran, signal: null }
+function withoutItsOwnStop({ exitCode, signal, startError, runError, output, errors }: ProgramResult): CommandEnd {
+  const failure = startError ?? runError
+  return { status: exitCode, signal: failure === null ? signal : null, said: `${output}${errors}`, failure }
 }
 
-function command(program: string, args: readonly string[], cwd: string, timeoutMs: number, { launcher, owner }: PackageLaunch = { launcher: launchLine([program, ...args]), owner: cwd }): Ran {
-  const { end, killedAgain } = repairedStep(launcher, owner, () => withoutItsOwnStop(spawnSync(program, [...args], { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: OUTPUT_LIMIT, env: { ...process.env, CI: 'true', GIT_TERMINAL_PROMPT: '0' } })))
+function command(programs: Programs, program: string, args: readonly string[], cwd: string, timeoutMs: number, { launcher, owner }: PackageLaunch = { launcher: launchLine([program, ...args]), owner: cwd }): Ran {
+  const { end, killedAgain } = repairedStep(launcher, owner, () => withoutItsOwnStop(programs.run(program, args, { cwd, timeoutMs, endSignal: 'SIGKILL', outputLimit: OUTPUT_LIMIT, env: { ...process.env, CI: 'true', GIT_TERMINAL_PROMPT: '0' } })))
   return ranOf(end, timeoutMs, killedAgainLine(killedAgain))
 }
 
@@ -84,7 +88,7 @@ function failedRun(step: string, file: string | null, ran: Ran, cause = ''): Reh
 
 export const NOTHING_TO_REHEARSE = `version rehearsal is green: no pending changeset under ${CHANGESET_DIR}, so there is nothing to rehearse and no ${VERSION_STEP} step ran.`
 
-function snapshotFailure(root: string, scratch: string, tree: string): Ran | null {
+function snapshotFailure(programs: Programs, root: string, scratch: string, tree: string): Ran | null {
   const steps: [string, readonly string[], string][] = [
     ['git', ['-C', root, 'archive', '--format=tar', '-o', path.join(scratch, SNAPSHOT_ARCHIVE), 'HEAD'], scratch],
     ['tar', ['-x', '-f', path.join(scratch, SNAPSHOT_ARCHIVE), '-C', tree], scratch],
@@ -93,18 +97,18 @@ function snapshotFailure(root: string, scratch: string, tree: string): Ran | nul
     ['git', [...SNAPSHOT_IDENTITY, 'commit', '--quiet', '--no-verify', '-m', 'version rehearsal of HEAD'], tree],
   ]
   for (const [program, args, cwd] of steps) {
-    const ran = command(program, args, cwd, GIT_STEP_MS)
+    const ran = command(programs, program, args, cwd, GIT_STEP_MS)
     if (ran.status !== 0)
       return { ...ran, output: `${program} ${args.join(' ')}\n${ran.output}` }
   }
   return null
 }
 
-function versionedTreeVerdict(tree: string, owner: string, tests: readonly string[], progress: (line: string) => void, packageStepMs: number): RehearsalVerdict {
+function versionedTreeVerdict(programs: Programs, tree: string, owner: string, tests: readonly string[], progress: (line: string) => void, packageStepMs: number): RehearsalVerdict {
   if (pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR))).length === 0)
     return { passed: true, lines: [NOTHING_TO_REHEARSE] }
   progress(`version rehearsal: ${VERSION_STEP}`)
-  const version = command('pnpm', ['run', VERSION_STEP], tree, packageStepMs, { launcher: launchLine([VERSION_LAUNCHER]), owner })
+  const version = command(programs, 'pnpm', ['run', VERSION_STEP], tree, packageStepMs, { launcher: launchLine([VERSION_LAUNCHER]), owner })
   if (version.status !== 0)
     return failedRun(VERSION_STEP, null, version)
   const unconsumed = pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR)))
@@ -112,13 +116,13 @@ function versionedTreeVerdict(tree: string, owner: string, tests: readonly strin
     return red(VERSION_STEP, `${CHANGESET_DIR}/${unconsumed[0]}`, ['  the version step left these changesets unconsumed, so nothing was rehearsed:', ...unconsumed.map(file => `  ${CHANGESET_DIR}/${file}`), ...tail(version.output)])
 
   progress(`version rehearsal: ${PRIVACY_STEP}`)
-  const privacy = command('pnpm', ['run', PRIVACY_STEP], tree, packageStepMs)
+  const privacy = command(programs, 'pnpm', ['run', PRIVACY_STEP], tree, packageStepMs)
   if (privacy.status !== 0)
     return failedRun(PRIVACY_STEP, privacy.timedOutAfter === null ? VIOLATION_FILE.exec(privacy.output)?.[1] ?? null : null, privacy)
 
   for (const test of tests) {
     progress(`version rehearsal: ${TEST_STEP} ${test}`)
-    const ran = command('pnpm', ['exec', TEST_STEP, 'run', test], tree, packageStepMs, { launcher: launchLine([TEST_STEP]), owner })
+    const ran = command(programs, 'pnpm', ['exec', TEST_STEP, 'run', test], tree, packageStepMs, { launcher: launchLine([TEST_STEP]), owner })
     if (ran.status !== 0)
       return failedRun(TEST_STEP, test, ran)
   }
@@ -129,18 +133,18 @@ function versionedTreeVerdict(tree: string, owner: string, tests: readonly strin
   }
 }
 
-export function rehearseVersion({ root, modules = path.join(root, 'node_modules'), tests = VERSIONED_TREE_TESTS, progress = () => {}, packageStepMs = PACKAGE_STEP_MS }: RehearsalOptions): RehearsalVerdict {
+export function rehearseVersion({ root, modules = path.join(root, 'node_modules'), tests = VERSIONED_TREE_TESTS, progress = () => {}, packageStepMs = PACKAGE_STEP_MS, programs = processPrograms }: RehearsalOptions): RehearsalVerdict {
   const scratch = mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-'))
   const tree = path.join(scratch, 'tree')
   try {
     progress(`version rehearsal: ${SNAPSHOT_STEP} of HEAD into a one-commit repository, so the version step reads no history and fetches nothing`)
     mkdirSync(tree)
-    const failed = snapshotFailure(root, scratch, tree)
+    const failed = snapshotFailure(programs, root, scratch, tree)
     if (failed !== null)
       return failedRun(SNAPSHOT_STEP, null, failed, `no one-commit snapshot of HEAD could be made under ${scratch}`)
     symlinkSync(modules, path.join(tree, 'node_modules'), 'dir')
     readOffline(tree)
-    return versionedTreeVerdict(tree, path.dirname(realpathSync(modules)), tests, progress, packageStepMs)
+    return versionedTreeVerdict(programs, tree, path.dirname(realpathSync(modules)), tests, progress, packageStepMs)
   }
   finally {
     rmSync(scratch, { recursive: true, force: true })

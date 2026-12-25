@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { witnessFieldsLine, witnessText } from '../../../src/card/witness-fields.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { runAdmit, untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../../../src/commands/intake/admit.js'
+import { untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../../../src/commands/intake/admit-witnesses.js'
+import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { waitRecordText } from '../../../src/commands/intake/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
@@ -30,15 +31,15 @@ import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { BUS_ALIVE_MS, STALL_MS, stalledOf } from '../../window/watch.js'
 import { printBoardOnTheFake } from '../bus/board-on-fake.js'
-import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, prHistoryOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { projectionsOnTheFake, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
 import { updateCandidatesOf } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 
@@ -136,7 +137,7 @@ function abandonedReadAsRerun(): void {
       return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } } : check) } }
     }
     registerFakeQueueFunctions(Rejection, db, mergedCards)
-    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
+    const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord))
     const tick = (): void => {
       netWatch.poll()
       reduce(db, 'pending', projectionsOnTheFake())
@@ -171,7 +172,7 @@ function reviewLiveOnOneStaleSignal(): void {
     for (let minute = 1; minute <= line + 1; minute++)
       appendEvent(db, { ts: minuteAt(minute), type: SESSION_HEARTBEAT, actor: 'worker:review:worker-1', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${lease.taskKey}:${lease.leaseGen}:${minute}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, session: 'review-under-watch', context: 62659 }, legacy: false })
     const stopped: string[] = []
-    new StalledSessions(db, () => new Date(leasedAt + (line + 1.5) * MINUTE), { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
+    new StalledSessions(() => new Date(leasedAt + (line + 1.5) * MINUTE), { rounds: stalledRoundsOnTheFake(db), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
     if (stopped.length > 0)
       throw new Error('a live review session whose only stale signal is the context reading was sent SIGTERM')
     if ((db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(lease.taskKey) as { state: string }).state !== 'leased')
@@ -192,6 +193,36 @@ function intakeWitnessTransfer(): void {
     throw new Error('a witness another admitted card holds still waits for the owner')
   if (untransferred([witnessText(moved)], previous, []).length !== 1)
     throw new Error('a witness no card holds any more no longer waits for the owner')
+  const admissions = [amendWithoutItsWitness(standing, true), amendWithoutItsWitness(new InMemoryDecisions([]), true), amendWithoutItsWitness(standing, false)]
+  if (admissions.join() !== 'dryRun,ownerWait,ownerWait')
+    throw new Error(`an amend whose witness moved to another card is admitted only under the standing decision and only while that card holds it: ${admissions.join()}`)
+}
+
+function amendWithoutItsWitness(decisions: InMemoryDecisions, heldByAnother: boolean): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'law-sites-z3-'))
+  roots.push(root)
+  const repo = path.join(root, 'repo')
+  for (const file of ['src/a.ts', 'tests/slice.test.ts']) {
+    mkdirSync(path.join(repo, path.dirname(file)), { recursive: true })
+    writeFileSync(path.join(repo, file), '')
+  }
+  const field = (id: string, test: string) => ({ id, run: 'pnpm exec vitest run tests/slice.test.ts', test, head: 'pass', base: 'fail', proves: 'a law' }) as const
+  const textOf = (card: number, name: string, ...tests: string[]): string => `card: #${card} ${name} [implement/black-ice/S/cheap/owner] · depends — · blocks —\nbranch: feat/${name}\ntouches: src/a.ts, tests/slice.test.ts\ncontinue: stop\nwho: shift\n\nDo ${name}.\n\n${witnessFieldsLine(tests.map((test, at) => field(`W${test === 'staying' ? 9 : at + 1}`, test)))}\n`
+  const texts = new Map([[1651, textOf(1651, 'slice-one', 'moved', 'staying')], [1652, textOf(1652, 'slice-two', heldByAnother ? 'moved' : 'another')]])
+  return runAdmit({
+    file: path.join(root, 'parking', '1651.md'),
+    body: textOf(1651, 'slice-one', 'staying'),
+    dir: repo,
+    dryRun: true,
+    autoConfirm: true,
+    parkingRoot: path.join(root, 'parking'),
+    cardStates: () => new Map([['1651', 'queued'], ['1652', 'queued']]),
+    admissions: (id) => {
+      const text = texts.get(id)
+      return text === undefined ? null : { card: text.split('\n')[0]!.slice('card: '.length), bodySha: 'recorded', ts: NOW.toISOString(), confirmation: 'none', source: 'admit', text }
+    },
+    decisions,
+  }, () => NOW).status
 }
 
 function intakeWaitRecord(): void {

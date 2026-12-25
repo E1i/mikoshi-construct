@@ -12,9 +12,9 @@ import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, mergeBench } from './merge-bench.js'
@@ -74,7 +74,7 @@ function cardStoppedOnAQuestion(reason: string): Card {
   return {
     made,
     executor: new AnswerExecutor(parts),
-    sources: new AnswerSources({ ...parts, bus: parts.cards.bus }),
+    sources: new AnswerSources({ answers: parts.cards.bus.answers(made.db), clock: parts.clock }),
     sessions: () => count,
     lease: () => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!,
   }
@@ -165,7 +165,7 @@ describe('an answer round on a card whose question waits for the owner (Z8)', ()
     card.made.tick()
 
     expect(card.sources.sourceOf(lease)).toBeNull()
-    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'construct-answer Q1 "…"', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
+    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'construct-answer Q1 <option> [comment]', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
     decide(card, 903)
 
     expect(waitsOfTheCard()).toHaveLength(1)

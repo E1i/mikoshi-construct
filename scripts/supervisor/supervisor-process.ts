@@ -1,5 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusEventRow, BusJournal, BusLeaseHolders } from '../core/bus-contract.js'
+import type { BusCardTransitions, BusProcessStartOf } from '../core/bus-contract.js'
+import type { MainAdvance, SupervisorOpeners, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
+import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } from './bg.js'
@@ -15,17 +16,17 @@ import path from 'node:path'
 import process from 'node:process'
 import { runtimeSourceOf } from '../core/built-entry.js'
 import { busDirOf, pinBus } from '../core/bus-path.js'
-import { MAIN_ADVANCED, RESTARTED, TASK_EXPIRED } from '../core/events.js'
+import { RESTARTED, TASK_EXPIRED } from '../core/events.js'
 import { FACTORY_LISTS, FACTORY_RUNTIME, FACTORY_WORKERS } from '../core/factory-paths.js'
 import { importClosure } from '../core/import-closure.js'
 import { RESTART_MISSED } from '../core/inbox.js'
-import { inForceDecisions } from '../policy/decisions/index.js'
+import { withOpened } from '../core/repositories/supervisor-repository.js'
 import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
 import { LIVE_FLAG } from '../ports/bus-process-flags.js'
 import { processGit } from '../ports/git.js'
 import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, formerEntryOf, instancesOf, launchName, PREFIX, provenOnBus, runBusBg, runningInstance, servingBus, stampedOtherwise, thisBus } from './bg.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
-import { DRAIN_LIMIT_MS, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
+import { DRAIN_LIMIT_MS, RETIRING_WORKERS } from './generation-handover.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
 import { outsideOwnGroup } from './process-groups.js'
@@ -35,30 +36,26 @@ import { causeOf, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance
 import { busLaunches, isBusWorker, switchDetection, switchWorker, wantedLaunches, WORKERS } from './workers.js'
 
 export const RESTART_LIMIT_MS = 5 * 60_000
-export type SupervisorDb = Pick<BusLeaseHolders, 'appendEvent' | 'openBus' | 'defaultBusPath' | 'judgeHolders' | 'leasesHeldBy' | 'retireHolders'>
-  & Parameters<typeof recordingStart>[0] & Parameters<typeof recordRestarted>[0] & Parameters<typeof identifiedOnBus>[0] & Parameters<typeof restartSilentSupervisorOnBus>[0] & Parameters<typeof freeLeasesOf>[0]
-  & {
-    EITHER_JOURNAL: BusJournal
-    latest: (db: DatabaseSync, query: { types: readonly string[], legacy: BusJournal }) => { id: number } | null
-    events: (db: DatabaseSync, query: { types: readonly string[], since: number, legacy: BusJournal }) => readonly BusEventRow[]
-    retiringPids: (db: DatabaseSync) => ReadonlySet<number>
-    openDrain: (db: DatabaseSync, ts: string, sha: string, until: string, node: string, from?: string | null) => void
-    closeDrain: (db: DatabaseSync, ts: string, sha: string, node: string) => void
-    queueHeldByGeneration: (db: DatabaseSync, kind: string, generation: string, identityOf: ReturnType<typeof tableIdentity>) => boolean
-  }
 
-export interface SupervisorProcessBus {
-  supervisor: SupervisorDb
+export interface SupervisorProcessParts {
+  busPath: () => string
+  decisionsInForce: () => InForceDecision[]
   cards: () => BusCardTransitions
+}
+
+export interface SupervisorProcessBus extends SupervisorProcessParts, SupervisorOpeners {
   review: DetachedLaunch
   startReviewWorker: Parameters<typeof builtStart>[0]
 }
 
-export function supervisorProcessBusOf(supervisor: SupervisorDb, cards: SupervisorProcessBus['cards'], review: ReviewBgBus, launchOf: (preflight: () => string[]) => DetachedLaunch): SupervisorProcessBus {
+export function supervisorProcessBusOf(parts: SupervisorProcessParts, review: ReviewBgBus, launchOf: (preflight: () => string[]) => DetachedLaunch): SupervisorProcessBus {
+  const { openSupervisor, openWorkers, openBeats } = review
   return {
-    supervisor,
-    cards,
-    review: launchOf(() => busShadowProblemsOn(review, supervisor.defaultBusPath())),
+    ...parts,
+    openSupervisor,
+    openWorkers,
+    openBeats,
+    review: launchOf(() => busShadowProblemsOn(openSupervisor, parts.busPath())),
     startReviewWorker: (launch, busDir, env, processes) => startReviewWorkerOn(review, launch, busDir, env, processes),
   }
 }
@@ -83,19 +80,6 @@ export function foreignBusLines(processes: readonly RunningProcess[], ownPackage
       ? []
       : [`${PREFIX}pid ${candidate.pid} is a bus process from another package, ${root}, not from ${path.resolve(ownPackage)}: this supervisor neither counts nor stops it; kill ${candidate.pid} once nothing of that package should run`]
   })
-}
-
-export interface MainAdvance {
-  id: number
-  sha: string
-}
-
-export function lastMainAdvanceOn(bus: Pick<SupervisorDb, 'latest' | 'EITHER_JOURNAL'>, db: DatabaseSync): number {
-  return bus.latest(db, { types: [MAIN_ADVANCED], legacy: bus.EITHER_JOURNAL })?.id ?? 0
-}
-
-export function mainAdvancedSinceOn(bus: Pick<SupervisorDb, 'events' | 'EITHER_JOURNAL'>, db: DatabaseSync, afterId: number): MainAdvance[] {
-  return bus.events(db, { types: [MAIN_ADVANCED], since: afterId, legacy: bus.EITHER_JOURNAL }).flatMap(row => typeof row.data?.sha === 'string' ? [{ id: row.id, sha: row.data.sha }] : [])
 }
 
 export interface BusCode {
@@ -128,7 +112,7 @@ export function gitCode(cwd: string): BusCode {
   }
 }
 
-export const builtStartsOn = (bus: Pick<SupervisorProcessBus, 'supervisor' | 'startReviewWorker'>, build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(bus.startReviewWorker, build), supervisor: builtStart(recordingStart(bus.supervisor), build) })
+export const builtStartsOn = (bus: Pick<SupervisorProcessBus, 'openWorkers' | 'startReviewWorker'>, build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(bus.startReviewWorker, build), supervisor: builtStart(recordingStart(bus.openWorkers), build) })
 
 export interface SupervisorParts {
   known: DetachedLaunch[]
@@ -447,13 +431,13 @@ export class BusSupervisor {
   }
 }
 
-export function recordRestartMissedOn(bus: Pick<SupervisorDb, 'appendEvent'>, db: DatabaseSync, ts: string, sha: string, waitedMs: number): void {
-  bus.appendEvent(db, { ts, type: RESTART_MISSED, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${RESTART_MISSED}:${sha}`, payload: { sha, waited_ms: waitedMs, limit_ms: RESTART_LIMIT_MS }, legacy: false })
+export function recordRestartMissedOn(supervisor: Pick<SupervisorRepository, 'append'>, ts: string, sha: string, waitedMs: number): void {
+  supervisor.append({ ts, type: RESTART_MISSED, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${RESTART_MISSED}:${sha}`, payload: { sha, waited_ms: waitedMs, limit_ms: RESTART_LIMIT_MS }, legacy: false })
 }
 
-export function recordStartedOn(bus: Pick<SupervisorProcessBus, 'supervisor'>, db: DatabaseSync, ts: string, code: BusCode, log: (line: string) => void): void {
+export function recordStartedOn(supervisor: Pick<SupervisorRepository, 'recordStart'>, ts: string, code: BusCode, log: (line: string) => void): void {
   try {
-    recordRestarted(bus.supervisor, db, ts, code.head())
+    supervisor.recordStart(ts, code.head())
   }
   catch (error) {
     log(`${PREFIX}recording ${RESTARTED} failed: ${error instanceof Error ? error.message : String(error)}; the supervisor starts without it`)
@@ -466,39 +450,45 @@ export function baselineAdvance(last: MainAdvance | undefined, code: BusCode): n
   return code.holds(last.sha) ? last.id : last.id - 1
 }
 
-export function startingBaselineOn(bus: Pick<SupervisorDb, 'latest' | 'events' | 'EITHER_JOURNAL'>, db: DatabaseSync, code: BusCode): number {
-  const lastId = lastMainAdvanceOn(bus, db)
-  const readable = mainAdvancedSinceOn(bus, db, lastId - 1).at(-1)
+export function startingBaselineOn(supervisor: Pick<SupervisorRepository, 'lastMainAdvance' | 'mainAdvancedSince'>, code: BusCode): number {
+  const lastId = supervisor.lastMainAdvance()
+  const readable = supervisor.mainAdvancedSince(lastId - 1).at(-1)
   return readable === undefined ? lastId : baselineAdvance(readable, code)
 }
 
-export function withoutRetiringOn(bus: Pick<SupervisorDb, 'retiringPids'>, processes: () => (RunningProcess & Partial<GroupedProcess>)[], db: DatabaseSync, holding: () => boolean = () => false): ProcessList {
+export function withoutRetiringOn(supervisor: Pick<SupervisorRepository, 'retiringPids'>, processes: () => (RunningProcess & Partial<GroupedProcess>)[], holding: () => boolean = () => false): ProcessList {
   return () => {
     const listed = processes()
     if (holding())
       return listed
-    const retiring = bus.retiringPids(db)
+    const retiring = supervisor.retiringPids()
     return listed.filter(each => !retiring.has(each.pid) && !retiring.has(each.group ?? each.pid))
   }
 }
 
-export function busDrainOn(bus: Pick<SupervisorProcessBus, 'supervisor' | 'cards'>, db: DatabaseSync, ts: () => string, startOf?: Parameters<SupervisorDb['judgeHolders']>[3]): Drain {
+export interface DrainParts {
+  supervisor: Pick<SupervisorRepository, 'openDrain' | 'closeDrain'>
+  workers: Pick<WorkerRepository, 'judgeHolders' | 'leasesHeldBy' | 'retireHolders'>
+  cards: SupervisorProcessBus['cards']
+}
+
+export function busDrainOn({ supervisor, workers, cards }: DrainParts, ts: () => string, startOf?: BusProcessStartOf): Drain {
   return {
     held: (running) => {
       if (startOf !== undefined)
-        bus.supervisor.judgeHolders(db, bus.cards(), ts(), startOf, SILENT_MS)
-      return bus.supervisor.leasesHeldBy(db, workerKindsOf(running))
+        workers.judgeHolders(cards(), ts(), startOf, SILENT_MS)
+      return workers.leasesHeldBy(workerKindsOf(running))
     },
-    retire: (launch, pids, sha, from) => workerKindsOf([launch]).flatMap(node => bus.supervisor.retireHolders(db, ts(), { node, pids, sha, from })),
+    retire: (launch, pids, sha, from) => workerKindsOf([launch]).flatMap(node => workers.retireHolders(ts(), { node, pids, sha, from })),
     open: (sha, untilMs, draining, from) => {
       const at = ts()
       for (const node of workerKindsOf(draining))
-        bus.supervisor.openDrain(db, at, sha, new Date(untilMs).toISOString(), node, from)
+        supervisor.openDrain(at, sha, new Date(untilMs).toISOString(), node, from)
     },
     close: (sha, drained) => {
       const at = ts()
       for (const node of workerKindsOf(drained))
-        bus.supervisor.closeDrain(db, at, sha, node)
+        supervisor.closeDrain(at, sha, node)
     },
   }
 }
@@ -509,7 +499,7 @@ export interface SupervisingParts {
   supervisor: BusSupervisor
   keeper: WorkerKeeper
   judge?: LivenessJudge
-  heal?: Pick<BusHealer<unknown>, 'step'>
+  heal?: Pick<BusHealer, 'step'>
   snapshot?: BusSnapshot
   windowEnds?: { step: () => string[] }
   windowSubagents?: { step: () => string[] }
@@ -525,11 +515,11 @@ function replacedBy(head: string, started: BgResult): { lines: string[], replace
   return { replaced, lines: [...started.stdout, ...started.stderr, replaced ? `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits` : `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
 }
 
-export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'supervisor'>, parts: SupervisingParts): Promise<void> {
+export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'openWorkers'>, parts: SupervisingParts): Promise<void> {
   for (;;) {
     const lines = await parts.supervisor.step()
     const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(bus.supervisor))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup()))
+    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(bus.openWorkers))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup()))
     const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
     for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
       parts.print(line)
@@ -555,19 +545,7 @@ export function switchCommand(busDir: string, worker: string, on: boolean): BgRe
   return { stdout: [`${PREFIX}switched on: ${now.join(', ') || 'none'}; the supervisor starts what is switched on and stops what is switched off on its next tick`], stderr: [], exitCode: 0 }
 }
 
-export const keeperHeldOn = (bus: Pick<SupervisorDb, 'queueHeldByGeneration'>, db: DatabaseSync, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => bus.queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))
-
-function onBus<T>(bus: Pick<SupervisorDb, 'openBus' | 'defaultBusPath'>, read: (db: DatabaseSync) => T): T {
-  const db = bus.openBus(bus.defaultBusPath())
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-export const decisionsInForceOn = (bus: Pick<SupervisorDb, 'openBus' | 'defaultBusPath'>): InForceDecision[] => onBus(bus, inForceDecisions)
+export const keeperHeldOn = (supervisor: Pick<SupervisorRepository, 'queueHeldByGeneration'>, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => supervisor.queueHeldByGeneration(kind, handedGeneration(generation)(), tableIdentity(table)))
 
 export function pinnedBusDir(env: NodeJS.ProcessEnv): string {
   return busDirOf(pinBus(env, os.homedir(), process.cwd()))
@@ -605,17 +583,17 @@ export async function startUnderAgentEnv(busDir: string, launches: DetachedLaunc
   return { ...started, stdout: [...lines, ...freed, ...started.stdout] }
 }
 
-function freeLeasesOnBus(bus: Pick<SupervisorProcessBus, 'supervisor' | 'cards'>, stopped: DetachedLaunch[]): string[] {
-  return onBus(bus.supervisor, db => freeLeasesOf(bus.supervisor, db, bus.cards(), new Date().toISOString(), stopped))
+function freeLeasesOnBus(bus: Pick<SupervisorProcessBus, 'busPath' | 'openWorkers' | 'cards'>, stopped: DetachedLaunch[]): string[] {
+  return withOpened(bus.openWorkers, bus.busPath(), workers => freeLeasesOf(workers, bus.cards(), new Date().toISOString(), stopped))
 }
 
 export async function startBusOn(bus: SupervisorProcessBus, busDir: string, everyProcess: (() => (RunningProcess & Partial<GroupedProcess>)[]) | undefined, code: Pick<BusCode, 'head'> | undefined, start: AgentHand['start'], table: ProcessTable | undefined, env: NodeJS.ProcessEnv): Promise<BgResult> {
   const startedTable = table ?? startTable()
-  const listed = servingBus(everyProcess ?? identifiedOnBus(bus.supervisor, bus.supervisor.defaultBusPath, readAsNoneRunning(startedTable), [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers)), thisBus(env))
-  const processes: ProcessList = () => onBus(bus.supervisor, db => withoutRetiringOn(bus.supervisor, listed, db)())
+  const listed = servingBus(everyProcess ?? identifiedOnBus(bus.openWorkers, bus.busPath, readAsNoneRunning(startedTable), [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers)), thisBus(env))
+  const processes: ProcessList = () => withOpened(bus.openSupervisor, bus.busPath(), supervisor => withoutRetiringOn(supervisor, listed)())
   const blind = unreadReason(startedTable)
-  const judged = [...await restartSilentSupervisorOnBus(bus.supervisor, busDir, listed), ...unreadLines(PREFIX, blind)]
-  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, bus.review, decisionsInForceOn(bus.supervisor)), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
+  const judged = [...await restartSilentSupervisorOnBus(bus.openBeats, bus.busPath(), busDir, listed), ...unreadLines(PREFIX, blind)]
+  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, bus.review, bus.decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
     env: generationEnv(code ?? installedGeneration() ?? gitCode(process.cwd()), env),
     processes,
     ownPackage: ownPackage(),

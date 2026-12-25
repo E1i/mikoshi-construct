@@ -13,11 +13,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { growthQuestion } from '../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { GENERATED_FILES, RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { busAllowances } from '../../nodes/launch/tree-pr-process.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
@@ -27,6 +28,7 @@ import { cardAllowancesIn, DERIVED_REGISTRY, derivedHoldOf } from '../../policy/
 import { treeReading } from '../../ports/git.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
@@ -235,8 +237,8 @@ function launch(name: ScenarioName, waits = true, decide: (made: MergeBench) => 
       bodies.push(args[args.indexOf('--body') + 1]!)
       return 'https://github.com/o/r/pull/1588\n'
     },
-    allowances: busAllowances(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath, cardAllowances),
-    ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text, ...(waiting === null ? {} : { card: waiting }) }) } : {}),
+    allowances: busAllowances(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection, cardAllowances)), made.busPath),
+    ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', question: growthQuestion(waiting, text), ...(waiting === null ? {} : { card: waiting }) }) } : {}),
   }
   return { made, opened: treePr(ports, card, worktree, null), bodies }
 }

@@ -6,29 +6,29 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { DECISIONS_BAR_LINE } from '../../nodes/review/review-prompt.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, DECISIONS_BAR_LINE, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
 import { candidatesOnTheFake } from '../bus/merge-detection.js'
-import { detectReview } from '../bus/review-detection.js'
+import { detectReview, reviewStartOnTheFake } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const REVIEW_WIRING = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const CARD = 2056
@@ -64,7 +64,7 @@ async function promptOfTheReview(decisions: readonly Recorded[]): Promise<string
   const candidate = reviewCandidates(candidatesOnTheFake(db), ts()).find(each => each.pr === PR)!
   queueTaskWithin(db, ts(), candidate)
   const prompts: string[] = []
-  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), realReviewStart(REVIEW_BUS), async (params) => {
+  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), reviewStartOnTheFake(), async (params) => {
     prompts.push(params.prompt)
     throw new Error('stop after the spawn')
   })

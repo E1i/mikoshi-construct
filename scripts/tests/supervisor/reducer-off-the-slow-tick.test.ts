@@ -8,19 +8,20 @@ import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { factoryGraph } from '../../../tsup.config.js'
-import { appendEvent, openBus, openBusWait } from '../../core/db.js'
+import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { CARD_FELL, REDUCED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { OWNER_WAITS } from '../../core/projection-types.js'
 import { reducedThrough } from '../../core/reducer.js'
+import { reducerRecordsOf } from '../../core/repositories/bus-run-repository.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, cardReadsOfTheBus, NETWATCH_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, NETWATCH_BUS, SESSION_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { lockedLine, REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE, REDUCER_PERIOD_MS, REDUCER_PREFIX, REDUCER_THREAD, ReducerLoop, ReducerPass, reducerThreadBeside, startReducerLoop } from '../../supervisor/reducer-loop.js'
 import { BusTick, TICK_STEPS, tickWhileReducing } from '../../supervisor/run.js'
-import { requestFromWindow } from '../../window/window-requests.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
-import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
+import { requestFromWindow } from '../bus/window-requests-on.js'
 
 const SLOW_TICK_MS = 60_000
 const REDUCED_WITHIN_MS = 5_000
@@ -82,7 +83,7 @@ function slowTick(db: DatabaseSync, done: () => boolean): { tick: BusTick, heldM
       holdTheThread(HOLD_STEP_MS)
     }
   }
-  return { tick: new BusTick(db, null, new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, stalled), heldMs: () => heldMs }
+  return { tick: new BusTick(db, null, new NetWatchThatTicks(NETWATCH_BUS, ...watchedOn({ ...NETWATCH_BUS, heartbeats: SESSION_BUS }, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now, () => {}, () => {}, stalled), heldMs: () => heldMs }
 }
 
 function lagOf(db: DatabaseSync): number {
@@ -137,7 +138,7 @@ describe('the reducer pass and its loop', () => {
   it('a pass with nothing to reduce records no reducer.reduced until the quiet period has passed', () => {
     const { db } = scratchBus()
     const clock = new Clock()
-    const pass = new ReducerPass(SUPERVISOR_BUS, db, busProjections(), clock.now, () => {}, QUIET_MS)
+    const pass = new ReducerPass(reducerRecordsOf(db, SUPERVISOR_BUS, busProjections()), clock.now, () => {}, QUIET_MS)
     const reducedCount = (): number => Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(REDUCED) as { n: number }).n)
     pass.run()
     expect(reducedCount()).toBe(1)
@@ -156,7 +157,7 @@ describe('the reducer pass and its loop', () => {
     const { db } = scratchBus()
     const clock = new Clock()
     appendEvent(db, { ts: clock.now().toISOString(), type: CARD_FELL, actor: 'worker:test:reducer', cardId: null, pr: null, head: null, dedupeKey: 'fell', payload: { kind: 'r' }, legacy: false })
-    new ReducerPass(SUPERVISOR_BUS, db, busProjections(), clock.now).run()
+    new ReducerPass(reducerRecordsOf(db, SUPERVISOR_BUS, busProjections()), clock.now).run()
     const row = db.prepare('SELECT payload FROM events WHERE type = ?').get(REDUCED) as { payload: string }
     expect(Object.keys(JSON.parse(row.payload)).sort()).toEqual(['applied', 'rejected', 'through_event_id'])
   })

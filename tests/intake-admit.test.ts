@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
 import { writtenBeforeHistoryEnds } from '../scripts/core/events.js'
+import { cardBodyRepositoryOf } from '../scripts/core/repositories/card-body-repository.js'
+import { taskStartsAt } from '../scripts/core/repositories/task-start-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
@@ -25,7 +27,8 @@ import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intak
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { createMain } from '../src/command-tree.js'
-import { AMEND_SOURCE, downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
+import { witnessDowngrades } from '../src/commands/intake/admit-witnesses.js'
+import { AMEND_SOURCE, downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
@@ -39,7 +42,7 @@ const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejecti
 const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardAdmissions, busCardEvents } = INTAKE
-const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const runBusIntake = runBusIntakeOnFakeStore({
   ports: busIntakePorts,
   isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
@@ -175,7 +178,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: TASK_START_CONTRACT,
+    starts: taskStartsAt(TASK_START_CONTRACT),
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {
@@ -494,7 +497,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const candidates = (): number[] => {
       const db = openBus(busOf(w))
       try {
-        return launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)
+        return launchCandidates(LAUNCH_BUS.launches(db), () => false).map(candidate => candidate.cardId)
       }
       finally {
         db.close()
@@ -743,7 +746,7 @@ describe('construct intake --admit holds an amend that lowers an admitted witnes
     expect(exit).toBe(INTAKE_EXIT.waiting)
     expect(lines.join('\n')).toContain(downgradeAction(80, ACCEPTANCE, [ACCEPTANCE]))
     expect(admittedEvents(w)).toBe(1)
-    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: 'разрешить понижение свидетеля #80 W1', card_id: 80, state: 'open', answer: null }])
+    expect(ownerWaits(w)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', text: `card #80 weakens its witness W1; old: ${ACCEPTANCE}; new: ${INVARIANT}`, card_id: 80, state: 'open', answer: null }])
     expect(admitThroughBus(w, file, { decisions: heldIn(decisionsOf(w)) }).status).toBe('ownerWait')
     expect(ownerWaits(w)).toHaveLength(1)
   })
@@ -1046,7 +1049,7 @@ describe('construct intake --admit reads the witness fields', () => {
     expect(admitThroughBus(w, backfilled, { decisions: heldIn(decisionsOf(w)) })).toMatchObject({ status: 'admitted', source: 'admit' })
     const db2 = openBus(busOf(w))
     reduce(db2, 'pending', projectionsOnTheFake())
-    const backfill = backfillWitnessFields(INTAKE.bus, db2, '2026-11-04T12:00:00.000Z').backfill
+    const backfill = backfillWitnessFields(cardBodyRepositoryOf(db2, { ...INTAKE.bus, ofPr: () => [] }), '2026-11-04T12:00:00.000Z').backfill
     const shownBefore = witnessFieldsOfCard({ id: 82, witnessFields: [], runs: [], text: latestText(w, backfilled) }, backfill)
     expect(shownBefore).toMatchObject({ witnesses: [{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/board/run.test.ts', test: 'the board runs' }], runs: ['tests/board/**'] })
     const backfilledExport = runExport({ card: '#82', admissions: busCardAdmissions(db2) })

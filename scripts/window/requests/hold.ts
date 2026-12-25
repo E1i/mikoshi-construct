@@ -15,10 +15,10 @@ export function holdFor(context: RequestContext, request: number, payload: Reque
   const ts = context.now()
   const dedupeKey = `${type}:request-${request}`
   const holds = context.holds()
-  const { requeued, withdrawn } = context.port.inTransaction(context.db, () => {
+  const { requeued, withdrawn } = context.port.inTransaction(() => {
     if (type === CARD_RELEASED)
       return { requeued: releaseHoldAndQueueAgainOn(holds, ts, cardId, { dedupeKey, reason, request, after: `request-${request}` }).requeued, withdrawn: [] }
-    context.port.appendEvent(context.db, { ts, type, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey, payload: { request, ...(reason === null ? {} : { reason }), ...heldLiftOf(cardIdOf(payload.untilMerged), holdEndOf(payload.until)) }, legacy: false })
+    context.port.appendEvent({ ts, type, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey, payload: { request, ...(reason === null ? {} : { reason }), ...heldLiftOf(cardIdOf(payload.untilMerged), holdEndOf(payload.until)) }, legacy: false })
     return { requeued: [], withdrawn: withdrawQueuedTasksOfHeldCardOn(holds, ts, cardId, request) }
   })
   const stays = type === CARD_RELEASED ? holdThatStaysOn(holds, cardId) : null

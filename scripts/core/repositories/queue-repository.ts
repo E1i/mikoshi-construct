@@ -62,6 +62,22 @@ export interface ReviewRules extends QueueRules {
   fastLane?: SkipsReview
 }
 
+export type CardsSelected = (db: DatabaseSync, ts: string) => readonly (number | null)[]
+
+export interface NodeCandidates {
+  node: string
+  selects: CardsSelected
+}
+
+export interface BoundNodeCandidates {
+  node: string
+  selects: (ts: string) => readonly (number | null)[]
+}
+
+export function nodeCandidatesOn(db: DatabaseSync, candidates: readonly NodeCandidates[]): BoundNodeCandidates[] {
+  return candidates.map(({ node, selects }) => ({ node, selects: ts => selects(db, ts) }))
+}
+
 export interface QueuePr {
   pr: number
   card_id: number | null

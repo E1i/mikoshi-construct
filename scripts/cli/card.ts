@@ -1,52 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardReads } from '../core/card-reads.js'
+import type { CardReadingsAt } from '../core/repositories/card-readings-repository.js'
 import type { CardBody, Contract } from '../intake/card-contract.js'
-import type { CardChainBus } from './card-chain.js'
-import { existsSync } from 'node:fs'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { admittedCardRow, CARD_BODIES } from '../core/card-bodies.js'
+import { CARD_BODIES } from '../core/card-bodies.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
-import { ofCard as prsOfCard } from '../core/pr-readings.js'
 import { cardFields, contractOf } from '../intake/card-contract.js'
 import { cardChain } from './card-chain.js'
 
 export const PREFIX = '[card] '
 
-export interface CardBus {
-  openReadOnly: (busPath: string) => DatabaseSync
-  chain: CardChainBus
-}
-
 export interface CardDeps {
   bus: string
-  port: CardBus
-  cardReads: (db: DatabaseSync) => CardReads
+  readings: CardReadingsAt
   out: (text: string) => void
   err: (line: string) => void
 }
 
 export type CardRequest = { kind: 'contract', card: number, contract: Contract } | { kind: 'md', card: number } | { kind: 'chain', card: number }
 
-function holdsBodies(db: DatabaseSync): boolean {
-  return db.prepare('SELECT 1 FROM sqlite_master WHERE type = \'table\' AND name = ?').get(CARD_BODIES) !== undefined
-}
-
-function readBodies<T>({ bus, port }: CardDeps, read: (db: DatabaseSync) => T | null): T | null {
-  if (!existsSync(bus))
-    return null
-  const db = port.openReadOnly(bus)
-  try {
-    return holdsBodies(db) ? read(db) : null
-  }
-  finally {
-    db.close()
-  }
-}
-
-function bodyOf(deps: CardDeps, card: number): CardBody | null {
-  return readBodies(deps, (db) => {
-    const row = admittedCardRow(db, card)
-    return row === null ? null : { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: deps.cardReads(db).lastHeartbeat(card) }
+function bodyOf({ bus, readings }: CardDeps, card: number): CardBody | null {
+  return readings<CardBody | null>(bus, null, (reads) => {
+    const body = reads.currentBodyOf(card)
+    return body === null ? null : { ...body, lastHeartbeat: reads.lastHeartbeat(card) }
   })
 }
 
@@ -55,7 +29,7 @@ export function runCard(request: CardRequest | string, deps: CardDeps): number {
     deps.err(`${PREFIX}${request}`)
     return 2
   }
-  const chain = request.kind === 'chain' ? readBodies(deps, db => cardChain(deps.port.chain, db, request.card, prsOfCard(db, request.card).map(row => row.pr))) : null
+  const chain = request.kind === 'chain' ? deps.readings<ReturnType<typeof cardChain>>(deps.bus, null, reads => cardChain(reads.chain, request.card, reads.pullRequestsOf(request.card))) : null
   if (chain !== null) {
     deps.out(`${JSON.stringify(chain, null, 2)}\n`)
     return 0

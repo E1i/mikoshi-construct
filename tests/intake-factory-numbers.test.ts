@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { archivePathOf } from '../scripts/core/bus-path.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
-import { plans } from '../scripts/core/plan-readings.js'
+import { cardBodyReadsOf } from '../scripts/core/repositories/card-body-repository.js'
+import { recutRecordsOf } from '../scripts/core/repositories/pull-request-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
@@ -22,7 +23,7 @@ import { BusDecisions } from '../scripts/policy/decisions/index.js'
 import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, FakeArchiveStore, intakeOnFakeStore, intakePortsOnFakeStore, recutBusOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
-import { requestFromWindow, runRequest, WindowRequests } from '../scripts/window/window-requests.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../scripts/tests/bus/window-requests-on.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
 import { textSha } from '../src/card/text-sha.js'
 import { visualLineOf } from '../src/card/visual-only.js'
@@ -31,7 +32,7 @@ import { admittedRecord, INTAKE_EXIT, runIntake } from '../src/commands/intake/i
 import { nextCardNumbers } from '../src/commands/intake/numbers.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const RECUT_BUS = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
@@ -165,7 +166,7 @@ describe('a recorded foreign id does not move the row of the factory', () => {
     recordForeign(db, FOREIGN_ROW)
     const pull = { state: 'open', head: { ref: `feat/card-${B_MAX}` }, base: { ref: 'main' }, body: `#${B_MAX} a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —` }
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: OWN_MAX_OUTSIDE }] : pull)
-    const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => cardBusOnTheFake(db).closedWaitIds(), planOfCard: plans.ofCard })
+    const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(db, RECUT_BUS), gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => cardBusOnTheFake(db).closedWaitIds() })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -240,7 +241,7 @@ describe('a card number comes from the factory it is admitted into', () => {
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: B_PR }] : pull)
     const post: GitHubPut = () => answered({ number: B_PR + 1 }, 201)
     const patch: GitHubPut = () => answered({})
-    const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => cardBusOnTheFake(b).closedWaitIds(), planOfCard: plans.ofCard })
+    const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(b, RECUT_BUS), gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => cardBusOnTheFake(b).closedWaitIds() })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -563,7 +564,7 @@ describe('the held cards and the card contract read the card asked for', () => {
     sessionBeat(b, B_MAX, 1_000, 'session-own')
     sessionBeat(b, BEATEN, 2_000, 'session-neighbour')
 
-    expect(cardContract(b, cardBusOnTheFake(b), B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
-    expect(cardContract(b, cardBusOnTheFake(b), BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
+    expect(cardContract(cardBodyReadsOf(b), cardBusOnTheFake(b), B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
+    expect(cardContract(cardBodyReadsOf(b), cardBusOnTheFake(b), BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
   })
 })

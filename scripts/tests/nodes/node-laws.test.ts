@@ -1,7 +1,7 @@
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
+import type { AnswerNodeOnTheBus } from '../../nodes/answer/answer-root.js'
 import type { AnswerSource } from '../../nodes/answer/answer-source.js'
-import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
-import type { AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { LawCell, LawCells, LawId, LawNode, LawSite } from '../../nodes/laws.js'
@@ -36,25 +36,24 @@ import { OWNER } from '../../core/inbox.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
+import { stalledRoundsOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerNode } from '../../nodes/answer/answer-root.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-root.js'
-import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '../../nodes/launch/launch-root.js'
+import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { restartRepositoriesOf, RestartWorker } from '../../nodes/restart/restart-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { dryRun, ReviewNode } from '../../nodes/review/review-root.js'
-import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { dryRun } from '../../nodes/review/review-root.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateNode, updateRepositoriesOf } from '../../nodes/update/update-root.js'
+import { updateRepositoriesOf } from '../../nodes/update/update-root.js'
 import { UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-root.js'
 import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
@@ -62,16 +61,18 @@ import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS } from '../../supervisor/composition.js'
-import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { leaseHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
-import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
+import { BusSupervisor } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { busLine, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busDrainOn, freeLeasesOf, lastProcessBeatsOn, recordHeartbeatOn, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, latestStoredEvent, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { gateLines, ranTheGreenGate } from '../bus/gate-stream.js'
@@ -83,7 +84,8 @@ import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
-import { questionBlock } from './question-report.js'
+import { AnswerNode, CloseNode, LaunchNode, MergeNode, ReviewNode, UpdateNode, WitnessNode } from './nodes-over-their-bus.js'
+import { questionBlock, widening, writtenQuestion } from './question-report.js'
 
 const { appendEvent, completeTask, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, recordWorkerStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { Node } = LAUNCH_BUS
@@ -131,8 +133,8 @@ class LiveSession extends Node<NodeStep> {
   readonly taken: string[] = []
   private readonly rounds: (() => void)[] = []
 
-  constructor(kind: NodeKind, db: DatabaseSync, clock: () => Date) {
-    super(kind, { silentMs: SILENT_MS, db, clock, session: 'old', mode: 'live', env: { [slotsVariable(kind)]: '1' }, self: { pid: SESSION_PID, started: clock().toISOString() }, supply: nodeSupply() })
+  constructor(kind: NodeKind, private readonly db: DatabaseSync, clock: () => Date) {
+    super(kind, { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock, session: 'old', mode: 'live', env: { [slotsVariable(kind)]: '1' }, self: { pid: SESSION_PID, started: clock().toISOString() }, supply: nodeSupply() })
   }
 
   override async run(ctx: NodeContext): Promise<void> {
@@ -206,8 +208,8 @@ async function restartKeepsSession(node: LawNode): Promise<void> {
       alive = alive.filter(each => each.pid !== instance.pid)
     },
     freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
-    drain: busDrain(db, ts),
-    processes: withoutRetiring(() => alive, db),
+    drain: busDrainOn({ supervisor: SUPERVISOR_BUS, cards: cardTransitions }, db, ts),
+    processes: withoutRetiringOn(SUPERVISOR_BUS, () => alive, db),
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {
       head: () => head,
@@ -289,7 +291,7 @@ async function lastLeaseLapses(node: LeasingNode, sessionBeats: boolean): Promis
     leaseOf(made.db, ts(), task, actor)
     made.clock.advance(LEASE_MS + MINUTE)
     if (sessionBeats && earlier !== null)
-      recordHeartbeat(made.db, ts(), leaseHeartbeat(earlier, `z7-${node}-session`), () => ({ context: 1000 }))
+      recordHeartbeatOn(SESSION_BUS, made.db, ts(), leaseHeartbeat(earlier, `z7-${node}-session`), () => ({ context: 1000 }))
     made.clock.advance(MINUTE)
     const controller = new AbortController()
     await LAPSING_NODES[node](made, `${node}-node-1`).run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
@@ -320,8 +322,8 @@ function netwatchBeatsBesideItsPulse(): void {
         throw new Error('GitHub cannot be reached')
       return gitHub.client(endpoint)
     }
-    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), PR_HISTORY)
-    const beat = (): string | undefined => lastProcessBeats(db).find(each => each.process === NETWATCH_SCRIPT)?.ts
+    const netWatch = new NetWatch(NETWATCH_BUS, ...watchedOn({ ...NETWATCH_BUS, heartbeats: SESSION_BUS }, db), client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt())
+    const beat = (): string | undefined => lastProcessBeatsOn(SESSION_BUS, db).find(each => each.process === NETWATCH_SCRIPT)?.ts
     netWatch.poll()
     if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())
       throw new Error('a netwatch that cannot reach GitHub left its liveness to the missing pulse alone, with no beat of its own')
@@ -367,7 +369,7 @@ class RelaunchingStarter implements CardStarter, SessionContinuer {
   }
 }
 
-type AnswerNodeRun = AnswerNodeParts & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree' | 'treeState' | 'ownTree'>
+type AnswerNodeRun = AnswerNodeOnTheBus & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree' | 'treeState' | 'ownTree'>
 
 async function runAnswerNode(parts: AnswerNodeRun): Promise<void> {
   const controller = new AbortController()
@@ -435,7 +437,7 @@ async function loadTimeoutIsPushed(): Promise<void> {
       remoteHead: () => sha('a'),
       spawn: async (run) => {
         gateLines(['pnpm run gate'], false, 'outside the change: scripts/tests/supervisor/stalled-sessions.test.ts > holds — Test timed out in 5000ms.; CI judges').forEach(line => run.onLine?.(line))
-        writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), 'stalled-sessions: timeout; may the bus push?')
+        writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), writtenQuestion('stalled-sessions: timeout; may the bus push?'))
         writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
         return 0
       },
@@ -494,7 +496,7 @@ function abandonedRunIsRerun(): void {
   const { db, gitHub, clock } = bench
   try {
     const ts = clock.now().toISOString()
-    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === ABANDONED_PR))
+    if (answerCandidates(answerParts().answers(db), ts, answerParts()).some(task => task.pr === ABANDONED_PR))
       throw new Error('a required red only from abandoned jobs queued an answer')
     for (const task of updateCandidates(updateRepositoriesOf(db, cardTransitions(), SILENT_MS).repository, ts).filter(each => each.pr === ABANDONED_PR))
       queueTaskWithin(db, ts, task)
@@ -793,7 +795,7 @@ function deadSilentSessionIsRequeued(): void {
     const unreadable: OverTime = { check: () => {
       throw new Error('the round times are unreadable under load')
     } }
-    const sweep = new StalledSessions(db, () => new Date(leasedAt + STALLED_AFTER_MS + 2 * MINUTE), { cards: cardTransitions(), trees: new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'the witness reads no card tree' } }), lifeOf: () => 'dead', stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: unreadable })
+    const sweep = new StalledSessions(() => new Date(leasedAt + STALLED_AFTER_MS + 2 * MINUTE), { rounds: stalledRoundsOf(db, cardTransitions()), trees: new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'the witness reads no card tree' } }), lifeOf: () => 'dead', stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: unreadable })
     const lines = sweep.step()
     if (!lines.some(line => line.endsWith('retried on the next sweep')))
       throw new Error(`a failed reading of the round times was not left to the next sweep: ${lines.join('; ')}`)
@@ -921,7 +923,7 @@ async function finishedReviewLeavesNoDescendant(): Promise<void> {
     prepare: () => {},
     state: () => ({ head: sha('a'), status: [] }),
   })
-  const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
+  const start: ReviewStart = { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
   const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     held.rows = [
       row(REVIEW_SESSION_PID, process.pid, `agent ${params.sessionId}`),
@@ -999,6 +1001,7 @@ async function launchBodyFromLatestAdmission(node: LawNode): Promise<void> {
 
 const STOPPED_CARD = 1791
 const STOP_READER = 'eslint.config.mjs'
+const STOP_KEPT = 'scripts/ports/isolation.ts'
 const STOP_QUESTION = `the touches do not cover ${STOP_READER}; widen them`
 
 function stoppedCardBody(): string {
@@ -1052,11 +1055,11 @@ async function answerStopSpendsNoRestart(node: LawNode): Promise<void> {
     const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
     queueTask(made.db, ts, { queue: 'answer', cardId: STOPPED_CARD, stop })
     let sessions = 0
-    const answerer = async (): Promise<{ session: string, resumed: boolean, atContextWarn: boolean, before: string, after: string, owner: string }> => {
+    const answerer: Answerer = async () => {
       sessions += 1
-      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: STOP_QUESTION }
+      return { session: `answer-${sessions}`, resumed: false, atContextWarn: true, before: sha('a'), after: sha('a'), owner: widening(STOP_QUESTION, STOP_KEPT) }
     }
-    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [STOP_READER] })
+    await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [STOP_KEPT] })
     if (sessions !== 1)
       throw new Error(`an answer session that stopped outside the touches was restarted: ${sessions} sessions`)
     if (eventsOf(made.db, CARD_STOPPED).at(-1)?.code !== OUTSIDE_TOUCHES)
@@ -1244,15 +1247,15 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
 }
 
 class MergeNodeUnderWitness extends MergeNode {
-  detectUnderWitness(): void {
-    this.detectOn(latestStoredEvent(this.db))
+  detectUnderWitness(db: DatabaseSync): void {
+    this.detectOn(latestStoredEvent(db))
   }
 }
 
 function benchUnderTheMergeNode(): MergeBench {
   return mergeBench(undefined, (made) => {
     detectReview(made)
-    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness()
+    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness(made.db)
   })
 }
 
@@ -1865,7 +1868,7 @@ async function answerReturnsTheDirtyTreeToTheNextAnswer(): Promise<void> {
     } }
     await runAnswerNode(parts)
     const failed = eventsOf(made.db, TASK_FAILED)
-    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(ANSWER_BUS, made.db, DIRTY_CARD)) !== JSON.stringify(left))
+    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(ANSWER_BUS.answers(made.db), DIRTY_CARD)) !== JSON.stringify(left))
       throw new Error(`an answer session that died with a dirty tree did not return the tree with its task: ${JSON.stringify(failed)}`)
     made.clock.advance(HOLD_RECHECK_MS)
     made.tick()
@@ -2030,7 +2033,7 @@ async function reviewTakesNoPassFromADirtiedTree(): Promise<void> {
     state: tree => ({ head: sha('a'), status: readdirSync(tree).map(name => `?? ${name}`) }),
   })
   const descendants: SessionDescendants = { table: new InMemoryProcessTable({ rows: [] }), end: () => {}, pause: async () => {}, every: () => () => {}, sampleMs: 1, graceMs: 1 }
-  const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
+  const start: ReviewStart = { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
   const reviews: Awaited<ReturnType<Reviewer>>[] = []
   const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
@@ -2098,7 +2101,7 @@ async function updateGivesAConflictInsideTheTouchesToTheAnswer(): Promise<void> 
       throw new Error('the update left the card tree off its head or dirty after a conflict inside the touches')
     if (readFileSync(path.join(tree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
       throw new Error('the update lost the card\'s own side of the conflict')
-    if (!answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).some(task => task.cardId === DIRTY_CARD) || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0)
+    if (!answerCandidates(answerParts().answers(made.db), made.clock.now().toISOString(), answerParts()).some(task => task.cardId === DIRTY_CARD) || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0)
       throw new Error('a conflict inside the touches of the card did not go to its answer')
   }
   finally {

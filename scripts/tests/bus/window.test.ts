@@ -5,6 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NODE_DETECTED, NODE_EQUIVALENCE } from '../../core/events.js'
+import { windowCountsAt, windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { COMPLETION_OF, main, USAGE, windowLines, windowOf } from '../../window/window.js'
 import { busOnFakeStore, keyOf, windowSessionBusOnFakeStore } from './bus-fake.js'
@@ -56,7 +57,7 @@ function stopOf(detection: Detection, queue: WindowQueue = 'merge'): string | un
   const db = newBus()
   complete(db, queue, 1, 'event')
   complete(db, queue, 2, 'event', detection)
-  const count = windowOf(WINDOW_SESSION_BUS, db, queue)
+  const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), queue)
   db.close()
   expect(count.run).toEqual([])
   expect(count.stop?.cardId).toBe(2)
@@ -78,13 +79,13 @@ describe('bus:window', () => {
     const fourth = complete(db, 'update', 4, 'event')
     const fifth = complete(db, 'update', 5, 'event')
     complete(db, 'merge', 6, null)
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'update')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'update')
     expect(count.run.map(entry => entry.key)).toEqual([fifth, fourth])
     expect(count.run.map(entry => entry.tasks)).toEqual([1, 1])
     expect(count.stop?.cardId).toBe(3)
     expect(count.stop?.why).toContain('via event')
     expect(windowLines(count)[0]).toBe('[bus:window] update: N 2')
-    expect(windowOf(WINDOW_SESSION_BUS, db, 'merge').run).toEqual([])
+    expect(windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'merge').run).toEqual([])
     db.close()
   })
 
@@ -104,7 +105,7 @@ describe('bus:window', () => {
     expect(stopOf({ outcome: 'skipped' })).toContain('via event before it')
     const db = newBus()
     complete(db, 'merge', 1, 'event', { outcome: 'already' })
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'merge')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'merge')
     expect(count.run).toHaveLength(1)
     expect(windowLines(count)[1]).toBe('[bus:window] stop: none, every completion is in the run')
     db.close()
@@ -112,13 +113,13 @@ describe('bus:window', () => {
 
   it('reads no ticks without a run', () => {
     const db = newBus()
-    expect(windowLines(windowOf(WINDOW_SESSION_BUS, db, 'review'))).toEqual(['[bus:window] review: N 0', '[bus:window] stop: none, every completion is in the run', '[bus:window] equivalence: no run, no ticks read'])
+    expect(windowLines(windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'review'))).toEqual(['[bus:window] review: N 0', '[bus:window] stop: none, every completion is in the run', '[bus:window] equivalence: no run, no ticks read'])
     db.close()
   })
 
   it('prints the usage and exits 1 for a queue it does not know', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(main(WINDOW_SESSION_BUS, ['nope'], 'no-bus.db')).toBe(1)
+    expect(main(windowCountsAt(WINDOW_SESSION_BUS), ['nope'], 'no-bus.db')).toBe(1)
     expect(error).toHaveBeenCalledWith(`[bus:window] ${USAGE}`)
     error.mockRestore()
   })
@@ -131,7 +132,7 @@ describe('bus:window', () => {
     tick(db, 'worker:close:s1', [], [])
     const deriveSide = tick(db, 'worker:close:s2', [], ['close:8'])
     tick(db, 'worker:merge:s1', ['merge:7'], [])
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'close')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'close')
     expect(count.ticks).toBe(3)
     expect(count.oneSided.map(entry => entry.id)).toEqual([nodeSide, deriveSide])
     expect(windowLines(count).at(-1)).toContain(`bus id ${nodeSide} (only node close:7), bus id ${deriveSide} (only derive close:8)`)
@@ -143,7 +144,7 @@ describe('bus:window', () => {
     complete(db, 'close', 7, 'event')
     tick(db, 'worker:close:s1', [], [])
     const legacySide = tick(db, 'worker:close:s1', ['close:7'], [], true)
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'close')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'close')
     expect(count.ticks).toBe(2)
     expect(count.oneSided.map(entry => entry.id)).toEqual([legacySide])
     db.close()
@@ -155,7 +156,7 @@ describe('bus:window takes the task and the detection of the completion itself',
     const db = newBus()
     queueTask(db, TS, { queue: 'merge', cardId: 1, pr: 1001, head: headOf(0xBEEF) })
     const key = complete(db, 'merge', 1, 'event')
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'merge')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'merge')
     db.close()
     expect(count.run.map(entry => [entry.key, entry.tasks])).toEqual([[key, 1]])
     expect(count.stop).toBeNull()
@@ -168,7 +169,7 @@ describe('bus:window takes the task and the detection of the completion itself',
     const key = keyOf(task)
     appendEvent(db, { ts: TS, type: COMPLETION_OF.merge, actor: 'worker:merge:s1', cardId: 1, pr: task.pr, head: task.head, dedupeKey: `${COMPLETION_OF.merge}:${key}`, payload: {}, legacy: false })
     appendEvent(db, { ts: TS, type: NODE_DETECTED, actor: 'worker:merge:s1', cardId: 1, pr: task.pr, head: task.head, dedupeKey: `${NODE_DETECTED}:merge:${key}`, payload: { key, via: 'event', event_id: 1, outcome: 'queued' }, legacy: false })
-    const count = windowOf(WINDOW_SESSION_BUS, db, 'merge')
+    const count = windowOf(windowCountsOf(db, WINDOW_SESSION_BUS), 'merge')
     db.close()
     expect(count.run).toEqual([])
     expect(count.stop?.cardId).toBe(1)

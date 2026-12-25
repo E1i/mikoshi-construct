@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { GENERATION_VARIABLE } from '../../ports/bus-process-flags.js'
-import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { recordRestarted } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, FakeNodeRefused, FakeQueueHeld, NodeOnFakeStore, nodeSupplyOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
@@ -110,7 +110,7 @@ describe('a node refuses to start while another live process holds its queue', (
     expect(classesOf(refused)).toEqual([FakeQueueHeld.name, FakeNodeRefused.name, 'Error'])
     expect(REAL_NODE).toContain('export class NodeRefused extends Error {}')
     expect(REAL_NODE).toContain('export class QueueHeld extends NodeRefused {}')
-    expect(REAL_NODE).toContain('const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
+    expect(REAL_NODE).toContain('const held = this.parts.repository.refusedForAHeldQueue(this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
     expect(startedWorkers(db)).toEqual([HOLDER])
     expect(slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
   })

@@ -1,13 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { ReadSet } from '../../core/report.js'
+import type { ReviewReader, ReviewReadings } from '../../core/repositories/review-repository.js'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { GhCallOptions, GhPort } from '../../ports/gh.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { IsolationReader } from '../../ports/isolation.js'
-import type { Lease, ReviewTask } from './depth-sources.js'
+import type { CatalogBus, Lease, ReviewTask } from './depth-sources.js'
 import type { DryRunRecord } from './dry-run-record.js'
 import type { RoundLimitRecut } from './pr-close.js'
 import type { EarlierVerdict, ReviewPlan, ReviewPlanner } from './review-depth.js'
@@ -20,14 +20,13 @@ import process from 'node:process'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { CARD_ADMITTED, REDUCED } from '../../core/events.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { GhFailed, PROCESS_GH_PORT } from '../../ports/gh.js'
 import { prOf } from '../../ports/identifier-shapes.js'
 import { plannerProcess, REVIEW_PLAN_FLAG } from '../../ports/review-planner.js'
 import { busVisualSources, busWidenedPaths, catalogOfTheBus, gitReviewPlanner } from './depth-sources.js'
 import { dryRunReviewsDir } from './dry-run-record.js'
-import { PREFIX } from './reviewer.js'
+import { PREFIX } from './review-session.js'
 
 export { earlierVerdict, planned, recordLeftovers, REVIEW_ROUNDS_SPENT, ROUND_LIMIT_REACHED, roundLimitLine, SPAWNS_NO_SESSION } from './review-executor.js'
 export type { Step }
@@ -65,11 +64,16 @@ export const DRY_RUN_FLAG = '--dry-run'
 const BUS_DIR = defaultBusDir()
 const MORSE_JOURNAL = path.join(BUS_DIR, 'morse.jsonl')
 
-export type PlannerBus = Parameters<typeof busWidenedPaths>[0] & Parameters<typeof catalogOfTheBus>[0] & Parameters<typeof busVisualSources>[0]
+export interface PlannerReads {
+  catalog: CatalogBus
+  read: ReviewReader
+  treeOf: (cardId: number) => string
+}
+
 type CardBodyReader = Parameters<typeof gitReviewPlanner>[2]
 
-export function busReviewPlanner(bus: PlannerBus, bodyOf: CardBodyReader, cwd: string, busPath: string): ReviewPlanner {
-  return gitReviewPlanner(cwd, MORSE_JOURNAL, bodyOf, catalogOfTheBus(bus), busWidenedPaths(bus, busPath), undefined, undefined, busVisualSources(bus, cwd, bodyOf, busPath))
+export function busReviewPlanner({ catalog, read, treeOf }: PlannerReads, bodyOf: CardBodyReader, cwd: string): ReviewPlanner {
+  return gitReviewPlanner(cwd, MORSE_JOURNAL, bodyOf, catalogOfTheBus(catalog), busWidenedPaths(read), undefined, undefined, busVisualSources(read, treeOf, cwd, bodyOf))
 }
 
 const PLANNER_REFUSED = 2
@@ -85,7 +89,8 @@ const SCOPED_BY_CARD_ON: ReadonlySet<string> = new Set([CARD_ADMITTED])
 
 export const REVIEW_READS: ReadSet = new Set(['prs', 'tasks', 'cards', 'card_bodies', 'mains', 'chains'])
 
-export interface WorkerParts extends Omit<ExecutorParts, 'bus' | 'cards' | 'requiredCheck'> {
+export interface WorkerParts<Connection> extends Omit<ExecutorParts, 'reviews' | 'verdicts' | 'requiredCheck'> {
+  db: Connection
   session: string
 }
 
@@ -112,12 +117,11 @@ export function inReviewScope(task: ReviewTask, scope: ReviewScope): boolean {
   return (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId)
 }
 
-export function decisionsOnTheCard(db: DatabaseSync, cardId: number, now: Date, pr: number | null = null): CardDecision[] {
-  return decisionsInForceAt(db, now).filter(decision => namesCard(decision, cardId, pr)).map(({ decisionId, text }) => ({ decisionId, text }))
+export function decisionsOnTheCard(reviews: Pick<ReviewReadings, 'decisionsInForceAt'>, cardId: number, now: Date, pr: number | null = null): CardDecision[] {
+  return reviews.decisionsInForceAt(now).filter(decision => namesCard(decision, cardId, pr)).map(({ decisionId, text }) => ({ decisionId, text }))
 }
 
-export interface ReviewNodeParts extends Omit<ExecutorParts, 'bus' | 'cards' | 'requiredCheck'> {
-  session: string
+export interface ReviewNodeParts<Connection> extends WorkerParts<Connection> {
   mode: 'shadow' | 'live'
   env: NodeJS.ProcessEnv
 }
@@ -188,7 +192,7 @@ export function releasedLines(held: HeldTree): string[] {
   return left === null ? [] : [`${PREFIX}the review tree ${held.path} was not removed: ${left}`]
 }
 
-export interface ReviewRun {
+export interface ReviewRun<Connection> {
   busPath: string
   gitHub: GitHub
   publish: StatusPublisher
@@ -202,8 +206,8 @@ export interface ReviewRun {
   notePr?: (pr: number, line: string) => void
   isolation: IsolationReader
   keepDryRun?: KeepDryRun
-  recut?: (db: DatabaseSync) => RoundLimitRecut
-  tail?: (db: DatabaseSync) => TailIntake
+  recut?: (db: Connection) => RoundLimitRecut
+  tail?: (db: Connection) => TailIntake
 }
 
 function ghOutput(port: GhPort, args: string[], call: GhCallOptions): string {

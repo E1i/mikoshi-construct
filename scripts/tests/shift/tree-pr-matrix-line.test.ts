@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED, PR_OPENED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -51,7 +52,7 @@ function startedBus(dir: string): PrOpenedBus {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-19T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId: 951, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:951:1`, payload: {}, legacy: false })
   db.close()
-  return { bus: treePrBusOnFakeStore(DatabaseSync, Rejection), busPath, pid: 4242, now: () => new Date('2026-11-19T05:00:00.000Z'), err: () => {} }
+  return { bus: treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), busPath, pid: 4242, now: () => new Date('2026-11-19T05:00:00.000Z'), err: () => {} }
 }
 
 function prOpenedOn(busPath: string): unknown[] {

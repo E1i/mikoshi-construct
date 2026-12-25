@@ -23,10 +23,10 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { busOnFakeStore, LEASE_MS, restartRepositoriesOnFakeStore, restartStepLineOnFakeStore, RestartWorkerOnFakeStore, roleBusOnFakeStore, runRestartOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { MAIN_1, MAIN_2 } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
+import { requestFromWindow } from './window-requests-on.js'
 
 const { observeRoleStop } = role
 const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)

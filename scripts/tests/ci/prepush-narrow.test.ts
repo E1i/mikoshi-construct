@@ -15,12 +15,13 @@ import { LAYERS_WHY, MODULE_FILES, selectRun, sessionRun } from '../../ci/layers
 import { CI_DIFF, gateRecorder, gateSelection, greenGateOfCard, prepush, recordedGreenOfTree, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
 import { runSummary } from '../../ci/select.js'
 import { GATE_RUN } from '../../core/events.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busContractOnFakeStore, busOnFakeStore } from '../bus/bus-fake.js'
 import { contract } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
+const CATALOGS = checkCatalogsOf(busContractOnFakeStore(DatabaseSync, Rejection, contract))
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const ERRORS = 'scripts/core/errors.ts'
@@ -139,7 +140,7 @@ describe('the session prepush runs the CI selection and records every run', () =
     openBus(busPath).close()
     const lines: string[] = []
     let at = 0
-    const record = gateRecorder(null, HEAD, null, run => lines.push(recordGateRun(run, new Date(Date.UTC(2026, 10, 17, 0, 0, at++)).toISOString(), BUS_CONTRACT, busPath, spool)))
+    const record = gateRecorder(null, HEAD, null, run => lines.push(recordGateRun(run, new Date(Date.UTC(2026, 10, 17, 0, 0, at++)).toISOString(), CATALOGS, busPath, spool)))
     const selection = gateSelection([ERRORS], GRAPH, cardOf([WITNESS]), () => '', MAP, NO_LISTS)
 
     busFilesMode(root, READ_ONLY)
@@ -178,7 +179,7 @@ describe('the session prepush runs the CI selection and records every run', () =
     openBus(busPath).close()
     busFilesMode(root, READ_ONLY)
     const lines: string[] = []
-    sessionRecord(line => lines.push(line), root, BUS_CONTRACT, busPath)(RUN)
+    sessionRecord(line => lines.push(line), root, CATALOGS, busPath)(RUN)
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(new RegExp(`^prepush: ${GATE_RUN} kept in ${GATE_RUN_SPOOL.replaceAll('.', '\\.')}`))
     expect(readFileSync(path.join(root, GATE_RUN_SPOOL), 'utf8').trim().split('\n')).toHaveLength(1)
@@ -192,10 +193,10 @@ describe('the session prepush runs the CI selection and records every run', () =
     const green: GateRun = { ...RUN, card: 2564, tree, verdict: 'green' }
     const card = { kind: 'card' as const, card: 2564, touches: [], ...cardOf([]) }
     spoolGateRun(path.join(root, GATE_RUN_SPOOL), gateRunEvent(green, '2026-11-17T00:00:00.000Z'))
-    const recordedGreen = recordedGreenOfTree(BUS_CONTRACT, busPath)
+    const recordedGreen = recordedGreenOfTree(CATALOGS, busPath)
 
     expect(recordedGreen(tree, card)).toBe(false)
-    recordGateRun(green, '2026-11-17T00:00:01.000Z', BUS_CONTRACT, busPath)
+    recordGateRun(green, '2026-11-17T00:00:01.000Z', CATALOGS, busPath)
     expect(recordedGreen(tree, card)).toBe(true)
     expect(recordedGreen('e'.repeat(40), card)).toBe(false)
   })
@@ -214,7 +215,7 @@ describe('the session prepush runs the CI selection and records every run', () =
     spoolGateRun(spool, gateRunEvent({ ...RUN, card: 2564, tree: hash, verdict: 'green' }, '2026-11-17T00:00:00.000Z'))
 
     expect(gateRunsOn(busPath)).toEqual([])
-    expect(greenGateOfCard(tree, 2564, BUS_CONTRACT, busPath)).toBe(hash)
+    expect(greenGateOfCard(tree, 2564, CATALOGS, busPath)).toBe(hash)
     expect(existsSync(spool)).toBe(false)
     expect(gateRunsOn(busPath)).toHaveLength(1)
   })
@@ -222,7 +223,7 @@ describe('the session prepush runs the CI selection and records every run', () =
   it('a run with no bus file is printed and not spooled', () => {
     const root = freshRoot()
     const spool = path.join(root, GATE_RUN_SPOOL)
-    const line = recordGateRun(RUN, '2026-11-17T00:00:00.000Z', BUS_CONTRACT, path.join(root, 'missing.db'), spool)
+    const line = recordGateRun(RUN, '2026-11-17T00:00:00.000Z', CATALOGS, path.join(root, 'missing.db'), spool)
     expect(line).toMatch(new RegExp(`^prepush: ${GATE_RUN} not recorded, no bus is reachable from here: `))
     expect(existsSync(spool)).toBe(false)
   })
@@ -231,7 +232,7 @@ describe('the session prepush runs the CI selection and records every run', () =
     const root = freshRoot()
     const busPath = path.join(root, 'bus.db')
     openBus(busPath).close()
-    expect(recordGateRun(RUN, '2026-11-17T00:00:00.000Z', BUS_CONTRACT, busPath, path.join(root, GATE_RUN_SPOOL))).toBe(`prepush: ${GATE_RUN} recorded on the bus — prepush, layered, 4 s`)
+    expect(recordGateRun(RUN, '2026-11-17T00:00:00.000Z', CATALOGS, busPath, path.join(root, GATE_RUN_SPOOL))).toBe(`prepush: ${GATE_RUN} recorded on the bus — prepush, layered, 4 s`)
     expect(gateRunsOn(busPath)).toHaveLength(1)
   })
 
@@ -267,7 +268,7 @@ describe('the session prepush runs the CI selection and records every run', () =
       suite: { vitest: suite.vitest, liveness: suite.liveness, queue: suite.queue },
       log: line => lines.push(line),
       root,
-      bus: BUS_CONTRACT,
+      catalogs: CATALOGS,
       busPath,
       map: MAP,
     }
@@ -346,7 +347,7 @@ describe('the prepush reads the registry base at the revision it diffs from', ()
       suite: { vitest: suite.vitest, liveness: suite.liveness, queue: suite.queue },
       log: () => {},
       root,
-      bus: BUS_CONTRACT,
+      catalogs: CATALOGS,
       busPath: path.join(root, 'missing.db'),
     }
     expect(await prepush(parts)).toBe(0)

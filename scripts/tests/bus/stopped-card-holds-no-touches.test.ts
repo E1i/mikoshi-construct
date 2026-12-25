@@ -14,18 +14,18 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates, startHold } from '../../nodes/launch/launch-candidates.js'
+import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, startHold } from '../../nodes/launch/launch-holds.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { questionBlock } from '../nodes/question-report.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
-const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
@@ -69,7 +69,7 @@ class Bench {
   admit(id: number, touches = SHARED): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -106,12 +106,12 @@ class Bench {
   }
 
   holdOf(id: number): string | null {
-    const hold = startHold(LAUNCH_BUS, this.db, id, LANES, this.machine(), Date.parse(TS), [])
+    const hold = startHold(LAUNCH_BUS.launches(this.db), id, LANES, this.machine(), Date.parse(TS), [])
     return hold === null ? null : holdReason(hold)
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
   }
 
   private machine(): MachineSessions {
@@ -119,7 +119,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private reduced(): this {

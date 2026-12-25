@@ -1,7 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusLeaseHolders } from '../core/bus-contract.js'
+import type { OpenSessionBeats, SessionBeatRepository } from '../core/repositories/session-beat-repository.js'
+import type { WorkerRepository } from '../core/repositories/worker-repository.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from './bg.js'
-import type { BeatsBus } from './heartbeat.js'
 import type { SignalSent } from './signal-sent.js'
 import { statSync } from 'node:fs'
 import path from 'node:path'
@@ -11,13 +10,8 @@ import { PROCESS_JUDGED, WORKER_DOWN } from '../core/events.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { formerEntryOf, launchName, PREFIX, runningInstance } from './bg.js'
 import { REDUCE_IN_PROCESS } from './bus-heal.js'
-import { lastProcessBeatsOn } from './heartbeat.js'
 import { processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { NOTHING_RECORDED, recordedThenSent, signal, stopSending } from './signal-sent.js'
-
-export type KeeperBus = Pick<BusLeaseHolders, 'appendEvent'>
-
-export type SupervisorWatchBus = KeeperBus & Pick<BusLeaseHolders, 'openBus' | 'defaultBusPath'> & { heartbeats: BeatsBus }
 
 export const SUPERVISE_FLAG = '--supervise'
 export const SUPERVISOR_INSTANCE_FILE = 'bus-bg.pid'
@@ -60,8 +54,8 @@ export interface WorkerDown {
   nextAttemptAt: number
 }
 
-export function recordWorkerDown(bus: KeeperBus, db: DatabaseSync, ts: string, down: WorkerDown): void {
-  bus.appendEvent(db, { ts, type: WORKER_DOWN, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_DOWN}:${down.worker}:${ts}`, payload: { worker: down.worker, failures: down.failures, cause: down.cause, next_attempt_at: new Date(down.nextAttemptAt).toISOString() }, legacy: false })
+export function recordWorkerDown(workers: Pick<WorkerRepository, 'append'>, ts: string, down: WorkerDown): void {
+  workers.append({ ts, type: WORKER_DOWN, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_DOWN}:${down.worker}:${ts}`, payload: { worker: down.worker, failures: down.failures, cause: down.cause, next_attempt_at: new Date(down.nextAttemptAt).toISOString() }, legacy: false })
 }
 
 export interface KeeperParts {
@@ -198,24 +192,23 @@ export async function restartSilent(name: string, wanted: readonly DetachedLaunc
 }
 
 export interface SupervisorWatch {
-  db: DatabaseSync
   now: () => number
   startedAt: () => number | null
   processes: ProcessList
   stop: (running: RunningProcess) => Promise<void>
 }
 
-export async function restartSilentSupervisor(bus: KeeperBus & { heartbeats: BeatsBus }, watch: SupervisorWatch): Promise<string[]> {
+export async function restartSilentSupervisor(beats: Pick<SessionBeatRepository, 'append' | 'lastProcessBeats'>, watch: SupervisorWatch): Promise<string[]> {
   const running = runningInstance(watch.processes(), SUPERVISOR_LAUNCH.markers)
   if (running === undefined)
     return []
-  const beat = lastProcessBeatsOn(bus.heartbeats, watch.db).find(each => each.process === SUPERVISOR_PROCESS)?.ts
+  const beat = beats.lastProcessBeats().find(each => each.process === SUPERVISOR_PROCESS)?.ts
   const since = Math.max(beat === undefined ? Number.NEGATIVE_INFINITY : Date.parse(beat), watch.startedAt() ?? Number.NEGATIVE_INFINITY)
   const nowMs = watch.now()
   if (!Number.isFinite(since) || nowMs - since <= SUPERVISOR_SILENT_MS)
     return []
   const lastBeat = beat ?? new Date(since).toISOString()
-  recordSupervisorSilent(bus, watch.db, nowMs, lastBeat, nowMs - since)
+  recordSupervisorSilent(beats, nowMs, lastBeat, nowMs - since)
   await watch.stop(running)
   return [`${PREFIX}the supervisor (pid ${running.pid}) has not beaten for ${Math.round((nowMs - since) / 1000)}s (limit ${SUPERVISOR_SILENT_MS / 1000}s); judged silent as ${PROCESS_JUDGED}, stopped it, and a fresh one starts`]
 }
@@ -229,15 +222,15 @@ function startedAtOf(file: string): number | null {
   }
 }
 
-export async function restartSilentSupervisorOnBus(bus: SupervisorWatchBus, busDir: string, processes: ProcessList): Promise<string[]> {
-  const db = bus.openBus(bus.defaultBusPath())
+export async function restartSilentSupervisorOnBus(open: OpenSessionBeats, busPath: string, busDir: string, processes: ProcessList): Promise<string[]> {
+  const beats = open(busPath)
   try {
-    return await restartSilentSupervisor(bus, { db, now: () => Date.now(), startedAt: () => startedAtOf(path.join(busDir, SUPERVISOR_INSTANCE_FILE)), processes, stop: running => stopInstance(running, processes) })
+    return await restartSilentSupervisor(beats, { now: () => Date.now(), startedAt: () => startedAtOf(path.join(busDir, SUPERVISOR_INSTANCE_FILE)), processes, stop: running => stopInstance(running, processes) })
   }
   catch (error) {
     return [`${PREFIX}judging the supervisor heartbeat failed: ${error instanceof Error ? error.message : String(error)}; judged again on the next start`]
   }
   finally {
-    db.close()
+    beats.close()
   }
 }

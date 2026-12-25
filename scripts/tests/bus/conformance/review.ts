@@ -1,7 +1,7 @@
 import type { BusEvent } from '../../../core/db.js'
-import type { ReviewRun, WorkerParts } from '../../../nodes/review/review-worker.js'
+import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { Review, ReviewedTree, TreeState, TreeTools } from '../../../nodes/review/reviewer.js'
-import type { HeartbeatBus } from '../../../supervisor/heartbeat.js'
+import type { ReviewRunOnFakeStore as ReviewRun, WorkerPartsOnFakeStore as WorkerParts } from '../bus-fake.js'
 import type { NodeOnBothBuses } from './shared.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -23,17 +23,18 @@ import { Rejection } from '../../../core/stored.js'
 import { REVIEW_NODE } from '../../../nodes/node-rows.js'
 import { fullReview } from '../../../nodes/review/review-depth.js'
 import { recordLeftovers, ReviewExecutor } from '../../../nodes/review/review-executor.js'
-import { busReviewPulse, ReviewNode, ReviewWorker, runReview, sessionsUnderLiveLeases, sparingLiveLeases, startReviewWorkers } from '../../../nodes/review/review-root.js'
+import { busReviewPulse, ReviewNode, reviewsOf, ReviewWorker, runReview, sparingLiveLeases, startReviewWorkers } from '../../../nodes/review/review-root.js'
 import * as reviewWorkerModule from '../../../nodes/review/review-worker.js'
 import { ReviewFailed } from '../../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../../policy/role-contract.js'
 import { SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes.js'
 import { requiredCheckOf } from '../../../ports/snapshot.js'
 import { busProjections, openComposedBus, REVIEW_BUS, reviewLaunch, SESSION_BUS } from '../../../supervisor/composition.js'
 import { reviewCandidates } from '../../../supervisor/derive-queues.js'
-import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, stillSilent } from '../../../supervisor/heartbeat.js'
-import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../../supervisor/review-bg-process.js'
+import { busShadowProblemsOn, startReviewWorkerOn } from '../../../supervisor/review-bg-process.js'
 import { busShadowProblems, startReviewWorker } from '../../../supervisor/review-bg.js'
+import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, reviewBgBusOf, stillSilent } from '../bound-supervisor.js'
 import * as fakeModule from '../bus-fake.js'
 import { FakeStaleLease } from '../bus-fake.js'
 import { FakeGitHub } from '../github-fake.js'
@@ -111,7 +112,7 @@ export function reviewCases(): void {
       for (const [cardId, session, beating, leaseGen] of beats)
         appendEvent(db, event({ type: SESSION_HEARTBEAT, dedupeKey: `${SESSION_HEARTBEAT}:${cardId}:${String(session)}`, cardId, payload: { session, task_key: beating, lease_gen: leaseGen } }))
       const readByBoth = (): Set<string> => {
-        const real = sessionsUnderLiveLeases(db)
+        const real = reviewsOf(db).sessionsUnderLiveLeases()
         expect(fakeModule.sessionsUnderLiveLeasesOnFakeStore(Rejection)(db)).toEqual(real)
         return real
       }
@@ -302,7 +303,7 @@ export function reviewCases(): void {
 
     it('the heartbeat bus records, renews and reads the beats, and the review says them, as the real one does', () => {
       const review = onPr('review', CARD, 40)
-      const beaten = (bus: HeartbeatBus, reviewPulse: typeof busReviewPulse): unknown => {
+      const beaten = (bus: SessionBeatBus, reviewPulse: typeof busReviewPulse): unknown => {
         const file = path.join(scratch(), 'bus.db')
         const db = bus.openBus(file)
         queueModule.queueTask(db, NOW, review)
@@ -313,7 +314,7 @@ export function reviewCases(): void {
         recordProcessHeartbeatOn(bus, db, at(3), 'bus:run')
         appendEvent(db, event({ ts: at(4), type: PROCESS_JUDGED, actor: 'policy', dedupeKey: 'judged', payload: { process: 'bus:run', last_beat: at(3) } }))
         const said: string[] = []
-        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1')
+        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1', roleStampOf('review'))
         const answer = {
           said,
           last: [CARD, 404].map(card => lastHeartbeatOn(bus, db, card)),
@@ -356,7 +357,7 @@ export function reviewCases(): void {
         return JSON.parse(JSON.stringify({ problems, starts }).replaceAll(root, 'ROOT')) as unknown
       }
       const real = refusedBy(startReviewWorker, busShadowProblems)
-      expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus, file))).toEqual(real)
+      expect(refusedBy((...asked) => startReviewWorkerOn(fakeBus, ...asked), file => busShadowProblemsOn(fakeBus.openSupervisor, file))).toEqual(real)
       expect(real).toMatchObject({ problems: [[expect.stringContaining('there is no bus.db')], [expect.any(String)]], starts: [{ exitCode: 1 }, { exitCode: 1 }] })
     })
   })

@@ -3,14 +3,18 @@ import type { ShiftGate } from '../../../src/manifest.js'
 import type { BusCatalog } from '../../ci/card-runs.js'
 import type { BusEventDraft as BusEvent } from '../../core/bus-contract.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
+import type { SessionBeatBus } from '../../core/repositories/session-beat-repository.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
+import type { SessionQuestion } from '../../policy/session-question.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
-import type { ClientAdapter, Denial, Invocation, SessionTool, Usage } from '../../ports/client/contract.js'
+import type { ClientAdapter, Denial, Invocation, RoleStamp, SessionTool, Usage } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
 import type { WidenedPath } from '../launch/tree-pr-widening.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
-import type { AnswerChildren, AnswererBus, AnswerSource, CardSession, Lease } from './answer-source.js'
+import type { AnswerChildren, AnswererBus } from './answer-bus.js'
+import type { QuestionOrigin } from './answer-questions.js'
+import type { AnswerSource, CardSession, Lease } from './answer-source.js'
 import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
 import type { ProbeTree, StreamBlock } from './stream-edits.js'
@@ -18,7 +22,6 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
@@ -29,7 +32,8 @@ import { TOUCHES_FOLLOWED } from '../../core/events.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { policyOf } from '../../policy/role-contract.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { clientTranscript, hasClientTranscript } from '../../ports/client/claude/transcript.js'
@@ -40,10 +44,11 @@ import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clie
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
-import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
+import { busSessionPulseOn, measureCardSession, roleStampEnv } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
 import { answerFollowed, followedLine, listWidenedOnPr, worktreeCoverage, worktreeImporters } from '../launch/tree-pr-widening.js'
 import { commitAndPush, freshBaseProblem, freshBaseTask } from '../launch/tree-pr.js'
+import { answerQuestion, questionRule, startOverLineQuestion, unmergedQuestion, unresolvedImportRecord, writtenQuestionIn } from './answer-questions.js'
 import { answerScope } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
@@ -73,13 +78,12 @@ export interface Answered {
   atContextWarn?: boolean
   before: string | null
   after: string | null
-  owner: string | null
+  owner: SessionQuestion | null
   tokens?: number | null
   input?: AnswerInput
   steps?: StepSeconds
   widenedInConcept?: string[]
   noViolationFreePath?: boolean
-  askedByTheBus?: boolean
   proofs?: FindingProof[]
   gateDecision?: GateDecision | null
   gate?: readonly string[]
@@ -107,6 +111,7 @@ export type CardText = (cardId: number) => string | null
 
 export interface AnswererTools {
   client: ClientAdapter
+  env?: NodeJS.ProcessEnv
   cardText: CardText
   cardTools?: (cardId: number, cardBody: string | null) => readonly SessionTool[]
   available: (card: CardSession) => boolean
@@ -141,7 +146,7 @@ export interface AnswererTools {
   probeTree?: (card: CardSession) => ProbeTree
 }
 
-export type AnswerPulse = (lease: Lease, session: string) => void
+export type AnswerPulse = (lease: Lease, session: string, stamp: RoleStamp) => void
 
 export function missedAnswerBeatLine(session: string, error: unknown): string {
   return `${PREFIX}the heartbeat of answer session ${session} was not recorded, the answer goes on: ${error instanceof Error ? error.message : String(error)}`
@@ -219,10 +224,6 @@ function freshBaseGapOf(publish: () => void): FreshBaseGap | null {
   }
 }
 
-export function unmergedQuestion(card: CardSession, gap: FreshBaseGap): string {
-  return `merging a fresh origin/${MAIN_BRANCH} into ${card.branch} ${freshBaseProblem(gap)} and the answer session did not resolve it`
-}
-
 export const MERGE_STEP = '.merge'
 const VIOLATION_STEP = '.violation'
 const PROOFS_STEP = '.proofs'
@@ -241,7 +242,7 @@ function violationPrompt(lease: Lease, card: CardSession, ownerQuestion: string)
     `[answer:${lease.taskKey}]`,
     `Your answer added an entry to ${KNOWN_VIOLATIONS}: a new dependency violation, and that file is outside the touches of card #${lease.cardId}. The bus dropped that change in ${card.worktree} and pushed nothing.`,
     `Your part: find a path without the violation — move the code, invert the import, or reach the dependency through a module the policy allows — and leave ${KNOWN_VIOLATIONS} as it is.`,
-    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus pushes. Only if no path without the violation exists, write that for the owner, one line naming the import that cannot be avoided, to ${ownerQuestion}; the bus then pushes nothing.`,
+    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus pushes. Only if no path without the violation exists, the bus pushes nothing and you ask for a decision, naming in text the import that cannot be avoided: ${questionRule(ownerQuestion)}`,
   ].join('\n')
 }
 
@@ -252,7 +253,7 @@ export function unselectedWitnessPrompt(lease: Lease, card: CardSession, unselec
     `[answer:${lease.taskKey}]`,
     `Red gate: a witness of card #${lease.cardId} selects no test in ${card.worktree}, so the bus pushed nothing: ${unselectedWitnessesLine(unselected)}.`,
     `Your part: write each witness test under the card's witness file and its title verbatim, so its -t selects it; change neither the card's witnesses nor its body.`,
-    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus checks the witnesses again and pushes. Only if the card cannot go on, write that for the owner, one line, to ${ownerQuestion}.`,
+    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus checks the witnesses again and pushes. Only if the card cannot go on, ${questionRule(ownerQuestion)}`,
   ].join('\n')
 }
 
@@ -298,13 +299,6 @@ export function missingProofsPrompt(unproved: readonly string[], file: string): 
   return [`The bus pushes nothing until every finding has its proof in ${file}. These findings have none yet:`, ...unproved.map(finding => `- ${finding}`), 'Prove each one, or fix what keeps it from being proved, and write its proof under its number; then end the session.'].join('\n')
 }
 
-function ownerQuestionIn(file: string): string | null {
-  if (!existsSync(file))
-    return null
-  const reason = readFileSync(file, 'utf8').trim()
-  return reason === '' ? null : reason
-}
-
 function denialAimsAt(denial: Denial, file: string): boolean {
   return denial.path === file || denial.command?.includes(file) === true
 }
@@ -315,7 +309,7 @@ export function refusedOwnerQuestionIn(client: ClientAdapter, stdoutPath: string
 }
 
 export function windowGateRule(card: CardSession, gate: ShiftGate, ownerQuestion: string): string {
-  return `Run the window gate of D-194 in ${card.worktree}, each as its own command: ${gateLine(gate)}. A session that leaves a clean tree and no unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give it a Bash timeout of 1800000. End the session when they are green. A red pre-push run is fixed in this session; a broken one prints its finding and question, and that question goes to the owner as below. Do not commit and do not push: once the session ends the bus commits the tree and pushes it to ${card.branch}. A refused git command is not a question. When the answer cannot be done without a path outside the touches, edit it and name it in the report with the reason; do not ask about it: the bus widens the card to it. Only a path the bus never widens is a question: an R1 path, .claude/**, a security path, a path architecture/owner-merges.md keeps for the owner, a derived file its generator does not rebuild. If the card cannot go on without the owner, write the question for the owner, one line, to ${ownerQuestion}; the bus then pushes nothing.`
+  return `Run the window gate of D-194 in ${card.worktree}, each as its own command: ${gateLine(gate)}. A session that leaves a clean tree and no unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give it a Bash timeout of 1800000. End the session when they are green. A red pre-push run is fixed in this session; a broken one prints its finding, and a question record of kind agent-question names it, written as below. Do not commit and do not push: once the session ends the bus commits the tree and pushes it to ${card.branch}. A refused git command is not a question. When the answer cannot be done without a path outside the touches, edit it and name it in the report with the reason; do not ask about it: the bus widens the card to it. Only a path the bus never widens is a question: an R1 path, .claude/**, a security path, a path architecture/owner-merges.md keeps for the owner, a derived file its generator does not rebuild. If the card cannot go on without a decision, the bus pushes nothing and you ${questionRule(ownerQuestion)}`
 }
 
 export function answerHandoffPath(worktree: string): string {
@@ -328,17 +322,17 @@ export function roundGateOf(gate: ShiftGate, head: string | null): ShiftGate {
 
 const ANSWER_READS_NO_OWN_SESSION = { ownSession: () => null }
 
-function answerReadingsOf(size: string | null) {
-  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(process.env), defaultBusPath())
+function answerReadingsOf(env: NodeJS.ProcessEnv, size: string | null) {
+  return realExitReadings(ANSWER_READS_NO_OWN_SESSION, { [CARD_VARIABLE]: 'answer', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, os.homedir(), projectRoot(env), defaultBusPath())
 }
 
-export function contextWarnOfEddies(size: string | null = null): number | null {
-  const warn = answerReadingsOf(size).contextWarn
+export function contextWarnOfEddies(env: NodeJS.ProcessEnv, size: string | null = null): number | null {
+  const warn = answerReadingsOf(env, size).contextWarn
   return warn === UNKNOWN ? null : warn
 }
 
-export function spendWarnOfEddies(): number | null {
-  const warn = answerReadingsOf(null).spendWarn
+export function spendWarnOfEddies(env: NodeJS.ProcessEnv): number | null {
+  const warn = answerReadingsOf(env, null).spendWarn
   return warn === UNKNOWN ? null : warn
 }
 
@@ -501,15 +495,16 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
   }
 }
 
-export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }, client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
+export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBus }, client: ClientAdapter, busPath: string, cardText: CardBodyReader, env: NodeJS.ProcessEnv): AnswererTools {
   return {
     client,
+    env,
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
-    pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client, process.env)),
+    pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, () => new Date(), measureCardSession(client, env)),
     cardText,
-    available: card => hasClientTranscript(process.env, card.worktree, card.session),
+    available: card => hasClientTranscript(env, card.worktree, card.session),
     remoteHead,
     localHead,
     spawn: spawnClient,
@@ -521,16 +516,16 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<ty
     coverage: card => worktreeCoverage(git, card.worktree),
     followed: busTouchesFollowed(bus, busPath),
     listWidened: (pr, widened) => listWidenedOnPr(stdoutOrThrow(execGh), String(pr), widened),
-    context: session => sessionGauges(os.homedir(), projectRoot(process.env), session).context ?? null,
-    contextWarn: contextWarnOfEddies,
-    spent: session => sessionGauges(os.homedir(), projectRoot(process.env), session).spent ?? null,
-    spendWarn: spendWarnOfEddies,
+    context: session => sessionGauges(os.homedir(), projectRoot(env), session).context ?? null,
+    contextWarn: size => contextWarnOfEddies(env, size),
+    spent: session => sessionGauges(os.homedir(), projectRoot(env), session).spent ?? null,
+    spendWarn: () => spendWarnOfEddies(env),
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
-    startOverhead: card => startOverheadOf(clientTranscript(process.env, card.worktree, card.session)),
+    startOverhead: card => startOverheadOf(clientTranscript(env, card.worktree, card.session)),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     probeTree: card => gitProbeTree(card.worktree),
-    children: bus.childLog(busPath, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), process.env),
+    children: bus.childLog(busPath, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), env),
   }
 }
 
@@ -553,16 +548,16 @@ export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
   }
 }
 
-function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null, gate: string): string | null {
-  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches, gate) !== true)
+function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: SessionQuestion, gate: string): SessionQuestion | null {
+  if ('refused' in asked || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked.record.text, request.outsideTouches, gate) !== true)
     return asked
-  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked, gate)}`)
+  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked.record.text, gate)}`)
   return null
 }
 
-function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
+function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessEnv = tools.env ?? {}): Answerer {
   return async (request) => {
-    const { card } = request
+    const { card, findingsToProve: prove = [] } = request
     const cardBody = tools.cardText(request.lease.cardId)
     const size = cardSizeIn(cardBody)
     const overspent = request.fresh !== true && (tools.overspent?.(card) ?? false)
@@ -571,8 +566,8 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const keepsHandoff = request.fresh === true || atWarn || overspent
     const session = resumed ? card.session : tools.newSession()
     const ownerQuestion = ownerQuestionPath(dir, session, request.lease.leaseGen)
+    const askedAfter = (step: string): QuestionOrigin => ({ id: `${request.lease.taskKey}:${request.lease.leaseGen}${step}`, card: request.lease.cardId, worktree: card.worktree })
     const proofs = proofsPath(dir, session, request.lease.leaseGen)
-    const prove = request.findingsToProve ?? []
     const gate = roundGateOf(readShiftGate(card.worktree), tools.localHead?.(card) ?? null)
     const timer = new RoundTimer(tools.now ?? Date.now, gate.prepush)
     const ciLog = asksAboutRedCi(request.source) && request.lease.head !== null ? tools.ciLog?.(card, request.lease.head) : undefined
@@ -582,8 +577,9 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const promptWith = (diff?: string | null): string => [answerPrompt(request, cardBody, windowGateRule(card, gate, ownerQuestion), diff, ciLog), WIDE_VITEST_RULE, ...proofsRule(prove, proofs), ...handoffLines(handoff, keepsHandoff)].join('\n')
     const start = resumed ? { kind: 'fits' as const, prompt: promptWith() } : fittedStart(promptWith, tools.diff?.(card), card.worktree, text => startContextOver(text, tools.contextWarn?.(size) ?? null, tools.startOverhead?.(card) ?? 0))
     if (start.kind === 'over')
-      return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size), gate: gate.prepush }
+      return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineQuestion(askedAfter('.start'), startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size)), gate: gate.prepush }
     const prompt = start.prompt
+    const stamp = roleStampOf('answer')
     const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: tools.cardTools?.(request.lease.cardId, cardBody) }) })
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })
@@ -620,7 +616,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           withdrawn.abort()
           return
         }
-        tools.pulse?.(request.lease, session)
+        tools.pulse?.(request.lease, session, stamp)
       }
       catch (error) {
         console.error(missedAnswerBeatLine(session, error))
@@ -637,7 +633,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           argv: invocation.args,
           stdoutPath: stdoutOf(step),
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
-          env: { ...withAccountToken(sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size))), ...invocation.env },
+          env: { ...withAccountToken(sessionEnv(tools.client, env, request.lease.cardId, cardSessionOverlay(projectRoot(env), env, size)), env), ...roleStampEnv(stamp), ...invocation.env },
           signal: withdrawn.signal,
           onLine: (line) => {
             timer.line(line)
@@ -660,7 +656,10 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       return code
     }
     const steps = ['']
-    const ownerAfter = (step: string): string | null => askedUnlessRetried(tools, request, ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion), timer.greenGateOutput())
+    const ownerAfter = (step: string): SessionQuestion | null => {
+      const raw = writtenQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
+      return raw === null ? null : askedUnlessRetried(tools, request, answerQuestion(raw, askedAfter(step)), timer.greenGateOutput())
+    }
     const widenedInConcept = new Set<string>()
     const removedProbes = new Set<string>()
     let noViolationFreePath = false
@@ -673,7 +672,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         console.log(`${PREFIX}${probeRemovedLine(request.lease.cardId, probes)}`)
       return { followed, widened }
     }
-    const withoutTheNewViolation = async (): Promise<string | null> => {
+    const withoutTheNewViolation = async (): Promise<SessionQuestion | null> => {
       if (!onlyAGrownViolationBaseline(scopeOfTheTree().outside))
         return null
       git(card.worktree, ['checkout', 'HEAD', '--', KNOWN_VIOLATIONS])
@@ -699,7 +698,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         widened.forEach(each => widenedInConcept.add(each.path))
       return gap
     }
-    const witnessesSelected = async (): Promise<string | null> => {
+    const witnessesSelected = async (): Promise<SessionQuestion | null> => {
       const unselected = tools.unselected?.(card, cardBody) ?? []
       if (unselected.length === 0)
         return null
@@ -713,13 +712,11 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         throw new WitnessUnselected(left)
       return null
     }
-    let askedByTheBus = false
-    const busAsks = (question: string | null): string | null => {
-      askedByTheBus = question !== null
-      return question
+    const importsUnresolved = (): SessionQuestion | null => {
+      const missing = unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
+      return missing === null ? null : unresolvedImportRecord(askedAfter('.imports'), missing)
     }
-    const importsUnresolved = (): string | null => busAsks(unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? []))
-    const publish = async (): Promise<string | null> => {
+    const publish = async (): Promise<SessionQuestion | null> => {
       const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? importsUnresolved()
       if (noPath !== null)
         return noPath
@@ -727,12 +724,13 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       if (gap === null)
         return null
       steps.push(MERGE_STEP)
-      const merged = await run(invocationOf('resume', mergePrompt(request.lease, card, { problem: freshBaseProblem(gap), task: freshBaseTask(card.worktree, gap) }, ownerQuestion)), MERGE_STEP)
+      const merged = await run(invocationOf('resume', mergePrompt(request.lease, card, { problem: freshBaseProblem(gap), task: freshBaseTask(card.worktree, gap) }, questionRule(ownerQuestion))), MERGE_STEP)
       const owner = ownerAfter(MERGE_STEP)
       if (owner !== null)
         return owner
-      const left = merged === 0 ? importsUnresolved() ?? pushTree() : gap
-      return left === null || typeof left === 'string' ? left : busAsks(unmergedQuestion(card, left))
+      const unresolved = merged === 0 ? importsUnresolved() : null
+      const left = unresolved !== null ? null : merged === 0 ? pushTree() : gap
+      return left === null ? unresolved : unmergedQuestion(askedAfter(MERGE_STEP), card.branch, freshBaseProblem(left), left.files)
     }
     try {
       const code = await run(invocationOf(resumed ? 'resume' : 'start', prompt), '')
@@ -755,7 +753,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || leftAtLine || unprovedNow().length > 0 || (gateDecision === null && green === null) ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(askedByTheBus ? { askedByTheBus } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, stamp, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())

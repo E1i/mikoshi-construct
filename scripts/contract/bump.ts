@@ -1,7 +1,7 @@
+import type { Programs } from '../ports/child-process.js'
 import type { BumpLevel } from './declared.js'
 import type { ChangeLevel, SurfaceReading } from './semantic-diff.js'
 import type { Surface } from './surface.js'
-import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -10,6 +10,7 @@ import { parseArgs } from 'node:util'
 import { repositoryRoot } from '../core/built-entry.js'
 import { GENERATED_FILES } from '../core/generated-files.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { outputOf } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { BUMP_LEVELS, declaredLevel, headVersion } from './declared.js'
 import { factoryVerdicts } from './factory-bump.js'
@@ -132,18 +133,20 @@ export function generatedFromCode(root: string, tag: string, role: Role, why: st
   }
 }
 
-export const TAG_CLI: TagObserver = {
-  install: worktree => execFileSync('pnpm', ['install', '--frozen-lockfile'], { cwd: worktree, stdio: ['ignore', 'pipe', 'pipe'] }),
-  run: (worktree) => {
-    const home = mkdtempSync(path.join(tmpdir(), 'construct-run-'))
-    try {
-      execFileSync(process.execPath, cliArgs(tagCli(worktree), ['--help']), { env: cliEnv(home), stdio: ['ignore', 'pipe', 'pipe'] })
-    }
-    finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  },
-  observe: tagSurfaceReading,
+export function tagObserver(programs?: Programs): TagObserver {
+  return {
+    install: worktree => outputOf('pnpm', ['install', '--frozen-lockfile'], { cwd: worktree }, programs),
+    run: (worktree) => {
+      const home = mkdtempSync(path.join(tmpdir(), 'construct-run-'))
+      try {
+        outputOf(process.execPath, cliArgs(tagCli(worktree), ['--help']), { env: cliEnv(home) }, programs)
+      }
+      finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    },
+    observe: worktree => tagSurfaceReading(worktree, programs),
+  }
 }
 
 export function requiredLevel(change: ChangeLevel, version: string): BumpLevel {
@@ -160,7 +163,7 @@ export function isWeaker(declared: BumpLevel, required: BumpLevel): boolean {
 }
 
 function readingAt(root: string, ref: string, role: Role): RefReading {
-  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, why => generatedFromCode(root, ref, role, why, TAG_CLI))
+  return refReading(recordAt(root, ref, SURFACE_FILE), ref, role, why => generatedFromCode(root, ref, role, why, tagObserver()))
 }
 
 function recordedReadingAt(root: string, ref: string, role: Role): RefReading {

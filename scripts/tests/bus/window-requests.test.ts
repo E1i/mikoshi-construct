@@ -16,15 +16,17 @@ import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { BUS_DB_VARIABLE, busDirOf, defaultBusPath } from '../../core/bus-path.js'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
+import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
+import { cardHoldsOf, windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { launchableCard } from '../../nodes/launch/launch-candidates.js'
+import { launchableCard } from '../../nodes/launch/card-lives.js'
 import { LaunchExecutor, technical } from '../../nodes/launch/launch-executor.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
@@ -38,26 +40,28 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { pollLine } from '../../ports/netwatch.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
-import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js'
+import { NO_REQUEST_BUS } from '../../window/requests/context.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { HOLDS_READ_ONLY, holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
 import * as watch from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as windowPrs from '../../window/window-prs.js'
-import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestActor, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
+import { countLineAppender, worktreesHolding } from '../../window/window-request-tools.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, PREFIX, REQUEST_KINDS, requestActor, requestOf, USAGE } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busTickOver } from './bound-run.js'
+import { lastProcessBeatsOn } from './bound-supervisor.js'
+import * as heartbeat from './bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
+import { ownerChooses } from './option-answer.js'
+import { pendingRequests, realRequestTools, RequestContext, requestFromWindow, runRequest, WindowRequests } from './window-requests-on.js'
 
 const { STALL_MS } = watch
 const { cardHoldOn } = holds
@@ -69,7 +73,7 @@ const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSy
 const WINDOW_REQUEST_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
 const windowRequestBus = (): typeof WINDOW_REQUEST_BUS => WINDOW_REQUEST_BUS
 const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard: prs.ofCard, prs: windowPrs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs: windowPrs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const TICK_BUS = {
   supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   compose: (db: DatabaseSync): DatabaseSync => {
@@ -124,8 +128,8 @@ function room(bench: MergeBench = mergeBench()): Room {
       dryRunOf: dryRunIn(path.join(root, 'dry-run-reviews')),
       addDecision: decisionsAdder(bench.db, path.join(root, '.construct', 'owner-decisions.md'), bench.clock.now, DECISION_EVENT_READS),
       causeHolds: () => made.causes.shift() ?? null,
-      closePr: request => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
-      closeDropped: () => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
+      closePr: request => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
+      closeDropped: () => new PrCloser(pullRequestRecordsOf(bench.db, REVIEW_BUS), bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
     }, windowRequestBus(), channelOf(made), () => made.releaseVersion, root, bench.gitHub.client),
   }
@@ -274,7 +278,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
     const request = ask(made, { kind: 'tree.cut', card: CARD })
     const outcomes: unknown[] = []
-    const busTick = new BusTickOn(TICK_BUS, bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
+    const busTick = busTickOver(TICK_BUS, bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
 
     expect(busTick.run()?.poll.kind).toBe('ticked')
     expect(outcomes).toEqual([{ kind: 'done', request, detail: `cut ${path.join(made.root, 'worktrees', `mc-${CARD}`)} on feat/card-${CARD}` }])
@@ -392,7 +396,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
         : { kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: sha('f'), pid: 4242, pgid: 4242 } },
       stop: () => {},
     }
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const launchNext = (): LaunchOutcome => executor.launch(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')!)
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
     bench.tick()
@@ -402,13 +406,13 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('stopped')
     expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toBeNull()
 
     const request = ask(made, { kind: 'requeue', task_key: key })
     expect(made.requests().run()[0]).toMatchObject({ kind: 'done', request })
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('queued')
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toEqual({ lane: 'lane-a', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toEqual({ lane: 'lane-a', contour: 'cheap' })
 
     expect(launchNext()).toMatchObject({ kind: 'started', taskKey: key, card: { session: `s-${cardId}` } })
     bench.tick()
@@ -436,7 +440,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       start: card => ({ kind: 'refused', denial: technical('start_failed', `task:start for card #${card.cardId} found ${tree} standing`) }),
       stop: () => {},
     }
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const text = `card: #${cardId} fell-at-start [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: ${branch}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nFinish it.\n`
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text) }, legacy: false })
     bench.tick()
@@ -596,8 +600,10 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()).toEqual([{ kind: 'done', request: opened, detail: 'opened Q1' }])
     reduce(made.bench.db, 'pending', busProjections())
     ownerSays(made, 'Q1: the first')
-    const first = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'the first', from: ANSWER_SOURCE })
-    expect(made.requests().run()).toMatchObject([{ kind: 'done', request: first, detail: expect.stringContaining('closed Q1 on the owner\'s word') as unknown }])
+    const worded = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'the first', from: ANSWER_SOURCE })
+    expect(made.requests().run()).toMatchObject([{ kind: 'refused', request: worded, detail: expect.stringContaining('words are not a choice') as unknown }])
+    const first = ask(made, ownerChooses(made.bench.db, channelOf(made), 'Q1', 1, made.bench.clock.now()))
+    expect(made.requests().run()).toMatchObject([{ kind: 'done', request: first, detail: expect.stringContaining('closed Q1: option 1') as unknown }])
     reduce(made.bench.db, 'pending', busProjections())
     const second = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'again' })
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: second, detail: 'Q1 is closed already' }])
@@ -609,6 +615,29 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: command, detail: 'owner.wait --need command names no command' }])
     const unknown = ask(made, { kind: 'owner.wait.close', id: 'Q9', answer: 'yes' })
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: unknown, detail: 'Q9 is not an owner wait the bus has reduced' }])
+  })
+
+  it('an owner.wait asks with the options of its arguments, and with none it offers to go on or not', () => {
+    const made = room()
+    const argv = ['owner.wait', '--need', 'decision', '--text', 'which path?', '--card', String(CARD)]
+    ask(made, requestOf(argv)!)
+    ask(made, requestOf([...argv.slice(0, 4), 'which list?', '--option', 'the first: it stays', '--option', 'the second: note: it moves', '--recommended', '2'])!)
+    expect(made.requests().run().map(({ detail }) => detail)).toEqual(['opened Q1', 'opened Q2'])
+    expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toMatchObject([
+      { text: 'which path?', question: { kind: 'window-question', card: CARD, text: 'which path?', recommended: 1, options: [{ label: 'go on' }, { label: 'do not go on' }] } },
+      { text: 'which list?', question: { card: null, recommended: 2, options: [{ label: 'the first', effect: 'it stays' }, { label: 'the second', effect: 'note: it moves' }] } },
+    ])
+  })
+
+  it.each([
+    ['an option with no effect', ['--option', 'yes', '--option', 'no: stop'], 'reads "<label>: <effect>", not "yes"'],
+    ['one option', ['--option', 'yes: go'], 'fewer than 2 options'],
+    ['a recommendation past the options', ['--recommended', '3'], '3 is not one of the 2 options'],
+  ])('an owner.wait with %s is refused and opens nothing', (_, extra, why) => {
+    const made = room()
+    const request = ask(made, requestOf(['owner.wait', '--need', 'decision', '--text', 'which path?', ...extra])!)
+    expect(made.requests().run()).toMatchObject([{ kind: 'refused', request, detail: expect.stringContaining(why) as unknown }])
+    expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
   describe('an owner wait for a merge', () => {
@@ -735,7 +764,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       inReviewWithNoBody(made)
       admitBody(made, CARD, 'a card line', 'feat/card')
       const request = ask(made, { kind: 'drop', card: CARD, reason: REASON })
-      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped, or on the owner's word with construct-answer #${CARD} "drop: …"` }])
+      expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `card #${CARD} has an admitted body; it drops with pnpm intake --move '#${CARD}' --to dropped, or on the owner's word with construct-answer #${CARD} drop "…"` }])
       expect(eventsOf(made.bench.db, CARD_DROPPED)).toEqual([])
       expect(stateOfCard(made)).toBe('in_review')
     })
@@ -1175,7 +1204,7 @@ describe('the window takes the bus contract from the composition root', () => {
     expect(written(db => port.queueTask(db, ts, task))).toEqual(byTheBus)
 
     const db = openBus(':memory:')
-    const wait = LAUNCH_BUS.ownerWait(db, ts, 'owner', { need: 'decision', text: 'which list holds?', card: CARD })
+    const wait = LAUNCH_BUS.ownerWait(db, ts, 'owner', { need: 'decision', question: stoppedCardQuestion(CARD, 'which list holds?'), card: CARD })
     expect([7, 8].map(request => port.ownerWaits.closeOwnerWait(db, ts, 'owner', wait, 'the shift list', request))).toEqual([true, false])
     expect(eventsOf(db, OWNER_WAIT_CLOSED)).toEqual([{ id: wait, answer: 'the shift list', request: 7 }])
     db.close()
@@ -1217,7 +1246,7 @@ describe('the window takes the bus contract from the composition root', () => {
     const made = room()
     ask(made, { kind: 'hold', card: CARD, reason: 'the owner holds it' })
     expect(made.requests().run()).toMatchObject([{ kind: 'done' }])
-    const reader = holdsReadBy(WINDOW_SESSION_BUS.busCardReads, made.bench.db)
+    const reader = holdsReadBy(cardHoldsOf(made.bench.db, WINDOW_SESSION_BUS.busCardReads))
     expect(cardHoldOn(reader, CARD)).toBe(`card #${CARD} is held for the owner: the owner holds it`)
     const before = eventsOf(made.bench.db, CARD_RELEASED).length
     const release = { ts: made.bench.clock.now().toISOString(), type: CARD_RELEASED, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_RELEASED}:reader`, payload: {}, legacy: false }

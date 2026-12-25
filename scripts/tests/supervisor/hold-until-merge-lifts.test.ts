@@ -8,17 +8,18 @@ import { cardHoldOn, liftableHoldsOn } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, orderAndShardTermTicksOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { benchOrderTick, BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { requestRepositoryOn } from '../bus/window-requests-on.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const LIFTS = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db: DatabaseSync, card: number) => launchGenerationOf(LAUNCH_BUS, db, card) }
+const LIFTS = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db: DatabaseSync, card: number) => launchGenerationOf(LAUNCH_BUS.launches(db), card) }
 const WALL_CLOCK = { now: () => new Date() } as Clock
 
 function supervisorTicks(db: DatabaseSync): FakeTick {
@@ -61,7 +62,7 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
   sequence += 1
   const payload = requestOf(['hold', '--card', String(CARD), ...argv])
   expect(payload).not.toBeNull()
-  const context = { db, now: () => TS, holds: () => cardBusOnTheFake(db), port: WINDOW_REQUEST_BUS } as unknown as RequestContext
+  const context = { now: () => TS, holds: () => cardBusOnTheFake(db), port: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as unknown as RequestContext
   expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
   reduce(db, 'pending', projectionsOnTheFake())
 }
@@ -143,7 +144,7 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
       const db = bus()
       sequence += 1
       const payload = requestOf(['hold', '--card', String(CARD), '--reason', `hold until #${BLOCKER} ${wording}`])
-      const executed = holdFor({ db, now: () => TS, holds: () => cardBusOnTheFake(db), port: WINDOW_REQUEST_BUS } as unknown as RequestContext, sequence, payload!, CARD_HELD)
+      const executed = holdFor({ now: () => TS, holds: () => cardBusOnTheFake(db), port: requestRepositoryOn(db, WINDOW_REQUEST_BUS) } as unknown as RequestContext, sequence, payload!, CARD_HELD)
       expect(executed, wording).toMatchObject({ done: false, why: expect.stringContaining(`--until-merged #${BLOCKER}`) })
       expect(cardHoldOf(db, CARD), wording).toBeNull()
     }

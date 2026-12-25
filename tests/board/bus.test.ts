@@ -6,21 +6,24 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { windowQuestion } from '../../scripts/core/bus-questions.js'
 import { registerCardFunctions } from '../../scripts/core/card-functions.js'
 import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
-import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
 import { ofCard as pullsOfCard } from '../../scripts/core/pr-readings.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
-import { sayToOwnerChannel } from '../../scripts/owner/channel.js'
 import { SILENT_MS } from '../../scripts/supervisor/liveness-sites.js'
 import { slotsVariable } from '../../scripts/supervisor/scheduler.js'
 import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, windowRequestBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
-import { requestFromWindow, WindowRequests } from '../../scripts/window/window-requests.js'
+import { ownerChooses } from '../../scripts/tests/bus/option-answer.js'
+import { requestFromWindow, WindowRequests } from '../../scripts/tests/bus/window-requests-on.js'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
-import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus.js'
+import { latestCardEvents } from '../../src/commands/board/bus-lanes.js'
+import { SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus-sessions.js'
+import { busReaderAt, openTasks } from '../../src/commands/board/bus.js'
 import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
@@ -147,9 +150,8 @@ describe('the board bus reader', () => {
       requestFromWindow(WINDOW_REQUEST_BUS, db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
       expect(requests.run().map(outcome => outcome.detail)).toEqual(['opened Q1'])
       reduce(db, 'pending', projectionsOnTheFake())
-      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }])
-      sayToOwnerChannel(channel, 'Q1: the first path', NOW)
-      requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
+      expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 <option> [comment]', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null, question: windowQuestion({ need: 'decision', text: 'which path for #1213?', card: 1213, pr: null }) }])
+      requestFromWindow(WINDOW_REQUEST_BUS, db, NOW.toISOString(), 'window-1', ownerChooses(db, channel, 'Q1', 1, NOW))
       expect(requests.run().map(outcome => outcome.kind)).toEqual(['done'])
       expect(waitsOnTheBoard()).toEqual([])
       reduce(db, 'pending', projectionsOnTheFake())

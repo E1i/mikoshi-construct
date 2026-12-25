@@ -1,6 +1,7 @@
 import type { BusWaitLift } from '../core/bus-contract.js'
 import type { EventType, PayloadKey } from '../core/events.js'
 import type { WaitRepository } from '../core/repositories/wait-repository.js'
+import { releaseRunQuestion } from '../core/bus-questions.js'
 import { OWNER_ANSWER_START } from '../core/consumer-commands.js'
 import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events.js'
 import { RED_CI } from '../core/order/turn.js'
@@ -79,8 +80,7 @@ function waitedMainShas(waits: ReleaseWaits, shas: readonly string[]): Set<strin
 }
 
 function openDecisionWait(waits: ReleaseWaits, ts: string, text: string): string {
-  const id = waits.openOwnerWait(ts, RELEASE_WAIT_ACTOR, { need: 'decision', text, command: OWNER_ANSWER_START, lift: waits.ownerAnswerLift })
-  return `${id}: ${text}`
+  return `${waits.openOwnerWait(ts, RELEASE_WAIT_ACTOR, { need: 'decision', question: releaseRunQuestion(text), command: OWNER_ANSWER_START, lift: waits.ownerAnswerLift })}: ${text}`
 }
 
 export function openReleaseWaits(waits: ReleaseWaits, ts: string): string[] {

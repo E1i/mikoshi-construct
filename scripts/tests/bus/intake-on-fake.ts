@@ -9,4 +9,4 @@ export const INTAKE_ON_THE_FAKE = intakeOnFakeStore(Rejection, { intake, contrac
 
 export const { busCardEvents } = INTAKE_ON_THE_FAKE
 
-export const busIntakePorts = intakePortsOnFakeStore(INTAKE_ON_THE_FAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+export const busIntakePorts = intakePortsOnFakeStore(INTAKE_ON_THE_FAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })

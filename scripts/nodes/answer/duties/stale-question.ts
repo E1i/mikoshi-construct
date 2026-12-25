@@ -1,6 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { AnswerRounds } from '../../../core/repositories/answer-repository.js'
+import type { SessionQuestion } from '../../../policy/session-question.js'
 import type { Isolation, IsolationReader } from '../../../ports/isolation.js'
-import type { AnswerBus, AnswerCards, AnswerSource, CardSession, Lease } from '../answer-source.js'
+import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { Answered } from '../answerer.js'
 import type { AnswerDenial, AnswerOutcome, AnswerOutcomes, CardPaths, Widened } from './outcomes.js'
 import type { AnswerPublishing } from './publishing.js'
@@ -9,9 +10,11 @@ import { CARD_ADMITTED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, SHARD_DEC
 import { CLOSED_WAIT } from '../../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../../policy/decisions/read.js'
 import { reservationOf } from '../../../policy/policy.js'
-import { activeDecisionsShard, DECISIONS_SCOPE, decisionsInForceAt, ownerDecisionAsked, ownersUnderAnyShard } from '../../../policy/shards.js'
+import { isTheOwners, r1PathOf } from '../../../policy/question-decider.js'
+import { DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD } from '../../../policy/shards.js'
 import { matchGlob } from '../../../policy/shredder/glob.js'
 import { ownerGlobs } from '../../../policy/widening.js'
+import { askedText, windowStop } from '../answer-questions.js'
 import { decisionAnsweringRepeat } from '../answer-source.js'
 
 export interface ShardDecision {
@@ -22,8 +25,7 @@ export interface ShardDecision {
 export type ShardDecider = (lease: Lease, question: string) => ShardDecision | null
 
 export interface QuestionParts {
-  db: DatabaseSync
-  cards: AnswerCards
+  answers: AnswerRounds
   clock: () => Date
   ownerMerges: () => string
   shardDecider?: ShardDecider
@@ -39,7 +41,7 @@ export interface DecidedRound {
 
 const DECISION_OPTIONS = [`${QUESTION_OWNER}: stop the card for the owner`, `${SHARD_DECIDED}: the window decides and the card goes on`]
 
-const NAMES_A_WAIT = /\b[QW]\d+\b/g
+const NAMES_A_WAIT = /\b(?:Q\d+|W\d+(?:\.\d+)?)\b/g
 const CLOSED_WAIT_DENIAL = 'closed_wait'
 const ALREADY_CLOSED = ', already closed; '
 
@@ -66,16 +68,17 @@ export function leftNoNewHead(answered: Answered): boolean {
 }
 
 export class OwnerQuestions {
-  constructor(private readonly parts: QuestionParts, private readonly paths: CardPaths, private readonly outcomes: AnswerOutcomes, private readonly sources: AnswerSources, private readonly publishing: AnswerPublishing) {}
+  constructor(private readonly parts: QuestionParts, private readonly outcomes: AnswerOutcomes, private readonly sources: AnswerSources, private readonly publishing: AnswerPublishing) {}
 
-  private get bus(): AnswerBus {
-    return this.parts.cards.bus
+  private get answers(): AnswerRounds {
+    return this.parts.answers
   }
 
-  staleQuestion(lease: Lease, question: string): AnswerOutcome | null {
-    if (this.bus.answerOnAnOldCardBody(this.parts.db, lease))
+  staleQuestion(lease: Lease, asked: SessionQuestion): AnswerOutcome | null {
+    const question = askedText(asked)
+    if (this.answers.onAnOldCardBody(lease))
       return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended while the answer session ran; no owner question is written, and the answer goes again on the new body. The question was: ${question}`)
-    const closed = this.closedWaitsIn(question)
+    const closed = 'refused' in asked ? [] : this.closedWaitsIn(question)
     if (closed.length === 0 || this.deniedOnTheseWaits(lease, closed))
       return null
     return this.outcomes.denied(lease, { kind: 'technical', reason: CLOSED_WAIT_DENIAL, detail: `the answer session named ${closed.join(', ')}${ALREADY_CLOSED}no owner question is written, and the answer goes again with the closed waits of the card in its prompt. The question was: ${question}` })
@@ -83,50 +86,46 @@ export class OwnerQuestions {
 
   private closedWaitsIn(question: string): string[] {
     const named = waitsNamedIn(question)
-    const states = this.bus.cardsOf(this.parts.db).waitStatesAmong(named)
+    const states = this.answers.cards().waitStatesAmong(named)
     return named.filter(id => states.get(id) === CLOSED_WAIT)
   }
 
   private deniedOnTheseWaits(lease: Lease, closed: readonly string[]): boolean {
-    const admission = this.bus.latest(this.parts.db, { card: lease.cardId, types: [CARD_ADMITTED] })?.id ?? 0
-    const denied = this.bus.events(this.parts.db, { card: lease.cardId, types: [POLICY_DENIED] })
+    const admission = this.answers.latest({ card: lease.cardId, types: [CARD_ADMITTED] })?.id ?? 0
+    const denied = this.answers.events({ card: lease.cardId, types: [POLICY_DENIED] })
       .filter(event => event.id > admission && event.data?.reason === CLOSED_WAIT_DENIAL)
       .flatMap(event => waitsNamedIn(String(event.data?.detail).split(ALREADY_CLOSED)[0]!))
     return closed.every(id => denied.includes(id))
   }
 
-  async asked(lease: Lease, question: string, widened: Widened | null, card: CardSession, round: DecidedRound): Promise<AnswerOutcome> {
-    const stale = this.staleQuestion(lease, question)
-    if (stale !== null)
-      return stale
-    const answeredBy = decisionAnsweringRepeat(this.bus, this.parts.db, lease.cardId, question, this.parts.clock())
+  async asked(lease: Lease, asked: SessionQuestion, widened: Widened | null, card: CardSession, round: DecidedRound): Promise<AnswerOutcome> {
+    const question = askedText(asked)
+    const answeredBy = decisionAnsweringRepeat(this.answers, lease.cardId, question, this.parts.clock())
     if (answeredBy !== null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'repeated_stop', detail: `the answer session asked again what card #${lease.cardId} already stopped on, and D-${answeredBy} was recorded for the card after that stop; no new owner wait, the answer goes again with the decision in its prompt. The question was: ${question}` })
     const scope = widened === null ? [] : [widened.event]
-    if (this.bus.cardsOf(this.parts.db).downgradeWaitOpenOn(lease.cardId))
-      return this.outcomes.ownersStop(lease, question, scope)
-    if (this.closedWaitsIn(question).length > 0)
-      return this.outcomes.ownersStop(lease, question, scope)
-    if (!this.ownersQuestion(lease, question))
-      return this.outcomes.stopped(lease, QUESTION_AGENT, question, {}, scope)
-    const shard = activeDecisionsShard(this.parts.db, this.bus, this.parts.clock())
-    if (shard === null || reservationOf(lease.cardId, question))
-      return this.outcomes.ownersStop(lease, question, scope)
-    const reserved = ownersUnderAnyShard(question)
-    if (reserved !== null)
-      return this.outcomes.ownersStop(lease, `${question} (${reserved} stays the owner's under any shard)`, scope)
-    const boundary = this.paths.ownerBoundary(this.paths.pathsIn(question))
+    const ownersStop = (detail = question): AnswerOutcome => this.outcomes.ownersQuestion(lease, asked, scope, detail)
+    if ('refused' in asked || this.answers.cards().downgradeWaitOpenOn(lease.cardId) || this.closedWaitsIn(question).length > 0)
+      return ownersStop()
+    if (!isTheOwners(asked.record) && !this.reservedByADecision(lease))
+      return this.outcomes.stopped(lease, QUESTION_AGENT, question, { ...windowStop(asked.record, this.outcomes.windowWidens(lease, asked.record)) }, scope)
+    const shard = this.answers.decisionsShardAt(this.parts.clock())
+    if (shard === null)
+      return ownersStop()
+    if (Object.hasOwn(OWNERS_UNDER_ANY_SHARD, asked.record.kind))
+      return ownersStop(`${question} (${asked.record.kind} stays the owner's under any shard)`)
+    const boundary = r1PathOf(asked.record)
     if (boundary !== undefined)
-      return this.outcomes.ownersStop(lease, `${question} (${boundary} is ${OWNER_EVEN_UNDER_THE_DECISION} and stays the owner's under any shard)`, scope)
+      return ownersStop(`${question} (${boundary} is ${OWNER_EVEN_UNDER_THE_DECISION} and stays the owner's under any shard)`)
     const isolation: Isolation = this.parts.isolation?.() ?? { level: 'none', why: 'the answer worker reads no isolation' }
     if (isolation.level === 'none')
-      return this.outcomes.ownersStop(lease, `${question} (the ${DECISIONS_SCOPE} shard ${shard.id} is refused without isolation: ${isolation.why})`, scope)
+      return ownersStop(`${question} (the ${DECISIONS_SCOPE} shard ${shard.id} is refused without isolation: ${isolation.why})`)
     const ground = `window shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until}) under ${isolation.level} isolation`
     const decision = this.parts.shardDecider?.(lease, question) ?? null
     if (decision === null || decision.answer.trim() === '')
-      return this.outcomes.ownersStop(lease, heldForTheWindow(question, shard.id, 'the bus has no decision text for it, and a shard decision without one is refused'), scope)
-    this.bus.assertHeld(this.parts.db, lease)
-    this.bus.appendEvent(this.parts.db, this.outcomes.event(lease, SHARD_DECIDED, { shard: shard.id, question, ground, options: DECISION_OPTIONS, answer: decision.answer, ...(decision.doneBy === undefined ? {} : { doneBy: decision.doneBy }) }))
+      return ownersStop(heldForTheWindow(question, shard.id, 'the bus has no decision text for it, and a shard decision without one is refused'))
+    this.answers.assertHeld(lease)
+    this.answers.append(this.outcomes.event(lease, SHARD_DECIDED, { shard: shard.id, question, ground, options: DECISION_OPTIONS, answer: decision.answer, ...(decision.doneBy === undefined ? {} : { doneBy: decision.doneBy }) }))
     const decidedSource = decisionSource(question, ground, decision, this.sources.boundDecisions(lease))
     const decided = await round.run(decidedSource)
     if ('kind' in decided)
@@ -134,17 +133,14 @@ export class OwnerQuestions {
     if (!leftNoNewHead(decided))
       return round.settled(decidedSource, decided)
     if (decided.owner !== null)
-      return this.staleQuestion(lease, decided.owner) ?? this.outcomes.ownersStop(lease, heldForTheWindow(decided.owner, shard.id, `the session could not act on the decision of: ${question}`), scope)
+      return this.staleQuestion(lease, decided.owner) ?? this.outcomes.ownersQuestion(lease, decided.owner, scope, heldForTheWindow(askedText(decided.owner), shard.id, `the session could not act on the decision of: ${question}`))
     if (round.dirty())
       return this.publishing.leftDirty(lease, card, decided.session)
-    this.bus.completeTask(this.parts.db, this.parts.cards, this.outcomes.ts(), lease, scope)
+    this.answers.completeTask(this.outcomes.ts(), lease, scope)
     return { kind: 'decided', taskKey: lease.taskKey, shard: shard.id, question }
   }
 
-  private ownersQuestion(lease: Lease, question: string): boolean {
-    const decisions = decisionsInForceAt(this.parts.db, this.parts.clock())
-    if ([question, ...decisions.map(decision => decision.text)].some(text => reservationOf(lease.cardId, text)))
-      return true
-    return ownerDecisionAsked(question, this.paths.pathsIn(question), file => this.outcomes.namesAnOwnerPath([file])) !== null
+  private reservedByADecision(lease: Lease): boolean {
+    return this.answers.decisionsInForceAt(this.parts.clock()).some(decision => reservationOf(lease.cardId, decision.text))
   }
 }

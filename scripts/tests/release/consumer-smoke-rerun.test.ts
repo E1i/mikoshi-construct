@@ -7,14 +7,13 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { policyOf } from '../../policy/role-contract.js'
 import {
-  AdapterRoleSession,
   baseBranchOf,
-  OUTSIDE_SANDBOX,
   prepareConsumer,
   SMOKE_ROLES,
   smokePlan,
   smokeRunId,
 } from '../../release/consumer-smoke.js'
+import { AdapterRoleSession, OUTSIDE_SANDBOX } from '../../release/smoke-client.js'
 
 const HEAD = 'd601f94b99f7d601f94b99f7d601f94b99f7d601'
 

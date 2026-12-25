@@ -5,16 +5,17 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, SCOPE_WIDENED } from '../../core/events.js'
+import { cardBodiesOn, cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { busWidenedPaths, gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busOnFakeStore, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { reviewReaderOnTheFake } from './review-detection.js'
 
 const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
-const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1778
@@ -41,13 +42,13 @@ function admit(made: MergeBench, generation: string): void {
 }
 
 function widen(made: MergeBench): void {
-  const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
+  const admission = cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), CARD)!.admissionEventId
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}`, payload: { paths: [WIDENED], admission, detail: 'in the concept of the card' }, legacy: false })
 }
 
 function touchNotes(made: MergeBench): string[] {
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(busPortAt(made.busPath)), () => EMPTY, () => '', busWidenedPaths(REVIEW_BUS, made.busPath)),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(cardBodiesOn(busPortAt(made.busPath))), () => EMPTY, () => '', busWidenedPaths(reviewReaderOnTheFake(made.busPath))),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: CHANGED }, files: CHANGED, added: [] }),
   }
@@ -78,7 +79,7 @@ describe('the review reads the scope the answer node widened', () => {
     widen(made)
     admit(made, 'second')
 
-    expect(busWidenedPaths(REVIEW_BUS, made.busPath)(CARD)).toEqual([])
+    expect(busWidenedPaths(reviewReaderOnTheFake(made.busPath))(CARD)).toEqual([])
     expect(touchNotes(made)).toEqual([expect.stringContaining(`${WIDENED} is outside the touches of card #${CARD}`)])
   })
 
@@ -88,20 +89,20 @@ describe('the review reads the scope the answer node widened', () => {
     widen(made)
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:bodiless`, payload: { card: `#${CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-bodiless' }, legacy: false })
 
-    expect(busWidenedPaths(REVIEW_BUS, made.busPath)(CARD)).toEqual([WIDENED])
+    expect(busWidenedPaths(reviewReaderOnTheFake(made.busPath))(CARD)).toEqual([WIDENED])
   })
 
   it('a paths value that is not an array of strings widens nothing beyond its strings', () => {
     const made = bench()
     admit(made, 'first')
-    const admission = cardContract(made.db, cardBusOnTheFake(made.db), CARD)!.admissionEventId
+    const admission = cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), CARD)!.admissionEventId
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:scalar`, payload: { paths: 'scripts/nodes/merge/merge-executor.ts', admission, detail: 'a scalar' }, legacy: false })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:mixed`, payload: { paths: [WIDENED, 7, null], admission, detail: 'mixed' }, legacy: false })
 
-    expect(busWidenedPaths(REVIEW_BUS, made.busPath)(CARD)).toEqual([WIDENED])
+    expect(busWidenedPaths(reviewReaderOnTheFake(made.busPath))(CARD)).toEqual([WIDENED])
   })
 
   it('a bus that does not exist widens nothing', () => {
-    expect(busWidenedPaths(REVIEW_BUS, '/nowhere/bus.db')(CARD)).toEqual([])
+    expect(busWidenedPaths(reviewReaderOnTheFake('/nowhere/bus.db'))(CARD)).toEqual([])
   })
 })

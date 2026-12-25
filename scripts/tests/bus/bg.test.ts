@@ -13,19 +13,18 @@ import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
 import { busDirOf, machineBusPath } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { MergeNode } from '../../nodes/merge/merge-root.js'
-import { UpdateNode } from '../../nodes/update/update-root.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
-import { REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { factoryBusOf } from '../../supervisor/launchd/install-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { startReviewWorker } from '../../supervisor/review-bg.js'
-import { bgCommand, BusSupervisor, entryOf, gitCode, lastMainAdvance, mainAdvancedSince, startUnderAgentEnv, stopInstance, SUPERVISOR_LAUNCH, switchCommand } from '../../supervisor/supervisor.js'
+import { bgCommand, BusSupervisor, entryOf, gitCode, startUnderAgentEnv, stopInstance, SUPERVISOR_LAUNCH, switchCommand } from '../../supervisor/supervisor.js'
 import { busLaunches, switchDetection, switchedOn, switchWorker, wantedLaunches, WORKERS_FILE } from '../../supervisor/workers.js'
+import { MergeNode, UpdateNode } from '../nodes/nodes-over-their-bus.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { SYSTEM_CLOCK, waitFor } from '../wait-for.js'
+import { lastMainAdvanceOn, mainAdvancedSinceOn, recordProcessHeartbeatOn } from './bound-supervisor.js'
 import { sha } from './github-fake.js'
 import { mergeBench } from './merge-bench.js'
 
@@ -480,7 +479,7 @@ describe('pnpm bus:bg', () => {
     writeFileSync(path.join(w.busDir, 'bus-review.pid'), `${process.ppid}\n`)
     const bus = path.join(path.dirname(w.busDir), 'bus.db')
     const db = openBus(bus)
-    recordProcessHeartbeat(db, new Date().toISOString(), 'bus:review')
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
     const table = new InMemoryProcessTable({ rows: [{ pid: process.ppid, ppid: 1, pgid: process.ppid, started: 'Sun Nov  8 10:00:00 2026', command: `node --import tsx ${REVIEW_WORKER_MARKERS[0]} ${BUS_FLAG} ${bus}` }] })
     const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(table), startReviewWorker)
@@ -495,7 +494,7 @@ describe('pnpm bus:bg', () => {
     writeFileSync(path.join(w.busDir, 'bus-review.pid'), `${process.ppid}\n`)
     const bus = path.join(path.dirname(w.busDir), 'bus.db')
     const db = openBus(bus)
-    recordProcessHeartbeat(db, new Date().toISOString(), 'bus:review')
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date().toISOString(), 'bus:review')
     db.close()
     const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startReviewWorker)
     expect(result.exitCode).toBe(0)
@@ -765,11 +764,11 @@ function supervised(r: Repo, busDir: string, running: RunningProcess[], code: Bu
       return names.map(name => `${FREED_LINE} ${name}`)
     },
     processes: () => alive,
-    mainSince: afterId => mainAdvancedSince(db, afterId),
+    mainSince: afterId => mainAdvancedSinceOn(SUPERVISOR_BUS, db, afterId),
     code,
     journal: entry => journal.push(entry),
     now: () => Date.parse('2026-10-12T10:22:10Z'),
-  }, lastMainAdvance(db))
+  }, lastMainAdvanceOn(SUPERVISOR_BUS, db))
   const advance = (sha: string): void => {
     appendEvent(db, { ts: new Date().toISOString(), type: 'main.advanced', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `main:${sha}`, payload: { sha, touches_mechanics: true }, legacy: false })
   }

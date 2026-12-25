@@ -1,4 +1,5 @@
-import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { SeedEvent } from './bus-fixture.js'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_MOVED, CARD_PLANNED, EVENT_PAYLOADS, LANE_ASSIGNED, PLAN_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
@@ -111,7 +113,7 @@ function greeting(template: string, busFile: string): string {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: NOW.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(planRepositoryOf(db, { byId }), storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
 }
 
 function seedCard(db: DatabaseSync, card: number, lane: string): void {
@@ -149,11 +151,11 @@ describe('the board tells the truth and hints', () => {
       { id: 'Q5', need: 'command', text: 'the merge queue runs unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"', card: null, pr: null, since, ...OWNER_LIFTED },
     ]
     expect(waits.map(waitHint)).toEqual([
-      { who: 'owner', command: 'construct-answer Q1 "…"' },
-      { who: 'owner', command: 'construct-answer Q2 "…"' },
+      { who: 'owner', command: 'construct-answer Q1 <option> [comment]' },
+      { who: 'owner', command: 'construct-answer Q2 <option> [comment]' },
       { who: 'owner', command: 'merge PR #669 (owner)' },
       { who: 'window', command: 'pnpm intake --admit parking/lane-21/1407.md' },
-      { who: 'owner', command: 'construct-answer Q5 "…"' },
+      { who: 'owner', command: 'construct-answer Q5 <option> [comment]' },
     ])
     const [line] = waitsLines(noFacts({ waits }), PLAIN_LORE)
     for (const wait of waits) {

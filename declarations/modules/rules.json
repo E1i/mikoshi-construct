@@ -4,9 +4,12 @@
   "paths": [
     "scripts/policy/policy.ts",
     "scripts/policy/morse/",
+    "scripts/policy/port-starts.ts",
+    "scripts/policy/question-decider.ts",
     "scripts/policy/repeat-finding.ts",
     "scripts/policy/role-contract.ts",
     "scripts/policy/round-limit-decision.ts",
+    "scripts/policy/session-question.ts",
     "scripts/policy/shard.ts",
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/",
@@ -14,7 +17,6 @@
     "scripts/policy/widening.ts",
     "scripts/morse/",
     "scripts/core/push-policy.ts",
-    "scripts/core/question.ts",
     "scripts/cli/shard-root.ts"
   ],
   "exclude": [],

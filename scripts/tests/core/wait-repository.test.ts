@@ -4,6 +4,7 @@ import type { OpenedWaitRow, WaitRows } from '../../core/card-wait-rows.js'
 import type { LiftedWaitAsk, WaitPort, WaitRepository } from '../../core/repositories/wait-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { releaseRunQuestion } from '../../core/bus-questions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { waitRowsOf } from '../../core/card-wait-rows.js'
 import { BOARD_ALARM_CLEARED, CARD_MOVED } from '../../core/events.js'
@@ -94,7 +95,7 @@ describe('the wait repository', () => {
 
   it('every call bound to the connection hands its own arguments to the port', () => {
     const { db, port, waits } = boundRepository()
-    const ask: LiftedWaitAsk = { need: 'decision', text: 'which one', lift: { on: ['decision'] } }
+    const ask: LiftedWaitAsk = { need: 'decision', question: releaseRunQuestion('which one'), lift: { on: ['decision'] } }
     const clearing = draft(BOARD_ALARM_CLEARED, 'cleared:1')
     const task = { queue: 'answer', cardId: CARD, pr: PR, head: 'h' } as unknown as BusQueuedTask
     db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, ?)').run(CARD, 'running', PR, 1)
@@ -129,6 +130,19 @@ describe('the rows of the waits the folds write', () => {
     expect({ ...db.prepare('SELECT * FROM owner_waits').get() }).toEqual({ id: 'Q1', need: 'command', text: 'text of Q1', command: 'pnpm run x', card_id: CARD, pr: PR, state: 'open', answer: null, opened_at: TS, event_id: 4 })
     expect(rows.stateOf('Q1')).toBe('open')
     expect(rows.stateOf('Q2')).toBeNull()
+  })
+
+  it('the open waits are listed in the order they opened, without the closed ones', () => {
+    const { rows } = boundRepository()
+    openWait(rows, 'Q3', 3, { card: null, pr: PR })
+    openWait(rows, 'Q2', 2)
+    openWait(rows, 'Q1', 1)
+    rows.close('Q1', { answer: 'answered', event: 1 })
+
+    expect(rows.openNow().map(row => ({ ...row }))).toEqual([
+      { id: 'Q2', card: CARD, pr: null, openedAt: TS, event: 2 },
+      { id: 'Q3', card: null, pr: PR, openedAt: TS, event: 3 },
+    ])
   })
 
   it('closing a wait by its id writes the answer and the event and leaves the other waits open', () => {

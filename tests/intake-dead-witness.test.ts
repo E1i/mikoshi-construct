@@ -18,16 +18,17 @@ import { BusDecisions } from '../scripts/policy/decisions/index.js'
 import { runOnTree } from '../scripts/ports/witnesses.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, windowRequestBusOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
-import { requestFromWindow, WindowRequests } from '../scripts/window/window-requests.js'
+import { requestFromWindow, WindowRequests } from '../scripts/tests/bus/window-requests-on.js'
 import { blocksJsonOfLine } from '../src/card/grammar.js'
 import { witnessFieldsOf, witnessText } from '../src/card/witness-fields.js'
-import { deadOnTheBase, runAdmit } from '../src/commands/intake/admit.js'
+import { deadOnTheBase } from '../src/commands/intake/admit-witnesses.js'
+import { runAdmit } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
 import { checkDraft } from '../src/commands/intake/check.js'
 import { DirectoryFacts } from '../src/commands/intake/facts.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const composeBus = composeBusOnFakeStore({
   cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine),
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),

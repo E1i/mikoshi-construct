@@ -10,15 +10,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
+import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees, recordedTreeOf } from '../../ports/card-tree.js'
 import { packagesStayBrokenAfterRecreateLine } from '../../ports/prepare-tree.js'
 import { cutTree, taskWorktree } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, decisionRequestsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
@@ -245,7 +246,7 @@ describe('the card tree', () => {
       recreate: () => calls.push('recreate'),
       bringTo: (worktree: string, branch: string, head: string) => calls.push(`bringTo ${worktree} ${branch} ${head}`),
     }
-    expect(cardTreeOf(ANSWER_BUS, bench.db, 1199, trees)).toMatchObject({ worktree: taskWorktree('/worktrees', '1199'), branch: BRANCH })
+    expect(cardTreeOf(recordedTreeOf(answerCardReadsOf(bench.db, ANSWER_BUS)), 1199, trees)).toMatchObject({ worktree: taskWorktree('/worktrees', '1199'), branch: BRANCH })
     expect(calls).toEqual([`bringTo ${taskWorktree('/worktrees', '1199')} ${BRANCH} ${sha('2')}`])
     bench.close()
   })
@@ -418,7 +419,7 @@ describe('the card tree the answer node takes has whole packages, or the card st
     const recorded = '/recorded/mc-1199'
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1199, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1199`, payload: { session: SESSION, worktree: recorded, branch: BRANCH, base: sha('1') }, legacy: false })
     const calls: string[] = []
-    expect(cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('restore', calls))).toMatchObject({ worktree: recorded, branch: BRANCH })
+    expect(cardTreeOf(recordedTreeOf(answerCardReadsOf(bench.db, ANSWER_BUS)), 1199, brokenUntil('restore', calls))).toMatchObject({ worktree: recorded, branch: BRANCH })
     expect(calls).toEqual([`restore ${recorded}`])
     bench.close()
   })
@@ -427,7 +428,7 @@ describe('the card tree the answer node takes has whole packages, or the card st
     const bench = openCard()
     const worktree = taskWorktree('/worktrees', '1199')
     const calls: string[] = []
-    cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('recreate', calls))
+    cardTreeOf(recordedTreeOf(answerCardReadsOf(bench.db, ANSWER_BUS)), 1199, brokenUntil('recreate', calls))
     expect(calls).toEqual([`restore ${worktree}`, `discard ${worktree} ${BRANCH}`, `recreate ${worktree} ${BRANCH}`])
     bench.close()
   })
@@ -435,8 +436,8 @@ describe('the card tree the answer node takes has whole packages, or the card st
   it('a tree still broken after it was recreated is a CardTreeRefused naming the tree', () => {
     const bench = openCard()
     const worktree = taskWorktree('/worktrees', '1199')
-    expect(() => cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('never', []))).toThrow(CardTreeRefused)
-    expect(() => cardTreeOf(ANSWER_BUS, bench.db, 1199, brokenUntil('never', []))).toThrow(packagesStayBrokenAfterRecreateLine(worktree, BRANCH, PRUNED))
+    expect(() => cardTreeOf(recordedTreeOf(answerCardReadsOf(bench.db, ANSWER_BUS)), 1199, brokenUntil('never', []))).toThrow(CardTreeRefused)
+    expect(() => cardTreeOf(recordedTreeOf(answerCardReadsOf(bench.db, ANSWER_BUS)), 1199, brokenUntil('never', []))).toThrow(packagesStayBrokenAfterRecreateLine(worktree, BRANCH, PRUNED))
     bench.close()
   })
 

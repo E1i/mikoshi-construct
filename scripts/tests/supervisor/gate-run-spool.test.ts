@@ -9,18 +9,20 @@ import { DEFAULT_WORKTREE_HOME, worktreeHome } from '../../../.claude/hooks/tab-
 import { GATE_RUN_SPOOL, gateRunEvent } from '../../ci/gate-runs.js'
 import { GATE_RUN } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
+import { gateRunRecordsOf } from '../../core/repositories/bus-run-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
-import { BusTickOn, PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
+import { PREFIX, TICK_STEPS, tickLinesOn } from '../../supervisor/run-process.js'
+import { watchedOn } from '../bus/bound-netwatch.js'
+import { busTickOver } from '../bus/bound-run.js'
 import { busOnFakeStore, busWorktreeHomeOf, eventsStampOnFakeStore, gateRunSpoolPlacesOnFake, netWatchBusOnFakeStore, registerFakeQueueFunctions, supervisorDbOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 import { queuePassOnTheFake } from '../bus/merge-detection.js'
-import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
@@ -76,8 +78,8 @@ function tickOver(root: string): { db: DatabaseSync, tick: () => string[] } {
   const db = openBus(':memory:')
   buses.push(db)
   const clock = new Clock()
-  const spool = new GateRunSpool(SUPERVISOR_BUS, db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
-  const busTick = new BusTickOn(TICK_BUS, db, projectionsOnTheFake(), new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
+  const spool = new GateRunSpool(gateRunRecordsOf(db, SUPERVISOR_BUS), { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
+  const busTick = busTickOver(TICK_BUS, db, projectionsOnTheFake(), new NetWatchThatTicks(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now, () => {}, () => {}, () => {}, () => spool.step())
   return { db, tick: () => tickLinesOn(TICK_BUS, busTick.run()!) }
 }
 
@@ -139,7 +141,7 @@ describe('the bus tick imports the gate-run spools of the card trees', () => {
     writeFileSync(partial, `${spooledLine({ ...RUN, card: 11 }, '2026-11-18T00:03:00.000Z')}\n${later.slice(0, 10)}`)
     const db = openBus(':memory:')
     buses.push(db)
-    new GateRunSpool(SUPERVISOR_BUS, db, { homes: [one, two, path.join(two, 'missing')], spool: GATE_RUN_SPOOL }, PREFIX).step()
+    new GateRunSpool(gateRunRecordsOf(db, SUPERVISOR_BUS), { homes: [one, two, path.join(two, 'missing')], spool: GATE_RUN_SPOOL }, PREFIX).step()
     expect(gateRuns(db).map(run => run.card_id).sort()).toEqual([11, 2011])
     expect(existsSync(first)).toBe(false)
     expect(readFileSync(partial, 'utf8')).toBe(later.slice(0, 10))

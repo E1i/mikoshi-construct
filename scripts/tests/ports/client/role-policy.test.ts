@@ -11,7 +11,8 @@ import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
 import { roleCommandsOf, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../../ports/shift-settings.js'
-import { CLAIMED_CAPABILITIES, secondClientStep } from '../../../release/consumer-smoke.js'
+import { CLAIMED_CAPABILITIES } from '../../../release/consumer-smoke.js'
+import { secondClientStep } from '../../../release/smoke-client.js'
 
 const GATE = ['pnpm run quality']
 
@@ -180,7 +181,7 @@ const STATED_PROFILE = /\bprofile: '(sandboxed|client-default)'(?! \|)/g
 
 const STATES_NO_ROLE: Readonly<Record<string, { profile: SessionPolicy['profile'], says: string }>> = {
   'ports/session.ts': { profile: 'client-default', says: 'const NOTHING_ASKED: SessionPolicy = {' },
-  'release/consumer-smoke.ts': { profile: 'sandboxed', says: 'prompt: SECOND_CLIENT_PROBE_PROMPT,' },
+  'release/smoke-client.ts': { profile: 'sandboxed', says: 'prompt: SECOND_CLIENT_PROBE_PROMPT,' },
 }
 
 function productFiles(): string[] {

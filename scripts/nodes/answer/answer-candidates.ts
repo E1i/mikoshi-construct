@@ -1,101 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus, CardBusTask, EventsWhere } from '../../core/card-reads.js'
-import type { NobodyHoldsBus } from '../../core/cards-nobody-holds.js'
-import type { PrRow } from '../../core/pr-readings.js'
-import type { AnswerBus } from './answer-source.js'
+import type { AnswerBinding, AnswerCandidate, AnswerRepository, AnswerSql, AnswerTask, QuestionAnswered } from '../../core/repositories/answer-repository.js'
 import type { QuestionPr } from './question-candidates.js'
 import { aDowngradeWaitOpenOn, notACardOf } from '../../core/card-reads.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
-import { ofPr, openPrsWhere } from '../../core/pr-readings.js'
+import { openPrsWhere } from '../../core/pr-readings.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 import { answerActionOf } from './answer-action.js'
 import { strandedAnswers } from './duties/index.js'
 import { questionCandidatesOn } from './question-candidates.js'
 
-export interface BoundDecision {
-  decisionId: number
-  cards: readonly number[]
-}
-
-export interface AnswerCandidate {
-  pr: number | null
-  card_id: number
-  head: string | null
-  action?: string
-  stop?: number | null
-  card_body?: unknown
-}
-
-export interface AnswerTask {
-  queue: 'answer'
-  cardId: number
-  pr?: number
-  head?: string
-  stop?: number
-  cardBody?: string
-  action?: string
-  decision?: number
-}
-
-export interface AnswerRules {
-  prs: (db: DatabaseSync) => readonly Omit<PrRow, 'auto_merge' | 'event_id'>[]
-  mayRequeue: (db: DatabaseSync, ts: string, task: { queue: 'answer', pr: number | null, head: string | null }) => boolean
-  decisionsAt: (db: DatabaseSync, ts: string) => readonly BoundDecision[]
-  mergeDecided: (db: DatabaseSync, ts: string, pr: number | null, head: string | null) => number | null
-  outOfRounds: (db: DatabaseSync, queue: 'answer', pr: number | null) => boolean
-  reviewedUnderTheCardDecision: (db: DatabaseSync, ts: string) => (row: { card_id: number, pr: number | null }) => boolean
-  mergedCards: (db: DatabaseSync) => readonly number[]
-}
-
-export type QuestionAnswered = (stop: string) => string
-
-export interface AnswerCandidateBus extends Pick<AnswerBus, 'cardsOf' | 'slicesOf' | 'unmergedDependenciesOf'> {
-  cardJournal: (db: DatabaseSync) => Pick<CardBus, 'events' | 'lastPer'>
-  eventsWhere: EventsWhere
-  latestEventIdWhere: (alias: string, condition: string) => string
-  anOpenQuestion: (answered: QuestionAnswered) => string
-  cardBodyShaOf: (card: string) => string
-  cardBodyShaOfCard: (db: DatabaseSync, cardId: number) => string | null
-  answerCardBodyOf: (row: { card_body?: unknown }) => string | undefined
-  latestTurnOf: (card: string) => string
-  dependencyUpdateDueOn: (db: DatabaseSync, mergedCards: readonly number[], head: { card: number, pr: number, head: string }) => boolean
-  rowsOf: (db: DatabaseSync, query: string, mergedCards: readonly number[]) => AnswerCandidate[]
-  openAnswers: (db: DatabaseSync, ts: string, rows: AnswerCandidate[], rules: AnswerRules) => AnswerTask[]
-  tasksOfQueue: (db: DatabaseSync, queue: string) => CardBusTask[]
-  keyOf: (task: AnswerTask) => string
-  aRerunDue: string
-  heldByADependency: string
-  launchStopKey: string
-  mergeRefused: string
-}
-
-export interface CardSqlParts {
-  cardBody: (card: string) => string
-  latestTurn: (card: string) => string
-  notAWindowCard: (card: string) => string
-  downgradeWaitOpenOn: (card: string) => string
-}
-
-export interface Continuing {
-  decisions: readonly BoundDecision[]
-  sql: CardSqlParts
-  pastTheLimit: (pr: number, head: string | null) => boolean
-  cardBodyOf: (turn: { card_body: unknown }) => string | undefined
-}
-
-export type DecidedContinuer = (db: DatabaseSync, planned: readonly AnswerTask[], how: Continuing) => AnswerTask[]
-
-export interface AnswerParts {
-  bus: AnswerCandidateBus
-  rules: AnswerRules
+export interface AnswerParts extends AnswerBinding {
+  bus: AnswerSql
   answered: QuestionAnswered
-  continuations: DecidedContinuer
   windowWho: string
-  nobodyHolds: (db: DatabaseSync) => NobodyHoldsBus
 }
 
-type SqlBus = Pick<AnswerCandidateBus, 'eventsWhere'>
+type SqlBus = Pick<AnswerSql, 'eventsWhere'>
 
 function downgradeWaitOpenOn(bus: SqlBus, card: string): string {
   return aDowngradeWaitOpenOn(card, bus.eventsWhere)
@@ -116,23 +36,23 @@ function anOpenQuestionStandsLast({ bus, answered }: AnswerParts): string {
     AND stop.type = '${CARD_STOPPED}' AND ${bus.anOpenQuestion(answered)} AND NOT ${takenOverAndReleasedSinceTheStop(bus)}`)
 }
 
-function heldByADependency(bus: AnswerCandidateBus, db: DatabaseSync, merged: readonly number[], { pr, card_id: card, head }: QuestionPr): boolean {
-  return card !== null && (bus.unmergedDependenciesOf(db, merged, card).length > 0 || (head !== null && bus.dependencyUpdateDueOn(db, merged, { card, pr, head })))
+function heldByADependency(answers: AnswerRepository, merged: readonly number[], { pr, card_id: card, head }: QuestionPr): boolean {
+  return card !== null && (answers.unmergedDependenciesOf(card, merged).length > 0 || (head !== null && answers.dependencyUpdateDueOn(merged, { card, pr, head })))
 }
 
-function questionCandidates(bus: AnswerCandidateBus, db: DatabaseSync, windowWho: string, merged: readonly number[]): AnswerCandidate[] {
-  const journal = bus.cardJournal(db)
+function questionCandidates(answers: AnswerRepository, { bus, windowWho }: AnswerParts, merged: readonly number[]): AnswerCandidate[] {
+  const journal = answers.journal()
   return questionCandidatesOn({
-    ...bus.cardsOf(db),
+    ...answers.cards(),
     events: journal.events,
     lastPer: journal.lastPer,
-    prOf: pr => ofPr(db, pr),
-    heldByADependency: pr => heldByADependency(bus, db, merged, pr),
-    cardBodyOf: card => bus.cardBodyShaOfCard(db, card),
+    prOf: answers.pullRequestOf,
+    heldByADependency: pr => heldByADependency(answers, merged, pr),
+    cardBodyOf: answers.bodyShaOf,
   }, { windowWho, launchStopKey: bus.launchStopKey })
 }
 
-function theChangesVerdictAnswered(bus: AnswerCandidateBus): string {
+function theChangesVerdictAnswered(bus: AnswerSql): string {
   return `CASE WHEN verdict_on_head = 'changes' THEN ${bus.latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head
   AND json_extract(verdict.payload, '$.verdict') = 'changes'`)} END`
 }
@@ -158,35 +78,30 @@ function answerQueries(parts: AnswerParts): readonly string[] {
   ]
 }
 
-function shiftCardBodyOf({ bus, windowWho }: AnswerParts): string {
-  return `SELECT ${notACardOf(windowWho)(':card')} AS shift, ${bus.cardBodyShaOf(':card')} AS card_body`
-}
-
-function strandedAnswerCandidates(db: DatabaseSync, parts: AnswerParts): AnswerCandidate[] {
-  const shiftCardBody = db.prepare(shiftCardBodyOf(parts))
-  return strandedAnswers(parts.bus, db, parts.nobodyHolds(db)).flatMap(({ card, answer }) => {
-    const row = shiftCardBody.get({ card }) as { shift: number, card_body: unknown }
-    return row.shift === 1 ? [{ pr: null, card_id: card, head: answer.to, card_body: row.card_body }] : []
+function strandedAnswerCandidates(answers: AnswerRepository, windowWho: string): AnswerCandidate[] {
+  return strandedAnswers(answers).flatMap(({ card, answer }) => {
+    const body = answers.shiftCardBodyOf(card, windowWho)
+    return body === null ? [] : [{ pr: null, card_id: card, head: answer.to, ...body }]
   })
 }
 
-export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerParts): AnswerTask[] {
-  const { bus, rules } = parts
-  const leased = bus.tasksOfQueue(db, 'answer').filter(task => task.state === LEASED)
+export function answerCandidates(answers: AnswerRepository, ts: string, parts: AnswerParts): AnswerTask[] {
+  const { bus, windowWho } = parts
+  const leased = answers.answerTasks().filter(task => task.state === LEASED)
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
-  const merged = rules.mergedCards(db)
-  const acted = [questionCandidates(bus, db, parts.windowWho, merged), ...answerQueries(parts).map(query => bus.rowsOf(db, query, merged))]
-  const rows = [...acted.map(found => found.map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts)]
-  const planned = rows.flatMap(found => bus.openAnswers(db, ts, found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(bus.keyOf(task)))
-  return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf })
+  const merged = answers.mergedCards()
+  const acted = [questionCandidates(answers, parts, merged), ...answerQueries(parts).map(query => answers.candidatesOf(query, merged))]
+  const rows = [...acted.map(found => found.map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(answers, windowWho)]
+  const planned = rows.flatMap(found => answers.openAnswers(ts, found)).filter(task => !answering.has(task.cardId) || leasedKeys.has(bus.keyOf(task)))
+  return answers.continued(planned, { decisions: answers.decisionsAt(ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => answers.outOfRounds(pr) && answers.mergeDecided(ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf })
 }
 
-export interface AnswerQueueSource {
+export interface AnswerQueueSource<Bus> {
   queue: 'answer'
-  enqueue: (db: DatabaseSync, ts: string) => AnswerTask[]
+  enqueue: (bus: Bus, ts: string) => AnswerTask[]
 }
 
-export function answerSource(parts: AnswerParts): AnswerQueueSource {
-  return { queue: 'answer', enqueue: (db, ts) => answerCandidates(db, ts, parts) }
+export function answerSource(parts: AnswerParts): AnswerQueueSource<Parameters<AnswerParts['answers']>[0]> {
+  return { queue: 'answer', enqueue: (bus, ts) => answerCandidates(parts.answers(bus), ts, parts) }
 }

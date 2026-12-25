@@ -1,13 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTaskFilter, CardEventReads } from '../../../core/card-reads.js'
+import type { RecutPort } from '../../../core/repositories/pull-request-repository.js'
+import type { ReviewSliceBus } from '../../../core/repositories/review-repository.js'
+import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
+import type { TaskStartPort } from '../../../core/repositories/task-start-repository.js'
 import type * as busIntake from '../../../intake/bus-intake.js'
 import type { IntakeBus, HeldCardReads as IntakeCardReads } from '../../../intake/bus-intake.js'
-import type { TaskStartContract, TaskStartFlags } from '../../../ladder/brief-finish.js'
+import type { TaskStartFlags } from '../../../ladder/brief-finish.js'
 import type { LaunchReads } from '../../../nodes/launch/launch-executor.js'
-import type { SliceBus } from '../../../nodes/review/depth-sources.js'
-import type { RecutBus } from '../../../nodes/review/pr-close.js'
-import type { HeartbeatBus } from '../../../supervisor/heartbeat.js'
 import type { Queue } from './names.js'
 import type { StoreDatabase } from './queue.js'
 import type { FileReadsOnFakeStore, StoredCardTask } from './readings.js'
@@ -15,11 +16,10 @@ import type { EventsQuery, RejectionClass } from './store.js'
 import { slicesOnFakeStore } from './contract.js'
 import { decisionRequestsOnFakeStore, openBusWaitOnFakeStore } from './decisions.js'
 import { generationOf } from './keys.js'
-import { LANE_ASSIGNED, LEASED, SESSION_HEARTBEAT } from './names.js'
+import { LANE_ASSIGNED, LEASED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from './names.js'
 import { busOnFakeStore, TaskQueueFake } from './queue.js'
-import { cardBodyAdmissionIn, cardBodyIn, cardIdsIn, cardJournalIn, closedKeyOf, currentLaneIn, FAKE_OWNER_QUESTION_ANSWERED, fakeReviewLaunch, lastPerCardIn, notOnTheFake, reopeningIn, staleLineIn, taskFoldsOnFakeStore, tasksOf } from './readings.js'
-import { BusFakeStore, EITHER_JOURNAL, OWNER_WAITS_TABLE, storedOf } from './store.js'
-import { supervisorProcessBusOnFakeStore } from './supervisor.js'
+import { cardBodyAdmissionIn, cardBodyIn, cardIdsIn, cardJournalIn, closedKeyOf, currentLaneIn, FAKE_OWNER_QUESTION_ANSWERED, lastPerCardIn, lastPerKeyIn, reopeningIn, staleLineIn, taskFoldsOnFakeStore, tasksOf } from './readings.js'
+import { BusFakeStore, EITHER_JOURNAL, HEARTBEATS, OWNER_WAITS_TABLE, storedOf } from './store.js'
 
 export function cardJournalOnFakeStore(rejection: RejectionClass): (db: DatabaseSync) => CardEventReads {
   return db => cardJournalIn(new BusFakeStore(db, rejection))
@@ -98,21 +98,20 @@ export function launchReadsOnFakeStore(rejection: RejectionClass, contract: BusC
   }
 }
 
-export function heartbeatBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): HeartbeatBus {
+export function heartbeatBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): SessionBeatBus {
   const { openBus, appendEvent } = busOnFakeStore(Database, rejection)
   const { inTransaction } = decisionRequestsOnFakeStore(rejection)
-  const { BY_CARD, lastPer, processBeats } = supervisorProcessBusOnFakeStore(Database, rejection, fakeReviewLaunch('', ''), notOnTheFake('the default bus')).supervisor.heartbeats
   return {
-    BY_CARD,
-    lastPer,
-    processBeats,
+    BY_CARD: 'card_id',
+    lastPer: (db, key, query = {}) => lastPerKeyIn(new BusFakeStore(db, rejection), key, query as EventsQuery) as ReturnType<SessionBeatBus['lastPer']>,
+    processBeats: db => db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ? ORDER BY process`).all(PROCESS_HEARTBEAT) as { process: string, ts: string }[],
     openBus,
     appendEvent,
     inTransaction,
     recordBeat: (db, beat) => new BusFakeStore(db, rejection).recordBeat(beat),
     storedByKey: (db, dedupeKey) => storedOf(new BusFakeStore(db, rejection).byKey(dedupeKey)!),
     busCardReads: cardJournalOnFakeStore(rejection),
-    events: (db, query) => new BusFakeStore(db, rejection).events(query) as ReturnType<HeartbeatBus['events']>,
+    events: (db, query) => new BusFakeStore(db, rejection).events(query) as ReturnType<SessionBeatBus['events']>,
     LEASE_FOLDS: { [SESSION_HEARTBEAT]: taskFoldsOnFakeStore(rejection)[SESSION_HEARTBEAT]! },
   }
 }
@@ -202,9 +201,9 @@ export function composeBusOnFakeStore({ cardFunctions, questionAnswered }: FakeC
   }
 }
 
-type RecutBusOnFakeStore = RecutBus & IntakeBus & SliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
+type RecutBusOnFakeStore = RecutPort & IntakeBus & ReviewSliceBus & { cardBodyShaOfCard: (db: DatabaseSync, card: number) => string | null }
 
-export function recutBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardsOf: RecutBus['cardsOf']): RecutBusOnFakeStore {
+export function recutBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardsOf: RecutPort['cardsOf']): RecutBusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     ...contract,
@@ -230,7 +229,7 @@ export interface FakeTaskStartParts<Contract extends BusContract> {
   archivedInState?: LaunchReads['archivedInState']
 }
 
-export type TaskStartContractOnFakeStore<Contract extends BusContract> = Contract & FileReadsOnFakeStore & TaskStartContract
+export type TaskStartContractOnFakeStore<Contract extends BusContract> = Contract & FileReadsOnFakeStore & TaskStartPort
 
 export function taskStartContractOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, writtenBeforeHistoryEnds, archivedInState = () => [] }: FakeTaskStartParts<Contract>): TaskStartContractOnFakeStore<Contract> {
   return {

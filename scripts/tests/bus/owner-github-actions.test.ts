@@ -10,13 +10,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { MERGED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
+import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { CLOSED_WAIT, QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { openOwnerWaitOnFakeStore, OWNER_WAITS_TABLE, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -57,8 +59,9 @@ function cardTree(): string {
 }
 
 function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPolicy = () => 'bus', gitHub: GitHub = bench.gitHub.client, patch: GitHubPut = bench.gitHub.patch): WindowRequests {
-  const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
-  const parts = { bus: REVIEW_BUS, db: bench.db, gitHub, clock: bench.clock.now, pushPolicy }
+  const repository = pullRequestRecordsOf(bench.db, REVIEW_BUS)
+  const closer = new PrCloser(repository, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const parts = { repository, gitHub, clock: bench.clock.now, pushPolicy }
   const appender = new PrBodyFileAppender(parts, bench.gitHub.patch, cardId => cardId === CARD ? tree : '/nowhere')
   const rerunner = new CiRerunner(parts, bench.gitHub.post, patch)
   return new WindowRequests(bench.db, bench.clock.now, {

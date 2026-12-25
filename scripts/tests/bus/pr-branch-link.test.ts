@@ -12,13 +12,13 @@ import { Rejection } from '../../core/stored-event.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busOnFakeStore, netWatchBusOnFakeStore, prHistoryOnFakeStore } from './bus-fake.js'
+import { watchedOn } from './bound-netwatch.js'
+import { busOnFakeStore, netWatchBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
-const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, pullRequests)
 
 const roots: string[] = []
 const MARKERLESS = 'A pull request opened by hand, with no card line.'
@@ -36,7 +36,7 @@ function bench(): { db: Bus, gitHub: FakeGitHub, netWatch: NetWatch, clock: Cloc
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  return { db, gitHub, netWatch: new NetWatch(NETWATCH_BUS, db, gitHub.client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY), clock }
+  return { db, gitHub, netWatch: new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub.client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord)), clock }
 }
 
 function admitBody(db: Bus, cardId: number, branch: string): void {

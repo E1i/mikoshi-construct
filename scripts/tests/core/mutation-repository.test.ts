@@ -1,0 +1,173 @@
+import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { MUTATION_KILLED, MUTATION_SURVIVED, REJECTED } from '../../core/events.js'
+import { mutationIdOf } from '../../core/mutation-record.js'
+import { MUTATION_FOLDS, mutationRowsOf } from '../../core/mutation-rows.js'
+import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
+import { Rejection } from '../../core/stored-event.js'
+import { BusFakeStore } from '../bus/bus-fake.js'
+
+const TS = '2026-12-24T10:00:00.000Z'
+const ACTOR = 'worker:ci:mutations'
+const HEAD = 'a'.repeat(40)
+const NEXT_HEAD = 'b'.repeat(40)
+const LAST_HEAD = 'c'.repeat(40)
+const SURVIVOR: Survivor = { file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', card: 7, pr: 70, release: 'factory-0.53.0', module: 'quality' }
+const ELSEWHERE: Survivor = { ...SURVIVOR, line: 12, card: 8, pr: 80, release: null, module: null }
+const ID = mutationIdOf(SURVIVOR)
+const OPEN = { contract: 1, ...SURVIVOR, state: 'open' }
+
+const stores: BusFakeStore[] = []
+
+afterEach(() => {
+  for (const store of stores.splice(0))
+    store.db.close()
+})
+
+interface Bench {
+  store: BusFakeStore
+  mutations: MutationRepository
+  folded: () => number
+  rejections: () => string[]
+}
+
+function bench(): Bench {
+  const store = new BusFakeStore(new DatabaseSync(':memory:'), Rejection)
+  stores.push(store)
+  return {
+    store,
+    mutations: mutationRepositoryOf(store.db, { appendEvent: (_db, event) => store.append(event), rows: mutationRowsOf }),
+    folded: () => store.reduce('pending', { folds: [MUTATION_FOLDS], incremental: [] }).rejected,
+    rejections: () => store.db.prepare('SELECT payload FROM events WHERE type = ? ORDER BY id').all(REJECTED).map(row => String(row.payload)),
+  }
+}
+
+describe('the mutation repository', () => {
+  it('a survivor opens a record that is read by its id and listed as open', () => {
+    const { mutations, folded } = bench()
+
+    expect(mutations.survived(TS, ACTOR, HEAD, SURVIVOR)).toBe(true)
+    expect(folded()).toBe(0)
+    expect(mutations.record(ID)).toEqual(OPEN)
+    expect(mutations.record('another')).toBeNull()
+    expect(mutations.openRecords()).toEqual([OPEN])
+  })
+
+  it('the same mutation from another line, card and pull request makes no second record', () => {
+    const { mutations, folded } = bench()
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR)
+    mutations.survived(TS, ACTOR, NEXT_HEAD, ELSEWHERE)
+
+    expect(folded()).toBe(0)
+    expect(mutations.openRecords()).toEqual([OPEN])
+  })
+
+  it('reading one artifact twice appends nothing, and another head or pull request appends', () => {
+    const { mutations } = bench()
+
+    expect(mutations.survived(TS, ACTOR, HEAD, SURVIVOR)).toBe(true)
+    expect(mutations.survived(TS, ACTOR, HEAD, { ...SURVIVOR, line: 5 })).toBe(false)
+    expect(mutations.survived(TS, ACTOR, NEXT_HEAD, SURVIVOR)).toBe(true)
+    expect(mutations.survived(TS, ACTOR, HEAD, { ...SURVIVOR, pr: 71 })).toBe(true)
+    expect(mutations.survived(TS, ACTOR, HEAD, { ...SURVIVOR, replacement: '==' })).toBe(true)
+    for (const close of [mutations.killed, mutations.gone]) {
+      expect(close(TS, ACTOR, HEAD, ID)).toBe(true)
+      expect(close(TS, ACTOR, HEAD, ID)).toBe(false)
+      expect(close(TS, ACTOR, NEXT_HEAD, ID)).toBe(true)
+      expect(close(TS, ACTOR, HEAD, 'another')).toBe(true)
+    }
+  })
+
+  it('the card and the pull request of a survivor and the judged head stand in the columns of the event', () => {
+    const { store, mutations } = bench()
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR)
+    mutations.killed(TS, ACTOR, NEXT_HEAD, ID)
+    const { card, pr, ...fields } = SURVIVOR
+
+    const rows = store.db.prepare('SELECT ts, type, actor, card_id, pr, head, payload, legacy FROM events ORDER BY id').all()
+    expect(rows.map(row => ({ ...row, payload: JSON.parse(String(row.payload)) as unknown }))).toEqual([
+      { ts: TS, type: MUTATION_SURVIVED, actor: ACTOR, card_id: card, pr, head: HEAD, payload: { contract: 1, ...fields }, legacy: 0 },
+      { ts: TS, type: MUTATION_KILLED, actor: ACTOR, card_id: null, pr: null, head: NEXT_HEAD, payload: { id: ID }, legacy: 0 },
+    ])
+  })
+
+  it.each(['killed', 'gone'] as const)('%s closes the open record with that state and leaves the others open', (state) => {
+    const { mutations, folded } = bench()
+    const other = { ...SURVIVOR, file: 'src/b.ts' }
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR)
+    mutations.survived(TS, ACTOR, HEAD, other)
+    mutations[state](TS, ACTOR, NEXT_HEAD, ID)
+
+    expect(folded()).toBe(0)
+    expect(mutations.record(ID)).toEqual({ ...OPEN, state })
+    expect(mutations.openRecords()).toEqual([{ ...OPEN, ...other }])
+  })
+
+  it('a survivor seen again after killed or gone opens the same record again', () => {
+    for (const state of ['killed', 'gone'] as const) {
+      const { mutations, folded } = bench()
+      mutations.survived(TS, ACTOR, HEAD, SURVIVOR)
+      mutations[state](TS, ACTOR, NEXT_HEAD, ID)
+      mutations.survived(TS, ACTOR, LAST_HEAD, ELSEWHERE)
+
+      expect(folded()).toBe(0)
+      expect(mutations.record(ID)).toEqual({ ...OPEN, ...ELSEWHERE })
+      expect(mutations.openRecords()).toHaveLength(1)
+    }
+  })
+
+  it('killed and gone on an unknown record are rejected', () => {
+    const { mutations, folded, rejections } = bench()
+    mutations.killed(TS, ACTOR, HEAD, 'unknown')
+    mutations.gone(TS, ACTOR, HEAD, 'unknown')
+
+    expect(folded()).toBe(2)
+    expect(rejections()).toEqual([expect.stringContaining('mutation unknown was never recorded'), expect.stringContaining('mutation unknown was never recorded')])
+    expect(mutations.record('unknown')).toBeNull()
+  })
+
+  it('killed and gone on a closed record are rejected and leave its state', () => {
+    const { mutations, folded, rejections } = bench()
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR)
+    mutations.gone(TS, ACTOR, HEAD, ID)
+    mutations.killed(TS, ACTOR, HEAD, ID)
+    mutations.gone(TS, ACTOR, NEXT_HEAD, ID)
+
+    expect(folded()).toBe(2)
+    expect(rejections()).toEqual([expect.stringContaining('is already gone'), expect.stringContaining('is already gone')])
+    expect(mutations.record(ID)?.state).toBe('gone')
+  })
+
+  it('an event with no id, or a survivor out of its shape, is rejected by name', () => {
+    const { store, mutations, folded, rejections } = bench()
+    mutations.killed(TS, ACTOR, HEAD, '')
+    store.append({ ts: TS, type: MUTATION_KILLED, actor: ACTOR, cardId: null, pr: null, head: HEAD, dedupeKey: 'no-id', payload: {}, legacy: false })
+    mutations.survived(TS, ACTOR, HEAD, { ...SURVIVOR, line: 0, operator: '' })
+
+    expect(folded()).toBe(3)
+    expect(rejections()).toEqual([
+      expect.stringContaining('id is not the id of a mutation'),
+      expect.stringContaining('id is not the id of a mutation'),
+      expect.stringContaining('mutation.line: expected a positive whole number; mutation.operator: expected text that is not empty'),
+    ])
+    expect(mutations.openRecords()).toEqual([])
+  })
+
+  it('the open records come in the order of their file and line', () => {
+    const { mutations, folded } = bench()
+    const places = [['src/b.ts', 1], ['src/a.ts', 20], ['src/a.ts', 3]] as const
+    for (const [file, line] of places)
+      mutations.survived(TS, ACTOR, HEAD, { ...SURVIVOR, file, line, source: `source at ${line}` })
+    folded()
+
+    expect(mutations.openRecords().map(({ file, line }) => [file, line])).toEqual([['src/a.ts', 3], ['src/a.ts', 20], ['src/b.ts', 1]])
+  })
+
+  it('the repository hands out no connection and no SQL', () => {
+    const { mutations } = bench()
+
+    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'openRecords', 'record', 'survived'])
+    expect(Object.values(mutations).every(member => typeof member === 'function')).toBe(true)
+  })
+})

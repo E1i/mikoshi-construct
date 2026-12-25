@@ -11,17 +11,19 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { AnswerExecutor, closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
+import { closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/amended-stop.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor, answerRoundsOnTheFake } from './answer-detection.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
-const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const CARDS = cardTransitionsOnTheFake()
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -116,7 +118,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches()
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED[0]}`), 'body-2')
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -124,7 +126,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches(`src/a.ts, ${REFUSED.join(', ')}`)
     expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)!.widen).toEqual(REFUSED)
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -136,7 +138,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED.join(', ')}`), 'body-2')
     expect(openDecisionWaits(run.made)).toEqual([stopWait, other])
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
+    expect(closeWaitOfAWidenStopTheAmendLifted(answerRoundsOnTheFake(run.made.db, CARDS), () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
     expect(openDecisionWaits(run.made)).toEqual([other])
   })
 })
@@ -152,7 +154,7 @@ interface MergeCase {
 function mergeRoom(made: MergeBench, scope: MergeCase): void {
   admit(made, bodyTouching(scope.touches, MERGE_CARD, scope.extra), 'merge-1', MERGE_CARD)
   if (scope.widen !== undefined) {
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, cardBusOnTheFake(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(cardBodyReadsOf(made.db), cardBusOnTheFake(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
     if (scope.widen === 'older')
       admit(made, bodyTouching(scope.touches, MERGE_CARD, `${scope.extra ?? ''}release: none\n`), 'merge-2', MERGE_CARD)
   }

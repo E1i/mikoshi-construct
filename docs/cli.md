@@ -1179,51 +1179,41 @@ nothing is written.
 
 ## pnpm owner:answer
 
-The owner's answer to one open wait, in this repository: `pnpm owner:answer <Q<N>|#<card>> "<words>"`.
-The command is thin. It says the word `answer <Q<N>|#<card>>: <words>` into the owner channel, as
-[`construct say`](#construct-say) does, writes one `window.request` of kind `owner.answer` naming the
-wait or the card, and prints the request number. bus:run answers that request on its next tick with
-`window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus
-log. The request executor, not the command, reads the bus. It chooses what to do from the kind of the
-wait and the round count of the card's pull request. Past the round limit it also reads the first word
-of the answer, and no other word:
+The owner's answer to one open wait. A wait takes the number of one of its options: `pnpm owner:answer Q<N> <option> [comment]`.
+The bus makes the move of that option, a chosen `widen` adds the paths of the question, and the comment is kept with the answer and moves nothing. Words in place of the number, or a number that is not there, are refused with the question, its options and the recommended one.
+A wait stored without a question offers two options: 1 closes it and raises a board alarm that hands it to the window, 2 keeps it open. Neither allows, merges, widens or launches anything.
+The command says the answer into the owner channel, as [`construct say`](#construct-say) does, writes one `window.request`, and prints its number. bus:run answers that request on its next tick
+with `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus log.
 
-- Within the review round limit, it closes the wait. A `decision` or `command` wait on a card is also
-  bound to the card as a decision.
-- Past the round limit, the first word is the kind of the answer:
-  - `continue` or `answer` writes `continue-fixes PR #<N> at <head>: <words>` for the head the bus
-    observed last, bound to the card, then closes the wait. A decision in force with the same words
-    is not written twice.
-  - `merge` or `accept` binds `allow-merge PR #<N> at <head>` with the owner's words to the card,
-    closes the wait and queues the merge task. The card body does not change and no answer round opens.
-  - Any other word, such as a cut, closes the wait and binds the words to the card as they are, with
-    no `continue-fixes` and no new round.
-- A card with several open waits is refused with their ids; answer one by its id.
-- A card with no open wait, within its limit, moves nothing. The refusal names why (the card ended,
-  the bus already moves it, it stands stopped, or nothing of it runs) and the move that would act on
-  it.
+- A pull request past its review rounds asks a question that names the pull request and its head:
+  - accept writes `allow-merge PR #<N> at <head>` bound to the card and queues the merge task;
+  - one more round writes `continue-fixes PR #<N> at <head>` bound to the card;
+  - cut the rest into a new card, offered where the findings allow a cut, and close it hand the move to the window.
+- When the head has moved since the question, the answer is refused with the new head named, and no decision is written.
 - A request without the matching owner word in the channel is refused and moves nothing.
 
-Two words said to a card move it instead of answering a wait. `stop: <reason>` writes `owner.stop`, which
-ends the live session of the card and keeps its tree. `drop: <reason>` writes `owner.drop`, which drops the
-card for good, with or without an admitted body: it leaves the lanes, the backlog and the board, stays in
-the history, and its number is never given out again. A drop is refused for a card that has ended and for a
-card with a live session, which is stopped first.
+`pnpm owner:answer '#<card>' <action> [comment]` moves a card. The action is one exact word: `launch` queues its launch,
+`takeover` hands it to the window, `stop` ends its live session and keeps its tree, and `drop`, which needs a comment
+as its reason, drops the card for good: it leaves the lanes, the backlog and the board, stays in the history, and its
+number is never given out again. A drop is refused for a card that has ended and for a card with a live session,
+which is stopped first. A sentence in place of the action is refused with the list of actions and the open waits of the card.
+
+`pnpm owner:answer decide ['#<card>'] "<words>"` records the owner's decision, bound to the card when one is named, and moves nothing.
 
 ```bash
-pnpm owner:answer Q336 "close it with D-524"
-pnpm owner:answer '#1743' "continue: go on with the fixes"
-pnpm owner:answer '#1743' "accept as is"
-pnpm owner:answer '#1743' "drop: no longer needed"
+pnpm owner:answer Q336 1 "the config belongs to this card"
+pnpm owner:answer '#1743' drop "no longer needed"
+pnpm owner:answer decide '#1743' "keep the stop word in the CLI"
 ```
 
 | Option | Default | What it does |
 |---|---|---|
-| `<Q<N>\|#<card>>` | — | The wait, or the card whose one open wait is answered. |
-| `<words>` | — | The owner's words, one argument. |
+| `Q<N> <option> [comment]` | — | The wait, the number of one of its options and a comment. |
+| `#<card> <action> [comment]` | — | The card, one of `launch`, `takeover`, `stop`, `drop`, and a comment. |
+| `decide [#<card>] <words>` | — | The owner's decision in words. |
 
-Exit `0` when the word and the request are written; `2` when the target or the words are missing, and
-nothing is written.
+Exit `0` when the word and the request are written; `2` when an argument is missing, the wait is not open, or the option or the action
+is not one of those listed, and nothing is written.
 
 ## construct-answer
 
@@ -1235,8 +1225,8 @@ with the same codes as [`pnpm owner:answer`](#pnpm-owneranswer). The published `
 answer command and writes nothing into a bus.
 
 ```bash
-construct-answer Q336 "close it with D-524"
-construct-answer '#1743' "go on with the fixes"
+construct-answer Q336 1 "as D-524 says"
+construct-answer '#1743' launch
 ```
 
 ## Exit codes
@@ -2346,9 +2336,9 @@ A later admission or `--amend` admits a changed field with no decision in four c
 a name the old `test` matches or gains a name where it had none, a named test moves to another file, the
 run gains or loses a `!` with the opposite expectation, or `base` goes from `pass` to `fail`. Any other
 change that leaves no field stating the old result is held as an owner wait: a changed `head`, a `base`
-that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. The wait names the
-witness by card and id, and the decision that lifts it says `разрешить понижение свидетеля #N W1`;
-`#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
+that goes from `fail` to `pass`, a `test` the old one does not match, a removed field. Each weakened witness is a wait of its own, `W<event>` or `W<event>.<n>`
+when several are asked, answered by the number of an option: allow the weaker witness or keep the old one. Words allow nothing, and intake asks no witness again while its answer is in force.
+A decision that says `разрешить понижение свидетеля #N W1` lifts it too; `#N W11` or another card's `W1` lifts nothing. On a card with fields, `--witness` takes
 `<id>=<the witness field as JSON>`.
 
 **Red on the base is run.** Before a bus-wired run such as `pnpm intake` records a card, every witness

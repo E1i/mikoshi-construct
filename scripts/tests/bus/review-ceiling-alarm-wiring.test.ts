@@ -6,17 +6,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, missedCeilingAlarmLine, osDescendants, realReviewStart, REVIEW_AT_CEILING, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { missedCeilingAlarmLine, osDescendants, REVIEW_AT_CEILING, REVIEW_CEILING_MS } from '../../nodes/review/review-session.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, keyOf, reviewBusOnFakeStore } from './bus-fake.js'
-import { cardBusOnTheFake, eventsOf } from './merge-bench.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { eventsOf } from './merge-bench.js'
+import { reviewStartOnTheFake } from './review-detection.js'
 
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const { leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PASS = '{"verdict":"pass","findings":[]}'
@@ -47,7 +48,7 @@ function readBus<T>(busPath: string, read: (db: DatabaseSync) => T): T {
 
 function productionWiring(busPath: string): ReviewStart {
   return {
-    ...realReviewStart(REVIEW_BUS, busPath),
+    ...reviewStartOnTheFake(busPath),
     gate: { start: async () => true, release: () => {} },
     keep: () => true,
     joinWorkers: () => 1,

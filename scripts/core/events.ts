@@ -54,6 +54,9 @@ export const LEASES_DRAINING = 'leases.draining'
 export const MACHINE_LIMIT_CHANGED = 'machine.limit'
 export const MAIN_ADVANCED = 'main.advanced'
 export const MERGE_DONE = 'merge.done'
+export const MUTATION_GONE = 'mutation.gone'
+export const MUTATION_KILLED = 'mutation.killed'
+export const MUTATION_SURVIVED = 'mutation.survived'
 export const NETWATCH_SKIPPED = 'netwatch.skipped'
 export const BUS_PULSE = 'netwatch.tick'
 export const NODE_DETECTED = 'node.detected'
@@ -181,9 +184,9 @@ export const EVENT_PAYLOADS = {
   [BUS_HEAL_HELD]: ['backup', 'failure'],
   [BUS_HEALED]: ['backup', 'broken', 'count', 'max_id', 'steps'],
   [CARD_ADMITTED]: ['admission', 'bodySha', 'card', 'cardVersion', 'closure', 'confirmation', 'contour', 'corrections', 'decision', 'depends', 'lane', 'moved', 'ownerPlan', 'parent', 'plan', 'prevAdmissionId', 'prevTextSha', 'source', 'text', 'textSha'],
-  [CARD_ANSWERED]: ['card_body_sha', 'from', 'head', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'session', 'source', 'steps', 'to', 'tokens', 'worktree'],
+  [CARD_ANSWERED]: ['card_body_sha', 'from', 'head', 'instruction_sha', 'instruction_unread', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'role', 'role_version', 'session', 'source', 'steps', 'to', 'tokens', 'worktree'],
   [CARD_CLOSED]: ['calibration', 'report', 'verification', 'witnessedOnMain'],
-  [CARD_CONTINUED]: ['base', 'branch', 'continuation', 'contour', 'from', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'session', 'step', 'stop_reason', 'worktree'],
+  [CARD_CONTINUED]: ['base', 'branch', 'continuation', 'contour', 'from', 'instruction_sha', 'instruction_unread', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'role', 'role_version', 'session', 'step', 'stop_reason', 'worktree'],
   [CARD_DEFERRED]: ['bodySha', 'from', 'lane', 'to'],
   [CARD_DROPPED]: ['bodySha', 'from', 'lane', 'reason', 'recut', 'request', 'to'],
   [CARD_FELL]: ['kind'],
@@ -193,12 +196,12 @@ export const EVENT_PAYLOADS = {
   [CARD_PULSE]: ['pgid', 'session', 'since'],
   [CARD_RELEASED]: ['reason', 'request', 'takeover'],
   [CARD_SESSION_ENDED]: ['detail', 'pgid', 'published', 'session', 'stopped'],
-  [CARD_STARTED]: ['admission', 'adopts', 'base', 'branch', 'card', 'contour', 'entry', 'forecast', 'isolation', 'isolationGaps', 'lease_gen', 'path', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'risk', 'session', 'shift', 'started', 'step', 'tree_origin', 'who', 'worktree'],
+  [CARD_STARTED]: ['admission', 'adopts', 'base', 'branch', 'card', 'contour', 'entry', 'forecast', 'instruction_sha', 'instruction_unread', 'isolation', 'isolationGaps', 'lease_gen', 'path', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'risk', 'role', 'role_version', 'session', 'shift', 'started', 'step', 'tree_origin', 'who', 'worktree'],
   [CARD_STOPPED]: ['blocker', 'code', 'detail', 'dropped', 'paths', 'questions', 'reason', 'stop_reason', 'touches', 'widen', 'window'],
   [CARD_TAKEOVER]: ['ground', 'reason', 'request'],
   [CARD_UNPLANNED]: ['card', 'request'],
   [CARD_VERIFIED]: ['actual', 'detail', 'ended', 'override', 'path', 'pr', 'report', 'session', 'sessions', 'sharedBy', 'verification'],
-  [CARD_WAITING]: ['actions', 'amended', 'bodySha', 'code', 'depends', 'detail', 'reason', 'session', 'started', 'step', 'witnesses'],
+  [CARD_WAITING]: ['actions', 'amended', 'bodySha', 'code', 'depends', 'detail', 'questions', 'reason', 'session', 'started', 'step', 'witnesses'],
   [CHAIN_OBSERVED]: ['boundary', 'dir', 'leader', 'parking', 'pid', 'sha', 'state', 'waitingOn'],
   [CHAIN_RESTARTED]: ['dir', 'from', 'from_dir', 'pid', 'to'],
   [CHECKS_MATRIX_EVENT]: ['full', 'killed', 'notRun', 'skipped', 'summary', 'survived'],
@@ -215,7 +218,7 @@ export const EVENT_PAYLOADS = {
   [FACTORY_MODE]: ['mode', 'request'],
   [GATE_RUN]: ['mode', 'moduleFiles', 'reason', 'round', 'seconds', 'source', 'tests', 'tree', 'verdict'],
   [GENERATION_ENDED]: ['generation'],
-  [GHOST_LINE]: ['ACTION', 'CONTRACT', 'EXPECT', 'RESULT', 'actual', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'argsSha256', 'base', 'baseSha', 'brief', 'by', 'card', 'carriedFrom', 'class', 'commit', 'contour', 'criterion', 'decision', 'duration_ms', 'event', 'exit', 'expected', 'file', 'followUp', 'forecast', 'from', 'head', 'id', 'install', 'iterations', 'kind', 'ladder', 'line', 'matched', 'merges', 'num_turns', 'ok', 'outcome', 'ownCommits', 'path', 'pr', 'rangeDiff', 'reason', 'regenerated', 'report', 'resultLine', 'review', 'risk', 'run', 'session', 'sha256', 'sketch', 'suggests', 'task', 'tasks', 'to', 'total_cost_usd', 'tree', 'ts', 'usage', 'verdict', 'verification', 'witnesses'],
+  [GHOST_LINE]: ['ACTION', 'CONTRACT', 'EXPECT', 'RESULT', 'actual', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'argsSha256', 'base', 'baseSha', 'brief', 'by', 'card', 'carriedFrom', 'class', 'commit', 'contour', 'criterion', 'decision', 'duration_ms', 'event', 'exit', 'expected', 'file', 'followUp', 'forecast', 'from', 'head', 'id', 'install', 'instruction_sha', 'instruction_unread', 'iterations', 'kind', 'ladder', 'line', 'matched', 'merges', 'num_turns', 'ok', 'outcome', 'ownCommits', 'path', 'pr', 'rangeDiff', 'reason', 'regenerated', 'report', 'resultLine', 'review', 'risk', 'role', 'role_version', 'run', 'session', 'sha256', 'sketch', 'suggests', 'task', 'tasks', 'to', 'total_cost_usd', 'tree', 'ts', 'usage', 'verdict', 'verification', 'witnesses'],
   [GHOST_ROW]: ['id', 'row', 'state'],
   [INTAKE_EVENT]: ['card', 'event', 'from', 'source', 'task', 'to'],
   [INTAKE_MOVE_EVENT]: ['card', 'event', 'from', 'source', 'task', 'to'],
@@ -227,6 +230,9 @@ export const EVENT_PAYLOADS = {
   [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
+  [MUTATION_GONE]: ['id'],
+  [MUTATION_KILLED]: ['id'],
+  [MUTATION_SURVIVED]: ['contract', 'file', 'line', 'module', 'operator', 'release', 'replacement', 'source'],
   [NETWATCH_SKIPPED]: ['calls', 'cause', 'detail', 'reason', 'until'],
   [BUS_PULSE]: ['calls', 'gap_s', 'rate_remaining', 'reason', 'unsettled', 'written'],
   [NODE_DETECTED]: ['event_id', 'key', 'outcome', 'via'],
@@ -258,7 +264,7 @@ export const EVENT_PAYLOADS = {
   [REJECTED]: ['event_id', 'reason', 'type'],
   [RELEASE_RUN]: ['conclusion', 'failed_step', 'run_id', 'sha', 'steps', 'verdict'],
   [REVIEW_DRIP]: ['card', 'finding', 'head', 'pr'],
-  [REVIEW_RECORDED]: ['cache_r', 'cache_w', 'card_body', 'depth', 'depth_why', 'drip', 'findings', 'head', 'isolation', 'isolationGaps', 'model', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'review_ms', 'reviewer_session', 'rules_version', 'since', 'tail_card', 'treeAfter', 'treeBefore', 'treeMutated', 'tree_origin', 'verdict'],
+  [REVIEW_RECORDED]: ['cache_r', 'cache_w', 'card_body', 'depth', 'depth_why', 'drip', 'findings', 'head', 'instruction_sha', 'instruction_unread', 'isolation', 'isolationGaps', 'model', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'review_ms', 'reviewer_session', 'role', 'role_version', 'rules_version', 'since', 'tail_card', 'treeAfter', 'treeBefore', 'treeMutated', 'tree_origin', 'verdict'],
   [REVIEW_ROUNDS_SPENT]: ['findings', 'pr', 'rounds', 'state'],
   [REVIEW_TREE_ORPHANED]: ['detail', 'path'],
   [ROLE_LEASED]: ['lease_gen', 'role'],
@@ -270,7 +276,7 @@ export const EVENT_PAYLOADS = {
   [ROUND_EXTENDED]: ['findings', 'pr', 'previous'],
   [ROUND_MUTATIONS_PARKED]: ['card', 'head', 'mutations', 'pr'],
   [SCOPE_WIDENED]: ['admission', 'detail', 'paths'],
-  [SESSION_HEARTBEAT]: ['context', 'error', 'lease_gen', 'model', 'read_before_edit', 'reason', 'session', 'spent', 'start_context', 'step', 'subagents', 'task_key'],
+  [SESSION_HEARTBEAT]: ['context', 'error', 'instruction_sha', 'instruction_unread', 'lease_gen', 'model', 'read_before_edit', 'reason', 'role', 'role_version', 'session', 'spent', 'start_context', 'step', 'subagents', 'task_key'],
   [SESSION_STALLED]: ['lease_gen', 'life', 'queue', 'reason', 'session', 'since', 'task_key'],
   [SHARD_DECIDED]: ['answer', 'doneBy', 'ground', 'options', 'question', 'shard', 'stop', 'wait'],
   [SHARD_EXPIRED]: ['id'],
@@ -293,11 +299,11 @@ export const EVENT_PAYLOADS = {
   [TASK_WITHDRAWN]: ['failure', 'fault', 'generation', 'queue', 'task_key'],
   [TOUCHES_FOLLOWED]: ['paths', 'reason'],
   [UPDATE_DONE]: ['carried', 'clean', 'from', 'lease_gen', 'rebuilt', 'rules_version', 'task_key', 'to', 'tookMain', 'why'],
-  [WINDOW_HEARTBEAT]: ['context', 'core', 'crawlers', 'error', 'mode', 'model', 'reason', 'root', 'session', 'skills', 'spent', 'subagents'],
-  [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'clear_unclear', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'remove_witness', 'revive', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
+  [WINDOW_HEARTBEAT]: ['context', 'core', 'crawlers', 'error', 'instruction_sha', 'instruction_unread', 'mode', 'model', 'reason', 'role', 'role_version', 'root', 'session', 'skills', 'spent', 'subagents'],
+  [WINDOW_REQUEST]: ['add_witness', 'answer', 'area', 'auto_confirm', 'before', 'card', 'cards', 'clear_unclear', 'command', 'depends', 'dry_run', 'file', 'from', 'gate', 'goal', 'head', 'id', 'ids', 'keep_tree', 'kind', 'mode', 'need', 'op', 'options', 'owner_words', 'plan', 'pr', 'priority', 'reason', 'recommended', 'remove_witness', 'revive', 'supersedes', 'task_key', 'text', 'title', 'touches', 'until', 'untilMerged'],
   [REQUEST_DONE]: ['detail', 'kind', 'request'],
   [REQUEST_REFUSED]: ['detail', 'kind', 'owner', 'request'],
-  [WINDOW_SUBAGENT_EVENT]: ['phase', 'role', 'session', 'step', 'task', 'tree'],
+  [WINDOW_SUBAGENT_EVENT]: ['instruction_sha', 'instruction_unread', 'phase', 'role', 'role_version', 'session', 'step', 'task', 'tree'],
   [WINDOW_WOKEN]: ['lines', 'quiet', 'through'],
   [WITNESS_FIELDS_BACKFILLED]: ['cards', 'unparsed'],
   [WITNESS_PHASE]: ['phase', 'task_key', 'witness'],

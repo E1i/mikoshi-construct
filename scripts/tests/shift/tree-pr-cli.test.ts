@@ -2,10 +2,12 @@ import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-pro
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busCardStopped, busPrOpened, claudeResume, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
@@ -16,7 +18,7 @@ import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection))
 
 const roots: string[] = []
 
@@ -407,7 +409,7 @@ describe('the session a refusal returns the card to', () => {
     writeFileSync(claude, `#!/bin/sh\n${script.replaceAll('SEEN', seen)}\n`)
     chmodSync(claude, 0o755)
     const started = Date.now()
-    const ran = claudeResume(TREE_PR_BUS, claudeClient, busPath, claude, ceilingMs)(951, root, 'merge a fresh origin/main')
+    const ran = claudeResume(TREE_PR_BUS, claudeClient, busPath, process.env, claude, ceilingMs)(951, root, 'merge a fresh origin/main')
     return { ran, seen, ms: Date.now() - started }
   }
 

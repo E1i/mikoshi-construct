@@ -4,16 +4,16 @@ import type { ShiftTask } from '../../../../src/card/task-file.js'
 import type { BusCardTransitions, BusReadOnlyPort } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { handoffDirOf } from '../../../core/handoff-dir.js'
+import type { TreePullRequestBus } from '../../../core/repositories/tree-pull-request-repository.js'
 import type { LadderSteps } from '../../../ladder/ladder-starter.js'
 import type { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../../ladder/ladder.js'
 import type { reviewOf } from '../../../ladder/verdict.js'
 import type { builtHandoff, continuationRefusal, eddiesEvidence, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
 import type { CardStarter, LaunchBus, LaunchReads, StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { NextCardOf, SessionContinuer, SessionTaking, ShiftCardStarter, StarterPlaces, StarterPorts } from '../../../nodes/launch/launch-starter.js'
-import type { LaunchDuty, LaunchNodeParts, LaunchStep, SessionStart } from '../../../nodes/launch/launch-worker.js'
+import type { LaunchDuty, LaunchDutyParts, LaunchStep, SessionStart } from '../../../nodes/launch/launch-worker.js'
 import type { renderPrompt } from '../../../nodes/launch/prompt.js'
 import type { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
-import type { TreePrBus } from '../../../nodes/launch/tree-pr-process.js'
 import type { ClientAdapter } from '../../../ports/client/contract.js'
 import type { readyForSession, TreePreparer } from '../../../ports/prepare-tree.js'
 import type { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../../ports/session.js'
@@ -33,17 +33,19 @@ import { busOnFakeStore, taskBusOn, TaskQueueFake } from './queue.js'
 import { admissionsIn, busWriteOn, childLogOn, handedInstance, machineOverloadedLine, notOnTheFake, replacesTheAdmission, timeoutUnderLoadOutside } from './readings.js'
 import { BusFakeStore, cardTreeOf, FAKE_WORKTREE_HOME_VARIABLE, UNRECORDED_VERSION } from './store.js'
 
-export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): TreePrBus {
+export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, allowancesOf: TreePullRequestBus['allowancesOf'] = () => () => []): TreePullRequestBus {
   const { openBus } = busOnFakeStore(Database, rejection)
   return {
     ...contractOnFakeStore(rejection, { openReadOnly: openBus, cardVersion: { current: UNRECORDED_VERSION, of: () => UNRECORDED_VERSION } }),
     open: openBus,
     cardReads: cardJournalOnFakeStore(rejection),
+    allowancesOf,
+    ownerWait: openOwnerWaitOnFakeStore(rejection),
   }
 }
 const MACHINE_OVERLOADED = 'machine-overloaded'
 
-export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchReads, openExisting: LaunchBus['openExisting']): Omit<LaunchBus, 'ChildLog'> & { ChildLog: ReturnType<typeof childLogOn> } {
+export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchReads, openExisting: LaunchBus['openExisting']): Omit<LaunchBus, 'ChildLog' | 'launches'> & { ChildLog: ReturnType<typeof childLogOn> } {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const tasks = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   return {
@@ -74,6 +76,10 @@ export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchRea
 
 const UNSUPPLIED_CARDS = new Proxy({} as BusCardTransitions, { get: notOnTheFake('a card transition before the node runs') })
 
+export interface LaunchNodeParts extends Omit<LaunchDutyParts, 'launches'> {
+  db: DatabaseSync
+}
+
 export interface FakeLaunchWiring {
   rejection: RejectionClass
   bus: LaunchBus
@@ -86,15 +92,16 @@ export class LaunchNodeOnFakeStore extends NodeOnFakeStore {
   private readonly supplied: NodeSupplyOnFakeStore
 
   constructor({ rejection, bus, duty: Duty, declared }: FakeLaunchWiring, parts: LaunchNodeParts) {
-    const { db, clock, session, mode, env, silentMs } = parts
+    const { db, ...dutyParts } = parts
+    const { clock, session, mode, env, silentMs } = dutyParts
     const supplied = nodeSupplyOnFakeStore(UNSUPPLIED_CARDS)
     super('launch', { rejection, supply: supplied, db, clock, session, mode, env, silentMs })
     this.supplied = supplied
-    this.duty = new Duty({ ...bus, heartbeats: { busCardReads: cardJournalOnFakeStore(rejection) } }, {
+    this.duty = new Duty(bus, {
       actor: this.actor,
       cards: () => supplied.cards,
       waitOn: (lease, reason, until) => this.waitOn(lease as Lease, reason, until),
-    }, parts)
+    }, { ...dutyParts, launches: bus.launches(db) })
     if (declared !== undefined)
       this.declare(declared)
   }
@@ -176,7 +183,7 @@ export function starterPortsOnFakeStore({ client, bodyOf = () => null, header, r
     uuid: notOnTheFake('the id of a session'),
     envOf: session === undefined
       ? notOnTheFake('the environment of a session')
-      : cardId => ({ ...session.sessionEnv(client, session.env, cardId, session.overlay(session.repo, session.env, session.sizeIn(bodyOf(cardId)))), ...session.heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }), ...session.originEnv }),
+      : (cardId, stamp) => ({ ...session.sessionEnv(client, session.env, cardId, session.overlay(session.repo, session.env, session.sizeIn(bodyOf(cardId)))), ...session.heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp), ...session.originEnv }),
     prompt: header === undefined ? notOnTheFake('the prompt of a session') : (task, places) => header.render(header.text, header.decided?.(task) ?? task, places),
     changedPaths: notOnTheFake('the changed paths of a tree'),
     readReport: report === undefined

@@ -1,9 +1,10 @@
-import type { ScriptSurface, Surface } from '../../scripts/contract/surface.js'
+import type { ScriptSurface } from '../../scripts/contract/surface-scripts.js'
+import type { Surface } from '../../scripts/contract/surface.js'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { REFUSAL_NOT_READ, REFUSED_BY_STRICT_PARSE_ARGS, scriptSurfaces, undeclaredScripts } from '../../scripts/contract/surface.js'
+import { REFUSAL_NOT_READ, REFUSED_BY_STRICT_PARSE_ARGS, scriptSurfaces, undeclaredScripts } from '../../scripts/contract/surface-scripts.js'
 import { reExportTree } from './surface-fixture.js'
 
 const RECORDED = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../contract/surface.json'), 'utf8')) as Pick<Surface, 'scripts'>

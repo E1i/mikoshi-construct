@@ -1,9 +1,10 @@
+import type { Programs } from '../ports/child-process.js'
 import type { LastHostFailures } from '../ports/host-fault.js'
 import type { HostThermal, ThermalLevel } from '../ports/host-thermal.js'
-import { spawnSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
+import { processPrograms } from '../ports/child-process.js'
 import { HOST_FAILURES } from '../ports/host-fault.js'
 import { MACHINE_THERMAL } from '../ports/host-thermal.js'
 import { userProcessCount } from '../ports/process-table.js'
@@ -33,10 +34,10 @@ export type Vital = 'user-processes' | 'load-per-core' | 'descriptors' | 'therma
 const COMMAND_TIMEOUT_MS = 2_000
 const OWN_DESCRIPTORS = '/dev/fd'
 
-function commandNumber(command: string, args: string[]): number | null {
-  const run = spawnSync(command, args, { encoding: 'utf8', timeout: COMMAND_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] })
-  const value = Number.parseInt(run.stdout ?? '', 10)
-  return run.status === 0 && Number.isFinite(value) ? value : null
+function commandNumber(programs: Programs, command: string, args: string[]): number | null {
+  const run = programs.run(command, args, { timeoutMs: COMMAND_TIMEOUT_MS, errors: 'dropped' })
+  const value = Number.parseInt(run.output, 10)
+  return run.exitCode === 0 && Number.isFinite(value) ? value : null
 }
 
 function processesOfUser(): number | null {
@@ -55,14 +56,18 @@ function ownDescriptors(): number | null {
   }
 }
 
-export const MACHINE_PROBE: VitalsProbe = {
-  userProcesses: processesOfUser,
-  maxProcPerUid: () => commandNumber('sysctl', ['-n', 'kern.maxprocperuid']),
-  load: () => ({ busy: os.loadavg()[0] ?? 0, cores: os.availableParallelism() }),
-  descriptors: ownDescriptors,
-  failures: () => HOST_FAILURES.last(),
-  thermal: MACHINE_THERMAL,
+export function machineProbe(programs: Programs = processPrograms): VitalsProbe {
+  return {
+    userProcesses: processesOfUser,
+    maxProcPerUid: () => commandNumber(programs, 'sysctl', ['-n', 'kern.maxprocperuid']),
+    load: () => ({ busy: os.loadavg()[0] ?? 0, cores: os.availableParallelism() }),
+    descriptors: ownDescriptors,
+    failures: () => HOST_FAILURES.last(),
+    thermal: MACHINE_THERMAL,
+  }
 }
+
+export const MACHINE_PROBE: VitalsProbe = machineProbe()
 
 export const PROCESS_COUNT_MS = 5 * 60_000
 

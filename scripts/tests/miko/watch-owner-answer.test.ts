@@ -7,32 +7,32 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { CARD_STARTED, CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED } from '../../core/events.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as store from '../../window/watch-store.js'
 import * as watch from '../../window/watch.js'
 import { selectOnce } from '../../window/watch.js'
-import * as heartbeat from '../../window/window-heartbeat.js'
 import * as prs from '../../window/window-prs.js'
-import { ownerAnswerReads, requestActor, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { requestActor } from '../../window/window-requests.js'
+import { lastProcessBeatsOn } from '../bus/bound-supervisor.js'
+import * as heartbeat from '../bus/bound-window.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { WindowRequests } from '../bus/window-requests-on.js'
 import { claudeClient } from '../client/claude-client.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
+const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { ownerWaits: { closeOwnerWait } } = WINDOW_REQUEST_BUS
 
@@ -80,8 +80,8 @@ function tools(at: Room): RequestTools {
   return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
-function ownerAnswers(at: Room, named: string, words: string): void {
-  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+function ownerAnswers(at: Room, wait: string, option: string): void {
+  expect(runOwnerAnswer([wait, option], at.bench.db, at.channel, at.bench.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
@@ -115,7 +115,7 @@ describe('miko:watch wakes the window when the owner answers a wait it handed ov
     reduce(at.bench.db, 'pending', projectionsOnTheFake())
     const from = cursorOf(at)
 
-    ownerAnswers(at, wait, 'take the second path')
+    ownerAnswers(at, wait, '1')
 
     expect(watchOnce(at, from)).toMatch(ANSWER_LINE)
     expect(watchOnce(at, from, CARD)).toMatch(ANSWER_LINE)

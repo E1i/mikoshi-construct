@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusOfFile } from '../core/handoff-status.js'
+import { windowPresenceAt, windowRolesAt } from '../core/repositories/window-presence-repository.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
@@ -26,7 +27,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     console.error(refusal)
     process.exit(1)
   }
-  const instance = loopInstance(WINDOW_SESSION_BUS, defaultBusPath(), process.pid, () => new Date(), line => console.error(line))
+  const instance = loopInstance(windowPresenceAt(WINDOW_SESSION_BUS), defaultBusPath(), process.pid, () => new Date(), line => console.error(line))
   const refused = instance.claim()
   if (refused !== null) {
     console.error(refused)
@@ -43,7 +44,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const ended = once(() => {
     clearInterval(beating)
     instance.end()
-    windowEndObserver({ writes: ROLE_BUS, open: ROLE_BUS.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
+    windowEndObserver({ open: windowRolesAt(ROLE_BUS), busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
   })
   endOnHangup(ended, code => process.exit(code))
   try {

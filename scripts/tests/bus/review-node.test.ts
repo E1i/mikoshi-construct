@@ -1,10 +1,9 @@
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
 import type { Step } from '../../nodes/review/review-executor.js'
-import type { ReviewNodeParts, ReviewRun } from '../../nodes/review/review-worker.js'
 import type { Review, Reviewer } from '../../nodes/review/reviewer.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
-import type { DetectionMode, DetectionScope, Lease, QueuedTask } from './bus-fake.js'
+import type { DetectionMode, DetectionScope, Lease, QueuedTask, ReviewNodePartsOnFakeStore as ReviewNodeParts, ReviewRunOnFakeStore as ReviewRun } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -14,7 +13,6 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readAttachRecord } from '../../../src/commands/attach/record.js'
-import { defaultBusPath } from '../../core/bus-path.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, TASK_ENQUEUED, TASK_RENEWED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -24,28 +22,29 @@ import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { recordLeftovers, ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { reviewPrompt } from '../../nodes/review/review-prompt.js'
 import * as reviewWorker from '../../nodes/review/review-worker.js'
-import { ReviewFailed, reviewPrompt } from '../../nodes/review/reviewer.js'
+import { ReviewFailed } from '../../nodes/review/reviewer.js'
+import { roleStampOf } from '../../policy/role-contract.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, FAKE_DRY_RUN_ACTOR, keyOf, NODE_CURSORS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, RENEW_MS, reportBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, ReviewWorkerOnFakeStore, runReviewOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventCount, eventsOf, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 import { candidatesOnTheFake } from './merge-detection.js'
-import { detectReview } from './review-detection.js'
+import { detectReview, reviewReadingsOnTheFake } from './review-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
 const PROJECTIONS = projectionsOnTheFake()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const CARDS = cardTransitionsOnTheFake()
 
 function refuseAnUncleanShadowReport(db: DatabaseSync, actor: string, ts: string): void {
   const { problems, foreign } = shadowReading(db, REPORTED_PROJECTIONS, reviewWorker.REVIEW_READS)
-  recordForeignDivergences(REVIEW_BUS, db, actor, ts, foreign)
+  recordForeignDivergences(reviewReadingsOnTheFake(db), actor, ts, foreign)
   if (problems.length > 0)
     throw new reviewWorker.ShadowNotClean(problems)
 }
@@ -64,7 +63,8 @@ const REVIEW_WIRING = {
 const RUN_WIRING = { node: REVIEW_WIRING, open: openBus, stamp: STAMP, silentMs: SILENT_MS, portAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), failed: ReviewFailed, worker: reviewWorker, shapes: { cardIdOfDescription, prBodySha } }
 const REVIEW_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/review/review-root.ts'), 'utf8')
 const ROOT_KEEPS_THE_REVIEW_MODES = [
-  'const { problems, foreign } = shadowReading(db, busProjections(), REVIEW_READS)',
+  'this.shadow = () => shadowReading(parts.db, busProjections(), REVIEW_READS)',
+  'const { problems, foreign } = this.shadow()',
   'if (problems.length > 0)\n      throw new ShadowNotClean(problems)',
   'const mode = reviewMode(argv)\n  if (mode.kind === \'refused\') {',
   'for (const line of await dryRun(run.gitHub, run.reviewer, run.plan, mode.pr, busCardBody(run.busPath), run.keepDryRun))',
@@ -481,7 +481,7 @@ describe('the review node', () => {
       let given = ''
       const reviewer = async (lease: Lease, planned: ReviewPlan): Promise<Review & { input: SessionInput }> => {
         given = reviewPrompt(lease, planned, '/trees/review-1097', '/verdicts/1097.json')
-        return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, input: { prompt: given } }
+        return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, input: { prompt: given, stamp: roleStampOf('review') } }
       }
       const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING.review, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => plan, clock: made.clock.now, session: 'worker-1', isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
@@ -518,7 +518,7 @@ describe('the review node', () => {
         openGreen(made, 1097)
         made.tick()
         detectReview(made)
-        const reviewer = async (lease: Lease): Promise<Review & { input?: SessionInput }> => ({ verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, ...(each.input ? { input: { prompt: 'the review prompt' } } : {}) })
+        const reviewer = async (lease: Lease): Promise<Review & { input?: SessionInput }> => ({ verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, ...(each.input ? { input: { prompt: 'the review prompt', stamp: roleStampOf('review') } } : {}) })
         const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING.review, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => each.plan, clock: made.clock.now, session: 'worker-1', isolation: sandboxed, prompts: each.prompts })
 
         expect(await worker.stepOn(reviewKey(1097)), each.name).toMatchObject({ kind: 'recorded', verdict: 'pass' })

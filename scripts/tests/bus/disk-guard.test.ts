@@ -46,7 +46,7 @@ function launchOnce(disk: DiskReader, rounds = 1) {
   const bench = mergeBench()
   try {
     const starter = new RecordingStarter()
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: {}, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk, isolation: sandboxed })
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}` }, legacy: false })
     bench.tick()
     const outcomes = Array.from({ length: rounds }, () => executor.launch(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:w')!))

@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
+import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
 import { FACTORY_WORKERS } from '../../../core/factory-paths.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
@@ -21,7 +21,6 @@ import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
 import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
-import { realReviewStart } from '../../../nodes/review/reviewer.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
@@ -29,17 +28,18 @@ import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { ownStart } from '../../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { detachedChildIdentity, generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, snapshotIdentities, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { detachedChildIdentity, generationEnv, ownIdentity, sameStart, snapshotIdentities, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
-import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, reviewBusOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
-import { projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { recordingStart, recordSpawned } from '../bound-supervisor.js'
+import { answererBusOnFakeStore, busOnFakeStore, FakeChildLog, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, WitnessNodeOnFakeStore, workerRecordsOnFakeStore } from '../bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
+import { reviewStartOnTheFake } from '../review-detection.js'
 import { WITNESS_NODE_WIRING } from '../witness-detection.js'
 
 const { appendEvent, judgeHolders, leaseNext, leaseQueued, openBus, queueTask, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog, instanceOf } = LAUNCH_BUS
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
-const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const { recordOwnStart, workerIdentity } = workerRecordsOnFakeStore(Rejection, { ownStart, ownIdentity, uuid: randomUUID })
 const nodeSupply = (): NodeSupplyOnFakeStore => ({ ...nodeSupplyOnFakeStore(cardTransitions(), pullRequests), ...snapshotIdentities() })
@@ -254,7 +254,7 @@ function launchBench(identity?: (pid: number) => RowIdentity | null) {
   const bench = mergeBench()
   const root = tempRoot('k1a-launch-')
   const starter = new RealSessionStarter(root)
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: () => ({ bavail: 1e9, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(identity === undefined ? {} : { identity }) })
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: LAUNCH_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LAUNCH_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${LAUNCH_CARD}` }, legacy: false })
   bench.tick()
   const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:k1a')!
@@ -424,8 +424,8 @@ describe('k1a: the answer, review and continued sessions record their child', ()
 
   it('the real answer and review tools carry a child log, and the node supply carries the identity reader the witness worker hands on', () => {
     const { busPath } = bus()
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null).children).toBeInstanceOf(FakeChildLog)
-    expect(realReviewStart(REVIEW_BUS, busPath).children).toBeInstanceOf(FakeChildLog)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, busPath, () => null, process.env).children).toBeInstanceOf(FakeChildLog)
+    expect(reviewStartOnTheFake(busPath).children).toBeInstanceOf(FakeChildLog)
     expect(nodeSupply().identityOf).toBeTypeOf('function')
   })
 
@@ -440,7 +440,7 @@ describe('k1a: the answer, review and continued sessions record their child', ()
       identify: FAKE_IDENTITY,
     }
     const from: StartedCard = { session: 'first', worktree: '/trees/1927', branch: 'feat/k1a', base: 'f'.repeat(40), pid: 5050, pgid: 5050, contour: 'cheap' }
-    expect(continuedAndRecorded(LAUNCH_BUS, db, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
+    expect(continuedAndRecorded(LAUNCH_BUS.launches(db), process.env, 'worker:launch:k1a', 'card.started:1927:x', continuer, { cardId: 1927, lane: 'lane-a' }, from).kind).toBe('started')
     ends[0]!(2, null)
     expect(eventsOf(db, CHILD_STARTED)).toEqual([expect.objectContaining({ pid: 5151, kind: 'launch', task_key: 'continued:card.started:1927:x', tree: '/trees/1927' })])
     expect(eventsOf(db, CHILD_ENDED)).toEqual([expect.objectContaining({ pid: 5151, task_key: 'continued:card.started:1927:x', exit: 2 })])

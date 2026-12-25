@@ -21,6 +21,7 @@ import { inCiEnvironment, inWitnessScope, witnessScopeOf } from './witness-worke
 const { Node, runNode, defaultPath: defaultBusPath } = WITNESS_BUS
 
 type BusConnection = ReturnType<typeof WITNESS_BUS.openReadOnly>
+type NodeRepository = ConstructorParameters<typeof Node>[1]['repository']
 type SuppliedCards = Parameters<typeof WITNESS_BUS.completeTask>[1]
 
 export { WITNESS_NODE }
@@ -50,26 +51,28 @@ export function witnessBindingsOf(db: BusConnection, transitions: SuppliedCards,
   }
 }
 
+function witnessTasksOn(db: BusConnection, ts: string): QueuedWitness[] {
+  const { repositoryOf, namesWitnesses } = witnessParts()
+  return witnessCandidates(repositoryOf(db), ts, namesWitnesses)
+}
+
 export class WitnessNode extends Node<WitnessOutcome> {
   private readonly executor: WitnessExecutor
+  private readonly tasksAt: (ts: string) => QueuedWitness[]
 
-  constructor(parts: WitnessNodeParts<BusConnection>) {
-    super('witness', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+  constructor(parts: WitnessNodeParts<BusConnection>, repository: NodeRepository) {
+    super('witness', { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
+    this.tasksAt = ts => witnessTasksOn(parts.db, ts)
     this.executor = new WitnessExecutor({ ...witnessBindingsOf(parts.db, this.suppliedCards, parts.silentMs), env: parts.env, clock: parts.clock, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
     this.declare(WITNESS_NODE, witnessScopeOf)
   }
 
   protected candidates(scope: Scope = {}): QueuedWitness[] {
-    return this.candidatesAt(this.ts()).filter(task => inWitnessScope(task, scope))
+    return this.tasksAt(this.ts()).filter(task => inWitnessScope(task, scope))
   }
 
   protected override derivedCandidates(ts: string): QueuedWitness[] {
-    return this.candidatesAt(ts)
-  }
-
-  private candidatesAt(ts: string): QueuedWitness[] {
-    const { repositoryOf, namesWitnesses } = witnessParts()
-    return witnessCandidates(repositoryOf(this.db), ts, namesWitnesses)
+    return this.tasksAt(ts)
   }
 
   protected handle(lease: Lease): Promise<WitnessOutcome> {
@@ -86,7 +89,7 @@ export class WitnessNode extends Node<WitnessOutcome> {
 }
 
 export async function runWitnessWorker(argv: string[], run: WitnessRun): Promise<number> {
-  return runNode(argv, 'witness', run.busPath, (db, mode) => new WitnessNode({ ...nodeLiveness(), db, clock: () => new Date(), session: run.session, mode, env: process.env, trees: gitWitnessTrees(run.repo), shell: realTimedShell }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'witness', run.busPath, (db, mode, repository) => new WitnessNode({ ...nodeLiveness(), db, clock: () => new Date(), session: run.session, mode, env: process.env, trees: gitWitnessTrees(run.repo), shell: realTimedShell }, repository), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 async function main(): Promise<number> {

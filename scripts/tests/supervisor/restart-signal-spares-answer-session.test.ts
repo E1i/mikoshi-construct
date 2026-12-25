@@ -18,9 +18,11 @@ import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { BUS_RUN_LAUNCH, PREFIX } from '../../supervisor/bg.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { groupedPsList } from '../../supervisor/process-groups.js'
-import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
+import { BusSupervisor } from '../../supervisor/supervisor-process.js'
 import { stopInstance } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { answerRoundsOnTheFake } from '../bus/answer-detection.js'
+import { busDrainOn, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, keyOf, RESTART_CUT, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 
@@ -151,7 +153,7 @@ describe('a restart signal spares the session of a retiring answer worker', () =
     await supervisor.step()
     await busRunExit
     const ended = JSON.parse(await fromWorker()) as { code: number | null, signal: string | null }
-    const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: () => new Date(), ownerMerges: () => '' }, { pathsIn: () => [], ownerBoundary: () => undefined, wideningAsked: () => [] })
+    const outcomes = new AnswerOutcomes({ silentMs: SILENT_MS, answers: answerRoundsOnTheFake(db, cardTransitions()), clock: () => new Date(), ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
     if (ended.code === 0)
       completeTask(db, cardTransitions(), ts(), lease, [{ ts: ts(), type: CARD_ANSWERED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_ANSWERED}:${lease.taskKey}`, payload: { head: 'the-push' }, legacy: false }])
     else

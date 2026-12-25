@@ -2,35 +2,31 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Understood } from './bus-version.js'
 import type { BusEvent } from './db.js'
 import type { EventsMark } from './every.js'
-import type { EventsOf } from './handover.js'
 import type { Queue } from './identifiers.js'
 import type { CardTransitions, HolderStart, Lease, LeaseOrder, PullHead } from './lease.js'
 import type { QueuedTask } from './queue.js'
 import type { StoredEvent } from './stored.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { LIVE_FLAG, SWITCH_FLAG } from '../ports/bus-process-flags.js'
-import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, recordBusVersion, UNRECORDED_VERSION } from './bus-version.js'
-import { appendEvent, inTransaction, openBus } from './db.js'
+import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, UNRECORDED_VERSION } from './bus-version.js'
+import { openBus } from './db.js'
 import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE } from './events.js'
 import { readEventsStamp } from './every.js'
 import { INLINE_QUEUES } from './executor-holds.js'
-import { aliveBy, instanceOf, leaseHandedOver, provenIdentity, prTree, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
-import { drainOpen, expireLeases, failTask, leasedBy, refusedForAHeldQueue, RENEW_MS, renewLease, slotsHeldInHandover, StaleLease, waitTask, workerRetiring } from './lease.js'
-import { keyOf, queueTaskWithin } from './queue.js'
-import { STORED_COLUMNS } from './stored.js'
+import { instanceOf, provenIdentity, prTree, recordChildEnded, recordChildStarted } from './handover.js'
+import { RENEW_MS, StaleLease } from './lease.js'
+import { exactAndPrefixes } from './node-readings.js'
+import { keyOf } from './queue.js'
 import { mustWait } from './task-must-wait.js'
-import { lastEventId } from './watermark.js'
 
 export { GENERATION_VARIABLE, INSTANCE_VARIABLE, LIVE_FLAG, SWITCH_FLAG, UNHANDED } from '../ports/bus-process-flags.js'
-export { instanceOf, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity } from './handover.js'
+export { aliveBy, instanceOf, leaseHandedOver, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
+export { cursorAt, eventsIn, matchingEvents, moveCursor, NODE_CURSORS, openCursor, stillStands } from './node-readings.js'
 export const TREE_LEFT = 'tree_left'
 export const LIVE_REVIEWER = 'worker:review:'
 export const DRY_RUN_ACTOR = 'worker:review:dry-run'
 export const WINDOW_ACTOR = 'worker:window:'
-export const NODE_CURSORS = 'node_cursors'
 export const EXECUTOR_MODES = ['child', 'inline'] as const
-
-const WILDCARD = '*'
 
 export type NodeKind = Exclude<Queue, 'restart'>
 export type EventPattern = readonly string[]
@@ -153,10 +149,41 @@ export interface NodeContext {
   eventsMark?: EventsMark
 }
 
-export type ComposedNodeContext = NodeContext & { codeSha: CodeShaReader, supply: NodeSupply }
+export interface NodeRepository {
+  busVersion: () => number
+  append: (event: BusEvent) => boolean
+  inTransaction: <T>(work: () => T) => T
+  lastEventId: () => number
+  matchingEvents: (pattern: EventPattern, after: number, through: number) => StoredEvent[]
+  openCursor: (kind: NodeKind) => number
+  cursorAt: (kind: NodeKind) => number | null
+  moveCursor: (kind: NodeKind, eventId: number) => void
+  stillStands: (task: QueuedTask, actor: string, through: number) => boolean
+  queueTask: (ts: string, task: QueuedTask) => boolean
+  recordStart: (ts: string, identity: WorkerIdentity) => boolean
+  beat: (supply: NodeSupply, ts: string, process: string, capacity: NodeCapacity) => void
+  refusedForAHeldQueue: (ts: string, kind: NodeKind, starter: WorkerIdentity, identityOf: IdentityReader | undefined) => string | null
+  refusedCard: (supply: NodeSupply, lease: Lease, understands: Understood) => string | null
+  isRetiring: (actor: string) => boolean
+  releaseUnstarted: (ts: string, actor: string) => void
+  leasedBy: (actor: string) => string[]
+  slotsHeldInHandover: (kind: NodeKind, slots: number, starter: WorkerIdentity, identityOf: IdentityReader | undefined) => number
+  expireLeases: (supply: NodeSupply, ts: string, silentMs: number) => void
+  drainOpen: (ts: string, kind: NodeKind, codeSha: string | null) => boolean
+  leaseNext: (supply: NodeSupply, ts: string, kind: NodeKind, actor: string, order: LeaseOrder | undefined) => Lease | null
+  renew: (ts: string, lease: Lease) => void
+  wait: (supply: NodeSupply, ts: string, lease: Lease, wait: { reason: string, until: string }) => void
+  withdraw: (supply: NodeSupply, ts: string, lease: Lease, reason: string, silentMs: number, context: BusEvent[]) => void
+  recordChildStarted: (ts: string, actor: string, child: ChildStart) => boolean
+  recordChildEnded: (ts: string, actor: string, ended: ChildEnd) => boolean
+}
+
+export type ComposedNodeSupply = NodeSupply & { repositoryOf: (db: DatabaseSync) => NodeRepository }
+
+export type ComposedNodeContext = NodeContext & { codeSha: CodeShaReader, supply: ComposedNodeSupply }
 
 export interface NodeParts {
-  db: DatabaseSync
+  repository: NodeRepository
   clock: () => Date
   session: string
   mode: DetectionMode
@@ -211,7 +238,7 @@ export interface NodeDeclaration {
 
 export type VersionedRecord = keyof Understood
 
-export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
+export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
 
 export function foreignVersion(understands: Understood, record: VersionedRecord, version: number, whose: string): string | null {
   if (understands[record].includes(version))
@@ -286,12 +313,6 @@ export class ChildLog {
 
 const WHOLE_QUEUE: ScopeOf = () => undefined
 
-const TAKEN_SINCE = `SELECT 1 FROM tasks WHERE task_key = ? AND event_id > ?`
-
-const CHANGED_SINCE = `
-  SELECT 1 FROM events WHERE id > ? AND actor IS NOT ? AND (card_id = ? OR pr = ?) LIMIT 1
-`
-
 export const DERIVE_EVERY_TICKS = 5
 
 export const DATABASE_LOCKED = 'database is locked'
@@ -310,49 +331,6 @@ export function prefixOf(kind: Queue): string {
 
 export function detectionMode(argv: readonly string[]): DetectionMode {
   return argv.includes(LIVE_FLAG) ? 'live' : 'shadow'
-}
-
-function exactAndPrefixes(pattern: EventPattern): { exact: string[], prefixes: string[] } {
-  const exact: string[] = []
-  const prefixes: string[] = []
-  for (const type of pattern) {
-    const wildcard = type.indexOf(WILDCARD)
-    if (type === '' || (wildcard !== -1 && wildcard !== type.length - 1) || type === WILDCARD)
-      throw new Error(`an event pattern is an event type, or a type prefix ending in a trailing ${WILDCARD}: ${JSON.stringify(type)}`)
-    if (wildcard === -1)
-      exact.push(type)
-    else
-      prefixes.push(type.slice(0, -1))
-  }
-  return { exact, prefixes }
-}
-
-export function matchingEvents(db: DatabaseSync, pattern: EventPattern, after: number, through: number): StoredEvent[] {
-  const { exact, prefixes } = exactAndPrefixes(pattern)
-  const terms = [
-    ...(exact.length === 0 ? [] : [`type IN (${exact.map(() => '?').join(', ')})`]),
-    ...prefixes.map(() => 'substr(type, 1, ?) = ?'),
-  ]
-  const query = `SELECT ${STORED_COLUMNS} FROM events WHERE id > ? AND id <= ? AND (${terms.join(' OR ')}) ORDER BY id`
-  return db.prepare(query).all(after, through, ...exact, ...prefixes.flatMap(prefix => [prefix.length, prefix])) as unknown as StoredEvent[]
-}
-
-export function cursorAt(db: DatabaseSync, kind: string): number | null {
-  const row = db.prepare(`SELECT event_id FROM ${NODE_CURSORS} WHERE kind = ?`).get(kind) as { event_id: number } | undefined
-  return row === undefined ? null : Number(row.event_id)
-}
-
-export function openCursor(db: DatabaseSync, kind: string): number {
-  db.prepare(`INSERT INTO ${NODE_CURSORS} (kind, event_id) VALUES (?, ?) ON CONFLICT (kind) DO NOTHING`).run(kind, lastEventId(db))
-  return cursorAt(db, kind)!
-}
-
-export function moveCursor(db: DatabaseSync, kind: string, eventId: number): void {
-  db.prepare(`UPDATE ${NODE_CURSORS} SET event_id = ? WHERE kind = ?`).run(eventId, kind)
-}
-
-export function eventsIn(db: DatabaseSync): EventsOf {
-  return pattern => matchingEvents(db, pattern, 0, Number.MAX_SAFE_INTEGER)
 }
 
 function inScope(task: QueuedTask, scope: Scope | undefined): boolean {
@@ -425,10 +403,6 @@ export abstract class Node<S extends NodeStep> {
     return this.slotCount
   }
 
-  protected get db(): DatabaseSync {
-    return this.parts.db
-  }
-
   protected ts(): string {
     return this.parts.clock().toISOString()
   }
@@ -438,7 +412,7 @@ export abstract class Node<S extends NodeStep> {
   }
 
   getState(): NodeSnapshot {
-    return { kind: this.kind, actor: this.actor, mode: this.parts.mode, slots: this.slots, cursor: this.cursor(), leased: leasedBy(this.db, this.actor), lastStep: this.lastStep, startedAt: this.startedAt }
+    return { kind: this.kind, actor: this.actor, mode: this.parts.mode, slots: this.slots, cursor: this.cursor(), leased: this.parts.repository.leasedBy(this.actor), lastStep: this.lastStep, startedAt: this.startedAt }
   }
 
   subscribe(pattern: EventPattern, scopeOf: ScopeOf = WHOLE_QUEUE): Unsubscribe {
@@ -466,25 +440,25 @@ export abstract class Node<S extends NodeStep> {
   }
 
   private refuseToStart(): void {
-    const refusal = this.declaration === null ? null : foreignVersion(this.declaration.understands, 'bus', recordBusVersion(this.db), 'the bus')
+    const refusal = this.declaration === null ? null : foreignVersion(this.declaration.understands, 'bus', this.parts.repository.busVersion(), 'the bus')
     if (refusal !== null)
       throw new ForeignVersion(refusal)
-    const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)
+    const held = this.parts.repository.refusedForAHeldQueue(this.ts(), this.kind, this.identity(), this.supply.identityOf)
     if (held !== null)
       throw new QueueHeld(held)
   }
 
   private refusedForeignCard(ts: string, lease: Lease): boolean {
-    const refusal = this.declaration === null ? null : this.supply.refuses(this.db, lease, this.declaration.understands)
+    const refusal = this.declaration === null ? null : this.parts.repository.refusedCard(this.supply, lease, this.declaration.understands)
     if (refusal === null)
       return false
     const stopped: BusEvent = { ts, type: CARD_STOPPED, actor: this.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_STOPPED}:${FOREIGN_CARD}:${lease.taskKey}`, payload: { reason: FOREIGN_CARD_STOP, detail: refusal }, legacy: false }
-    failTask(this.db, this.supply.cards, ts, lease, { reason: refusal, withdraw: true }, this.parts.silentMs, [stopped])
+    this.parts.repository.withdraw(this.supply, ts, lease, refusal, this.parts.silentMs, [stopped])
     return true
   }
 
   emit(event: BusEvent): void {
-    appendEvent(this.db, { ...event, actor: event.actor ?? this.actor, ts: event.ts ?? this.ts() })
+    this.parts.repository.append({ ...event, actor: event.actor ?? this.actor, ts: event.ts ?? this.ts() })
   }
 
   async run(ctx: NodeContext): Promise<void> {
@@ -496,7 +470,7 @@ export abstract class Node<S extends NodeStep> {
     this.codeSha = ctx.codeSha?.() ?? null
     this.startedAt = this.ts()
     this.recordStart()
-    openCursor(this.db, this.kind)
+    this.parts.repository.openCursor(this.kind)
     this.log(`the ${this.kind} node ${this.actor} takes the ${this.kind} queue, detection ${this.parts.mode}, ${this.slots} slot(s)`)
     const inFlight = new Map<string, Promise<S | WaitStep>>()
     let [lastTick, seenMark, checkWake] = [null as number | null, null as string | null, null as Promise<null> | null]
@@ -540,9 +514,9 @@ export abstract class Node<S extends NodeStep> {
   private retiring(): boolean {
     let retiring = false
     this.retryWhenLocked('retirement read', () => {
-      retiring = workerRetiring(this.db, this.actor)
+      retiring = this.parts.repository.isRetiring(this.actor)
       if (retiring)
-        releaseUnstarted(this.db, eventsIn(this.db), this.ts(), this.actor)
+        this.parts.repository.releaseUnstarted(this.ts(), this.actor)
     })
     if (retiring)
       this.log(`${this.actor} is retiring: it takes no new lease, finishes the rounds it holds on the code it started with, and exits`)
@@ -551,7 +525,7 @@ export abstract class Node<S extends NodeStep> {
 
   private recordStart(): void {
     if (!this.startRecorded)
-      this.startRecorded = this.retryWhenLocked('start record', () => recordWorkerIdentity(this.db, this.ts(), this.identity()))
+      this.startRecorded = this.retryWhenLocked('start record', () => this.parts.repository.recordStart(this.ts(), this.identity()))
   }
 
   identity(): WorkerIdentity {
@@ -595,12 +569,12 @@ export abstract class Node<S extends NodeStep> {
     const ts = this.ts()
     const key = keyOf(task)
     const live = this.parts.mode === 'live'
-    const outcome = live ? { outcome: queueTaskWithin(this.db, ts, task) ? 'queued' : 'already' } : {}
-    appendEvent(this.db, { ts, type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : `:${via}`}`, payload: { key, via, event_id: eventId, ...outcome }, legacy: false })
+    const outcome = live ? { outcome: this.parts.repository.queueTask(ts, task) ? 'queued' : 'already' } : {}
+    this.parts.repository.append({ ts, type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : `:${via}`}`, payload: { key, via, event_id: eventId, ...outcome }, legacy: false })
   }
 
   private cursor(): number | null {
-    return cursorAt(this.db, this.kind)
+    return this.parts.repository.cursorAt(this.kind)
   }
 
   private deliver(): void {
@@ -609,42 +583,37 @@ export abstract class Node<S extends NodeStep> {
       return
     const cursor = this.cursor()
     const after = cursor ?? 0
-    const through = lastEventId(this.db)
+    const through = this.parts.repository.lastEventId()
     if (through <= after)
       return
-    const events = matchingEvents(this.db, subscription.pattern, after, through).map(event => ({ id: event.id, scope: subscription.scopeOf(event) }))
+    const events = this.parts.repository.matchingEvents(subscription.pattern, after, through).map(event => ({ id: event.id, scope: subscription.scopeOf(event) }))
     const detections = events.length === 0 ? [] : firstDetections(this.candidates(), events)
-    inTransaction(this.db, () => {
+    this.parts.repository.inTransaction(() => {
       if (this.cursor() !== cursor)
         return
       for (const { task, eventId } of detections) {
-        if (this.stillStands(task, through))
+        if (this.parts.repository.stillStands(task, this.actor, through))
           this.record(task, 'event', eventId)
       }
-      moveCursor(this.db, this.kind, through)
+      this.parts.repository.moveCursor(this.kind, through)
     })
   }
 
-  private stillStands(task: QueuedTask, through: number): boolean {
-    const taken = this.db.prepare(TAKEN_SINCE).get(keyOf(task), through) !== undefined
-    return !taken && this.db.prepare(CHANGED_SINCE).get(through, this.actor, task.cardId, task.pr ?? null) === undefined
-  }
-
   private tick(): void {
-    const through = lastEventId(this.db)
+    const through = this.parts.repository.lastEventId()
     const cursor = this.cursor()
     const found = this.candidates()
     const derives = this.ticksUntilDerive === 0
     const derived = derives ? this.derivedCandidates(this.ts()) : null
     const equivalence = derived === null ? null : equivalenceOf(found.map(keyOf), derived.map(keyOf))
-    inTransaction(this.db, () => {
-      const standing = this.cursor() === cursor ? found.filter(task => this.stillStands(task, through)) : []
-      this.supply.recordProcessHeartbeat(this.db, this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots })
+    this.parts.repository.inTransaction(() => {
+      const standing = this.cursor() === cursor ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []
+      this.parts.repository.beat(this.supply, this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots })
       for (const task of standing)
         this.record(task, 'tick', through)
       if (equivalence !== null) {
         const ts = this.ts()
-        appendEvent(this.db, { ts, type: NODE_EQUIVALENCE, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${NODE_EQUIVALENCE}:${this.kind}:${this.actor}:${through}:${ts}`, payload: { ...equivalence, event_id: through }, legacy: false })
+        this.parts.repository.append({ ts, type: NODE_EQUIVALENCE, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${NODE_EQUIVALENCE}:${this.kind}:${this.actor}:${through}:${ts}`, payload: { ...equivalence, event_id: through }, legacy: false })
       }
     })
     this.ticksUntilDerive = derives ? DERIVE_EVERY_TICKS - 1 : this.ticksUntilDerive - 1
@@ -658,10 +627,10 @@ export abstract class Node<S extends NodeStep> {
     if (!this.executes() || !this.startRecorded)
       return null
     const ts = this.ts()
-    expireLeases(this.db, this.supply.cards, ts, this.parts.silentMs)
-    if (drainOpen(this.db, ts, this.kind, this.codeSha))
+    this.parts.repository.expireLeases(this.supply, ts, this.parts.silentMs)
+    if (this.parts.repository.drainOpen(ts, this.kind, this.codeSha))
       return null
-    const lease = leaseHandedOver(this.db, this.supply.pullRequests(this.db), eventsIn(this.db), ts, this.kind, this.actor, this.leaseOrder(), aliveBy(this.supply.identityOf))
+    const lease = this.parts.repository.leaseNext(this.supply, ts, this.kind, this.actor, this.leaseOrder())
     return lease !== null && this.refusedForeignCard(ts, lease) ? null : lease
   }
 
@@ -681,7 +650,7 @@ export abstract class Node<S extends NodeStep> {
   private fill(inFlight: Map<string, Promise<S | WaitStep>>): void {
     const taken: Lease[] = []
     this.retryWhenLocked('take', () => {
-      const elsewhere = slotsHeldInHandover(this.db, this.kind, this.slots, this.identity(), this.supply.identityOf)
+      const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
         if (lease === null)
@@ -708,7 +677,7 @@ export abstract class Node<S extends NodeStep> {
   }
 
   protected waitOn(lease: Lease, reason: string, until: string): WaitStep {
-    waitTask(this.db, this.supply.cards, this.ts(), lease, { reason, until })
+    this.parts.repository.wait(this.supply, this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
 
@@ -745,13 +714,13 @@ export abstract class Node<S extends NodeStep> {
   private startedInline(lease: Lease): (exit: number) => void {
     const own = this.identity()
     const child: ChildStart = { mode: 'inline', instance: own.instance, generation: own.generation, pid: own.pid, pgid: own.pgid ?? own.pid, lstart: own.lstart, kind: this.kind, taskKey: lease.taskKey, tree: prTree(lease.pr) }
-    this.retryWhenLocked('inline executor record', () => recordChildStarted(this.db, this.ts(), this.actor, child))
-    return exit => this.retryWhenLocked('inline executor end', () => recordChildEnded(this.db, this.ts(), this.actor, { instance: own.instance, pid: own.pid, taskKey: lease.taskKey, exit, signal: null }))
+    this.retryWhenLocked('inline executor record', () => this.parts.repository.recordChildStarted(this.ts(), this.actor, child))
+    return exit => this.retryWhenLocked('inline executor end', () => this.parts.repository.recordChildEnded(this.ts(), this.actor, { instance: own.instance, pid: own.pid, taskKey: lease.taskKey, exit, signal: null }))
   }
 
   private renew(lease: Lease, heartbeat: NodeJS.Timeout | undefined): void {
     try {
-      renewLease(this.db, this.ts(), lease)
+      this.parts.repository.renew(this.ts(), lease)
     }
     catch (error) {
       if (error instanceof StaleLease)
@@ -762,7 +731,7 @@ export abstract class Node<S extends NodeStep> {
   }
 }
 
-export async function runNode(argv: readonly string[], kind: NodeKind, busPath: string, build: (db: DatabaseSync, mode: DetectionMode) => Node<NodeStep>, ctx: ComposedNodeContext): Promise<number> {
+export async function runNode(argv: readonly string[], kind: NodeKind, busPath: string, build: (db: DatabaseSync, mode: DetectionMode, repository: NodeRepository) => Node<NodeStep>, ctx: ComposedNodeContext): Promise<number> {
   const prefix = prefixOf(kind)
   if (!argv.includes(SWITCH_FLAG)) {
     console.log(`${prefix}switched off; start it with ${SWITCH_FLAG}`)
@@ -770,7 +739,7 @@ export async function runNode(argv: readonly string[], kind: NodeKind, busPath: 
   }
   const db = openBus(busPath)
   try {
-    await build(db, detectionMode(argv)).run({ eventsMark: readEventsStamp(busPath), ...ctx })
+    await build(db, detectionMode(argv), ctx.supply.repositoryOf(db)).run({ eventsMark: readEventsStamp(busPath), ...ctx })
     return 0
   }
   catch (error) {

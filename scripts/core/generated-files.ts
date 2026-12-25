@@ -256,6 +256,12 @@ export function admittedBySource(file: string, touches: readonly string[], regen
 
 export const APPEND_ONLY_LOGS: readonly string[] = ['scripts/ci/sandbox-failing.jsonl']
 
+export const ROW_REGISTRIES: readonly string[] = ['modules', 'may-use'].map(kind => `${DECLARATIONS_FOLDER}/${kind}${EVERY_FILE_UNDER}`)
+
+export function isRowRegistry(file: string): boolean {
+  return ROW_REGISTRIES.some(registry => file.startsWith(registry.slice(0, -EVERY_FILE_UNDER.length + 1)))
+}
+
 export const SHARED_APPEND_PATHS: readonly string[] = [...REBUILT_ON_UPDATE.map(row => row.path), ...APPEND_ONLY_LOGS]
 
 export const GENERATORS: readonly { path: string, command: string }[] = ROWS.flatMap(row => row.rebuild === null ? [] : [{ path: row.path, command: commandLine(row.rebuild) }])

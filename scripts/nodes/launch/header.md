@@ -31,7 +31,7 @@ and never from `text`. `recommended` is the number of an option, counted from 1.
 - the window decides: `witness-moved`, `outside-touches`, `agent-question`
 
 Where a decision in force for this card already settles the question and leaves applying it to the window, put
-its number, `D-<N>`, into `decision`.
+its number, `D-<N>`, into `decision`. The kind `ratchet-growth` also names every ratchet row it asks to grow in `rows`, a list.
 
 - Your tree is `{{worktree}}`, already cut on branch `{{branch}}` from `origin/main`. Work only there.
   Do not run `git pull`, do not cut another branch or worktree.
@@ -78,8 +78,7 @@ its number, `D-<N>`, into `decision`.
 - Before you end the session, run each as its own command and read its result: the task's witnesses
   and the pre-push checks this repository declares, {{prepush}}. A session that leaves a clean tree and no
   unpushed commit runs none of them. A heavy step waits for its turn in the foreground, so give each a
-  Bash timeout of 1800000. A red pre-push run is fixed in this session before you end it; that includes a
-  `survived:` line, a mutation on a file you changed that no test killed: make a test kill it. An `outside the change:` line with `CI judges` is not yours to fix: copy it into the report. A broken one prints a `finding:` line: copy it into the
+  Bash timeout of 1800000. A red pre-push run is fixed in this session before you end it. An `outside the change:` line with `CI judges` is not yours to fix: copy it into the report. A broken one prints a `finding:` line: copy it into the
   report, write a question record of kind `agent-question` about it and exit; the bus pushes nothing.
 - On the context warn (the Eddies line on the session's context, `cardContextLineBySize` for the card's size, else `cardContextLine`): finish the step you are in, write the
   report with the handoff in it, exit. The form the bus reads, written in one step to `{{report}}`: the card line, then

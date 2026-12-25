@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cardCreatesOf, cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runOnTree } from '../scripts/ports/witnesses.js'
 import { realShell, withWorktree } from '../scripts/ports/worktree.js'
-import { witnessDowngrades } from '../src/commands/intake/admit.js'
+import { witnessDowngrades } from '../src/commands/intake/admit-witnesses.js'
 import { checkDraft, isChangeWitness } from '../src/commands/intake/check.js'
 
 const CREATED = 'zerotouch/alpha.md'

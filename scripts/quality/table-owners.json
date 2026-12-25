@@ -19,5 +19,6 @@
   "check_tests": "quality",
   "check_mutations": "quality",
   "check_modules": "quality",
-  "check_document_reads": "quality"
+  "check_document_reads": "quality",
+  "mutation_records": "quality"
 }

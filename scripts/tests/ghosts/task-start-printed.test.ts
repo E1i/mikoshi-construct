@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { ghostJournalAt } from '../../core/journal.js'
+import { taskStartsAt } from '../../core/repositories/task-start-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
@@ -31,7 +32,7 @@ function world(bodies?: Record<number, string>): { deps: TaskStartDeps, starts: 
     starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     read,
     deps: {
-      contract: TASK_START_CONTRACT,
+      starts: taskStartsAt(TASK_START_CONTRACT),
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

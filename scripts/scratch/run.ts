@@ -1,10 +1,10 @@
-import type { StepEnd } from '../ports/tree-publish.js'
-import { spawn } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { processPrograms } from '../ports/child-process.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { inheritedRunRoot, RunRoot } from './run-root.js'
 
@@ -52,22 +52,32 @@ export async function inOwnOrInheritedRoot(argv: string[], run: Exit, say: (line
   return inRunRoot(argv, run, say)
 }
 
-async function runCommand(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+function forwardSignal(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal)
+  }
+  catch {}
+}
+
+export async function runCommand(argv: string[], env: NodeJS.ProcessEnv, programs: Programs = processPrograms): Promise<number> {
   let stopped = false
-  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), () => new Promise<StepEnd>((resolve) => {
-    const child = spawn(argv[0]!, argv.slice(1), { stdio: 'inherit', env })
+  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), async () => {
+    const { pid, ended } = programs.start(argv[0]!, argv.slice(1), { input: 'terminal', output: 'terminal', errors: 'terminal', env })
+    let running = pid
     for (const signal of FORWARDED) {
       process.on(signal, () => {
         stopped = true
-        child.kill(signal)
+        if (running !== null)
+          forwardSignal(running, signal)
       })
     }
-    child.on('error', (error) => {
-      process.stderr.write(`${PREFIX}${error.message}\n`)
-      resolve({ status: 1, signal: null })
-    })
-    child.on('exit', (status, signal) => resolve({ status, signal }))
-  }), () => stopped)
+    const { exitCode, signal, startError } = await ended
+    running = null
+    if (startError === null)
+      return { status: exitCode, signal }
+    process.stderr.write(`${PREFIX}${startError.message}\n`)
+    return { status: 1, signal: null }
+  }, () => stopped)
   if (killedAgain !== null)
     process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)
   return end.status ?? (end.signal === null ? 1 : 128 + os.constants.signals[end.signal as NodeJS.Signals])

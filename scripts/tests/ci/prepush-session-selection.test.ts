@@ -15,14 +15,17 @@ import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
+import { ANSWER_TREE_GATE_RUN_SPOOL, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor, answerRoundsOnTheFake } from '../bus/answer-detection.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const CATALOGS = checkCatalogsOf(BUS_CONTRACT)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'b'.repeat(40)
@@ -157,7 +160,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     const tree = freshRoot()
     busFilesMode(busRoot, 0o444)
     const lines: string[] = []
-    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
+    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, CATALOGS, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
     expect(lines[0]).toMatch(/kept in .*the launch or answer node drains it/)
     busFilesMode(busRoot, 0o644)
     expect(gateRunsOn(busPath)).toBe(0)
@@ -172,12 +175,13 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(gateRunsOn(busPath)).toBe(1)
 
     busFilesMode(busRoot, 0o444)
-    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
+    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, CATALOGS, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
-      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(1)
-      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(0)
+      const answers = answerRoundsOnTheFake(db, cardTransitionsOnTheFake())
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(1)
+      expect(drainAnswerTreeGateRuns(answers, tree)).toBe(0)
     }
     finally {
       db.close()
@@ -205,7 +209,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(lease).toMatchObject({ cardId: ANSWERED_CARD, pr: ANSWERED_PR })
     const answerer: Answerer = async (request) => {
       busFilesMode(spoolBusRoot, 0o444)
-      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, BUS_CONTRACT, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
+      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, CATALOGS, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
       busFilesMode(spoolBusRoot, 0o644)
       expect(existsSync(path.join(request.card.worktree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(true)
       return { session: 'card-session-1', resumed: true, before: HEAD, after: HEAD, owner: null }

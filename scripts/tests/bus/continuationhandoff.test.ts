@@ -256,7 +256,7 @@ describe('the handoff the bus builds', () => {
     const built = builtHandoff({ ...LEFTOVERS, report: hostile, diff: hostile, body: hostile, steps: [hostile] })
 
     expect(continuationRefusal(built)).toBeNull()
-    expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
+    expect(asksNothing(sessionQuestions(built, { role: 'launch', card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
     expect(reportClosingOf(built)).toBeNull()
   })
 
@@ -373,7 +373,7 @@ describe('the text of a refused handoff', () => {
     expect(sessionWrittenPart(built).split('\n').slice(-3)).toEqual(['queue: #1801, #1802', 'quoted by the bus:', `> ${closing}`])
     expect(busPart(built).filter(line => line.startsWith('queue:'))).toEqual([])
     expect(continuationRefusal(built)).toBeNull()
-    expect(asksNothing(sessionQuestions(built, { card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
+    expect(asksNothing(sessionQuestions(built, { role: 'launch', card: 1, start: 'start', worktree: '/tree' }))).toBe(true)
     expect(reportClosingOf(built)).toBeNull()
   })
 

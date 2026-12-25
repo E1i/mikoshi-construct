@@ -38,7 +38,7 @@ class Bench {
   admit(id: number, touches: string): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -67,7 +67,7 @@ describe('a lane held by an owner merge', () => {
     const bench = new Bench(2).admit(1, 'src/a.ts').admit(2, 'src/b.ts')
     expect([bench.lane(1), bench.lane(2)]).toEqual(['lane-1', 'lane-2'])
     bench.waitForOwnerMerge(1)
-    expect([...ownerMergeHolders(LAUNCH_BUS, bench.db)]).toEqual([1])
+    expect([...ownerMergeHolders(LAUNCH_BUS.launches(bench.db))]).toEqual([1])
     bench.admit(3, 'src/c.ts')
     expect(bench.lane(3)).toBe('lane-2')
     expect(BUS_CONTRACT.latest(bench.db, { types: [LANE_ASSIGNED], card: 3 })?.data?.reason).toBe('least-loaded')

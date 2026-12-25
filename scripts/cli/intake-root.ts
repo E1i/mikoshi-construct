@@ -11,7 +11,7 @@ import { WINDOW_SHARD_VARIABLE } from '../../src/commands/intake/confirm.js'
 import { printExport, runExport } from '../../src/commands/intake/export.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
-import { BUS_CONTRACT, LAUNCH_BUS_PARTS } from '../core/bus-adapter.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, defaultBusPath, ForeignBusRefused } from '../core/bus-path.js'
 import { cardBodyText } from '../core/card-bodies.js'
 import { asksForHelp } from '../core/consumer-commands.js'
@@ -34,7 +34,7 @@ import { signal } from '../supervisor/signal-sent.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
-import { BOARD_BUS } from './board-page/board-bus.js'
+import { BOARD_BUS, launchesOf } from './board-page/board-bus.js'
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
@@ -59,7 +59,7 @@ export { busCardAdmissions, busCardEvents, busCardHistory } from '../intake/inta
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
   const intakePorts = ports.busIntakePorts(db, session, release, declarationsRoot)
   const baseWitnesses = ports.baseWitnessesOn({ stopGroup: signal, log: line => process.stderr.write(`${line}\n`) })
-  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
+  return { ...intakePorts, cardAdmissions: Object.assign(intakePorts.cardAdmissions, { baseWitnesses, closedPaths: pathsClosedToSessions }), cardWaits: launchWaitsOf(launchesOf(db)), cardHead: cardHeadOf(process.cwd(), { prHead: card => prs.ofCard(db, card).filter(row => row.state === 'open').at(-1)?.head ?? null, body: card => cardBodyText(db, card) }) }
 }
 
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {

@@ -1,5 +1,6 @@
 import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
 import type { BoardPort, BoardReading } from './commands/board/index.js'
+import type { QuestionLines } from './commands/board/screens.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
 import type { MachineLimitPort } from './commands/limit.js'
@@ -238,7 +239,7 @@ async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<vo
   }
 }
 
-function boardCommand(boardBus: BoardBusOfTheRoot) {
+function boardCommand(boardBus: BoardBusOfTheRoot, questionLines?: QuestionLines) {
   return withKnownFlags(defineCommand({
     meta: {
       name: 'board',
@@ -286,7 +287,7 @@ function boardCommand(boardBus: BoardBusOfTheRoot) {
           again = everySeconds !== undefined
           if (everySeconds !== undefined && screen.theme.name !== 'plain')
             process.stdout.write(CLEAR_SCREEN)
-          process.exitCode = printBoard(screen, frame())
+          process.exitCode = printBoard(screen, frame(), questionLines)
           if (everySeconds !== undefined)
             await new Promise(resolve => setTimeout(resolve, everySeconds * 1000))
         } while (again)
@@ -630,12 +631,13 @@ export interface BusPorts {
   cardWaits?: AdmitOptions['cardWaits']
   cardHead?: AdmitOptions['cardHead']
   machineLimit?: MachineLimitPort
+  questionLines?: QuestionLines
 }
 
 export function createMain(boardBus: BoardBusOfTheRoot, bus?: Partial<BusPorts>) {
   const doctor = doctorCommand(boardBus)
   const cost = costCommand(boardBus)
-  const board = boardCommand(boardBus)
+  const board = boardCommand(boardBus, bus?.questionLines)
   const intake = intakeCommand(bus)
   const mutate = mutateCommand(bus)
   return defineCommand({

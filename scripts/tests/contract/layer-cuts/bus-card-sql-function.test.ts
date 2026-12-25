@@ -7,15 +7,17 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait } from '../../../core/db.js'
+import { appendEvent, BUS_DB_VARIABLE, openBus, openWordedWait as openBusWait } from '../../../core/db.js'
 import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events.js'
 import { CARD_BLOCKS } from '../../../core/inbox.js'
 import { reduce } from '../../../core/reducer.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } from '../../../supervisor/composition.js'
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'
-import { OWNER_WORD_NEEDED, runRequest } from '../../../window/window-requests.js'
+import { OWNER_WORD_NEEDED } from '../../../window/window-requests.js'
+import { runRequest } from '../../bus/window-requests-on.js'
 
 const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox-root.ts')
 
@@ -64,7 +66,7 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     const db = openBus(busFile())
     opened.push(db)
     const run: AnswerRun = { liveSession: () => null, busPath: ':memory:', answerer: async () => Promise.reject(new Error('no answer runs here')), ownerMerges: () => '', cardText: () => null, session: 'worker-1', pause: async () => {}, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }) }
-    answerNodeOf(run, db, 'shadow')
+    answerNodeOf(run, db, 'shadow', nodeRepositoryOf(db))
     expect(JSON.parse(String(blocksOf(db, CARD_LINE)))).toEqual([2114, 2115])
   })
 

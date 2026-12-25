@@ -13,15 +13,17 @@ import { PREPUSH_COMMAND } from '../../../ci/prepush.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED, SCOPE_WIDENED } from '../../../core/events.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
-import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
+import { GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, KNOWN_VIOLATIONS, realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { processGit } from '../../../ports/git.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../../bus/answer-detection.js'
 import { answererBusOnFakeStore, busOnFakeStore } from '../../bus/bus-fake.js'
 import { sha } from '../../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../../bus/merge-bench.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { asking } from '../question-report.js'
 
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -275,7 +277,7 @@ describe('every answer round records its gate decision', () => {
     for (const command of GATE)
       expect(String(green.reason)).toContain(command)
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'green', gate: GATE }).reason).toContain(TYPECHECK)
-    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: 'why', gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
+    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: asking('why'), gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'undeclared' })).toEqual({ mode: 'undeclared', reason: 'the tree declares no gate command, so none ran' })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, atContextWarn: true, gateDecision: null, gate: GATE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('ended at the context warn') })
     expect(gateDecisionOfRound({ kind: 'technical', reason: 'outside_touches', detail: OUTSIDE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining(OUTSIDE) })
@@ -351,7 +353,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
     localHead: () => ROUND,
     pending,
-    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null).probeTree,
+    probeTree: realAnswererTools(ANSWER_BUS, claudeClient, path.join(trees, 'bus.db'), () => null, {}).probeTree,
     spawn: async (run) => {
       const lines: string[] = []
       const send = (line: string): void => {

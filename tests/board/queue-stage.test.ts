@@ -7,13 +7,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { PROGRESS_ORDER } from '../../scripts/cli/board-page.js'
 import { CARD_PLANNED, CARD_UNPLANNED, EVENT_PAYLOADS, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
+import { planRepositoryOf } from '../../scripts/core/repositories/plan-repository.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
-import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
+import { openLineCards } from '../../src/commands/board/bus-lanes.js'
+import { busReaderAt } from '../../src/commands/board/bus.js'
+import { CARD_STAGES, FLOW_STAGES } from '../../src/commands/board/live-view.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
@@ -57,7 +60,7 @@ class Bench {
 
   plan(type: string, payload: Record<string, unknown>, cardId: number | null = null): this {
     const id = this.event(type, payload, cardId)
-    foldPlanEvent(this.db, byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+    foldPlanEvent(planRepositoryOf(this.db, { byId }), byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf })
     return this
   }
 

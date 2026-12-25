@@ -28,11 +28,11 @@ const composeBus = composeBusOnFakeStore({
   questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
 })
 const COMPOSITION = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/composition.ts'), 'utf8')
-const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): Derived {\n  sliceParentsOnce(db, ts)\n  return derivedQueues(queuePassOf(db, queuePass()), ts)\n}'
+const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(db: BusConnection, ts: string): Derived {\n  sliceParentsOnce(db, ts)\n  return derivedQueues(queuePassOf(db, queuePass()), ts)\n}'
 
 function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): void {
   sliceParentsOnce(db, ts)
-  derivedQueues(queuePassOnTheFake(db, [MERGE_SOURCE, launchSource(LAUNCH_BUS)]), ts)
+  derivedQueues(queuePassOnTheFake(db, [MERGE_SOURCE, launchSource(LAUNCH_BUS.launches)]), ts)
 }
 
 const TS = '2026-11-17T09:00:00.000Z'

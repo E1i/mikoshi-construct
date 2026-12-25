@@ -15,7 +15,6 @@ import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, SESSION_HEAR
 import { eddiesJournalPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer, contextWarnOfEddies } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
@@ -23,6 +22,7 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { realExitReadings, sessionGauges } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { printBoardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -238,7 +238,7 @@ describe('the 150k line of an answer session', () => {
       newSession: () => 'fresh-session',
       publish: () => pushedAfter.push(current),
       context: session => contexts.get(session) ?? null,
-      contextWarn: contextWarnOfEddies,
+      contextWarn: size => contextWarnOfEddies(process.env, size),
       diff: () => 'diff --git a/x b/x',
     })
     const trees: CardTreeTools = { home: root, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }

@@ -1,25 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Goal, GoalBusReads, OwnerWaitNeed } from '../../src/commands/board/goal.js'
 import type { ByCard, CardBodyLane, CardBusEvent, CardBusEventsQuery, CardBusTask, CardReads, EitherJournal, OpenCardWait } from '../core/card-reads.js'
 import type { ChainState } from '../core/chain.js'
 import type { EventType, PayloadKey, WaitKind, WaitLifter } from '../core/events.js'
 import type { PrRow } from '../core/pr-readings.js'
-import type { ShardReads, WindowShard } from '../policy/shards.js'
+import type { BoardProjections, OverheadReads, WindowBoardRepository } from '../core/repositories/window-board-repository.js'
+import type { WindowShard } from '../policy/shards.js'
 import type { Judged } from '../supervisor/heartbeat.js'
 import type { CardOverheadRow, LedgerRead, OverheadReading } from './card-overhead.js'
 import type { CardGauges, WindowGauges } from './window-heartbeat.js'
 import { isLaneName } from '../../src/card/grammar.js'
-import { goalOf } from '../../src/commands/board/goal.js'
 import { DROPPED_CARD, FALLEN_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { stateEventsOfCardsIn } from '../core/card-reads.js'
-import { chainOfCard, chainOfDir, WAITING } from '../core/chain.js'
+import { WAITING } from '../core/chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITS, CHAIN_OBSERVED, CHAIN_RESTARTED, CUTOVER, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REJECTED, RESTARTED, REVIEW_RECORDED, SHARD_DECIDED, TASK_COMPLETED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { RESTART_MISSED } from '../core/inbox.js'
-import { all as allPrs } from '../core/pr-readings.js'
-import { replayDifferences } from '../core/report.js'
-import { roleReadings } from '../core/roles.js'
 import { cardContract } from '../intake/card-contract.js'
-import { activeWindowShards } from '../policy/shards.js'
 import { DayLedger, InFlightOverheads, overheadWarnings } from './card-overhead.js'
 import { IN_FLIGHT_CARDS } from './watch.js'
 import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from './window-heartbeat.js'
@@ -41,8 +35,6 @@ export interface Watched {
   pid: number | null
   wanted: boolean
 }
-
-type Projections = Parameters<typeof replayDifferences>[1]
 
 export interface BoardPull {
   pr: number
@@ -85,11 +77,11 @@ export interface QueueInGrantOrder {
   waiting: readonly { taskKey: string, cardId: number }[]
 }
 
-export interface BoardReads extends GoalBusReads {
-  db: DatabaseSync
+export interface BoardReads extends GoalBusReads, WindowBoardRepository {
   cards: CardReads<OwnerWaitNeed>
   slices: BoardSlices
-  shardRows: Pick<ShardReads, 'unendedWindowShardRows'>
+  goalAt: (now: Date) => Goal | null
+  windowShardsAt: (now: Date) => WindowShard[]
   eitherJournal: EitherJournal
   events: (query: BoardEventsQuery) => CardBusEvent[]
   latest: (query: BoardEventsQuery) => CardBusEvent | null
@@ -107,7 +99,7 @@ export interface BoardSources {
   now: Date
   watched: readonly Watched[]
   leaseOrders: LeaseOrders
-  projections: Projections
+  projections: BoardProjections
   pulls: readonly BoardPull[]
 }
 
@@ -265,8 +257,8 @@ function statesOf(bus: BoardReads, cards: readonly number[]): (card: number) => 
 }
 
 function chainOf(bus: BoardReads, dir: string): ChainRow | null {
-  const chain = chainOfDir(bus.db, dir)
-  if (chain === undefined)
+  const chain = bus.chainOfDir(dir)
+  if (chain === null)
     return null
   const card = Number(chain.card_id)
   const observed = bus.events({ types: [CHAIN_OBSERVED], card, legacy: bus.eitherJournal }).filter(row => row.data?.dir === dir)
@@ -278,7 +270,7 @@ function allChains(bus: BoardReads): ChainRow[] {
   const observed = bus.lastPer('$.dir', { types: [CHAIN_OBSERVED, CHAIN_RESTARTED], legacy: bus.eitherJournal }).flatMap(row => typeof row.data?.dir === 'string' ? [row.data.dir] : [])
   const reads = bus.cards
   const cards = new Set([...reads.cardsWithTheirLines().map(card => card.id), ...reads.cardBodyLanes().map(body => body.card_id)])
-  const ofCards = [...cards].flatMap(card => chainOfCard(bus.db, card)?.dir ?? [])
+  const ofCards = [...cards].flatMap(card => bus.chainOfCard(card)?.dir ?? [])
   return [...new Set([...observed, ...ofCards])].sort().flatMap(dir => chainOf(bus, dir) ?? [])
 }
 
@@ -300,7 +292,7 @@ function cardsInWork(bus: BoardReads, chains: readonly ChainRow[]): number[] {
     .map(row => row.card_id!)
   const candidates = [...new Set([...chains.filter(chain => CHAINS_IN_WORK.includes(chain.state)).map(chain => chain.card_id), ...started])]
   const stateOf = statesOf(bus, candidates)
-  const merged = mergedSinceItsLastStart(bus, allPrs(bus.db))
+  const merged = mergedSinceItsLastStart(bus, bus.pullRequests())
   return candidates.filter(card => stateOf(card) !== DROPPED_CARD && stateOf(card) !== MERGED_CARD && !merged(card)).sort((a, b) => a - b)
 }
 
@@ -339,7 +331,7 @@ function standingStopLine(bus: BoardReads, card: number): string | null {
 }
 
 function openPrRows(bus: BoardReads): OpenPrRow[] {
-  const open = allPrs(bus.db).filter(pr => pr.state === OPEN_PR && pr.card_id !== null)
+  const open = bus.pullRequests().filter(pr => pr.state === OPEN_PR && pr.card_id !== null)
   const stateOf = statesOf(bus, open.map(pr => pr.card_id!))
   return open.map(pr => ({
     open: pr,
@@ -401,7 +393,7 @@ function unmetOf(body: CardBodyLane, stateOf: (card: number) => string | null): 
 function standingRows(bus: BoardReads): StandingRow[] {
   const reads = bus.cards
   const bodies = reads.cardBodyLanes()
-  const prs = allPrs(bus.db)
+  const prs = bus.pullRequests()
   const stateOf = statesOf(bus, bodies.flatMap(body => [body.card_id, ...body.depends.map(Number)]))
   const live = new Set(allChains(bus).filter(chain => chain.state !== CHAIN_STOPPED).map(chain => chain.card_id))
   const merged = mergedSinceItsLastStart(bus, prs)
@@ -565,7 +557,7 @@ function componentHealth(bus: BoardReads, signs: ReadonlyMap<string, string>, no
 }
 
 function roleHealth(bus: BoardReads, now: Date, role: string, name: string): ComponentHealth {
-  const reading = roleReadings(bus).find(row => row.role === role)
+  const reading = bus.roles().find(row => row.role === role)
   if (reading === undefined)
     return { name, health: 'unknown', lastSign: null, why: 'no role record in bus.db' }
   if (reading.lease_until !== null && reading.lease_until > now.toISOString())
@@ -626,7 +618,7 @@ function queueBlockedCause(inWork: readonly number[], blocked: readonly QueueCar
 
 function silentAtStep(bus: BoardReads, now: Date, inWork: readonly number[]): string | null {
   const silent = inWork.flatMap((card) => {
-    const beat = cardContract(bus.db, bus.cards, card)?.lastHeartbeat
+    const beat = cardContract(bus.bodies, bus.cards, card)?.lastHeartbeat
     if (beat === null || beat === undefined)
       return []
     const minutes = Math.floor(ageMs(now, lastProgress(bus, [card]) ?? beat.ts) / 60_000)
@@ -669,12 +661,12 @@ function judgedSilentLink(bus: BoardReads): ContractLink {
   return link(SILENT_PROCESS, silent.length === 0, silent.length === 0 ? 'no process judged silent' : `judged silent, no heartbeat since: ${silent.map(judged => `${judged.process} (last beat ${judged.lastBeat})`).join(', ')}`)
 }
 
-function replayLink(bus: BoardReads, projections: Projections): ContractLink {
-  const replayed = replayDifferences(bus.db, projections).differences.length === 0
+function replayLink(bus: BoardReads, projections: BoardProjections): ContractLink {
+  const replayed = bus.replayMatches(projections)
   return link('replay', replayed, replayed ? 'matches' : 'differs')
 }
 
-function contractRow(bus: BoardReads, projections: Projections): ContractLink[] {
+function contractRow(bus: BoardReads, projections: BoardProjections): ContractLink[] {
   const started = bus.countOf({ types: [CARD_STARTED] })
   const answered = bus.events({ types: [TASK_COMPLETED] }).filter(row => row.data?.queue === ANSWER_QUEUE).length
   const shards = bus.events({ types: [MERGE_DONE] }).filter(row => textOf(row.data?.rule) !== null && row.data?.rule !== AUTO_RULE).length
@@ -697,7 +689,7 @@ function contractRow(bus: BoardReads, projections: Projections): ContractLink[] 
 }
 
 function activeShard(bus: BoardReads, now: Date): ActiveShard | null {
-  const shard = activeWindowShards(bus.db, bus.shardRows, now)[0]
+  const shard = bus.windowShardsAt(now)[0]
   return shard === undefined ? null : { ...shard, leftMinutes: Math.ceil((Date.parse(shard.until) - now.getTime()) / 60_000) }
 }
 
@@ -728,7 +720,7 @@ export function readBoard(sources: BoardSources): Board {
   const queue = projectedQueue(bus, now)
   return {
     at: now.toISOString(),
-    goal: goalOf(bus.db, now, { busReads: () => bus, cardReads: () => bus.cards }),
+    goal: bus.goalAt(now),
     ...queue,
     window: health.find(component => component.name === 'Operator')!,
     shard: activeShard(bus, now),
@@ -743,48 +735,27 @@ export function readBoard(sources: BoardSources): Board {
   }
 }
 
-function inFlightCardsOf(db: DatabaseSync): number[] {
-  return [...stateEventsOfCardsIn(db, IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b)
-}
-
-class BusOverhead {
-  readonly ledger: DayLedger
+export class WindowOverhead {
+  private readonly ledger: DayLedger
   private readonly cards: InFlightOverheads
   private inFlight: { at: number, rows: CardOverheadRow[] } | null = null
 
-  constructor(private readonly db: DatabaseSync, read: LedgerRead) {
-    this.ledger = new DayLedger(read)
-    this.cards = new InFlightOverheads(read)
+  constructor(private readonly reads: OverheadReads<LedgerRead>) {
+    this.ledger = new DayLedger(reads.events)
+    this.cards = new InFlightOverheads(reads.events)
   }
 
-  inFlightAt(now: Date): CardOverheadRow[] {
+  warningLinesAt(now: Date): string[] {
+    return overheadWarnings(this.inFlightAt(now)).map(warning => warning.text)
+  }
+
+  readingAt(now: Date): OverheadReading {
+    return { cards: this.inFlightAt(now), ...this.ledger.readingAt(now.getTime()) }
+  }
+
+  private inFlightAt(now: Date): CardOverheadRow[] {
     if (this.inFlight?.at !== now.getTime())
-      this.inFlight = { at: now.getTime(), rows: this.cards.rowsAt(inFlightCardsOf(this.db), now.getTime()) }
+      this.inFlight = { at: now.getTime(), rows: this.cards.rowsAt(this.reads.cardsInStates(IN_FLIGHT_CARDS), now.getTime()) }
     return this.inFlight.rows
   }
-}
-
-export interface OverheadBus {
-  busReads: (db: DatabaseSync) => { events: LedgerRead }
-}
-
-class BusOverheads {
-  private readonly byBus = new WeakMap<DatabaseSync, BusOverhead>()
-
-  of(bus: OverheadBus, db: DatabaseSync): BusOverhead {
-    const overhead = this.byBus.get(db) ?? new BusOverhead(db, bus.busReads(db).events)
-    this.byBus.set(db, overhead)
-    return overhead
-  }
-}
-
-const BUS_OVERHEADS = new BusOverheads()
-
-export function overheadWarningLines(bus: OverheadBus, db: DatabaseSync, now: Date): string[] {
-  return overheadWarnings(BUS_OVERHEADS.of(bus, db).inFlightAt(now)).map(warning => warning.text)
-}
-
-export function overheadReadingOf(bus: OverheadBus, db: DatabaseSync, now: Date): OverheadReading {
-  const overhead = BUS_OVERHEADS.of(bus, db)
-  return { cards: overhead.inFlightAt(now), ...overhead.ledger.readingAt(now.getTime()) }
 }

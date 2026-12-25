@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { roleStartQuestion } from '../../core/bus-questions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -14,11 +15,10 @@ import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
-import { claimLoop, recordLoopEnded } from '../../window/loop.js'
-import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
-import { requestFromWindow } from '../../window/window-requests.js'
+import { claimLoop, recordLoopEnded, recordWindowHeartbeat } from './bound-window.js'
 import { busOnFakeStore, LEASE_MS, RestartWorkerOnFakeStore, roleBusOnFakeStore, sessionBusOnFakeStore, watchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { requestFromWindow } from './window-requests-on.js'
 
 const { ownerWait: openOwnerWait } = LAUNCH_BUS
 const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -129,7 +129,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a start wait opened before the cut-over with the checkout\'s pnpm miko closes on a window heartbeat like one that names the miko bin', () => {
     const bus = roleBus()
-    const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', text: 'miko stopped at its context threshold', command: 'pnpm miko' })
+    const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', question: roleStartQuestion('miko stopped at its context threshold'), command: 'pnpm miko' })
     reduce(bus.db, 'pending', busProjections())
     bus.advance(1_000)
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })

@@ -2,12 +2,12 @@
   { "file": "scripts/construct/browser-witness.mjs", "kind": "kill" },
   { "file": "scripts/core/process-listing.ts", "kind": "ps" },
   { "file": "scripts/nodes/answer/answerer.ts", "kind": "imported-judge" },
-  { "file": "scripts/nodes/launch/launch-candidates.ts", "kind": "imported-judge" },
+  { "file": "scripts/nodes/launch/launch-holds.ts", "kind": "imported-judge" },
   { "file": "scripts/nodes/launch/launch-starter.ts", "kind": "kill" },
   { "file": "scripts/nodes/launch/launch-worker.ts", "kind": "imported-judge" },
   { "file": "scripts/nodes/restart/chain-process.ts", "kind": "kill" },
+  { "file": "scripts/nodes/review/review-session.ts", "kind": "kill" },
   { "file": "scripts/nodes/review/reviewer.ts", "kind": "imported-judge" },
-  { "file": "scripts/nodes/review/reviewer.ts", "kind": "kill" },
   { "file": "scripts/nodes/witness/witness-executor.ts", "kind": "kill" },
   { "file": "scripts/ports/mutant-process.ts", "kind": "kill" },
   { "file": "scripts/ports/process-table.ts", "kind": "ps" },
@@ -17,9 +17,7 @@
   { "file": "scripts/supervisor/recorded-worker.ts", "kind": "imported-judge" },
   { "file": "scripts/supervisor/run.ts", "kind": "imported-judge" },
   { "file": "scripts/supervisor/signal-sent.ts", "kind": "kill" },
-  { "file": "scripts/supervisor/start-root.ts", "kind": "kill" },
   { "file": "scripts/supervisor/worker-keeper.ts", "kind": "pid-file" },
   { "file": "scripts/window/exit.ts", "kind": "kill" },
-  { "file": "scripts/window/loop.ts", "kind": "kill" },
-  { "file": "scripts/window/watch-store.ts", "kind": "imported-judge" }
+  { "file": "scripts/window/loop.ts", "kind": "kill" }
 ]

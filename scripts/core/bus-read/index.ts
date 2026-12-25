@@ -4,7 +4,7 @@ import type { EventType, PayloadKey } from '../events.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer, readCurrent, staleProjection } from '../events-query.js'
 import { EVENT_PAYLOADS } from '../events.js'
 
-export const BUS_TABLES = ['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'] as const
+export const BUS_TABLES = ['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'mutation_records', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'] as const
 
 export type SliceFields<T extends EventType, K extends PayloadKey<T>> = { readonly [P in K]?: unknown }
 

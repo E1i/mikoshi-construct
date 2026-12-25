@@ -121,12 +121,12 @@ export function fittedStart(promptWith: (diff?: string | null) => string, diff: 
   return tokens === null ? { kind: 'fits', prompt: cut } : { kind: 'over', tokens }
 }
 
-export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMerge, ownerQuestion: string): string {
+export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMerge, questionRule: string): string {
   return [
     `[answer:${lease.taskKey}]`,
     `The bus merges a fresh origin/${MAIN_BRANCH} into ${card.branch} before it pushes, and that merge ${merge.problem}; nothing was pushed.`,
     `Your part: ${merge.task}.`,
-    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus merges again and pushes. If the merge cannot be settled without the owner, write the question for the owner, one line, to ${ownerQuestion}; the bus then pushes nothing.`,
+    `Then repeat the window gate of D-194 in ${card.worktree} and end the session; the bus merges again and pushes. If the merge cannot be settled without a decision, the bus pushes nothing and you ${questionRule}`,
   ].join('\n')
 }
 

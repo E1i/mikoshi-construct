@@ -1,5 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { REGENERATED } from '../core/generated-files.js'
+import { processPrograms } from '../ports/child-process.js'
 
 export { REGENERATED }
 
@@ -8,9 +9,9 @@ export const REGENERATED_PATHS = REGENERATED.map(entry => entry.path)
 export interface CheckResult { status: number | null, stderr: string }
 export type CheckRunner = (cwd: string, args: readonly string[]) => CheckResult
 
-export function pnpmCheck(cwd: string, args: readonly string[]): CheckResult {
-  const result = spawnSync('pnpm', [...args], { cwd, encoding: 'utf8' })
-  return { status: result.status, stderr: result.error?.message ?? result.stderr }
+export function pnpmCheck(cwd: string, args: readonly string[], programs: Programs = processPrograms): CheckResult {
+  const { exitCode, startError, runError, errors } = programs.run('pnpm', args, { cwd })
+  return { status: exitCode, stderr: (startError ?? runError)?.message ?? errors }
 }
 
 function firstLine(text: string): string {

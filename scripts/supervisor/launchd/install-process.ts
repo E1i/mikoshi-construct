@@ -1,11 +1,12 @@
+import type { ProgramEnd, Programs } from '../../ports/child-process.js'
 import type { BgResult } from '../bg.js'
-import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../../core/bus-path.js'
 import { pnpmCommand, START_BIN } from '../../core/owner-commands.js'
+import { processPrograms } from '../../ports/child-process.js'
 import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh-account.js'
 
 export const AGENT_COMMAND_PREFIX = '[bus:agent] '
@@ -335,22 +336,26 @@ export function runAgentCommand(command: AgentCommand, parts: AgentParts): BgRes
   return { stdout: [...shown, `${AGENT_COMMAND_PREFIX}${reload.line}`, `${AGENT_COMMAND_PREFIX}replaced ${installed} and reloaded ${OWNER_AGENT}; a bus node already running keeps the environment it started with until it next starts`], stderr: [], exitCode: 0 }
 }
 
-export function systemDiff(installed: string, rendered: string): DiffRun {
+function brokenBy({ startError, runError }: ProgramEnd): string {
+  return (startError ?? runError)?.message ?? ''
+}
+
+export function systemDiff(installed: string, rendered: string, programs: Programs = processPrograms): DiffRun {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'bus-agent-'))
   try {
     const candidate = path.join(scratch, `${OWNER_AGENT}.plist`)
     const nothingInstalled = path.join(scratch, 'nothing-installed')
     writeFileSync(candidate, rendered)
     writeFileSync(nothingInstalled, '')
-    const run = spawnSync('diff', ['-u', '--label', `${installed} (installed)`, '--label', `${installed} (rendered)`, existsSync(installed) ? installed : nothingInstalled, candidate], { encoding: 'utf8' })
-    return { status: run.status ?? DIFF_COULD_NOT_COMPARE, stdout: run.stdout ?? '', stderr: `${run.stderr ?? ''}${run.error?.message ?? ''}` }
+    const run = programs.run('diff', ['-u', '--label', `${installed} (installed)`, '--label', `${installed} (rendered)`, existsSync(installed) ? installed : nothingInstalled, candidate])
+    return { status: run.exitCode ?? DIFF_COULD_NOT_COMPARE, stdout: run.output, stderr: `${run.errors}${brokenBy(run)}` }
   }
   finally {
     rmSync(scratch, { recursive: true, force: true })
   }
 }
 
-export function systemLaunchctl(args: string[]): LaunchctlRun {
-  const run = spawnSync('launchctl', args, { encoding: 'utf8' })
-  return { status: run.status ?? 1, stderr: `${run.stderr ?? ''}${run.error?.message ?? ''}` }
+export function systemLaunchctl(args: string[], programs: Programs = processPrograms): LaunchctlRun {
+  const run = programs.run('launchctl', args)
+  return { status: run.exitCode ?? 1, stderr: `${run.errors}${brokenBy(run)}` }
 }

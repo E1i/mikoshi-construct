@@ -12,12 +12,13 @@ import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
 import { INSTANCE_VARIABLE, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
-import { RESTART_WHY, signalLog } from '../../supervisor/signal-sent.js'
-import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
+import { RESTART_WHY } from '../../supervisor/signal-sent.js'
+import { BusSupervisor } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { answerRoundsOnTheFake } from '../bus/answer-detection.js'
+import { busDrainOn, freeLeasesOf, signalLog, withoutRetiringOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, keyOf, leaseHoldersOnFakeStore, NodeOnFakeStore, nodeSupplyOnFakeStore, RESTART_CUT, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../bus/merge-bench.js'
 
@@ -145,7 +146,7 @@ function bench() {
 }
 
 function outcomesOn(db: DatabaseSync, date: () => Date): AnswerOutcomes {
-  return new AnswerOutcomes({ silentMs: SILENT_MS, db, cards: cardTransitions(), clock: date, ownerMerges: () => '' }, { pathsIn: () => [], ownerBoundary: () => undefined, wideningAsked: () => [] })
+  return new AnswerOutcomes({ silentMs: SILENT_MS, answers: answerRoundsOnTheFake(db, cardTransitions()), clock: date, ownerMerges: () => '' }, { ownerBoundary: () => undefined, reserved: () => [] })
 }
 
 describe('a restart after merge.done keeps a live answer session', () => {

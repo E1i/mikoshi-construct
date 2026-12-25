@@ -1,6 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import { OPEN_PLAN } from '../../core/events.js'
-import { releases } from '../../core/plan-readings.js'
+import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 
 export interface ScopedCard {
   cardId: number
@@ -31,6 +29,6 @@ export function scopeAround(planned: readonly number[], dependsOf: (cardId: numb
   return card => scope.has(card.cardId)
 }
 
-export function releaseScopeOf(db: DatabaseSync, lives: ReadonlyMap<number, { depends: readonly number[] }>): InReleaseScope {
-  return scopeAround(releases.ofPlansIn(db, OPEN_PLAN).map(member => member.card), cardId => lives.get(cardId)?.depends ?? [])
+export function releaseScopeOf(launches: Pick<LaunchRepository, 'cardsOfOpenReleases'>, lives: ReadonlyMap<number, { depends: readonly number[] }>): InReleaseScope {
+  return scopeAround(launches.cardsOfOpenReleases(), cardId => lives.get(cardId)?.depends ?? [])
 }

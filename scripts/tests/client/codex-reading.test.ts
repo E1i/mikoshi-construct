@@ -138,7 +138,7 @@ describe('the invocation', () => {
   })
 
   it.each(['launch', 'answer', 'ladder', 'ghost'] satisfies Role[])('the role %s is a refusal naming read-only review', (role) => {
-    expect(codexAdapter.invocation(aSpec({ role }))).toEqual({ kind: 'refused', reason: expect.stringMatching(/only a read-only review.*Q167/) })
+    expect(codexAdapter.invocation(aSpec({ role, policy: policyOf(role) }))).toEqual({ kind: 'refused', reason: expect.stringMatching(/only a read-only review.*Q167/) })
   })
 
   it('a resumed review is a refusal, not a fresh session under the same id', () => {

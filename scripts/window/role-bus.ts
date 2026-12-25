@@ -1,18 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { RolePort, RoleStop } from '../core/roles.js'
-import type { FirstOfTypesOrNewHeadSince } from './operator-work.js'
+import type { OpenWindowRoles } from '../core/repositories/window-presence-repository.js'
+import type { RoleStop } from '../core/roles.js'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
-import { roleRepositoryOf } from '../core/roles.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
 import { operatorWorkSince } from './operator-work.js'
 
-export type OpenRoleBus = (busPath: string) => DatabaseSync
-
 export interface RoleBus {
-  writes: RolePort
-  open: OpenRoleBus
+  open: OpenWindowRoles
   busPath: string
   pid: number
   now: () => Date
@@ -27,12 +22,12 @@ export interface OperatorWork {
 export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   return (stop) => {
     try {
-      const db = bus.open(bus.busPath)
+      const roles = bus.open(bus.busPath)
       try {
-        observeRoleStop(roleRepositoryOf(db, bus.writes), bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
+        observeRoleStop(roles, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
       }
       finally {
-        db.close()
+        roles.close()
       }
     }
     catch (error) {
@@ -41,30 +36,31 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   }
 }
 
-export function realRoleStopObserver(writes: RolePort & { open: OpenRoleBus }, err: (line: string) => void): (stop: RoleStop) => void {
-  return roleStopObserver({ writes, open: writes.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
+export function realRoleStopObserver(open: OpenWindowRoles, err: (line: string) => void): (stop: RoleStop) => void {
+  return roleStopObserver({ open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
 }
 
 export interface OperatorReads {
-  open: OpenRoleBus
-  lastEventId: (db: DatabaseSync) => number
-  firstOfTypesOrNewHeadSince: FirstOfTypesOrNewHeadSince<DatabaseSync>
+  lastEventId: () => number
+  firstOfTypesOrNewHeadSince: (since: number, types: readonly string[], observed: string) => number | null
 }
 
-export function operatorWork(busPath: string, reads: OperatorReads, pause: (ms: number) => Promise<unknown>): OperatorWork {
-  const read = <T>(query: (db: DatabaseSync) => T): T => {
-    const db = reads.open(busPath)
+export type OpenOperatorReads = (busPath: string) => OperatorReads & { close: () => void }
+
+export function operatorWork(busPath: string, open: OpenOperatorReads, pause: (ms: number) => Promise<unknown>): OperatorWork {
+  const read = <T>(query: (reads: OperatorReads) => T): T => {
+    const reads = open(busPath)
     try {
-      return query(db)
+      return query(reads)
     }
     finally {
-      db.close()
+      reads.close()
     }
   }
   return {
-    cursor: () => read(reads.lastEventId),
+    cursor: () => read(reads => reads.lastEventId()),
     wait: async (cursor) => {
-      while (read(db => operatorWorkSince(reads.firstOfTypesOrNewHeadSince, db, cursor)) === null)
+      while (read(reads => operatorWorkSince((from, ...asked) => from.firstOfTypesOrNewHeadSince(...asked), reads, cursor)) === null)
         await pause(CHECK_MS)
     },
   }

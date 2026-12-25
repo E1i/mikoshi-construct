@@ -6,9 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
-import { appendEvent, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
+import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ladderBusAt } from '../../core/journal.js'
 import { RED_CI } from '../../core/order/turn.js'
 import { linkRefusalOn } from '../../core/pr-folds.js'
@@ -20,15 +19,18 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
-import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
+import { HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
 import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, releaseWaitsOfTheBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { ownerChooses } from './option-answer.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
+import { openOwnerWaitInWords as openOwnerWait } from './worded-wait.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const NEXT_HEAD = '89abcdef0123456789abcdef0123456789abcdef'
@@ -95,7 +97,7 @@ function dependent(cardId: number, parent: number): BusEvent {
 
 function launchPass(db: ReturnType<typeof openBus>): void {
   reduce(db, 'pending', busProjections())
-  launchCandidates(LAUNCH_BUS, db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, db, '2026-10-09T12:00:00.000Z', 'worker:launch:s1'))
+  launchCandidates(LAUNCH_BUS.launches(db), () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS.launches(db), '2026-10-09T12:00:00.000Z', 'worker:launch:s1'))
 }
 
 function dependencyAlarms(db: ReturnType<typeof openBus>): { card: unknown, reason: string, detail: string }[] {
@@ -543,9 +545,9 @@ describe('the reducer of the owner_waits projection', () => {
     recordDecision(db, { ts, decisionId: 901, text: '[owner] the first path', cards: [1213] })
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 5, rejected: 0 })
     expect(waits(db)).toEqual([
-      { id: live, need: 'command', command: 'construct-answer Q1 "…"', card_id: null, pr: null, state: 'closed', answer: 'D-900' },
-      { id: question, need: 'decision', command: 'construct-answer Q2 "…"', card_id: 1213, pr: null, state: 'closed', answer: 'D-901' },
-      { id: other, need: 'decision', command: 'construct-answer Q3 "…"', card_id: 1214, pr: null, state: 'open', answer: null },
+      { id: live, need: 'command', command: 'construct-answer Q1 <option> [comment]', card_id: null, pr: null, state: 'closed', answer: 'D-900' },
+      { id: question, need: 'decision', command: 'construct-answer Q2 <option> [comment]', card_id: 1213, pr: null, state: 'closed', answer: 'D-901' },
+      { id: other, need: 'decision', command: 'construct-answer Q3 <option> [comment]', card_id: 1214, pr: null, state: 'open', answer: null },
     ])
     expect([live, question, other]).toEqual(['Q1', 'Q2', 'Q3'])
     db.close()
@@ -612,7 +614,7 @@ describe('the reducer of the owner_waits projection', () => {
     const ts = '2026-10-09T12:00:00.000Z'
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 2, rejected: 0 })
     const id = waits(db)[0]!.id as string
-    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: 'construct-answer #1216 "…"', card_id: 1216, pr: null, state: 'open', answer: null }])
+    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: `construct-answer ${id} <option> [comment]`, card_id: 1216, pr: null, state: 'open', answer: null }])
     expect(openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'which path?', card: 1300, request: 7 })).toBe('Q1')
     recordDecision(db, { ts, decisionId: 905, text: '[owner] разрешить понижение свидетеля w; red on main у #1216', cards: [1216] })
     reduce(db, 'pending', busProjections())
@@ -799,13 +801,13 @@ describe('the reducer of the owner_waits projection', () => {
     const refuse = (): never => {
       throw new Error('closing a wait uses no tool')
     }
-    const channel = ownerChannelWith(`${id}: the downgrade is withdrawn`)
-    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn' })
-    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn', from: ANSWER_SOURCE })
+    const channel = ownerChannelWith('the downgrade is withdrawn')
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: '1 the downgrade is withdrawn' })
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', ownerChooses(db, channel, id, 1, new Date('2026-10-09T12:00:00.000Z')))
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
     expect(new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, windowRequestBus(), channel).run()).toMatchObject([{ kind: 'refused' }, { kind: 'done' }])
     expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
-    expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'the downgrade is withdrawn']])
+    expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'option 1']])
     db.close()
   })
 
@@ -820,13 +822,13 @@ describe('the reducer of the owner_waits projection', () => {
       throw new Error('closing a wait uses no tool')
     }
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
-    const channel = ownerChannelWith(`${id}: card #1262 dropped, the wait is void`)
+    const channel = ownerChannelWith('card #1262 dropped, the wait is void')
     const requests = new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, windowRequestBus(), channel)
-    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'card #1262 dropped, the wait is void', from: ANSWER_SOURCE })
-    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:01.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the same close again', from: ANSWER_SOURCE })
+    for (const second of [0, 1])
+      requestFromWindow(windowRequestBus(), db, `2026-10-09T12:00:0${second}.000Z`, 'test', ownerChooses(db, channel, id, 1, new Date('2026-10-09T12:00:00.000Z')))
     expect(requests.run().map(outcome => outcome.kind)).toEqual(['done', 'refused'])
     expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
-    expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'card #1262 dropped, the wait is void']])
+    expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'option 1']])
     db.close()
   })
 
@@ -834,7 +836,7 @@ describe('the reducer of the owner_waits projection', () => {
     const db = newBus()
     const id = openOwnerWait(db, '2026-10-09T12:00:00.000Z', 'policy', { need: 'decision', text: lostRecutWaitText(1290, 904), card: 1290, pr: 904 })
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 1, rejected: 0 })
-    expect(waits(db)).toEqual([{ id, need: 'decision', command: `construct-answer ${id} "…"`, card_id: 1290, pr: 904, state: 'open', answer: null }])
+    expect(waits(db)).toEqual([{ id, need: 'decision', command: `construct-answer ${id} <option> [comment]`, card_id: 1290, pr: 904, state: 'open', answer: null }])
     db.close()
   })
 
@@ -922,11 +924,11 @@ describe('the reducer of the owner_waits projection', () => {
     expect(dependencyAlarms(db)).toEqual([expect.objectContaining({ card: 2449, reason: 'dependency_dropped' })])
     const opened = [
       ...released,
-      openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
+      openOwnerWait(db, ts, 'policy', healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end')),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end', cardDecisionCommand(2451))),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end', cardDecisionCommand(2452))),
     ]
     reduce(db, 'pending', busProjections())
 

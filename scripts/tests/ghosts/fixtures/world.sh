@@ -963,7 +963,7 @@ for (const [id] of tasks) {
   if (['CONTRACT', 'EXPECT', 'ACTION'].some(field => found[0][field] === '')) failWith(`${id}: an entry field is empty`)
   if (parsed.indexOf(found[0]) > parsed.findIndex(row => row.event === 'task' && row.task === id)) failWith(`${id}: the entry line is after its task line`)
 }
-const KEYS = ['event', 'ts', 'task', 'session', 'baseSha', 'sketch', 'install', 'exit', 'ladder', 'run', 'iterations', 'class', 'contour', 'resultLine', 'total_cost_usd', 'num_turns', 'duration_ms', 'usage', 'review', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'rangeDiff', 'argsSha256', 'expected', 'actual']
+const KEYS = ['event', 'ts', 'task', 'session', 'role', 'role_version', 'instruction_sha', 'baseSha', 'sketch', 'install', 'exit', 'ladder', 'run', 'iterations', 'class', 'contour', 'resultLine', 'total_cost_usd', 'num_turns', 'duration_ms', 'usage', 'review', 'agreedSha256', 'approvedSha256', 'approvedSketch', 'rangeDiff', 'argsSha256', 'expected', 'actual']
 const ISO_Z = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 const matrix = JSON.parse(fs.readFileSync(`${W}/matrix.json`, 'utf8'))
 const approvedTip = fs.existsSync(`${W}/.world/sketch-approved`) ? fs.readFileSync(`${W}/.world/sketch-approved`, 'utf8').trim() : null
@@ -984,11 +984,16 @@ for (const [id, session, approved, agreed, link] of tasks) {
   const matrixRow = kind === 'with-matrix' || kind === 'numeric-id' ? matrix.rows.find(r => r.task === matrixKey) : undefined
   const result = noResult ? null : JSON.parse(fs.readFileSync(`${W}/.world/result-${id}.json`, 'utf8'))
   if (typeof row.ts !== 'string' || !ISO_Z.test(row.ts)) failWith(`${id}: ts is ${JSON.stringify(row.ts)}, not an ISO time ending in Z`)
+  if (!noSession && !Number.isInteger(row.role_version)) failWith(`${id}: role_version is ${JSON.stringify(row.role_version)}, not a whole number`)
+  if (!noSession && !/^[0-9a-f]{64}$/.test(row.instruction_sha)) failWith(`${id}: instruction_sha is ${JSON.stringify(row.instruction_sha)}, not a sha256`)
   const want = {
     event: 'task',
     ts: row.ts,
     task: id,
     session: noSession ? null : session,
+    role: noSession ? null : 'ghost',
+    role_version: noSession ? null : row.role_version,
+    instruction_sha: noSession ? null : row.instruction_sha,
     baseSha: sha,
     sketch: sketchKind && id === 'g2' ? sketchTip : null,
     install: installFailed ? 1 : (installUnspawnable ? null : 0),

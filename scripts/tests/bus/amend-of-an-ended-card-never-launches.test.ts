@@ -7,7 +7,8 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
-import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
+import { launchableCard } from '../../nodes/launch/card-lives.js'
+import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { busCardEvents } from './intake-on-fake.js'
 import { cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
@@ -63,7 +64,7 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
   }
 
   private reduced(): this {
@@ -77,42 +78,42 @@ describe('an amend of a card that already ended', () => {
     const bench = new Bench().admit().record(CARD_STARTED).record(CARD_CLOSED).admit('amend', 'p2')
 
     expect(bench.candidates()).not.toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).toBeNull()
   })
 
   it('an amend admission after card.dropped leaves the card out of the launch queue', () => {
     const bench = new Bench().admit().record(CARD_DROPPED).admit('amend', 'p2')
 
     expect(bench.candidates()).not.toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).toBeNull()
   })
 
   it('an amend admission of a card never started keeps it queued', () => {
     const bench = new Bench().admit().admit('amend', 'p2')
 
     expect(bench.candidates()).toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).not.toBeNull()
   })
 
   it('a fresh admission after card.closed queues the card again', () => {
     const bench = new Bench().admit().record(CARD_STARTED).record(CARD_CLOSED).admit(undefined, 'p2')
 
     expect(bench.candidates()).toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).not.toBeNull()
   })
 
   it('a fresh admission after card.dropped queues the card again', () => {
     const bench = new Bench().admit().record(CARD_DROPPED).admit(undefined, 'p2')
 
     expect(bench.candidates()).toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).not.toBeNull()
   })
 
   it('an amend admission after card.stopped keeps the card queued', () => {
     const bench = new Bench().admit().record(CARD_STARTED).record(CARD_STOPPED).admit('amend', 'p2')
 
     expect(bench.candidates()).toContain(CARD)
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).not.toBeNull()
   })
 })
 
@@ -123,7 +124,7 @@ describe('the cards projection and the launch queue agree on a card answered aft
 
       expect(bench.projected()).toBe('queued')
       expect(bench.candidates()).toContain(CARD)
-      expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).not.toBeNull()
+      expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).not.toBeNull()
     })
   }
 
@@ -131,6 +132,6 @@ describe('the cards projection and the launch queue agree on a card answered aft
     const bench = new Bench().admit().record(CARD_STARTED).record(CARD_STOPPED, { reason: 'question.owner', detail: 'which lane' }).record(CARD_ANSWERED).appended(CARD_STARTED, `${CARD_STARTED}:${CARD}:unreduced`)
 
     expect(bench.projected()).toBe('queued')
-    expect(launchableCard(LAUNCH_BUS, bench.db, CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), CARD)).toBeNull()
   })
 })

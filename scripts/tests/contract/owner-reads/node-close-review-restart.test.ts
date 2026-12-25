@@ -8,16 +8,17 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
 import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
 import { closeBusFileOf, closeRepositoryOf } from '../../../core/repositories/close-repository.js'
+import { reviewReadingsOf } from '../../../core/repositories/review-repository.js'
 import { roleRepositoryOf, rolesProjection } from '../../../core/roles.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
-import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
-import { requestFromWindow } from '../../../window/window-requests.js'
+import { recordWindowHeartbeat } from '../../bus/bound-window.js'
 import { busOnFakeStore, closeBusOnFakeStore, keyOf, LEASE_MS, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore, roleBusOnFakeStore, sessionsUnderLiveLeasesOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../bus/merge-bench.js'
+import { requestFromWindow } from '../../bus/window-requests-on.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
@@ -178,7 +179,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD }
     queueTask(db, TS, task)
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:review:1')!
-    expect(earlierChangesRounds(REVIEW_BUS, db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
+    expect(earlierChangesRounds(reviewReadingsOf(db, REVIEW_BUS), lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
     db.close()
   })
 

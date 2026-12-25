@@ -13,7 +13,7 @@ import { BOARD_HISTORY_FILE, liveCardsOf, MERGED_SHOWN_HOURS } from '../../cli/b
 import { BoardTimer, boardTimerLine, runBoardTimer } from '../../cli/board-page/timer.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -113,7 +113,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('with 1440 cards of which 30 are live board-data holds the 30 live cards plus the last 24 h of merges and stays under 300 KB', () => {
     const { busPath, db, live, recent } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     const data = files.texts.get(projection.dataFile)!
     expect(Buffer.byteLength(data)).toBeLessThan(PAGE_LIMIT_BYTES)
@@ -124,7 +124,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('a merged card older than 24 h is absent from the page and present in the board --all history page', () => {
     const { busPath, db, old } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     const oldest = old[0]!
     expect(dialogCards(boardOf(files.texts.get(projection.dataFile)!).dialogs)).not.toContain(oldest)
@@ -148,7 +148,7 @@ describe('the board carries only live cards and the last day of merges', () => {
   it('board.html is not rewritten on a tick when its template did not change', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
-    const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, handoffOf(busPath))
+    const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     projection.project(new Date(NOW.getTime() + TICK_MS))
     expect(files.renamed.filter(file => file === projection.file)).toHaveLength(1)
@@ -165,11 +165,11 @@ describe('the board carries only live cards and the last day of merges', () => {
     const file = path.join(path.dirname(busPath), 'board.html')
     writeFileSync(file, '<p>an older template</p>')
     const stale = new MemoryFiles()
-    boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, stale, handoffOf(busPath)).project(NOW)
+    boardProjection(boardOnTheFake(db), busPath, TICK_MS, stale, handoffOf(busPath)).project(NOW)
     expect(stale.renamed).toContain(file)
     DISK_FILES.write(file, renderShell(currentVersion(), TICK_MS))
     const current = new MemoryFiles()
-    boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, current, handoffOf(busPath)).project(NOW)
+    boardProjection(boardOnTheFake(db), busPath, TICK_MS, current, handoffOf(busPath)).project(NOW)
     expect(current.renamed).not.toContain(file)
     db.close()
   })

@@ -6,10 +6,10 @@ import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
 import { psList } from './bg.js'
-import { busContract, gateRunSpoolPlaces, openComposedBus, recordOwnStart, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
+import { busContract, gateRunSpoolPlaces, openComposedBus, recordOwnStart, WINDOW_SESSION_BUS } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { REDUCER_PERIOD_MS, startReducerLoop } from './reducer-loop.js'
-import { bothThreads, cardStandings, composeBusTick, holdRunLock, PREFIX, startBoardThread, startBus, superviseUntilEnd, tickWhileReducing } from './run.js'
+import { bothThreads, busRunRepository, cardStandings, composeBusTick, holdRunLock, PREFIX, startBoardThread, startBus, superviseUntilEnd, tickWhileReducing } from './run.js'
 import { stampLogOutput } from './stamp.js'
 
 async function main(): Promise<number> {
@@ -25,7 +25,7 @@ async function main(): Promise<number> {
   const closed = startBus(db, () => new Date())
   if (closed.length > 0)
     console.log(`${PREFIX}closed the owner waits of ended cards: ${closed.join(', ')}`)
-  const spool = new GateRunSpool(SUPERVISOR_BUS, db, gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
+  const spool = new GateRunSpool(busRunRepository(db), gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
   const archive = busContract().archiveOf(busPath, { db, standings: cardStandings, now: () => Date.now(), prefix: PREFIX })
   const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), process.env, () => [...spool.step(), ...archive.step()], 'own-thread')
   const reducer = startReducerLoop(busPath, os.homedir())

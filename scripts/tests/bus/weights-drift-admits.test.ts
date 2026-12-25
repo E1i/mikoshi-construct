@@ -288,7 +288,7 @@ function starterOf(bench: MergeBench, launchDir: string, worktree: string, chang
     cardSessions: () => [],
     readTranscript: () => null,
     treeFile: () => null,
-  })
+  }, {})
 }
 
 function admittedCard(world: World): { bench: MergeBench, launchDir: string, cardId: number, worktree: string } {

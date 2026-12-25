@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusFile } from '../../core/repositories/supervisor-repository.js'
 import { Buffer } from 'node:buffer'
 import { closeSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,9 +9,11 @@ import { BUS_FILE, snapshotPathOf } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { MERGE_DONE } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
+import { busFileOf } from '../../core/repositories/supervisor-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
-import { backupInto, BusSnapshot, publishSnapshot, SNAPSHOT_MS } from '../../supervisor/bus-snapshot.js'
+import { backupInto, BusSnapshot, publishSnapshot, shellCopying, SNAPSHOT_MS } from '../../supervisor/bus-snapshot.js'
 import { busProjections, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { supervisorOn } from '../bus/bound-supervisor.js'
 
 const START = Date.parse('2026-11-03T12:00:00.000Z')
 const MINUTE = 60_000
@@ -23,6 +26,10 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function fileOf(busPath: string): BusFile {
+  return busFileOf(busPath, { ...SUPERVISOR_BUS, shadowProblems: () => [] }, shellCopying(SUPERVISOR_BUS))
+}
 
 function append(db: DatabaseSync, type: string, key: string): void {
   appendEvent(db, { ts: new Date(START).toISOString(), type, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: key, payload: {}, legacy: false })
@@ -88,7 +95,7 @@ describe('the bus snapshot for external readers', () => {
     const file = snapshotPathOf(busPath)
     const db = openBus(busPath)
     let now = START
-    const snapshot = new BusSnapshot({ bus: SUPERVISOR_BUS, db, busPath, file, now: () => now })
+    const snapshot = new BusSnapshot({ records: supervisorOn(SUPERVISOR_BUS, db), bus: fileOf(busPath), file, now: () => now })
     try {
       append(db, 'card.pulse', 'one')
       expect(await published(snapshot)).toEqual([expect.stringContaining('on its timer')])
@@ -117,10 +124,10 @@ describe('the bus snapshot for external readers', () => {
   it('a copy of a bus with a broken events index does not replace the last good snapshot', async () => {
     const busPath = seededBus(newRoot())
     const file = snapshotPathOf(busPath)
-    await publishSnapshot(SUPERVISOR_BUS, busPath, file)
+    await publishSnapshot(fileOf(busPath), file)
     breakEventsIndex(busPath)
 
-    await expect(publishSnapshot(SUPERVISOR_BUS, busPath, file)).rejects.toThrow('the last good snapshot is kept')
+    await expect(publishSnapshot(fileOf(busPath), file)).rejects.toThrow('the last good snapshot is kept')
     expect(snapshotEvents(file)).toBe(SEEDED_EVENTS + CUT_OVER_MARKER)
   })
 
@@ -136,7 +143,7 @@ describe('the bus snapshot for external readers', () => {
     const busPath = path.join(root, BUS_FILE)
     const db = openBus(busPath)
     try {
-      expect(new BusSnapshot({ bus: SUPERVISOR_BUS, db, busPath, file: snapshotPathOf(busPath), now: () => START, paused: () => true }).step()).toEqual([])
+      expect(new BusSnapshot({ records: supervisorOn(SUPERVISOR_BUS, db), bus: fileOf(busPath), file: snapshotPathOf(busPath), now: () => START, paused: () => true }).step()).toEqual([])
     }
     finally {
       db.close()

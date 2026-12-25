@@ -40,6 +40,9 @@ const NAMED_NOT_CARRIED = {
   'scripts/construct/browser-lab.mjs': 'carried by the Claude templates, not this manifest; the browser preinstall reads it only where a tree has it, and a repository without it has no lab to preinstall',
   '.claude/skills/implement/SKILL.md': 'listed in the role contract as the instruction of the Ghost, read by no node yet',
   'scripts/construct/implement.workflow': 'listed in the role contract as the instruction of the Ghost, read by no node yet',
+  '.claude/agents/architect.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
+  '.claude/agents/harness.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
+  '.claude/agents/implementer.md': 'carried by the Claude templates, not this manifest; a started subagent is stamped with its hash, and where a tree has no such file the event names it as unread',
   'architecture/window-core.md': 'listed in the role contract as the instruction of the window, read by no node yet',
 } as const
 

@@ -1,10 +1,11 @@
+import type { QuestionDecider, QuestionKind } from '../../core/question.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { PreparedTask } from '../../ladder/supervise.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
-import type { RoleRights, RoleWrite } from '../../policy/role-contract.js'
+import type { RoleRights, RoleWrite, Subagent } from '../../policy/role-contract.js'
 import type { ClientAdapter, Role, SessionPolicy, SessionRights, SessionSpec } from '../../ports/client/contract.js'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -13,6 +14,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { contourSchemaNames, readContourSchema, violations } from '../../contract/contours.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { QUESTION_KINDS } from '../../core/question.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
@@ -20,8 +22,8 @@ import { claudeAnswerer, ownerQuestionPath, proofsPath } from '../../nodes/answe
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { reviewSession } from '../../nodes/review/reviewer.js'
-import { instructionShaOf, policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
+import { reviewSession } from '../../nodes/review/review-session.js'
+import { endedSubagentStampOf, instructionShaOf, mayDecide, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
@@ -32,6 +34,7 @@ const TREE = '/trees/own'
 const CARD = 9401
 const REFUSED = 'the spec is recorded, nothing is started'
 const ROLES = Object.keys(ROLE_CONTRACTS) as Role[]
+const SUBAGENTS = Object.keys(SUBAGENT_CONTRACTS) as Subagent[]
 const ROLE_SCHEMA = readContourSchema('role')
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const temporaries: string[] = []
@@ -54,6 +57,10 @@ const RECORD_SCHEMAS: Readonly<Record<string, string | null>> = {
   'brief': null,
   'bus-verdict': 'bus-review',
   'proofs': null,
+  'task': null,
+  'design': null,
+  'implementation': null,
+  'harness-report': null,
 }
 
 interface PinnedRole {
@@ -83,7 +90,7 @@ const PINNED: Readonly<Record<Role, PinnedRole>> = {
   review: {
     accepts: ['card'],
     returns: ['bus-verdict'],
-    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/reviewer.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
+    instruction: ['.claude/agents/review.md', ...inTheFactory('nodes/review/review-prompt.ts', 'nodes/review/review-record.ts'), 'contract/contours/bus-review.schema.json', ...inTheFactory('nodes/review/review-depth.ts', 'nodes/review/reachability.ts', 'ci/card-runs.ts')],
   },
   ladder: {
     accepts: ['card', 'brief'],
@@ -131,9 +138,10 @@ interface SeenStart {
 }
 
 function rightsOf({ spec: { policy, cwd }, ownTree, writeOfPath = {} }: SeenStart): RoleRights {
-  const { gateCommands: _gate, writePaths, tools: _tools, ...rights } = policy
+  const { gateCommands: _gate, writePaths, writesTree, tools: _tools, ...rights } = policy
   const files = writePaths.map(file => writeOfPath[file]!)
-  return { ...rights, writes: cwd === ownTree ? ['tree', ...files] : files }
+  expect(writesTree).toBe(cwd === ownTree)
+  return { ...rights, writes: writesTree ? ['tree', ...files] : files }
 }
 
 function sessionRightsOf(role: Role): SessionRights {
@@ -155,7 +163,7 @@ async function reviewStart(): Promise<SeenStart> {
 
 async function ghostStart(): Promise<SeenStart> {
   const task = { worktree: TREE, sessionId: 'ghost-session', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: CARD } } as PreparedTask
-  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task))).toThrow(REFUSED)), ownTree: TREE }
+  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task, roleStampOf('ghost')))).toThrow(REFUSED)), ownTree: TREE }
 }
 
 function starterPorts(client: ClientAdapter, contour: string): StarterPorts {
@@ -175,7 +183,7 @@ async function ladderStart(): Promise<SeenStart> {
 
 async function launchStart(): Promise<SeenStart> {
   const spec = await specOfThe('launch', (client) => {
-    expect(new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, starterPorts(client, 'cheap')).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
+    expect(new ShiftCardStarter({ launchDir: '/launch', treePr: 'tree-pr' }, starterPorts(client, 'cheap'), {}).start({ cardId: CARD, lane: 'lane-x' })).toMatchObject(REFUSED_START)
   })
   return { spec, ownTree: TREE }
 }
@@ -185,7 +193,7 @@ async function resumedLaunchStart(): Promise<SeenStart> {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-12-24T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: 'card-session', worktree: TREE, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  const spec = await specOfThe('launch', client => expect(() => claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), client, busPath)(CARD, TREE, 'p')).toThrow(REFUSED))
+  const spec = await specOfThe('launch', client => expect(() => claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), client, busPath, {})(CARD, TREE, 'p')).toThrow(REFUSED))
   expect(spec.kind).toBe('resume')
   return { spec, ownTree: TREE }
 }
@@ -280,17 +288,17 @@ describe('the role contract', () => {
   it('the policy of a session is built from the rights of its contract and the place it runs in', async () => {
     const files = { 'question-file': '/answer/question.md', 'proofs-file': '/answer/proofs.json' }
     const place = { gateCommands: ['pnpm run gate'], files, tools: ['skills' as const] }
-    expect(policyOf('launch', place)).toEqual({ form: 'card', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: [], mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, tools: ['skills'] })
-    expect(policyOf('answer', place)).toEqual({ form: 'headless', profile: 'sandboxed', gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, tools: ['skills'] })
-    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ ...sessionRightsOf('answer'), gateCommands: [], writePaths: [files['question-file']] })
+    expect(policyOf('launch', place)).toEqual({ form: 'card', profile: 'sandboxed', writesTree: true, gateCommands: place.gateCommands, writePaths: [], mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: true, tools: ['skills'] })
+    expect(policyOf('answer', place)).toEqual({ form: 'headless', profile: 'sandboxed', writesTree: true, gateCommands: place.gateCommands, writePaths: Object.values(files), mcpOff: true, narrowedTools: true, userInstructions: false, resumable: true, secondClientProbe: false, tools: ['skills'] })
+    expect(policyOf('answer', { files: { 'question-file': files['question-file'] } })).toEqual({ ...sessionRightsOf('answer'), writesTree: true, gateCommands: [], writePaths: [files['question-file']] })
     for (const role of ROLES)
-      expect(policyOf(role), role).toEqual({ ...sessionRightsOf(role), gateCommands: [], writePaths: [] })
-    expect(policyOf('review', place)).toEqual({ ...sessionRightsOf('review'), gateCommands: [], writePaths: [], tools: ['skills'] })
+      expect(policyOf(role), role).toEqual({ ...sessionRightsOf(role), writesTree: role !== 'review', gateCommands: [], writePaths: [] })
+    expect(policyOf('review', place)).toEqual({ ...sessionRightsOf('review'), writesTree: false, gateCommands: [], writePaths: [], tools: ['skills'] })
 
     const other: RoleRights = { ...otherRights(ROLE_CONTRACTS.review.rights), writes: ['tree', 'proofs-file'] }
     const { writes: _writes, ...otherSession } = other
     const changed = await withRights('review', other, () => policyOf('review', place))
-    expect(changed).toEqual({ ...otherSession, gateCommands: place.gateCommands, writePaths: [files['proofs-file']], tools: ['skills'] })
+    expect(changed).toEqual({ ...otherSession, writesTree: true, gateCommands: place.gateCommands, writePaths: [files['proofs-file']], tools: ['skills'] })
   })
 
   it('every start of a role takes the rights of its contract, and other rights in the contract reach the session', async () => {
@@ -331,6 +339,13 @@ describe('the role contract', () => {
       expect(ROLE_CONTRACTS[role].decides, role).toEqual(role === 'window' ? windowKinds : [])
   })
 
+  it('every question kind is decided by the owner or by exactly one role', () => {
+    for (const [kind, decider] of Object.entries(QUESTION_KINDS) as [QuestionKind, QuestionDecider][]) {
+      const roles = [...ROLES.filter(role => mayDecide(role, kind)), ...SUBAGENTS.filter(subagent => SUBAGENT_CONTRACTS[subagent].decides.includes(kind))]
+      expect([...(decider === 'owner' ? ['owner'] : []), ...roles], kind).toHaveLength(1)
+    }
+  })
+
   it('the schema lists every question kind and no other', () => {
     expect(ROLE_SCHEMA.properties!.decides!.items!.enum).toEqual(Object.keys(QUESTION_KINDS))
   })
@@ -361,6 +376,22 @@ describe('the role contract', () => {
       expect(instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')), role).toMatch(/^[0-9a-f]{64}$/)
   })
 
+  it('a stamp names the role, the version of its contract and the hash of its instruction in the repository', () => {
+    for (const role of ROLES)
+      expect(roleStampOf(role), role).toEqual({ role, role_version: ROLE_CONTRACTS[role].version, instruction_sha: instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')) })
+  })
+
+  it('a stamp whose instruction cannot be read names the reason and keeps the version', () => {
+    for (const role of ROLES) {
+      const [missing] = ROLE_CONTRACTS[role].instruction
+      const versioned = { role, role_version: ROLE_CONTRACTS[role].version }
+      expect(roleStampOf(role, () => null), role).toEqual({ ...versioned, instruction_unread: `the instruction of the role ${role} is missing its file ${missing}` })
+      expect(roleStampOf(role, () => {
+        throw new Error('the disk refused the read')
+      }), role).toEqual({ ...versioned, instruction_unread: 'the disk refused the read' })
+    }
+  })
+
   it('the hash of an instruction changes with any of its files and a missing file is named', () => {
     for (const role of ROLES) {
       const files = ROLE_CONTRACTS[role].instruction
@@ -373,6 +404,89 @@ describe('the role contract', () => {
         expect(() => instructionShaOf(role, readFrom(rest))).toThrow(`the instruction of the role ${role} is missing its file ${file}`)
       }
       expect(instructionShaOf(role, readFrom({ ...texts, [files[0]!]: '' })), role).not.toBe(sha)
+    }
+  })
+})
+
+const AGENTS_DIR = '.claude/agents'
+const AGENT_FILE_SUFFIX = '.md'
+
+const PINNED_SUBAGENTS: Readonly<Record<Subagent, { accepts: string[], returns: string[], writes: string[] }>> = {
+  architect: { accepts: ['task', 'implementation', 'harness-report'], returns: ['design'], writes: [] },
+  brief: { accepts: ['card'], returns: ['brief'], writes: ['tree', 'scratch'] },
+  harness: { accepts: ['task', 'implementation'], returns: ['harness-report'], writes: ['scratch'] },
+  implementer: { accepts: ['task', 'design', 'harness-report'], returns: ['implementation'], writes: ['tree'] },
+  review: { accepts: ['brief'], returns: ['report', 'ladder-verdict'], writes: ['scratch'] },
+  scan: { accepts: ['task'], returns: ['report'], writes: ['scratch'] },
+}
+
+function agentText(subagent: Subagent): string {
+  return readFileSync(path.join(REPO_ROOT, AGENTS_DIR, `${subagent}${AGENT_FILE_SUFFIX}`), 'utf8')
+}
+
+function headerField(text: string, field: string): string | null {
+  const line = text.split('---\n')[1]!.split('\n').find(each => each.startsWith(`${field}:`))
+  return line === undefined ? null : line.slice(field.length + 1).trim()
+}
+
+function toolsIn(text: string, field: string): string[] | null {
+  return headerField(text, field)?.split(',').map(tool => tool.trim()) ?? null
+}
+
+describe('the contract of a subagent', () => {
+  it('every agent file has a contract and every subagent contract has an agent file', () => {
+    const files = readdirSync(path.join(REPO_ROOT, AGENTS_DIR)).filter(file => file.endsWith(AGENT_FILE_SUFFIX))
+    expect([...SUBAGENTS].sort()).toEqual(files.map(file => file.slice(0, -AGENT_FILE_SUFFIX.length)).sort())
+    for (const subagent of SUBAGENTS) {
+      expect(headerField(agentText(subagent), 'name'), subagent).toBe(subagent)
+      expect(SUBAGENT_CONTRACTS[subagent].instruction, subagent).toEqual([`${AGENTS_DIR}/${subagent}${AGENT_FILE_SUFFIX}`])
+    }
+  })
+
+  it('the rights of a subagent contract are the tools its agent file gives', () => {
+    for (const subagent of SUBAGENTS) {
+      const { tools, disallowedTools } = SUBAGENT_CONTRACTS[subagent].rights
+      const text = agentText(subagent)
+      expect({ tools, disallowedTools }, subagent).toEqual({ tools: toolsIn(text, 'tools'), disallowedTools: toolsIn(text, 'disallowedTools') ?? [] })
+    }
+  })
+
+  it('a subagent contract has the form the schema accepts, and rights of neither form are refused', () => {
+    for (const subagent of SUBAGENTS) {
+      expect(violations(SUBAGENT_CONTRACTS[subagent], ROLE_SCHEMA), subagent).toEqual([])
+      expect(SUBAGENT_CONTRACTS[subagent], subagent).toMatchObject({ contract: 1, version: 1, decides: [] })
+    }
+    const { scan } = SUBAGENT_CONTRACTS
+    const { tools: _tools, ...withoutTools } = scan.rights
+    for (const rights of [withoutTools, { ...scan.rights, writes: ['question-file'] }, { ...scan.rights, mcpOff: true }])
+      expect(violations({ ...scan, rights }, ROLE_SCHEMA)).toEqual(['rights: matches none of 2 alternatives'])
+  })
+
+  it('a subagent accepts, returns and writes exactly what is pinned for it', () => {
+    for (const subagent of SUBAGENTS) {
+      const { accepts, returns, rights } = SUBAGENT_CONTRACTS[subagent]
+      expect({ accepts: accepts.map(record => record.name), returns: returns.map(record => record.name), writes: rights.writes }, subagent).toEqual(PINNED_SUBAGENTS[subagent])
+      for (const record of [...accepts, ...returns])
+        expect(record.schema, `${subagent}: ${record.name}`).toBe(RECORD_SCHEMAS[record.name])
+    }
+  })
+
+  it('a started subagent is stamped from its file under the given root, and a file that is not there is named', () => {
+    const root = temporary()
+    const file = `${AGENTS_DIR}/scan${AGENT_FILE_SUFFIX}`
+    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_unread: `the instruction of the subagent scan is missing its file ${file}` })
+    mkdirSync(path.join(root, AGENTS_DIR), { recursive: true })
+    writeFileSync(path.join(root, file), 'one')
+    const sha = subagentInstructionShaOf('scan', readFrom({ [file]: 'one' }))
+    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_sha: sha })
+    expect(subagentInstructionShaOf('scan', readFrom({ [file]: 'two' }))).not.toBe(sha)
+  })
+
+  it('an ended subagent is stamped with its version alone, and a name with no contract has no stamp', () => {
+    expect(endedSubagentStampOf('scan')).toEqual({ role_version: 1 })
+    for (const name of ['Explore', 'launch', 'toString']) {
+      expect(startedSubagentStampOf(name, REPO_ROOT), name).toBeNull()
+      expect(endedSubagentStampOf(name), name).toBeNull()
     }
   })
 })

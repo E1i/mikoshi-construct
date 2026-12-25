@@ -8,7 +8,7 @@ import { messageOf } from '../core/errors.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { technical } from '../nodes/launch/launch-executor.js'
 import { chainedClient, shellWord, unreadableCard } from '../nodes/launch/launch-starter.js'
-import { policyOf } from '../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../policy/role-contract.js'
 
 export type LadderStep
   = | { kind: 'brief' }
@@ -121,15 +121,17 @@ export class LadderCardStarter implements CardStarter {
     const prompt = step === 'launch' ? '' : this.ports.prompt({ ...task, body: `${this.steps.body(task, step)}\n\n${task.body}` }, { worktree, report, gate: readShiftGate(worktree) })
     const client = chainedClient(this.ports.client, { kind: 'start', role: 'ladder', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('ladder') }, LADDER_POSITIONAL_WORDS, this.places.claude)
     const chain = CHAINS[step]({ places: this.places, client: client.command, task, worktree, report, brief: this.steps.brief(task), tasksFile: step === 'review' ? '' : this.steps.tasksFile(task), input: client.input })
+    const stamp = prompt === '' ? undefined : roleStampOf('ladder')
+    const input = stamp === undefined ? {} : { input: { prompt, stamp } }
     const pid = this.ports.spawnDetached({
       command: 'sh',
       args: ['-c', chain.script, 'shift', ...client.positional],
       cwd: worktree,
-      env: { ...this.ports.envOf(card.cardId), ...client.env },
+      env: { ...this.ports.envOf(card.cardId, stamp), ...client.env },
       input: chain.input,
       log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
     })
-    const started: LaunchedCard = { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), step, ...(prompt === '' ? {} : { input: { prompt } }) }
+    const started: LaunchedCard = { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), step, ...input }
     return { kind: 'started', card: started }
   }
 

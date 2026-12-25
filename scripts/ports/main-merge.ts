@@ -1,6 +1,10 @@
+import type { ConceptJson, ConceptObject } from '../core/generated-files.js'
 import { spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { messageOf } from '../core/errors.js'
-import { commandLine, isRebuiltOnUpdate, rebuildsOf, REBUILT_FOLDER_PATHS, SHARED_APPEND_PATHS } from '../core/generated-files.js'
+import { byCodePoint, commandLine, isConceptObject, isRebuiltOnUpdate, isRowRegistry, rebuildsOf, REBUILT_FOLDER_PATHS, SHARED_APPEND_PATHS } from '../core/generated-files.js'
 import { MAIN_BRANCH } from './identifier-shapes.js'
 import { gitIn } from './worktree.js'
 
@@ -41,6 +45,116 @@ function takeMain(git: TreeGit, tree: string, file: string): void {
     git(tree, ['checkout', MAIN_REF, '--', file])
   else
     git(tree, ['rm', '-q', '--', file])
+}
+
+function isTextList(value: ConceptJson | undefined): value is string[] {
+  return Array.isArray(value) && value.every(row => typeof row === 'string')
+}
+
+function isSorted(rows: readonly string[]): boolean {
+  return rows.every((row, at) => at === 0 || byCodePoint(rows[at - 1]!, row) <= 0)
+}
+
+function mergedList(base: readonly string[], card: readonly string[], main: readonly string[]): string[] {
+  const rows = card.filter(row => main.includes(row) || !base.includes(row))
+  const cardsOwn = rows.filter(row => !main.includes(row))
+  for (const [index, row] of main.entries()) {
+    if (base.includes(row) || rows.includes(row))
+      continue
+    const previous = main.slice(0, index).filter(earlier => rows.includes(earlier)).at(-1)
+    let at = previous === undefined ? 0 : rows.indexOf(previous) + 1
+    while (at < rows.length && cardsOwn.includes(rows[at]!))
+      at += 1
+    rows.splice(at, 0, row)
+  }
+  return isSorted(card) && isSorted(main) ? rows.sort(byCodePoint) : rows
+}
+
+type MergedField = { value: ConceptJson | undefined } | 'conflict'
+
+function mergedField(base: ConceptJson | undefined, card: ConceptJson | undefined, main: ConceptJson | undefined): MergedField {
+  if (isDeepStrictEqual(card, main) || isDeepStrictEqual(main, base))
+    return { value: card }
+  if (isDeepStrictEqual(card, base))
+    return { value: main }
+  if (isTextList(card) && isTextList(main))
+    return { value: mergedList(isTextList(base) ? base : [], card, main) }
+  if (!isConceptObject(card) || !isConceptObject(main))
+    return 'conflict'
+  const fields = mergedFields(isConceptObject(base) ? base : {}, card, main)
+  return fields === null ? 'conflict' : { value: fields }
+}
+
+function mergedFields(base: ConceptObject, card: ConceptObject, main: ConceptObject): ConceptObject | null {
+  const fields: ConceptObject = {}
+  for (const name of new Set([...Object.keys(card), ...Object.keys(main)])) {
+    const field = mergedField(base[name], card[name], main[name])
+    if (field === 'conflict')
+      return null
+    if (field.value !== undefined)
+      fields[name] = field.value
+  }
+  return fields
+}
+
+const INDENT = '  '
+
+function renderedFields(fields: ConceptObject, sides: readonly string[], indent: string): string {
+  const inner = `${indent}${INDENT}`
+  const lines = Object.entries(fields).map(([name, value]) => {
+    const head = `${inner}${JSON.stringify(name)}: `
+    if (isConceptObject(value))
+      return `${head}${renderedFields(value, sides, inner)}`
+    const onOneLine = isTextList(value) && !sides.some(side => side.includes(`\n${head}[\n`))
+    return `${head}${onOneLine ? `[${value.map(row => JSON.stringify(row)).join(', ')}]` : JSON.stringify(value, null, INDENT).replaceAll('\n', `\n${inner}`)}`
+  })
+  return lines.length === 0 ? '{}' : `{\n${lines.join(',\n')}\n${indent}}`
+}
+
+function parsedRegistry(text: string): ConceptObject | null {
+  try {
+    const value = JSON.parse(text) as ConceptJson
+    return isConceptObject(value) ? value : null
+  }
+  catch {
+    return null
+  }
+}
+
+function mergedByRow(baseText: string, cardText: string, mainText: string): string | null {
+  const [base, card, main] = [parsedRegistry(baseText), parsedRegistry(cardText), parsedRegistry(mainText)]
+  if (base === null || card === null || main === null)
+    return null
+  const fields = mergedFields(base, card, main)
+  return fields === null ? null : `${renderedFields(fields, [cardText, mainText], '')}\n`
+}
+
+const INDEX_STAGES = { base: 1, card: 2, main: 3 } as const
+
+const ADDED_ON_BOTH_SIDES = '{}'
+
+function textAtStage(git: TreeGit, tree: string, stage: number, file: string): string | null {
+  try {
+    return git(tree, ['show', `:${stage}:${file}`])
+  }
+  catch {
+    return null
+  }
+}
+
+function registryMergedByRow(git: TreeGit, tree: string, file: string): string | null {
+  const card = textAtStage(git, tree, INDEX_STAGES.card, file)
+  const main = textAtStage(git, tree, INDEX_STAGES.main, file)
+  if (card === null || main === null)
+    return null
+  return mergedByRow(textAtStage(git, tree, INDEX_STAGES.base, file) ?? ADDED_ON_BOTH_SIDES, card, main)
+}
+
+function registriesMergedByRow(git: TreeGit, tree: string, files: readonly string[]): Map<string, string> {
+  return new Map(files.filter(isRowRegistry).flatMap((file) => {
+    const text = registryMergedByRow(git, tree, file)
+    return text === null ? [] : [[file, text] as const]
+  }))
 }
 
 function abortMerge(git: TreeGit, tree: string): void {
@@ -101,15 +215,20 @@ function mergeMainIn(git: TreeGit, tree: string, card: ConflictingCard, run: Reb
       return { kind: 'refused', why: messageOf(error) }
     }
     conflicted = files.filter(isRebuiltOnUpdate)
-    const rest = files.filter(file => !isRebuiltOnUpdate(file))
+    const byRow = registriesMergedByRow(git, tree, files)
+    const rest = files.filter(file => !isRebuiltOnUpdate(file) && !byRow.has(file))
     const outside = card.outsideTheCard(rest)
     const inside = rest.filter(file => !outside.includes(file))
     if (inside.length > 0) {
       abortMerge(git, tree)
       return { kind: 'inside', files: inside }
     }
-    for (const file of files)
+    for (const file of [...conflicted, ...rest])
       takeMain(git, tree, file)
+    for (const [file, text] of byRow) {
+      writeFileSync(path.join(tree, file), text)
+      git(tree, ['add', '--', file])
+    }
     git(tree, ['commit', '-q', '--no-edit'])
     tookMain = rest
   }

@@ -1,11 +1,11 @@
 import type { Card } from '../../src/card/grammar.js'
 import type { GhostJournal } from '../core/journal.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
+import type { Programs } from '../ports/child-process.js'
 import type { JournalEvent } from './approval.js'
 import type { Expect } from './expect.js'
 import type { Preflight } from './preflight.js'
 import type { Sketch } from './sketch.js'
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,6 +17,7 @@ import { riskReading } from '../../src/card/risk.js'
 import { repositoryRoot } from '../core/built-entry.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { recordGhostLine } from '../core/journal.js'
+import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { approvalEvent, approvalSha256, approvedHashPath, canonicalImplementText, cardNumberOf, carriedReason, contourSuggestion, fallsOf, journalEvents, MORSE, morseCarryOf, revocationOf, suggestionEvent } from './approval.js'
 import { parseExpect } from './expect.js'
@@ -38,9 +39,9 @@ export interface CardBus {
   journal: GhostJournal
 }
 
-export function checkAcceptanceBuild(implementTextPath: string): BuildResult {
-  const result = spawnSync(process.execPath, [CHECK_ACCEPTANCE, 'build', '--brief', implementTextPath], { cwd: REPO_ROOT, encoding: 'utf8' })
-  return { status: result.status, stderr: result.error?.message ?? result.stderr, stdout: result.stdout }
+export function checkAcceptanceBuild(implementTextPath: string, programs: Programs = processPrograms): BuildResult {
+  const { exitCode, startError, runError, output, errors } = programs.run(process.execPath, [CHECK_ACCEPTANCE, 'build', '--brief', implementTextPath], { cwd: REPO_ROOT })
+  return { status: exitCode, stderr: (startError ?? runError)?.message ?? errors, stdout: output }
 }
 
 function implementTextOf(briefPath: string): string {

@@ -12,7 +12,7 @@ import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
-import type { HoldEvent } from './screens.js'
+import type { HoldEvent, QuestionLines } from './screens.js'
 import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
@@ -21,9 +21,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { busFolderOf } from '../../../scripts/core/bus-path.js'
 import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
-import { CARD_HELD, CARD_RELEASED } from '../../../scripts/core/events.js'
+import { CARD_HELD, CARD_RELEASED, OWNER_WAIT_OPENED } from '../../../scripts/core/events.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/core/roles.js'
+import { downgradeAskedOn } from '../../card/downgrade-asked.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { drainLines, drainsAt } from './drain.js'
@@ -103,6 +104,7 @@ export interface OwnerWait {
   since: string
   lifter: 'owner' | 'window'
   decision: string | null
+  question?: unknown
 }
 
 export interface CardEventStamp {
@@ -234,6 +236,15 @@ function ownerHoldsRead(reads: BoardBusReads, stoppedOutside?: ReadonlyMap<numbe
   return ownerHolds(holdEventsOf(reads, CARD_HELD), holdEventsOf(reads, CARD_RELEASED), stoppedOutside)
 }
 
+function withTheirQuestions(reads: BoardBusReads, waits: OwnerWait[]): OwnerWait[] {
+  const openings = waits.length === 0 ? [] : reads.events({ types: [OWNER_WAIT_OPENED], keys: waits.map(wait => `${OWNER_WAIT_OPENED}:${wait.id}`) })
+  const questions = new Map(openings.map(({ data }) => [data?.id, data?.question ?? null]))
+  return waits.map((wait) => {
+    const question = questions.get(wait.id) ?? downgradeAskedOn(query => reads.events(query), wait.id)?.question ?? null
+    return question === null ? wait : { ...wait, question }
+  })
+}
+
 export function boardBusOf(core: BoardBusCore): BoardPort {
   const cardReads = (db: BusDb): CardReads<OwnerWaitNeed> => cardReadsOf<OwnerWaitNeed>(db, core.busReads(db))
   return {
@@ -253,7 +264,7 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
     readOnly: livenessBusOf(core),
     inOrderMark: core.inOrderMark,
     lastReducedCards: core.lastReducedCards,
-    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => cardReads(db).openOwnerWaits()),
+    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => withTheirQuestions(core.busReads(db), cardReads(db).openOwnerWaits())),
     currentLane: core.currentLane,
     windowRoles: windowRoleRows,
     reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
@@ -329,9 +340,9 @@ function mergedLines(ui: Ui, view: BoardView): string[] {
   return [ui.lore.boardMerged(view.merged.map(row => row.task), view.hidden > 0)]
 }
 
-function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
+function busLines(ui: Ui, bus: BusReading, all: boolean, asked?: QuestionLines): string[] {
   switch (bus.status) {
-    case 'read': return screenLines(bus.facts, ui.lore, all, bus.held)
+    case 'read': return screenLines(bus.facts, ui.lore, all, bus.held, asked)
     case 'absent': return [ui.lore.boardBusAbsent(bus.file)]
     case 'unreadable': return [ui.lore.boardBusUnreadable(bus.file, bus.reason)]
   }
@@ -392,11 +403,11 @@ export async function exitOnceYielded(ui: Ui, opening: TerminalOpening, exit: (c
   exit(YIELDED_EXIT)
 }
 
-export function printBoard(ui: Ui, reading: BoardReading): number {
+export function printBoard(ui: Ui, reading: BoardReading, asked?: QuestionLines): number {
   if (reading.header !== undefined)
     ui.line(ui.lore.boardHeader(reading.header.version, reading.header.mode))
   if (reading.bus !== undefined && !(reading.geek && reading.bus.status === 'read')) {
-    for (const line of [...busLines(ui, reading.bus, reading.all), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
+    for (const line of [...busLines(ui, reading.bus, reading.all, asked), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
       ui.line(line)
     if (reading.bus.status === 'read')
       return BOARD_EXIT.shown

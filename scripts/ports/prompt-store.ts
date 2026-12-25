@@ -1,3 +1,4 @@
+import type { RoleStamp } from './client/contract.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -6,13 +7,16 @@ export const PROMPTS_DIR = 'prompts'
 
 export interface SessionInput {
   prompt: string
+  stamp: RoleStamp
 }
 
 export interface AnswerInput extends SessionInput {
   cardBody: string | null
 }
 
-export type StoredInput = { prompt_sha: string, prompt_path: string } | { prompt_sha: string, prompt_unstored: string } | Record<string, never>
+type StoredPrompt = { prompt_sha: string, prompt_path: string } | { prompt_sha: string, prompt_unstored: string }
+
+export type StoredInput = RoleStamp | (RoleStamp & StoredPrompt) | Record<string, never>
 
 export function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
@@ -23,8 +27,12 @@ export function promptsDirOf(busPath: string): string {
 }
 
 export function storedInput(prompts: string | undefined, input: SessionInput | undefined): StoredInput {
-  if (prompts === undefined || input === undefined)
+  if (input === undefined)
     return {}
+  return prompts === undefined ? { ...input.stamp } : { ...storedPrompt(prompts, input), ...input.stamp }
+}
+
+function storedPrompt(prompts: string, input: SessionInput): StoredPrompt {
   const sha = sha256(input.prompt)
   const file = path.join(prompts, `${sha}.md`)
   try {

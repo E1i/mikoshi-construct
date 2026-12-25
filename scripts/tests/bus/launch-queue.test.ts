@@ -1,3 +1,4 @@
+import type { CardBodiesFile } from '../../core/repositories/card-body-repository.js'
 import type { CardStart, CardStarter, LaunchOutcome, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { StarterPlaces, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
@@ -21,20 +22,24 @@ import { busCardDecisions, CARD_DECISIONS_HEADING, withCardDecisions } from '../
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { cardBodiesOn } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { importJournal as importJournalOn } from '../../intake/import.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
+import { launchableCard } from '../../nodes/launch/card-lives.js'
 import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
-import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
+import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
-import { LAUNCH_LIMIT_MINUTES, LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { LAUNCH_LIMIT_MINUTES } from '../../nodes/launch/session-stops.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { recordDecision } from '../../policy/decisions/index.js'
+import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
@@ -42,14 +47,15 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
-import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
+import { heartbeatEnv, heartbeatOf, measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busLaunches } from '../../supervisor/workers.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, FAILURES_TO_STOP, fakeReviewLaunch, intakeOnFakeStore, LaunchNodeOnFakeStore, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, starterPortsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
@@ -59,11 +65,11 @@ const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions())
-const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const bodiesFileAt = (busPath: string): CardBodiesFile => cardBodiesOn(readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)(busPath))
 
 function busStarterPorts(busPath: string): StarterPorts {
   const decisionsOf = busCardDecisions(BUS_CONTRACT.openReadOnly, busPath, cardDecisionLines)
-  return starterPortsOnFakeStore({ client: claudeClient, bodyOf: cardBodyReaderOf(busPortAt(busPath)), header: { text: '', render: renderPrompt, decided: task => withCardDecisions(task, decisionsOf(task.card.id)) } })
+  return starterPortsOnFakeStore({ client: claudeClient, bodyOf: cardBodyReaderOf(bodiesFileAt(busPath)), header: { text: '', render: renderPrompt, decided: task => withCardDecisions(task, decisionsOf(task.card.id)) } })
 }
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
@@ -106,7 +112,7 @@ class FakeStarter implements CardStarter {
 
 function launchBench(starter: CardStarter = new FakeStarter(), intake?: Parameters<typeof mergeBench>[0]) {
   const bench = mergeBench(intake)
-  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
   const ts = (): string => bench.clock.now().toISOString()
   return {
     ...bench,
@@ -192,7 +198,7 @@ function realStarter(root: string, shiftClaude: string | undefined, cardId: numb
     pgidOf: psPgid,
     kill: killQuietly,
     uuid: () => `session-${cardId}`,
-    envOf: id => sessionEnv(claudeClient, env, id),
+    envOf: (cardId, stamp) => ({ ...sessionEnv(claudeClient, env, cardId), ...heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' }, stamp) }),
     prompt: (task, at) => renderPrompt('card {{card}} in {{worktree}}, report {{report}}\n\n', task, at),
     changedPaths: () => [],
     readReport: () => null,
@@ -201,21 +207,36 @@ function realStarter(root: string, shiftClaude: string | undefined, cardId: numb
     treeFile: () => null,
     ...overrides,
   }
-  return new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: shiftClaude ?? 'claude', treePr: 'true', ...places }, ports)
+  return new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: shiftClaude ?? 'claude', treePr: 'true', ...places }, ports, process.env)
 }
 
 describe('the launch queue', () => {
   it('the shift starter returns as its input the prompt it pipes to the card session', () => {
     let piped: string | undefined
+    let env: NodeJS.ProcessEnv = {}
     const starter = realStarter(tempRoot(), undefined, 905, { spawnDetached: (run) => {
       piped = run.input
+      env = run.env
       return 4242
     }, pgidOf: () => 4242 })
 
     const start = starter.start({ cardId: 905, lane: 'lane-x' })
     expect(start.kind).toBe('started')
     expect(piped).toContain('card #905')
-    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped })
+    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch') })
+    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(roleStampOf('launch'))
+  })
+
+  it('card.started names the version of the launch contract and the hash of its instruction', () => {
+    const bench = launchBench(realStarter(tempRoot(), undefined, 906, { spawnDetached: () => 4242, pgidOf: () => 4242 }))
+    bench.admit(906, 'lane-x')
+    bench.tick()
+
+    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started' })
+    const [started] = eventsOf(bench.db, CARD_STARTED)
+    expect(started).toMatchObject({ role: 'launch', role_version: ROLE_CONTRACTS.launch.version, instruction_sha: instructionShaOf('launch', file => readFileSync(file, 'utf8')) })
+    expect(started).not.toHaveProperty('instruction_unread')
+    bench.close()
   })
 
   it('a queued card whose depends are merged and whose lane is free enters launch', () => {
@@ -245,7 +266,7 @@ describe('the launch queue', () => {
     const admitted = runAdmit({ file, dir: process.cwd(), dryRun: false, autoConfirm: true, parkingRoot: parking, contourMap: path.join(root, 'contour-map.json'), decisions: new InMemoryDecisions([]), events: busCardEvents(bench.db), cardStates: () => cardStatesOfTheBus(bench.db), admissions: busCardAdmissions(bench.db) })
     expect(admitted.status).toBe('admitted')
     expect(eventsOf(bench.db, 'card.waiting')).toEqual([{ depends: [900, 901], code: 'depends', detail: expect.stringContaining('#900, #901 not merged, the bus lifts it by') }])
-    const candidate = (): boolean => launchCandidates(LAUNCH_BUS, bench.db, () => false).some(each => each.cardId === 1124)
+    const candidate = (): boolean => launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).some(each => each.cardId === 1124)
     const launchQueued = (): boolean => bench.db.prepare(`SELECT 1 FROM tasks WHERE queue = 'launch' AND card_id = 1124 AND state = 'queued'`).get() !== undefined
     bench.tick()
     expect([candidate(), launchQueued()]).toEqual([false, false])
@@ -292,8 +313,8 @@ describe('the launch queue', () => {
     bench.tick()
 
     expect(taskState(bench.db, launch(915))).toBeUndefined()
-    expect(launchableCard(LAUNCH_BUS, bench.db, 915)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(each => each.cardId)).not.toContain(915)
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 915)).toBeNull()
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), () => false).map(each => each.cardId)).not.toContain(915)
     expect(taskState(bench.db, launch(916))).toMatchObject({ state: 'queued' })
     bench.close()
   })
@@ -343,7 +364,7 @@ describe('the launch queue', () => {
     bench.admitTouching(1502, 'lane-1', ['apps/api/src/orders/**', ...shared])
     bench.admitTouching(1503, 'lane-1', ['apps/api/src/billing/**', ...shared])
     bench.admitTouching(1504, 'lane-1', ['apps/api/src/billing/invoice.ts', 'apps/api/src/app.ts'])
-    layLanes(LAUNCH_BUS, bench.db, 3, bench.clock.now().toISOString(), 'policy')
+    layLanes(LAUNCH_BUS.launches(bench.db), 3, bench.clock.now().toISOString(), 'policy')
     bench.tick()
 
     const cards = [1501, 1502, 1503]
@@ -450,7 +471,7 @@ describe('the launch queue', () => {
     const cards = result.status === 'written' ? result.cards : []
     expect(existsSync(parking)).toBe(false)
     bench.tick()
-    layLanes(LAUNCH_BUS, bench.db, 3, bench.clock.now().toISOString(), 'worker:launch:test')
+    layLanes(LAUNCH_BUS.launches(bench.db), 3, bench.clock.now().toISOString(), 'worker:launch:test')
     bench.tick()
     const bodies = cards.map(card => bench.db.prepare('SELECT text, lane FROM card_bodies WHERE card_id = ?').get(card.id) as { text: string, lane: string | null })
     expect(bodies.map(body => body.lane)).toEqual(cards.map(() => null))
@@ -531,7 +552,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1290, 1087)
     bench.gitHub.close(1087, false)
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
 
     readmitted(bench, 1290)
     expect(taskState(bench.db, launch(1290, 'again-1290'))).toMatchObject({ state: 'queued' })
@@ -544,7 +565,7 @@ describe('the launch queue', () => {
     launchedWithPr(bench, 1229, 1064)
 
     readmitted(bench, 1229)
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     expect(taskState(bench.db, launch(1229, 'again-1229'))).toBeUndefined()
     bench.close()
   })
@@ -572,7 +593,7 @@ describe('the launch queue', () => {
     bench.tick()
     expect(taskState(bench.db, launch(neighbour))).toBeUndefined()
     readmitted(bench, cardId)
-    expect(launchableCard(LAUNCH_BUS, bench.db, cardId)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), cardId)).toBeNull()
     expect(taskState(bench.db, launch(cardId, `again-${cardId}`))).toBeUndefined()
   }
 
@@ -588,7 +609,7 @@ describe('the launch queue', () => {
     bench.tick()
     expect(taskState(bench.db, launch(1321))).toMatchObject({ state: 'queued' })
     readmitted(bench, 1320)
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1320)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1320)).toBeNull()
     expect(taskState(bench.db, launch(1320, 'again-1320'))).toBeUndefined()
     bench.close()
   })
@@ -646,8 +667,8 @@ describe('the launch queue', () => {
     const beatAt = Date.parse('2026-10-01T00:00:00.000Z')
     recordHeartbeatOn(heartbeats, bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient, process.env))
 
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS)).toEqual([])
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
 
     bench.tick()
     expect(taskState(bench.db, launch(1160, 'again-1160'))).toMatchObject({ state: 'queued' })
@@ -660,7 +681,7 @@ describe('the launch queue', () => {
     mkdirSync(tree)
     stoppedInTree(bench, 1161, tree, 'ladder')
 
-    expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => Date.parse('2026-10-01T00:00:00.000Z'))).toEqual([{ cardId: 1161, generation: 'again-1161' }])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db), existsSync, () => Date.parse('2026-10-01T00:00:00.000Z'))).toEqual([{ cardId: 1161, generation: 'again-1161' }])
     bench.close()
   })
 
@@ -694,7 +715,7 @@ describe('the launch queue', () => {
       treeFile: () => null,
       freshen: () => ({ kind: 'kept', why: 'the fake tree is not a git tree' }),
     }
-    return { starter: new ShiftCardStarter({ launchDir, claude: 'claude', treePr: 'true' }, ports), cuts, spawned }
+    return { starter: new ShiftCardStarter({ launchDir, claude: 'claude', treePr: 'true' }, ports, process.env), cuts, spawned }
   }
 
   it('a continueIn candidate is started in its named tree, never by task:start', () => {
@@ -729,7 +750,7 @@ describe('the launch queue', () => {
     expect(held.spawned).toEqual([])
     expect(eventsOf(bench.db, CARD_STOPPED).at(-1)).toMatchObject({ reason: 'fault', paths: ['scripts/core/report.ts'] })
     bench.tick()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     bench.close()
   })
 
@@ -774,7 +795,7 @@ describe('the launch queue', () => {
     expect(psPgid(card.pid)).toBe(card.pid)
     expect(card.pgid).toBe(card.pid)
     expect(psPgid(card.pid)).not.toBe(psPgid(process.pid))
-    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [] }])
+    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch') }])
     expect(taskState(bench.db, launch(920))).toMatchObject({ state: 'completed' })
     bench.tick()
     expect(bench.leaseLaunch()).toBeNull()
@@ -828,9 +849,9 @@ describe('the launch queue', () => {
     it('the card body reader on a read-only bus port reads the body from a real bus file and returns null without one', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
-      expect(cardBodyReaderOf(busPortAt(busPath))(931)).toBe(BUS_TEXT)
-      expect(cardBodyReaderOf(busPortAt(busPath))(932)).toBeNull()
-      expect(cardBodyReaderOf(busPortAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
+      expect(cardBodyReaderOf(bodiesFileAt(busPath))(931)).toBe(BUS_TEXT)
+      expect(cardBodyReaderOf(bodiesFileAt(busPath))(932)).toBeNull()
+      expect(cardBodyReaderOf(bodiesFileAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
       expect(existsSync(path.join(root, 'no-bus.db'))).toBe(false)
     })
 
@@ -988,7 +1009,7 @@ describe('the launch queue', () => {
       bench.started(card.cardId)
       return { kind: 'started', card: { session: 's', worktree: '/t', branch: 'b', base: 'f'.repeat(40), pid: 7, pgid: 7 } }
     })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
     bench.admit(945, 'lane-a')
     bench.tick()
 
@@ -1005,7 +1026,7 @@ describe('the launch queue', () => {
       appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:racing', cardId: card.cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:racing-${card.cardId}`, payload: { session: `s-${card.cardId}`, pid: 7, pgid: 7 }, legacy: false })
       return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: '/t', branch: 'b', base: 'f'.repeat(40), pid: 7, pgid: 7 } }
     })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
     bench.admit(947, 'lane-a')
     bench.tick()
 
@@ -1014,7 +1035,7 @@ describe('the launch queue', () => {
     expect(eventsOf(bench.db, CARD_SESSION_ENDED)).toEqual([expect.objectContaining({ session: 's-947', stopped: true })])
     expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining(FENCED_SESSION) })])
     expect(eventsOf(bench.db, CARD_ADMITTED).at(-1)).toMatchObject({ lane: 'lane-a', contour: 'cheap', admission: `${FENCED_SESSION}:${CARD_STARTED}:racing-947` })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 947)).not.toBeNull()
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 947)).not.toBeNull()
     bench.close()
   })
 
@@ -1024,7 +1045,7 @@ describe('the launch queue', () => {
       bench.started(card.cardId)
       return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: '/t', branch: 'b', base: 'f'.repeat(40), pid: 7, pgid: 7 } }
     })
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
     bench.admit(948, 'lane-a')
     bench.tick()
 
@@ -1071,7 +1092,7 @@ describe('the launch queue', () => {
     requeuedAfterFaultStop(bench, 1185, null)
 
     expect(taskState(bench.db, launch(1185))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1185)).toEqual({ lane: 'lane-card-1185', contour: 'cheap' })
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1185)).toEqual({ lane: 'lane-card-1185', contour: 'cheap' })
     bench.close()
   })
 
@@ -1080,8 +1101,8 @@ describe('the launch queue', () => {
     requeuedAfterFaultStop(bench, 1186, { reason: 'question.owner', detail: 'which lane' })
 
     expect(taskState(bench.db, launch(1186))).toMatchObject({ state: 'queued' })
-    expect(launchableCard(LAUNCH_BUS, bench.db, 1186)).toBeNull()
-    expect(launchCandidates(LAUNCH_BUS, bench.db)).toEqual([])
+    expect(launchableCard(LAUNCH_BUS.launches(bench.db), 1186)).toBeNull()
+    expect(launchCandidates(LAUNCH_BUS.launches(bench.db))).toEqual([])
     bench.close()
   })
 
@@ -1191,7 +1212,7 @@ describe('launch candidates', () => {
   it('a free ghost row queues the review step of the same card once', () => {
     const starter = new FakeStarter()
     const bench = launchBench(starter)
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, ladder: starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, ladder: starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
     bench.admit(981, 'lane-a', [], 'ladder')
     bench.tick()
     expect(executor.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started', taskKey: launch(981) })
@@ -1218,7 +1239,7 @@ describe('launch candidates', () => {
   it('a free ghost row of a cheap card queues nothing', () => {
     const starter = new FakeStarter()
     const bench = launchBench(starter)
-    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    const executor = new LaunchExecutor({ launches: LAUNCH_BUS.launches(bench.db), env: process.env, cards: cardTransitions(), silentMs: SILENT_MS, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
     bench.admit(982, 'lane-a')
     bench.tick()
     executor.launch(bench.leaseLaunch()!)

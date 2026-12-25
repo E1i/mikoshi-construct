@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanTreeGate, throughQueue } from '../../ci/prepush.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
+import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { budgetDirs, heavyStep, HELD_VARIABLE, joinSession, leaveSession, LOCK_DIR_VARIABLE, LOG_FILE, queueDir, registerRun, runGrant, WORKER_LIMIT_VARIABLE, workerBudget } from '../../quality/lock.js'
 import { printBoardOnTheFake as printBoard } from '../bus/board-on-fake.js'
 import { BUS_CONTRACT } from '../bus/merge-bench.js'
@@ -141,6 +142,7 @@ describe('one worker budget for the machine', () => {
     const spawned: (string | undefined)[] = []
     const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
     const review = claudeReviewer(claudeClient, trees, {
+      env: process.env,
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: (tree) => {

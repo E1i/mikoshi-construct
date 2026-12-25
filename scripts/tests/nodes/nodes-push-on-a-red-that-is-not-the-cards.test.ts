@@ -13,16 +13,16 @@ import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAI
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { GIT_DENIED, LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from '../bus/answer-detection.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
 import { gateLines } from '../bus/gate-stream.js'
 import { sha } from '../bus/github-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
-import { questionBlock } from './question-report.js'
+import { questionBlock, writtenQuestion } from './question-report.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
@@ -153,7 +153,7 @@ async function answerEndingOn({ gate, question }: Red): Promise<Ended> {
     remoteHead: () => sha('a'),
     spawn: async (run) => {
       gateLines([GATE], false, gate).forEach(line => run.onLine?.(line))
-      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), question)
+      writeFileSync(ownerQuestionPath(answers, 'card-session-1', 1), writtenQuestion(question))
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },

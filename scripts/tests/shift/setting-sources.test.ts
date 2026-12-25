@@ -3,9 +3,11 @@ import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
@@ -64,7 +66,7 @@ function launchArgv(): string[] {
     readTranscript: () => null,
     treeFile: () => null,
   }
-  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports).start({ cardId: CARD, lane: 'lane-x' })
+  const started = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'claude', treePr: 'true' }, ports, {}).start({ cardId: CARD, lane: 'lane-x' })
   expect(started.kind).toBe('started')
   return args.join(' ').replaceAll('\'', '').split(/\s+/)
 }
@@ -79,7 +81,7 @@ function resumeArgv(): string[] {
   const seen = path.join(root, 'seen.txt')
   writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > ${seen}\n`)
   chmodSync(claude, 0o755)
-  claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
+  claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
   return readFileSync(seen, 'utf8').trim().split('\n')
 }
 

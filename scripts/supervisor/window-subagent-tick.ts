@@ -1,6 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { AppendToTheBus } from '../window/window-subagents.js'
-import { hookSubagentsIn, recordWindowSubagent, windowSubagentKey } from '../window/window-subagents.js'
+import type { WindowSubagent } from '../window/window-subagents.js'
+import { hookSubagentsIn, windowSubagentKey } from '../window/window-subagents.js'
+
+export type RecordsSubagent = (subagent: WindowSubagent, at: Date) => boolean
 
 function atOf(at: string | null, now: Date): Date {
   const parsed = at === null ? Number.NaN : Date.parse(at)
@@ -10,7 +11,7 @@ function atOf(at: string | null, now: Date): Date {
 export class WindowSubagentTick {
   private readonly published = new Set<string>()
 
-  constructor(private readonly appendEvent: AppendToTheBus, private readonly db: DatabaseSync, private readonly root: string, private readonly now: () => number, private readonly prefix: string) {}
+  constructor(private readonly recordSubagent: RecordsSubagent, private readonly root: string, private readonly now: () => number, private readonly prefix: string) {}
 
   step(): string[] {
     try {
@@ -20,7 +21,7 @@ export class WindowSubagentTick {
         const key = windowSubagentKey(subagent)
         if (this.published.has(key))
           continue
-        if (recordWindowSubagent(this.appendEvent, this.db, subagent, atOf(at, now)))
+        if (this.recordSubagent(subagent, atOf(at, now)))
           recorded += 1
         this.published.add(key)
       }

@@ -45,7 +45,7 @@ class Board {
     const text = cardText(id, touches, depends)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, 'worker:launch:s1', id)
     return this.lay()
   }
 
@@ -62,7 +62,7 @@ class Board {
   }
 
   relayBehind(stalled: number): number {
-    return relayBehindStalls(LAUNCH_BUS, this.db, [{ cardId: stalled, pr: stalled + 1000, head: null, cause: 'test', detail: 'test' }], this.lanes, TS, 'policy', [])
+    return relayBehindStalls(LAUNCH_BUS.launches(this.db), [{ cardId: stalled, pr: stalled + 1000, head: null, cause: 'test', detail: 'test' }], this.lanes, TS, 'policy', [])
   }
 
   lane(id: number): string | null {
@@ -89,7 +89,7 @@ class Board {
 
   lay(): this {
     reduce(this.db, 'pending', projectionsOnTheFake())
-    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
+    layLanes(LAUNCH_BUS.launches(this.db), this.lanes, TS, 'policy')
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
@@ -101,7 +101,7 @@ class Board {
   }
 
   tick(): void {
-    launchCandidates(LAUNCH_BUS, this.db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'))
+    launchCandidates(LAUNCH_BUS.launches(this.db), () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS.launches(this.db), TS, 'worker:launch:w1'))
     reduce(this.db, 'pending', projectionsOnTheFake())
   }
 
@@ -118,7 +118,7 @@ class Board {
 describe('a lane chain orders a card only after cards that can still launch', () => {
   it('a card is never chained behind a card whose dependency is dropped', () => {
     const fresh = new Board().admit(1, 'scripts/a.ts').admit(2, 'scripts/a.ts', [1]).drop(1).admit(3, 'scripts/a.ts')
-    expect(cannotLaunch(LAUNCH_BUS, fresh.db)).toEqual(new Set([1, 2]))
+    expect(cannotLaunch(LAUNCH_BUS.launches(fresh.db))).toEqual(new Set([1, 2]))
     expect(fresh.after(3)).not.toContain(1)
     expect(fresh.after(3)).not.toContain(2)
 
@@ -132,7 +132,7 @@ describe('a lane chain orders a card only after cards that can still launch', ()
 
   it('a card depending on a dropped card through another card cannot launch either', () => {
     const board = new Board().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [1]).admit(4, 'scripts/c.ts', [2]).drop(1)
-    expect(cannotLaunch(LAUNCH_BUS, board.db)).toEqual(new Set([1, 2, 4]))
+    expect(cannotLaunch(LAUNCH_BUS.launches(board.db))).toEqual(new Set([1, 2, 4]))
   })
 
   it('a re-laid card counts no card that cannot launch as an occupant of a lane', () => {

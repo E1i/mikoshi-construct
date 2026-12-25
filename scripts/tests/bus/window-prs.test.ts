@@ -4,6 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED } from '../../core/events.js'
+import { windowPullRequestsOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { windowOpenPrs } from '../../window/window-prs.js'
 import { busOnFakeStore } from './bus-fake.js'
@@ -47,7 +48,7 @@ describe('the open pull requests of the window', () => {
     db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, ?)').run(6, 'stopped', 906, sixStarted)
     db.prepare('INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, priority, lane) VALUES (?, ?, ?, ?, ?, ?)').run(1, sixStarted, 'card: #1', 'sha-1', 'p0', 'lane-1')
 
-    expect(windowOpenPrs(latest, db)).toEqual([
+    expect(windowOpenPrs(windowPullRequestsOf(db, latest))).toEqual([
       { pr: 901, cardId: 1, head: 'h901', ci: 'red', cardState: null, priority: 'p0' },
       { pr: 906, cardId: 6, head: 'h906', ci: 'pending', cardState: 'stopped', priority: null },
     ])

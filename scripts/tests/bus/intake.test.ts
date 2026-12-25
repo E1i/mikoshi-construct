@@ -23,15 +23,15 @@ import * as intake from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { BOARD_BUS } from './board-on-fake.js'
 import { busOnFakeStore, choiceWaitBusOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, netWatchBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const INTAKE_BUS = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { busCardEvents } = INTAKE_BUS
-const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const busIntakePorts = intakePortsOnFakeStore(INTAKE_BUS, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS.launches(db)) })
 const CHOICE_WAIT_BUS = choiceWaitBusOnFakeStore(Rejection)
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -412,7 +412,7 @@ describe('the owner wait of a draft with open choices', () => {
     try {
       const first = intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', NOW, 's1')
       expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of a, b', AFTER_THE_CUTOFF, 's2')).toBe(first)
-      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
+      expect(asked(db)).toEqual([{ actor: 'worker:intake:s1', card: null, id: first, need: 'decision', text: 'the draft of a, b', question: expect.objectContaining({ kind: 'intake-choice', text: 'the draft of a, b' }) as unknown, command: OWNER_ANSWER_START, lift: { on: ['owner-answer'] } }])
       expect(intake.openChoicesWait(CHOICE_WAIT_BUS, db, 'the draft of c', NOW)).not.toBe(first)
       expect(asked(db)).toHaveLength(2)
     }

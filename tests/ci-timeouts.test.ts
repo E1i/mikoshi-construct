@@ -18,6 +18,7 @@ const EXPECTED_TIMEOUT_MINUTES: Record<string, Record<string, number>> = {
     'package': 5,
     'contract-bump': 5,
     'acceptance': 5,
+    'mutations': 35,
     'required': 5,
   },
   '.github/workflows/security.yml': {

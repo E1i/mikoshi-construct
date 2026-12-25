@@ -17,10 +17,10 @@ import { liveDecisionOf } from '../../policy/live-decision.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { startingMode, wantedLaunches } from '../../supervisor/workers.js'
-import { requestFromWindow } from '../../window/window-requests.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { requestFromWindow } from '../bus/window-requests-on.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

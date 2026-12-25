@@ -1,6 +1,5 @@
 import type { LoadReading, MachineLoad } from '../core/machine-sessions.js'
-import type { StepEnd } from '../ports/tree-publish.js'
-import { spawn } from 'node:child_process'
+import type { Programs } from '../ports/child-process.js'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -9,6 +8,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
+import { processPrograms } from '../ports/child-process.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { pidAlive } from './pid-alive.js'
@@ -332,15 +332,14 @@ export function heavyStep(run: () => Promise<number>, dir: string = queueDir()):
   })
 }
 
-async function runCommand(argv: string[]): Promise<number> {
-  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), () => new Promise<StepEnd>((resolve) => {
-    const child = spawn(argv[0]!, argv.slice(1), { stdio: 'inherit', env: { ...process.env, [HELD_VARIABLE]: '1' } })
-    child.on('error', (error) => {
-      process.stderr.write(`${PREFIX}${error.message}\n`)
-      resolve({ status: 1, signal: null })
-    })
-    child.on('exit', (status, signal) => resolve({ status, signal }))
-  }))
+export async function runCommand(argv: string[], programs: Programs = processPrograms): Promise<number> {
+  const { end, killedAgain } = await repairedRun(launchLine(argv), process.cwd(), async () => {
+    const { exitCode, signal, startError } = await programs.start(argv[0]!, argv.slice(1), { input: 'terminal', output: 'terminal', errors: 'terminal', env: { ...process.env, [HELD_VARIABLE]: '1' } }).ended
+    if (startError === null)
+      return { status: exitCode, signal }
+    process.stderr.write(`${PREFIX}${startError.message}\n`)
+    return { status: 1, signal: null }
+  })
   if (killedAgain !== null)
     process.stderr.write(`${PREFIX}${killedAgainLine(killedAgain).trim()}\n`)
   return end.status ?? (end.signal === null ? 1 : 128 + os.constants.signals[end.signal as NodeJS.Signals])

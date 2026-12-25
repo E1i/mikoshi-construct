@@ -1,11 +1,13 @@
 import type { AnswererTools, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
+import type { SessionQuestion } from '../../policy/session-question.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,12 +16,14 @@ import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { ANSWER_STEP, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { askedText } from '../../nodes/answer/answer-questions.js'
 import { answerHandoffPath, claudeAnswerer, FreshBaseConflict, ownerQuestionPath, realAnswererTools, RoundTimer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS, WIDE_VITEST_RULE } from '../../ports/wide-vitest-guard.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { writtenQuestion } from '../nodes/question-report.js'
+import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { answererBusOnFakeStore, busOnFakeStore } from './bus-fake.js'
 import { gateLines, ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
@@ -56,6 +60,10 @@ function requestIn(root: string): AnswerRequest {
     widened: null,
     card: { session: CARD_SESSION, worktree, branch: 'feat/card-1207' },
   }
+}
+
+function textAsked(owner: SessionQuestion | null): string | null {
+  return owner === null ? null : askedText(owner)
 }
 
 function settingsOf(run: AnswerRun): unknown {
@@ -101,7 +109,7 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
       else if (spend.gated !== false)
         ranTheGreenGate(run)
       if (spend.question !== undefined)
-        writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), spend.question)
+        writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), writtenQuestion(spend.question))
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },
@@ -163,7 +171,7 @@ describe('the answerer', () => {
     expect(cut.published).toEqual(['feat/card-1207'])
     expect(over.runs).toHaveLength(0)
     expect(over.published).toEqual([])
-    expect(over.answered.owner).toMatch(/card #1207: the start prompt measures about \d+ tokens before the spawn, at or past the context warn line 200000 of a S card, so the session is not spawned/)
+    expect(over.answered.owner).toMatchObject({ record: { kind: 'agent-question', card: 1207, text: expect.stringMatching(/card #1207: the start prompt measures about \d+ tokens before the spawn, at or past the context warn line 200000 of a S card, so the session is not spawned/) as unknown } })
   })
 
   it('a round that ends at the context warn is pushed by the node when a green gate is recorded on its tree, and left for its handoff when none is', async () => {
@@ -209,18 +217,18 @@ describe('the answerer', () => {
     expect(retried.answered.owner).toBeNull()
     expect(retried.published).toEqual(['feat/card-1207'])
     expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question, OUTSIDE_RED)))
-    expect([inside, unnamed, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
+    expect([inside, unnamed, unread].map(round => ({ owner: textAsked(round.answered.owner), published: round.published }))).toEqual(Array.from({ length: 3 }, () => ({ owner: question, published: [] })))
   })
 
   it('a gate that ended red is asked about even when its output names a red as outside the change', async () => {
     const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
     const { answered, published } = await answerAt(201_662, undefined, { question, gateSays: OUTSIDE_RED, gateRed: true, outsideTouches: paths => [...paths], underLoad: ANSWER_BUS })
 
-    expect({ owner: answered.owner, published }).toEqual({ owner: question, published: [] })
+    expect({ owner: textAsked(answered.owner), published }).toEqual({ owner: question, published: [] })
   })
 
   it('the real tools read the machine load through the bus they are given', () => {
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, path.join(tmpdir(), 'bus.db'), () => null).underLoad).toBe(ANSWER_BUS)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, path.join(tmpdir(), 'bus.db'), () => null, process.env).underLoad).toBe(ANSWER_BUS)
   })
 
   it('starts a new session when the card session context is exactly at warn', async () => {
@@ -303,7 +311,7 @@ describe('the answerer', () => {
     mkdirSync(path.join(worktree, '.construct'), { recursive: true })
     const stop = (session: string, level: string): string => JSON.stringify({ event: 'budget-stop', level, spent: 44, limit: 40, tool: null, at: '2026-11-16T08:00:00.000Z', session_id: session })
     writeFileSync(path.join(worktree, '.construct', 'eddies.jsonl'), `${[stop(CARD_SESSION, 'session-spend'), stop('another-session', 'session-spend'), stop('context-session', 'context')].join('\n')}\n`)
-    const overspent = realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).overspent!
+    const overspent = realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).overspent!
 
     expect(['card-session-1207', 'context-session', 'unknown-session'].map(session => overspent({ session, worktree, branch: 'feat/card-1207' }))).toEqual([true, false, false])
   })
@@ -362,7 +370,7 @@ describe('the answer path publishes on a fresh base', () => {
     git(upstream, ['push', '-q', 'origin', 'main'])
     writeFileSync(path.join(worktree, 'a.md'), 'the answer\n')
 
-    realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+    realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
 
     const fresh = git(upstream, ['rev-parse', 'main']).trim()
     expect({ onFreshBase: git(worktree, ['merge-base', fresh, 'origin/feat/card-1207']).trim() === fresh, merges: git(worktree, ['rev-list', '--merges', '--count', `${fresh}..origin/feat/card-1207`]).trim() }).toEqual({ onFreshBase: true, merges: '1' })
@@ -397,7 +405,7 @@ describe('the answer path publishes on a fresh base', () => {
 
     const publish = (): unknown => {
       try {
-        realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+        realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null, process.env).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
         return null
       }
       catch (error) {
@@ -436,7 +444,7 @@ describe('the answer path publishes on a fresh base', () => {
       })
       const answered = await answerer(requestIn(root))
       const settings = treeSettings(path.join(root, 'mc-1207'), ownerQuestionPath(path.join(root, 'answers'), answered.session, 1))
-      return { owner: answered.owner, runs: runs.length, merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
+      return { owner: textAsked(answered.owner), runs: runs.length, merge: runs[1]?.argv.at(-1)?.includes('resolve every conflict in a.md'), settings: runs.map(run => isDeepStrictEqual(settingsOf(run), settings)) }
     }))
 
     expect(outcomes).toEqual([
@@ -461,7 +469,7 @@ describe('the answer path publishes on a fresh base', () => {
         ranTheGreenGate(run)
         writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered', usage: usage.shift() })}\n`)
         if (run.stdoutPath.includes('.merge.'))
-          writeFileSync(ownerQuestionPath(dir, CARD_SESSION, 1), `${question}\n`)
+          writeFileSync(ownerQuestionPath(dir, CARD_SESSION, 1), writtenQuestion(question))
         return 0
       },
       newSession: () => NEW_SESSION,
@@ -475,7 +483,7 @@ describe('the answer path publishes on a fresh base', () => {
 
     const answered = await answerer(requestIn(root))
 
-    expect({ owner: answered.owner, tokens: answered.tokens, publishes: published.length }).toEqual({ owner: question, tokens: 130, publishes: 1 })
+    expect({ owner: textAsked(answered.owner), tokens: answered.tokens, publishes: published.length }).toEqual({ owner: question, tokens: 130, publishes: 1 })
   })
 })
 
@@ -545,7 +553,7 @@ describe('the steps of an answer round on the bus', () => {
   }
 
   const asksTheOwner = (dir: string, leaseGen: number): number => {
-    writeFileSync(ownerQuestionPath(dir, CARD_SESSION, leaseGen), 'which of the two does the card mean?\n')
+    writeFileSync(ownerQuestionPath(dir, CARD_SESSION, leaseGen), writtenQuestion('which of the two does the card mean?'))
     return 0
   }
 

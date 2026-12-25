@@ -13,6 +13,7 @@ import { parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
 import { archivePathOf } from '../core/bus-path.js'
+import { intakeChoicesQuestion } from '../core/bus-questions.js'
 import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
 import { OWNER_ANSWER_START } from '../core/consumer-commands.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
@@ -276,9 +277,7 @@ export interface ChoiceWaitBus {
 export function openChoicesWait(bus: ChoiceWaitBus, db: DatabaseSync, text: string, at: Date, session: string = SESSION_BY_HAND): string {
   return bus.inTransaction(db, () => {
     const asked = bus.slicesOf(db).where({ actor: INTAKE_ACTOR_PREFIX }).slice(OWNER_WAIT_OPENED, ['id', 'text']).find(opened => opened.fields.text === text)
-    return typeof asked?.fields.id === 'string'
-      ? asked.fields.id
-      : bus.openOwnerWait(db, at.toISOString(), `${INTAKE_ACTOR_PREFIX}${session}`, { need: 'decision', text, command: OWNER_ANSWER_START, lift: bus.ownerAnswerLift })
+    return typeof asked?.fields.id === 'string' ? asked.fields.id : bus.openOwnerWait(db, at.toISOString(), `${INTAKE_ACTOR_PREFIX}${session}`, { need: 'decision', question: intakeChoicesQuestion(text), command: OWNER_ANSWER_START, lift: bus.ownerAnswerLift })
   })
 }
 

@@ -52,8 +52,8 @@
     "plain": "Refused: this repository has neither a construct.json from `construct init` nor an attach record. Run `construct attach` first, then run this again; nothing was written."
   },
   "intakeAdmitDowngradeAction": {
-    "lore": "OWNER // drop W2 — pnpm owner:answer #1807 \"drop W2\"",
-    "plain": "The owner allows it with pnpm owner:answer #1807 \"drop W2\""
+    "lore": "OWNER // drop W2 — construct-answer #1807 <option> [comment] // SEVERAL WAITS OPEN: construct-answer W<event>.<n> <option> [comment]",
+    "plain": "drop W2: the owner answers with the number of an option, construct-answer #1807 <option> [comment]; when several waits of the card are open, construct-answer W<event>.<n> <option> [comment] names one"
   },
   "notCarriedEveryFactHolds": {
     "lore": "  C1 — every fact it would stand on holds; `construct init` would record it.",

@@ -13,6 +13,7 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/nodes/answer/answerer.ts': [],
   'scripts/nodes/answer/duties/source.ts': [],
   'scripts/nodes/launch/launch-candidates.ts': [],
+  'scripts/nodes/launch/launch-holds.ts': [],
   'scripts/nodes/launch/launch-worker.ts': [],
   'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
@@ -46,7 +47,7 @@ const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-root.ts', 'scripts/nodes/l
 const CARD_BODIES_BOUND_AT_THE_ROOT = /\bcardBodiesAt\(busPath\)/
 const COMPOSITION_BINDINGS = [
   /appendedOnCard: \(db, event\) => appendedOnCard\(BUS_CONTRACT, db, event\), busOf: cardBusOfTheBus \}/,
-  /export function cardBodiesAt\(busPath: string\): CardBodyReader \{\s*return cardBodyReaderOf\(readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)\)/,
+  /export function cardBodiesAt\(busPath: string\): CardBodyReader \{\s*return cardBodyReaderOf\(cardBodiesOn\(readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)\)\)/,
   /windowWho: WINDOW_WHO, nobodyHolds: cardBusOfTheBus \}/,
 ]
 

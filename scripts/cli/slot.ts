@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusCardTransitions, BusHeavyRun } from '../core/bus-contract.js'
-import type { StepEnd } from '../ports/tree-publish.js'
-import type { SlotBus } from '../supervisor/scheduler.js'
-import { spawn } from 'node:child_process'
+import type { BusHeavyRun } from '../core/bus-contract.js'
+import type { HeavyRunSlots } from '../core/repositories/bus-run-repository.js'
+import type { Programs } from '../ports/child-process.js'
 import { constants } from 'node:os'
 import process from 'node:process'
+import { processPrograms } from '../ports/child-process.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
@@ -38,35 +37,34 @@ export function slotCall(argv: string[], { heavyRuns, usage }: SlotForm): SlotCa
   return { kind: 'run', run, cardId, command }
 }
 
-export async function spawnInherited(command: string[]): Promise<number> {
+export async function spawnInherited(command: string[], programs: Programs = processPrograms): Promise<number> {
   const [file, ...args] = command
-  const { end, killedAgain } = await repairedRun(launchLine(command), process.cwd(), () => new Promise<StepEnd>((resolve) => {
-    const child = spawn(file!, args, { stdio: 'inherit' })
-    child.on('error', (error) => {
-      console.error(`${PREFIX}${file} did not start: ${error.message}`)
-      resolve({ status: 1, signal: null })
-    })
-    child.on('close', (status, signal) => resolve({ status, signal }))
-  }))
+  const { end, killedAgain } = await repairedRun(launchLine(command), process.cwd(), async () => {
+    const { exitCode, signal, startError } = await programs.start(file!, args, { input: 'terminal', output: 'terminal', errors: 'terminal' }).ended
+    if (startError === null)
+      return { status: exitCode, signal }
+    console.error(`${PREFIX}${file} did not start: ${startError.message}`)
+    return { status: 1, signal: null }
+  })
   if (killedAgain !== null)
     console.error(`${PREFIX}${killedAgainLine(killedAgain).trim()}`)
   return end.status ?? SIGNALLED + (end.signal === null ? 0 : constants.signals[end.signal as NodeJS.Signals])
 }
 
-export interface SlotRunBus extends SlotBus {
-  openBus: (busPath: string) => DatabaseSync
+export interface OpenedSlots {
+  records: HeavyRunSlots
+  close: () => void
 }
 
 export interface SlotRun {
   form: SlotForm
-  bus: SlotRunBus
+  openSlots: (busPath: string) => OpenedSlots
   busPath: string
   session: string
   env: NodeJS.ProcessEnv
   clock: () => Date
   pause: (ms: number) => Promise<unknown>
   spawn: (command: string[]) => Promise<number>
-  cards: BusCardTransitions
 }
 
 export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
@@ -75,12 +73,12 @@ export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
     console.error(`${PREFIX}${call.reason}`)
     return 1
   }
-  const db = run.bus.openBus(run.busPath)
+  const opened = run.openSlots(run.busPath)
   try {
-    const scheduler = new SlotScheduler({ bus: run.bus, db, cards: run.cards, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
+    const scheduler = new SlotScheduler({ records: opened.records, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
     return await scheduler.run({ kind: call.run, cardId: call.cardId, command: async () => run.spawn(call.command) })
   }
   finally {
-    db.close()
+    opened.close()
   }
 }

@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
+import { cardBodiesOn } from '../core/repositories/card-body-repository.js'
+import { windowCountsOf } from '../core/repositories/window-board-repository.js'
+import { windowPresenceReadAt } from '../core/repositories/window-presence-repository.js'
 import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
@@ -18,12 +21,12 @@ import { stopReasonOf } from './exit.js'
 import { errorLine, PREFIX, runHandoffWrite, sessionHandoffOf, UNREAD_WAITS } from './handoff-write.js'
 import { noWindowRefusal } from './tab.js'
 import { busActivitySince } from './window-heartbeat.js'
-import { openWindowQuestion, requestSession } from './window-requests.js'
+import { openWindowQuestion, requestRepositoryOver, requestSession } from './window-requests.js'
 import { windowOf } from './window.js'
 
 export function busParked(busPath: string): ParkedDepends {
   try {
-    return parkedDependsOf(busPortAt(busPath))
+    return parkedDependsOf(cardBodiesOn(busPortAt(busPath)))
   }
   catch {
     return new Map()
@@ -55,7 +58,8 @@ export function busMerged(busPath: string, since: string): MergedReading {
     try {
       const done = SESSION_BUS.events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: SESSION_BUS.EITHER_JOURNAL })
       const cards = [...new Set(done.map(row => Number(row.card_id)))].sort((a, b) => a - b)
-      return { kind: 'read', cards, merges: windowOf(WINDOW_SESSION_BUS, db, 'merge').run.length, updates: windowOf(WINDOW_SESSION_BUS, db, 'update').run.length }
+      const counts = windowCountsOf(db, WINDOW_SESSION_BUS)
+      return { kind: 'read', cards, merges: windowOf(counts, 'merge').run.length, updates: windowOf(counts, 'update').run.length }
     }
     finally {
       db.close()
@@ -89,7 +93,7 @@ export function busOpenQuestion(busPath: string, session: string, now: Date, que
   try {
     const db = SESSION_BUS.openBus(busPath)
     try {
-      return { kind: 'read', id: openWindowQuestion(windowRequestBus(), db, now.toISOString(), session, question) }
+      return { kind: 'read', id: openWindowQuestion(requestRepositoryOver(windowRequestBus())(db), now.toISOString(), session, question) }
     }
     finally {
       db.close()
@@ -148,7 +152,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
     openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
+    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(windowPresenceReadAt(WINDOW_SESSION_BUS), busPath, startedAt)),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),

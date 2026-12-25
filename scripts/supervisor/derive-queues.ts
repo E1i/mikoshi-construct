@@ -1,8 +1,9 @@
-import type { BusCandidate as Candidate, BusCandidatePr as CandidatePr, BusDerived as Derived, BusEventRow as EventRow, BusQueuedTask as QueuedTask, BusQueueSource as QueueSource, BusRequeueRow as RequeueRow, BusReviewTaskRow as ReviewTaskRow, BusStoredTask as StoredTask, BusQueueRow as TaskRow } from '../core/bus-contract.js'
+import type { BusWaitAsk, BusCandidate as Candidate, BusCandidatePr as CandidatePr, BusDerived as Derived, BusEventRow as EventRow, BusQueuedTask as QueuedTask, BusQueueSource as QueueSource, BusRequeueRow as RequeueRow, BusReviewTaskRow as ReviewTaskRow, BusStoredTask as StoredTask, BusQueueRow as TaskRow } from '../core/bus-contract.js'
 import type { CardOfStop } from '../core/card-reads.js'
 import type { CandidateRepository, CandidatesOf, QuestionAnswered, QueuePassRepository, QueuePr, QueueRepository, QueuesOf, ReviewReadings } from '../core/repositories/queue-repository.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { EITHER_JOURNAL } from '../core/bus-contract.js'
+import { amendOwedQuestion, lostRecutQuestion } from '../core/bus-questions.js'
 import { endsSinceTheLastRevive } from '../core/card-automaton.js'
 import { withdrawLaunchTasksOfHeldCardsOn } from '../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, declaredPart, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT, ROUND_MUTATIONS_PARKED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_DOWNGRADE } from '../core/events.js'
@@ -428,8 +429,7 @@ export function admitCommandOf(cardId: number, lane: unknown): string {
 
 function windowWaitText(row: WindowQuestionRow): string {
   const question = typeof row.detail === 'string' && row.detail !== '' ? row.detail : 'no detail'
-  const why = row.widen === 1 ? 'asks to widen its touches' : 'asked the same question twice in a row'
-  return `card #${row.card_id} ${why}: ${question}; the window amends the card, and the answer goes on after its card.admitted`
+  return `card #${row.card_id} ${row.widen === 1 ? 'asks to widen its touches' : 'asked the same question twice in a row'}: ${question}; the window amends the card, and the answer goes on after its card.admitted`
 }
 
 export function lostRecutWaitText(cardId: number, pr: number): string {
@@ -439,17 +439,17 @@ export function lostRecutWaitText(cardId: number, pr: number): string {
 function openLostRecutWaits(queues: QueueRepository, ts: string): void {
   const settled = new Date(Date.parse(ts) - RECUT_GRACE_MS).toISOString()
   for (const row of roundLimitsWithNoOutcome(queues, settled))
-    queues.inTransaction(() => queues.openOwnerWait(ts, QUEUE_ACTOR, { need: 'decision', text: lostRecutWaitText(row.card_id as number, row.pr), card: row.card_id as number, pr: row.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
+    queues.inTransaction(() => queues.openOwnerWait(ts, QUEUE_ACTOR, { need: 'decision', question: lostRecutQuestion(row.card_id as number, row.pr, lostRecutWaitText(row.card_id as number, row.pr)), card: row.card_id as number, pr: row.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
 }
 
-function decisionOfTheRow(row: WindowQuestionRow): { decision?: string } {
+function askOfTheRow(row: WindowQuestionRow): Pick<BusWaitAsk, 'question' | 'decision'> {
   const decision = row.widen === 1 ? windowDecisionOfTheCard({ kind: 'widen', paths: row.paths }) : null
-  return decision === null ? {} : { decision }
+  return { question: amendOwedQuestion(row.card_id, row.pr, windowWaitText(row), row.widen === 1 ? row.paths : null, decision), ...(decision === null ? {} : { decision }) }
 }
 
 function openWindowWaits(queues: QueueRepository, ts: string): void {
   for (const row of questionsWithNoWindowWaitYet(queues))
-    queues.inTransaction(() => queues.openOwnerWait(ts, QUEUE_ACTOR, { need: 'command', text: windowWaitText(row), command: admitCommandOf(row.card_id, row.lane), card: row.card_id, ...(row.pr === null ? {} : { pr: row.pr }), ...decisionOfTheRow(row), lift: { on: ['amend', 'decision'] } }))
+    queues.inTransaction(() => queues.openOwnerWait(ts, QUEUE_ACTOR, { need: 'command', command: admitCommandOf(row.card_id, row.lane), card: row.card_id, ...(row.pr === null ? {} : { pr: row.pr }), ...askOfTheRow(row), lift: { on: ['amend', 'decision'] } }))
 }
 
 function readmitLiftedLaunchStops(queues: QueueRepository, ts: string): void {

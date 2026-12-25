@@ -2,31 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "mikoshi-construct/contours/question/1",
   "title": "Question",
-  "description": "One question that waits for a decision, read by parseQuestion of scripts/core/question.ts. The kind says who decides it, and QUESTION_KINDS there holds the decider. An option is numbered from 1 by its position, and recommended is such a number; that it names one of the options is checked by the parser, because a schema cannot state it. why is one sentence. decision is optional and names a decision in force that already settles the question.",
+  "description": "One question that waits for a decision, read by parseQuestion of scripts/core/question.ts. The kind says who decides it, and QUESTION_KINDS there holds the decider. An option is numbered from 1 by its position, and recommended is such a number; that it names one of the options is checked by the parser, because a schema cannot state it, and neither can it state that an option with the action widen needs a path in paths. action is optional and names what the bus does when the option is chosen: an option without it closes the wait and moves nothing, and the reader of a session question refuses merge, allow-downgrade and allow-growth. why is one sentence. decision is optional and names a decision in force that already settles the question. rows is optional and names the rows of contract/ratchet.json the question asks to grow; the reader of a session question requires it for the kind ratchet-growth and checks that every row exists. at is optional and names the pull request and the head the question is asked for: an answer binds to that head and to no other, and the parser refuses a question of the kind round-limit without it.",
   "type": "object",
   "additionalProperties": false,
   "required": ["contract", "id", "kind", "card", "text", "paths", "options", "recommended", "why"],
   "properties": {
     "contract": { "const": 1 },
     "id": { "type": "string", "minLength": 1 },
-    "kind": {
-      "enum": [
-        "version-pr",
-        "npm-stage",
-        "security-invariants",
-        "ratchet-growth",
-        "claude-config",
-        "owner-merges",
-        "workflows",
-        "dropped-witness",
-        "witness-moved",
-        "outside-touches",
-        "agent-question",
-        "card-recut",
-        "owner-kept-decision",
-        "owner-path"
-      ]
-    },
+    "kind": { "enum": ["version-pr", "npm-stage", "security-invariants", "ratchet-growth", "claude-config", "owner-merges", "workflows", "dropped-witness", "witness-moved", "outside-touches", "agent-question", "card-recut", "owner-kept-decision", "owner-path", "owner-command", "dead-end", "release-run", "bus-repair", "intake-choice", "window-question", "round-limit"] },
     "card": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
     "text": { "type": "string", "minLength": 1 },
     "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
@@ -39,12 +22,15 @@
         "required": ["label", "effect"],
         "properties": {
           "label": { "type": "string", "minLength": 1 },
-          "effect": { "type": "string", "minLength": 1 }
+          "effect": { "type": "string", "minLength": 1 },
+          "action": { "enum": ["merge", "review", "answer", "launch", "widen", "allow-downgrade", "allow-growth", "keep-open", "window-takes"] }
         }
       }
     },
     "recommended": { "type": "integer" },
     "why": { "type": "string", "minLength": 1 },
-    "decision": { "anyOf": [{ "type": "string", "pattern": "^D-\\d+$" }, { "type": "null" }] }
+    "decision": { "anyOf": [{ "type": "string", "pattern": "^D-\\d+$" }, { "type": "null" }] },
+    "rows": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "at": { "type": "object", "additionalProperties": false, "required": ["pr", "head"], "properties": { "pr": { "type": "integer" }, "head": { "type": "string", "pattern": "^[0-9a-f]{40}$" } } }
   }
 }

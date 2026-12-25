@@ -101,6 +101,22 @@ describe('the two adapters of the CI reading', () => {
     ])
   })
 
+  it('the CI run of a pull request on a head reads the same over both, and no other workflow or event stands for it', () => {
+    const listed = { id: 7, name: 'CI', event: 'pull_request', status: 'in_progress', conclusion: null }
+    const others = [{ ...listed, id: 5, event: 'push' }, { ...listed, id: 6, name: 'Release' }]
+    const { port } = ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: [...others, listed] }), stderr: '' })
+    const inMemory = new InMemoryCi({ pullRequestRuns: { [HEAD]: { databaseId: 7, status: 'in_progress', conclusion: null } } })
+
+    expect(new GhCiRuns(port).pullRequestRunOn(HEAD)).toEqual(inMemory.pullRequestRunOn(HEAD))
+    expect(new GhCiRuns(ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: others }), stderr: '' }).port).pullRequestRunOn(HEAD)).toEqual(inMemory.pullRequestRunOn('other'))
+  })
+
+  it('a download that failed says by which cause', () => {
+    const { port } = ghAnswering({ status: 1, stdout: '', stderr: 'no artifact matches any of the names' })
+
+    expect(new GhCiRuns(port).downloadArtifact(42, { name: 'absent', dir: 'out' })).toMatchObject({ done: false, cause: 'failed' })
+  })
+
   it('an artifact and a cancellation read the same over both', () => {
     const { port, calls } = ghAnswering({ status: 0, stdout: '{"total_count":1}', stderr: '' })
     const overGh = new GhCiRuns(port)

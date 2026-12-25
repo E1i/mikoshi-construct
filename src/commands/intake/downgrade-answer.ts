@@ -1,38 +1,36 @@
 import type { OwnerWords } from '../../../scripts/policy/decisions/decisions.js'
 
-export const ASKED_SEPARATOR = '; '
+export { CHOICE_BESIDE } from '../../../scripts/policy/touch-scope.js'
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 const KEPT_AS_ASKED = ' — the downgrade is not allowed, kept as asked: '
-const CONSENT_WORDS = ['да', 'ага', 'угу', 'можно', 'ок', 'окей', 'хорошо', 'разрешаю', 'разрешено', 'согласен', 'согласна', 'понижай', 'понижайте', 'давай', 'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'allow', 'allowed', 'approve', 'approved', 'go ahead', 'lgtm']
-const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')).join('|')})`
-const ONLY_CONSENT = new RegExp(`^${A_CONSENT_WORD}(?:[\\s\\p{P}]+${A_CONSENT_WORD})*[\\s\\p{P}]*$`, 'iu')
-const ASKED_CARD_AND_WITNESS = /#(\d+)\s+(\S+)$/u
-const REGEX_SPECIAL = /[.*+?^${}()|[\]\\]/g
+const GOES_ON_AS_A_LONGER_ID = /^\w/
 
-export interface DowngradeAnswer {
-  words: string
-  allowed: readonly string[]
-  kept: readonly string[]
+export interface LoweredWitness {
+  id: string
+  old: string
+  weaker: string | null
+  unfit: boolean
 }
 
-function namedIn(answer: string, token: string): boolean {
-  return new RegExp(`(?<![\\p{L}\\d#])${token.replace(REGEX_SPECIAL, '\\$&')}(?![\\p{L}\\d])`, 'iu').test(answer)
+export function downgradeQuestion(card: number, { id, old, weaker, unfit }: LoweredWitness): object {
+  return {
+    contract: 1,
+    id: `dropped-witness-${card}-${id}`,
+    kind: 'dropped-witness',
+    card,
+    text: `card #${card} weakens its witness ${id}; old: ${old}; new: ${weaker ?? 'no witness in its place'}`,
+    paths: [],
+    options: [
+      { label: 'allow this weaker witness', effect: `while this answer is in force, card #${card} is admitted with any form of ${id}: the one written now, and a later, still weaker one, without a question`, action: 'allow-downgrade' },
+      { label: 'keep the old one', effect: `card #${card} is not admitted with a weaker ${id}, and intake does not ask it again while this answer is in force` },
+    ],
+    recommended: unfit ? 1 : 2,
+    why: unfit ? 'Intake found the old witness unfit: it names a path that is absent on the base, so it proves nothing there.' : 'A weaker witness proves less than the card was admitted with.',
+  }
 }
 
-function namesTheAskedWitness(answer: string, action: string): boolean {
-  const asked = ASKED_CARD_AND_WITNESS.exec(action)
-  return asked !== null && namedIn(answer, `#${asked[1]}`) && namedIn(answer, asked[2]!)
-}
-
-function allowsTheAction(answer: string, action: string): boolean {
-  return ONLY_CONSENT.test(answer.trim()) || namesTheAskedWitness(answer, action)
-}
-
-export function ownerAnswerOnADowngrade(waitId: string, asked: readonly string[], answer: string): DowngradeAnswer {
-  const allowed = asked.filter(action => allowsTheAction(answer, action))
-  const kept = asked.filter(action => !allowed.includes(action))
-  const head = allowed.length > 0 ? `${waitId}: ${allowed.join(ASKED_SEPARATOR)}${OWNER_WORDS_BESIDE}${answer}` : `${waitId}: ${answer}`
-  return { words: kept.length > 0 ? `${head}${KEPT_AS_ASKED}${kept.join(ASKED_SEPARATOR)}` : head, allowed, kept }
+export function keptAsAsked(action: string): string {
+  return `keep the old one${KEPT_AS_ASKED}${action}`
 }
 
 export function allowancesRecorded(words: string): string {
@@ -42,12 +40,9 @@ export function allowancesRecorded(words: string): string {
   return words.includes(KEPT_AS_ASKED) ? '' : words
 }
 
-function keptAllowances(words: string): string[] {
-  const at = words.lastIndexOf(KEPT_AS_ASKED)
-  return at < 0 ? [] : words.slice(at + KEPT_AS_ASKED.length).split(ASKED_SEPARATOR)
-}
-
-export function ownerAnsweredTheDowngrade(owner: readonly OwnerWords[], cardId: number, actions: readonly string[]): boolean {
-  const answered = owner.filter(decision => decision.cards.includes(cardId)).flatMap(decision => keptAllowances(decision.words))
-  return actions.length > 0 && actions.every(action => answered.includes(action))
+export function ownerKeptTheWitness(owner: readonly OwnerWords[], cardId: number, action: string): boolean {
+  return owner.filter(({ cards }) => cards.includes(cardId)).some(({ words }) => {
+    const [, ...kept] = words.split(KEPT_AS_ASKED)
+    return kept.flatMap(each => each.split(action).slice(1)).some(rest => !GOES_ON_AS_A_LONGER_ID.test(rest))
+  })
 }

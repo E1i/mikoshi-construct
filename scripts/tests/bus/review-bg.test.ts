@@ -16,13 +16,12 @@ import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
 import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
-import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { processBeatsOn } from '../../supervisor/recorded-worker.js'
-import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
+import { busShadowProblemsOn, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
+import { busTickOver } from './bound-run.js'
+import { processBeatsOn, recordProcessHeartbeatOn, reviewBgBusOf } from './bound-supervisor.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reportBusOnFakeStore, REVIEW_INSTANCE_FILE, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { projectionsOnTheFake } from './merge-bench.js'
@@ -47,7 +46,7 @@ const TICK_BUS = {
 const REVIEW_BG_BUS = reviewBgBusOf(TICK_BUS.supervisor, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, REPORTED_PROJECTIONS, REVIEW_READS).problems)
 
 function busShadowProblems(busPath: string): string[] {
-  return busShadowProblemsOn(REVIEW_BG_BUS, busPath)
+  return busShadowProblemsOn(REVIEW_BG_BUS.openSupervisor, busPath)
 }
 
 function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
@@ -362,7 +361,7 @@ describe('pnpm bus:review:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     const db = openBus(busPath)
     gitHub.open({ number: 966 })
-    new BusTickOn(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
+    busTickOver(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
     db.close()
     gitHub.open({ number: 966, head: sha('c') })
     gitHub.failing = true

@@ -11,12 +11,12 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED,
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { STALLED_ACTOR, StalledSessions, UNDRIVEN_AFTER_MS } from '../../supervisor/stalled-sessions.js'
-import { RequestContext } from '../../window/requests/context.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
+import { RequestContext, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
@@ -87,7 +87,7 @@ function takeover({ made, root }: Room): RequestOutcome {
 }
 
 function sweep({ made }: Room, trees = new InMemoryProcessTable({})): string[] {
-  return new StalledSessions(made.db, made.clock.now, { cards: cardTransitionsOnTheFake(), lifeOf: () => 'unknown', trees }).step()
+  return new StalledSessions(made.clock.now, { rounds: stalledRoundsOnTheFake(made.db), lifeOf: () => 'unknown', trees }).step()
 }
 
 function endsOf({ made }: Room): unknown[] {

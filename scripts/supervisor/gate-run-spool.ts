@@ -1,10 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft, BusSupervisorDb } from '../core/bus-contract.js'
+import type { BusEventDraft } from '../core/bus-contract.js'
+import type { GateRunRecords } from '../core/repositories/bus-run-repository.js'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { GATE_RUN } from '../core/events.js'
-
-export type SpoolBus = Pick<BusSupervisorDb<unknown>, 'appendEvent' | 'inTransaction'>
 
 export interface SpoolPlaces {
   homes: readonly string[]
@@ -96,40 +94,21 @@ function leaveTheRest(file: string, read: string, keptLines: readonly string[]):
     writeFileSync(file, remaining)
 }
 
-export function importSpool(bus: SpoolBus, db: DatabaseSync, file: string): SpoolImport {
+export function importSpool(records: GateRunRecords, file: string): SpoolImport {
   const read = textOf(file) ?? ''
   const complete = read.endsWith('\n') ? read : read.slice(0, read.lastIndexOf('\n') + 1)
-  const lines = complete.split('\n')
-  const kept: KeptLine[] = []
-  const keptLines: string[] = []
-  const counted = bus.inTransaction(db, () => {
-    let imported = 0
-    let again = 0
-    lines.forEach((line, index) => {
-      if (line.trim() === '')
-        return
-      const reading = gateRunOfLine(line)
-      let why = 'why' in reading ? reading.why : null
-      if ('event' in reading) {
-        try {
-          if (bus.appendEvent(db, reading.event))
-            imported++
-          else
-            again++
-        }
-        catch (error) {
-          why = `the bus refused it (${messageOf(error)})`
-        }
-      }
-      if (why !== null) {
-        kept.push({ line: index + 1, why })
-        keptLines.push(line)
-      }
-    })
-    return { imported, again }
+  const lines = complete.split('\n').flatMap((text, index) => text.trim() === '' ? [] : [{ line: index + 1, text, reading: gateRunOfLine(text) }])
+  const runs = lines.flatMap(({ line, reading }) => 'event' in reading ? [{ line, event: reading.event }] : [])
+  const taken = records.takeGateRuns(runs.map(run => run.event))
+  const whyKept = new Map(lines.flatMap(({ line, reading }): [number, string][] => 'why' in reading ? [[line, reading.why]] : []))
+  taken.forEach((run, index) => {
+    if (run.kind === 'refused')
+      whyKept.set(runs[index]!.line, `the bus refused it (${messageOf(run.error)})`)
   })
-  leaveTheRest(file, complete, keptLines)
-  return { file, ...counted, kept }
+  const left = lines.filter(({ line }) => whyKept.has(line))
+  leaveTheRest(file, complete, left.map(({ text }) => text))
+  const counted = (kind: 'imported' | 'again'): number => taken.filter(run => run.kind === kind).length
+  return { file, imported: counted('imported'), again: counted('again'), kept: left.map(({ line }) => ({ line, why: whyKept.get(line)! })) }
 }
 
 export function spoolLines(outcome: SpoolImport, prefix: string): string[] {
@@ -142,12 +121,12 @@ export function spoolLines(outcome: SpoolImport, prefix: string): string[] {
 }
 
 export class GateRunSpool {
-  constructor(private readonly bus: SpoolBus, private readonly db: DatabaseSync, private readonly places: SpoolPlaces, private readonly prefix: string) {}
+  constructor(private readonly records: GateRunRecords, private readonly places: SpoolPlaces, private readonly prefix: string) {}
 
   step(): string[] {
     return spoolsUnder(this.places).flatMap((file) => {
       try {
-        return spoolLines(importSpool(this.bus, this.db, file), this.prefix)
+        return spoolLines(importSpool(this.records, file), this.prefix)
       }
       catch (error) {
         return [`${this.prefix}${GATE_RUN} spool ${file}: not imported this tick, it stays in place (${messageOf(error)})`]

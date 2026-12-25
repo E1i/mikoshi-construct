@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { unfitOnTheBase } from '../../../src/commands/intake/admit.js'
+import { unfitOnTheBase } from '../../../src/commands/intake/base-scope.js'
 import { findsNoTest, namedPaths, testRunnerOf, withinScope } from '../../../src/commands/test-runner.js'
 import { namedOutsideTheCard } from '../../ports/witnesses.js'
 

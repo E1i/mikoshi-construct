@@ -3,8 +3,9 @@ import type { ShiftTask } from '../../../../src/card/task-file.js'
 import type { BusEvent } from '../../../core/db.js'
 import type { LadderSteps } from '../../../ladder/ladder-starter.js'
 import type { CardStarter, StartedCard } from '../../../nodes/launch/launch-executor.js'
+import type { LaunchNodeParts } from '../../../nodes/launch/launch-root.js'
 import type { ShiftCardStarter, StarterPorts } from '../../../nodes/launch/launch-starter.js'
-import type { LaunchNodeParts } from '../../../nodes/launch/launch-worker.js'
+import type { RoleStamp } from '../../../ports/client/contract.js'
 import type { QueuedTask } from '../bus-fake.js'
 import type { NodeOnBothBuses } from './shared.js'
 import { execFileSync } from 'node:child_process'
@@ -32,6 +33,7 @@ import { all as pullRequests } from '../../../core/pr-readings.js'
 import * as queueModule from '../../../core/queue.js'
 import { keyOf } from '../../../core/queue.js'
 import { reduce } from '../../../core/reducer.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { Rejection } from '../../../core/stored.js'
 import { approvalSha256, canonicalImplementText } from '../../../ladder/approval.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../../ladder/ladder.js'
@@ -39,13 +41,14 @@ import { reviewOf } from '../../../ladder/verdict.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, NO_EDIT_MAP, sessionWrittenPart } from '../../../nodes/launch/continuation.js'
 import { launchWaitsOf } from '../../../nodes/launch/lane-assign.js'
 import { launchSource } from '../../../nodes/launch/launch-candidates.js'
-import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, LaunchNode, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../../nodes/launch/launch-root.js'
+import { admissionIn, busAdmission, CARD_TEXT_HEADING, continuedOnCardText, eddiesWarned, handoffBuilder, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchNodeBuilder, launchPlaces, publishedTreePr, readTreeFile, realStarterPorts, repoHandoffEnv, repoLadderSteps, reportCollector, reportResultLine, reportSince, reportWrittenSince, runWithdrawLegacy, shiftLaunchRun, takingParts } from '../../../nodes/launch/launch-root.js'
 import { gitChangedPaths, SessionTaking, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../../nodes/launch/launch-withdraw.js'
 import { LaunchDuty } from '../../../nodes/launch/launch-worker.js'
 import { renderPrompt } from '../../../nodes/launch/prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
 import { LAUNCH_NODE } from '../../../nodes/node-rows.js'
+import { InMemoryPrograms } from '../../../ports/child-process.js'
 import { carryTranscript, clientLastSteps, transcriptFile } from '../../../ports/client/claude/transcript.js'
 import { processGit } from '../../../ports/git.js'
 import { fixedThermal } from '../../../ports/host-thermal.js'
@@ -55,19 +58,20 @@ import { HTTPS_ORIGIN_ENV, launchDirOf } from '../../../ports/tree-publish.js'
 import { WORKTREE_HOME_VARIABLE } from '../../../ports/worktree-home.js'
 import { builtEntryOf } from '../../../supervisor/bg.js'
 import { busProjections, LAUNCH_BUS, nodeSupply, openComposedBus } from '../../../supervisor/composition.js'
-import { heartbeatEnv } from '../../../supervisor/heartbeat.js'
+import { heartbeatEnv, ROLE_STAMP_VARIABLE } from '../../../supervisor/heartbeat.js'
 import { slotsVariable } from '../../../supervisor/scheduler.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { LaunchNode } from '../../nodes/nodes-over-their-bus.js'
 import * as fakeModule from '../bus-fake.js'
 import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, mergeBench } from '../merge-bench.js'
 import { ACTOR, answerOf, at, benchesClosedAfterEach, CARD, CARDS, event, FAKE_SUPPLY, FAKE_TASK_BUS, HEAD, NODE_RUNS, NOW, onPr, onTheFixedTime, portAt, scratchHome, seeded, SILENT_MS, storedEvents, withoutTheProcessOfTheNode } from './shared.js'
 
-export function launchSourceOnTheFake(): ReturnType<typeof launchSource> {
-  return launchSource(FAKE_LAUNCH)
+export function launchSourceOnTheFake(): ReturnType<typeof launchSource<DatabaseSync>> {
+  return launchSource(FAKE_LAUNCH.launches)
 }
 
 export function launchWaitsOnTheFake(db: DatabaseSync): ReturnType<typeof launchWaitsOf> {
-  return launchWaitsOf(FAKE_LAUNCH, db)
+  return launchWaitsOf(FAKE_LAUNCH.launches(db))
 }
 
 export function launchNodes(): NodeOnBothBuses {
@@ -182,6 +186,7 @@ export function launchCases(): void {
     onTheFixedTime()
     const scratch = scratchHome('bus-fake-roots-')
     const CARD_LINE = `#${CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —`
+    const STAMP: RoleStamp = { role: 'launch', role_version: 900, instruction_sha: 'd'.repeat(64) }
 
     it('the starter ports cut a tree, set the environment of a session and prepare its tree as the real ones do', () => {
       const root = scratch()
@@ -214,7 +219,7 @@ export function launchCases(): void {
         writeFileSync(path.join(tree, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
         const log = path.join(root, name, 'log-7.txt')
         ports.spawnDetached({ command: 'true', args: [], cwd: tree, env: { PATH: process.env.PATH }, input: '', log })
-        return { cut: ports.cut(shiftTask), envs: [CARD, 404].map(card => ports.envOf(card)), prompt: ports.prompt(shiftTask, places), logged: existsSync(log), prepared: prepared.splice(0), said: said.mock.calls.splice(0) }
+        return { cut: ports.cut(shiftTask), envs: [ports.envOf(CARD, STAMP), ports.envOf(404)], prompt: ports.prompt(shiftTask, places), logged: existsSync(log), prepared: prepared.splice(0), said: said.mock.calls.splice(0) }
       }
       const real = started(realStarterPorts(claudeClient, root, env, header, () => 'u', bodyOf, () => [], installed, busPath, prepare), 'real')
       const fake = started(fakeModule.starterPortsOnFakeStore({
@@ -229,7 +234,22 @@ export function launchCases(): void {
       const [realCut, fakeCut] = readFileSync(cuts, 'utf8').trim().split('\n').map(line => JSON.parse(line) as unknown)
       expect(fakeCut).toEqual(realCut)
       expect(realCut).toEqual({ args: ['feat/a-card', '--card', CARD_LINE], marks: ['', '', ''] })
-      expect(real).toMatchObject({ prompt: expect.stringContaining(`card ${CARD_LINE} on feat/a-card`), logged: true, prepared: [path.join(root, 'locked')], said: [[expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE')]] })
+      expect(real).toMatchObject({ envs: [{ [ROLE_STAMP_VARIABLE]: JSON.stringify(STAMP) }, {}], prompt: expect.stringContaining(`card ${CARD_LINE} on feat/a-card`), logged: true, prepared: [path.join(root, 'locked')], said: [[expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE')]] })
+    })
+
+    it('the real starter ports start the task and the session through the port they are given', () => {
+      const root = scratch()
+      const task = { branch: 'feat/a-card', card: { id: CARD, line: CARD_LINE } } as ShiftTask
+      const portsOn = (programs: InMemoryPrograms): StarterPorts => realStarterPorts(claudeClient, root, { KEPT: 'yes' }, '', () => 'u', undefined, undefined, null, path.join(root, 'bus.db'), () => {}, undefined, undefined, programs)
+      const programs = new InMemoryPrograms()
+      const ports = portsOn(programs)
+      ports.cut(task)
+      expect(ports.spawnDetached({ command: 'true', args: [], cwd: root, env: {}, input: '', log: path.join(root, 'log-7.txt') })).toBe(2)
+      expect(programs.calls).toMatchObject([
+        { form: 'run', program: 'pnpm', args: ['--silent', 'task:start', 'feat/a-card', '--card', CARD_LINE], options: { cwd: root, env: { KEPT: 'yes', [WINDOW_VARIABLE]: '', [LOOP_PID_VARIABLE]: '', [EXIT_REQUEST_VARIABLE]: '' } } },
+        { form: 'start', program: 'true', options: { cwd: root, detached: true } },
+      ])
+      expect(() => portsOn(new InMemoryPrograms(() => ({ exitCode: 1, errors: 'the branch is taken' }))).cut(task)).toThrow(/^Command failed: pnpm --silent task:start .*\nthe branch is taken$/s)
     })
   })
 
@@ -465,7 +485,7 @@ export function launchCases(): void {
         return answer
       }
       const real = withdrawnBy(runWithdrawLegacy)
-      expect(withdrawnBy(fakeModule.runWithdrawLegacyOnFakeStore({ open: FAKE_TASK_BUS.openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(FAKE_LAUNCH, db, ts), reason: LEGACY_REASON }))).toEqual(real)
+      expect(withdrawnBy(fakeModule.runWithdrawLegacyOnFakeStore({ open: FAKE_TASK_BUS.openBus, withdraw: (db, ts) => withdrawLegacyLaunchTasks(FAKE_LAUNCH.launches(db), ts), reason: LEGACY_REASON }))).toEqual(real)
       expect(real).toMatchObject({ codes: [0, 0], said: [expect.stringContaining('launch:7'), expect.stringContaining('launch:8'), expect.stringContaining('2 withdrawn'), expect.stringContaining('0 withdrawn')], tasks: [{ state: 'withdrawn' }, { state: 'withdrawn' }, { state: 'queued' }] })
     })
   })
@@ -615,7 +635,7 @@ export function launchCases(): void {
       const real = await startedThrough((shift, machine) => {
         const builder = launchNodeBuilder(shiftLaunchRun(shift, run as Parameters<typeof shiftLaunchRun>[1]), { ...over, machine })
         return { builder, turn: async (db, pause, signal) => {
-          const node = builder.build(db, 'live')
+          const node = builder.build(db, 'live', nodeRepositoryOf(db))
           await node.run({ pause, signal, supply: nodeSupply() })
           return node
         } }

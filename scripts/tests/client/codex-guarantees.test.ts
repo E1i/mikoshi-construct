@@ -1,9 +1,9 @@
-import type { SessionPolicy, SessionReading, SessionSpec } from '../../ports/client/contract.js'
+import type { Role, SessionPolicy, SessionReading, SessionSpec } from '../../ports/client/contract.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { policyOf } from '../../policy/role-contract.js'
+import { policyOf, ROLE_CONTRACTS } from '../../policy/role-contract.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 
 const TREE = '/tree'
@@ -68,8 +68,23 @@ describe('the guarantees of the client', () => {
     expect(codexAdapter.invocation(aReview({ addDirs: ['/elsewhere'] }))).toEqual({ kind: 'refused', reason: expect.stringContaining('addDirs') })
   })
 
-  it('the refusal of a role comes before the reading of its policy', () => {
-    expect(codexAdapter.invocation(aReview({ role: 'launch', policy: { ...NOTHING_ASKED, mcpOff: true } }))).toEqual({ kind: 'refused', reason: expect.stringContaining('the role launch') })
+  it('a session that writes its tree is refused by that right and not by its name', () => {
+    expect(codexAdapter.invocation(aReview())).toHaveProperty('args')
+    for (const role of Object.keys(ROLE_CONTRACTS) as Role[]) {
+      expect(codexAdapter.invocation(aReview({ role })), role).toEqual(codexAdapter.invocation(aReview()))
+      expect(codexAdapter.invocation(aReview({ role, policy: { ...NOTHING_ASKED, writesTree: true } })), role).toEqual({ kind: 'refused', reason: `this client runs only a read-only review session (Q167): the session of the role ${role} writes its tree` })
+    }
+  })
+
+  it('a window is refused by the form of its session, before its writing and whatever its role', () => {
+    for (const writesTree of [true, false])
+      expect(codexAdapter.invocation(aReview({ policy: { ...NOTHING_ASKED, form: 'window', writesTree } }))).toEqual(codexAdapter.window())
+  })
+
+  it('the refusal of the writing comes before the resume and the guarantees of the policy', () => {
+    const policy = { ...NOTHING_ASKED, writesTree: true, mcpOff: true }
+    for (const kind of ['start', 'resume'] as const)
+      expect(codexAdapter.invocation(aReview({ kind, policy })), kind).toEqual({ kind: 'refused', reason: expect.stringContaining('writes its tree') })
   })
 })
 

@@ -11,15 +11,15 @@ import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { boardData, renderBoard } from '../../cli/board-page.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { stillSilent } from '../../supervisor/heartbeat.js'
 import { readBoard } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
+import { stillSilent } from './bound-supervisor.js'
 import { busOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
-import { cardBusOnTheFake, projectionsOnTheFake } from './merge-bench.js'
+import { projectionsOnTheFake, WINDOW_BOARD_PARTS } from './merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 const PROJECTIONS = projectionsOnTheFake()
 const BOARD_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
 

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { capabilitySandbox } from '../../../src/client-record.js'
 import { exitCodePath } from '../../core/places.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
@@ -155,7 +156,7 @@ function answerOf(kind: 'start' | 'resume'): (spot: Spot) => Promise<Spawned> {
   return async (spot) => {
     const dir = path.join(spot.root, 'answers')
     const runs: AnswerRun[] = []
-    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null).spawn
+    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null, process.env).spawn
     const answerer = claudeAnswerer(dir, {
       client: claudeClient,
       cardText: () => 'the card',
@@ -181,7 +182,7 @@ async function launch(spot: Spot): Promise<Spawned> {
   const spawned: DetachedSpawn[] = []
   const launchDir = path.join(spot.root, 'launch')
   mkdirSync(launchDir)
-  expect(new ShiftCardStarter({ launchDir, treePr: 'true' }, starterPorts(spot, spawned)).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
+  expect(new ShiftCardStarter({ launchDir, treePr: 'true' }, starterPorts(spot, spawned), process.env).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
   expect(spawned[0]!.args).toEqual(launchArgv({ command: [spot.stub, ...CARD_FLAGS, ...[...launchSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)) }, ['--strict-mcp-config', '-p', '--session-id', SESSION]))
   throughShell(spot, spawned[0]!)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION], stdin: PROMPT }
@@ -208,7 +209,7 @@ async function resume(spot: Spot): Promise<Spawned> {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env)(CARD, spot.root, PROMPT)).toBe(true)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT], stdin: '' }
 }
 

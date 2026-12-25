@@ -199,9 +199,9 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   intakeAdmitDryRun: (file: string) => string
   intakeAdmitWaiting: (file: string, card: string, depends: string, inBus: boolean) => string
   intakeAdmitWaitingDryRun: (file: string, card: string, depends: string) => string
-  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, inBus: boolean) => string
-  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number) => string
-  intakeAdmitDowngradeAction: (cardId: number, action: string) => string
+  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, wait: 'open' | 'kept' | 'noBus') => string
+  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number, asks: boolean) => string
+  intakeAdmitDowngradeAction: (cardId: number, action: string, waitIsOpen: boolean) => string
   notCarried: string
   notCarriedDoesNotHold: (claimId: string, target: string) => string
   notCarriedUnevaluable: (claimId: string, target: string) => string
@@ -376,6 +376,11 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardSessionNoPulse: (minutes: number) => string
   boardWindowRole: string
   boardWindowName: string
+  boardQuestionAsks: (wait: string, text: string) => string
+  boardQuestionOption: (number: number, label: string, effect: string, command: string) => string
+  boardQuestionRecommended: (number: number, why: string) => string
+  boardQuestionDecider: (decider: 'owner' | 'window') => string
+  boardQuestionUnreadable: (wait: string, text: string, reasons: string) => string
   boardHint: (who: string, command: string) => string
   boardNoPlan: (hint: string) => string
   boardReleaseDropped: (cards: string[]) => string

@@ -4,9 +4,9 @@ import { screenLines, waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { busFacts } from '../../cli/board-root.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, readCurrent, staleProjection } from '../../core/bus-readings.js'
+import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, readCurrent, REBUILD_RULES_MARK, staleProjection } from '../../core/bus-readings.js'
 import { appendedOnCard, CARDS_PROJECTION } from '../../core/card-automaton.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
+import { appendEvent } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events.js'
 import { runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
@@ -14,6 +14,7 @@ import { watermarkOf } from '../../core/watermark.js'
 import { currentDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus, recordDecision } from '../../supervisor/composition.js'
 import { runInbox } from '../bus/merge-bench.js'
+import { openOwnerWaitInWords as openOwnerWait } from '../bus/worded-wait.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
 const CARD = 7
@@ -134,7 +135,7 @@ describe('a reader of a projection behind its events', () => {
     cardStarted(db)
     reduce(db, 'pending', busProjections())
     const names = (db.prepare('SELECT projection FROM projection_watermarks ORDER BY projection').all() as { projection: string }[]).map(row => row.projection)
-    expect(names).toEqual([CARDS, 'chains', DECISIONS, OWNER_WAITS, 'roles', SNAPSHOT, 'tasks'])
+    expect(names).toEqual([CARDS, 'chains', DECISIONS, OWNER_WAITS, REBUILD_RULES_MARK, 'roles', SNAPSHOT, 'tasks'])
   })
 
   it('every type a fold of the projection reads is a type its reader checks, and every checked type is reduced', () => {

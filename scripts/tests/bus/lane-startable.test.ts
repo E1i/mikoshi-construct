@@ -1,4 +1,4 @@
-import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
+import type { StartableHold } from '../../nodes/launch/launch-holds.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,12 +11,12 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates, PLANNED_STALL_MINUTES, plannedStalls, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { launchCandidates, PLANNED_STALL_MINUTES, plannedStalls } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-holds.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { latestAssignment } = LAUNCH_BUS
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -61,13 +61,13 @@ class Bench {
   admit(id: number, { touches = `src/card-${id}.ts`, who = 'shift', depends = [], dedupe = 'first' }: AdmitOptions = {}): this {
     const text = cardText(id, touches, who, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${dedupe}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS.launches(this.db), LANES, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, TS, 'policy')
+    assignMovedLane(LAUNCH_BUS.launches(this.db), id, lane, LANES, TS, 'policy')
     return this
   }
 
@@ -89,15 +89,15 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS.launches(this.db), () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
   }
 
   holds(): StartableHold[] {
-    return plannedStalls(LAUNCH_BUS, this.db, Date.parse(TS), () => false, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(card => card.hold)
+    return plannedStalls(LAUNCH_BUS.launches(this.db), Date.parse(TS), () => false, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(card => card.hold)
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {
@@ -215,8 +215,8 @@ describe('a card the bus will not start takes no position in a lane', () => {
     const bench = new Bench().admit(1, { who: 'window' }).admit(2, { who: 'window' }).admit(3, { who: 'window' }).admit(4).admit(5)
     expect(new Set([LAUNCH_BUS.currentLane(bench.db, 4), LAUNCH_BUS.currentLane(bench.db, 5)]).size).toBe(2)
     expect(LAUNCH_BUS.currentLane(bench.db, 4)).toBe('lane-1')
-    expect(layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])).toBe(0)
-    expect(layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])).toBe(0)
+    expect(layLanes(LAUNCH_BUS.launches(bench.db), LANES, TS, 'policy', null, [])).toBe(0)
+    expect(layLanes(LAUNCH_BUS.launches(bench.db), LANES, TS, 'policy', null, [])).toBe(0)
   })
 })
 

@@ -1,8 +1,10 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEventDraft } from '../core/bus-contract.js'
+import type { BeatRecorder } from '../core/repositories/session-beat-repository.js'
+import type { OpenWindowPresence } from '../core/repositories/window-presence-repository.js'
+import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { WINDOW_SUBAGENT_EVENT } from '../core/events.js'
 import { TSX_COMMAND } from '../core/owner-commands.js'
+import { endedSubagentStampOf, startedSubagentStampOf } from '../policy/role-contract.js'
 import { agentLines, agentsFileText } from './window-agents.js'
 
 export const WINDOW_ACTOR = 'owner'
@@ -22,16 +24,10 @@ export function windowSubagentKey(subagent: Pick<WindowSubagent, 'session' | 'ph
   return agent === undefined ? `${WINDOW_SUBAGENT_EVENT}:${session}:${phase}:${step ?? ''}` : `${WINDOW_SUBAGENT_EVENT}:${session}:${agent}:${phase}`
 }
 
-export type AppendToTheBus = (db: DatabaseSync, event: BusEventDraft) => boolean
-
-export interface SubagentBus {
-  openBus: (busPath: string) => DatabaseSync
-  appendEvent: AppendToTheBus
-}
-
-export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSync, subagent: WindowSubagent, at: Date): boolean {
+export function recordWindowSubagent(append: BeatRecorder['append'], subagent: WindowSubagent, at: Date, root: string): boolean {
   const { session, role, task, phase, tree, step } = subagent
-  return appendEvent(db, {
+  const stamp = phase === 'started' ? startedSubagentStampOf(role, root) : endedSubagentStampOf(role)
+  return append({
     ts: at.toISOString(),
     type: WINDOW_SUBAGENT_EVENT,
     actor: WINDOW_ACTOR,
@@ -39,7 +35,7 @@ export function recordWindowSubagent(appendEvent: AppendToTheBus, db: DatabaseSy
     pr: null,
     head: null,
     dedupeKey: windowSubagentKey(subagent),
-    payload: { session, role, task: task ?? null, phase, tree: tree ?? null, step: step ?? null },
+    payload: { session, role, ...stamp, task: task ?? null, phase, tree: tree ?? null, step: step ?? null },
     legacy: false,
   })
 }
@@ -83,18 +79,18 @@ export function windowSubagentCall(argv: string[]): WindowSubagentCall {
   return { kind: 'record', subagent: { session, role, task, phase, tree, step } }
 }
 
-export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: string, now: () => Date): number {
+export function runWindowSubagent(open: OpenWindowPresence, argv: string[], busPath: string, now: () => Date, root: string = process.cwd()): number {
   const call = windowSubagentCall(argv)
   if (call.kind === 'refused') {
     console.error(call.reason)
     return 1
   }
-  const db = bus.openBus(busPath)
+  const presence = open(busPath)
   try {
-    recordWindowSubagent(bus.appendEvent, db, call.subagent, now())
+    recordWindowSubagent(presence.append, call.subagent, now(), root)
     return 0
   }
   finally {
-    db.close()
+    presence.close()
   }
 }

@@ -1,5 +1,5 @@
 import type { CardReads } from '../../scripts/core/card-reads.js'
-import type { OwnerWait } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -36,7 +36,7 @@ function cardReadsOnTheFake(db: DatabaseSync): CardReads<OwnerWait['need']> {
 }
 
 function answers(id: string): string {
-  return `construct-answer ${id} "…"`
+  return `construct-answer ${id} <option> [comment]`
 }
 
 function merges(pr: number): string {
@@ -69,7 +69,7 @@ describe('the owner wait hint is owner:answer', () => {
       expectOnly(waitHint(wait).command, merges(wait.pr!))
       expect(waitHint(wait).command).not.toContain('owner:answer')
     }
-    expectOnly(waitHint(ownerWait('W12', 'decision', 1807, null)).command, answers('#1807'))
+    expect(['W12', 'W12.2'].map(id => waitHint(ownerWait(id, 'decision', 1807, null)).command)).toEqual(['W12', 'W12.2'].map(answers))
     const waits = [...answered, ...merged]
     const [line] = waitsLines({ waits } as Parameters<typeof waitsLines>[0], PLAIN_LORE)
     for (const wait of answered)
@@ -77,6 +77,15 @@ describe('the owner wait hint is owner:answer', () => {
     for (const wait of merged)
       expect(line).toContain(`${wait.text} · owner runs: ${merges(wait.pr!)}`)
     expect(line).not.toContain('decisions:add')
+  })
+
+  it('a wait with no question prints as before when the board can show questions', () => {
+    const facts = { waits: [ownerWait('Q1', 'decision', 1937, null), ownerWait('Q3', 'merge', 1937, 669)] } as Parameters<typeof waitsLines>[0]
+    expect(waitsLines(facts, PLAIN_LORE, () => null)).toEqual(waitsLines(facts, PLAIN_LORE))
+    const [line, ...rest] = waitsLines(facts, PLAIN_LORE, wait => wait.id === 'Q1' ? ['the question'] : null)
+    expect(line).not.toContain('wait Q1')
+    expect(line).toContain(`wait Q3 · owner runs: ${merges(669)}`)
+    expect(rest).toEqual(['the question'])
   })
 
   it('the command a wait carries in the bus is owner:answer', () => {

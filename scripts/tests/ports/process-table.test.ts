@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { excludedCommandsWritten, PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
@@ -12,7 +13,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { psPgid, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
-import { osDescendants } from '../../nodes/review/reviewer.js'
+import { osDescendants } from '../../nodes/review/review-session.js'
 import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
 import { outsideOwnGroup } from '../../supervisor/process-groups.js'
 import { sampledEveryTick, sampledMachineTable, snapshotIdentities } from '../../supervisor/recorded-worker.js'
@@ -23,7 +24,7 @@ import { claudeClient } from '../client/claude-client.js'
 
 const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
-const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): NodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.snapshotIdentities\(\),\n/
+const NODE_SUPPLY_SPREADS_THE_SNAPSHOT_IDENTITIES = /export function nodeSupply\(\): ComposedNodeSupply \{\n {2}return \{\n(?: {4}.*\n)* {4}\.\.\.snapshotIdentities\(\),\n/
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -217,7 +218,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(snapshotProcesses(machineProcesses()).commandLine(4200)).toBe('sh card-session s-1')
     expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses()))).toBe(true)
     expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
-    expect(realAnswererTools(ANSWER_BUS, claudeClient, bus, () => null).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, bus, () => null, process.env).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
     expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
     expect(psPgid(4200)).toBe(4200)
     expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)

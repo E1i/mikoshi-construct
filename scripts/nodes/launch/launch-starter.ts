@@ -1,12 +1,12 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
+import type { Programs } from '../../ports/child-process.js'
+import type { ClientAdapter, RoleStamp, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, ProcessIdentity, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
-import { spawn } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -16,7 +16,8 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
-import { policyOf } from '../../policy/role-contract.js'
+import { policyOf, roleStampOf } from '../../policy/role-contract.js'
+import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
@@ -47,7 +48,7 @@ export interface StarterPorts {
   pgidOf: (pid: number) => number
   kill: (target: number) => void
   uuid: () => string
-  envOf: (cardId: number) => NodeJS.ProcessEnv
+  envOf: (cardId: number, stamp?: RoleStamp) => NodeJS.ProcessEnv
   prompt: (task: ShiftTask, places: PromptPlaces) => string
   changedPaths: (worktree: string) => string[]
   readReport: (file: string) => string | null
@@ -92,7 +93,7 @@ export function launchArgv(session: { command: string, treePr: string, cardId: n
   return ['-c', `env -u ${BUS_DB_VARIABLE} ${session.command} "$@"; code=$?; printf '%s\\n' "$code" > ${shellWord(session.exit)}; [ "$code" -eq 0 ] || exit "$code"; ${shellRepeatedAfterAKill(session.treePr, session.worktree, treePr, killedLauncherPath(path.dirname(session.exit), session.cardId))}`, 'shift', ...positional]
 }
 
-export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
   return withAccountToken(onBus, launching)
@@ -137,7 +138,7 @@ interface SessionTree {
 }
 
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
-  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts) {}
+  constructor(private readonly places: StarterPlaces, private readonly ports: StarterPorts, private readonly launching: NodeJS.ProcessEnv) {}
 
   start(card: QueuedCard, ended?: ChildExit): CardStart {
     if (card.continueIn !== undefined)
@@ -292,16 +293,17 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
       const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const stamp = roleStampOf('launch')
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),
         cwd: worktree,
-        env: { ...launchEnv(this.ports.envOf(card.cardId)), ...client.env },
+        env: { ...launchEnv(this.ports.envOf(card.cardId, stamp), this.launching), ...client.env },
         input: client.input,
         log: path.join(this.places.launchDir, `log-${card.cardId}.txt`),
         ended,
       })
-      return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt } } }
+      return { kind: 'started', card: { session, worktree, branch: task.branch, base, pid, pgid: this.groupOrKill(pid), input: { prompt, stamp } } }
     }
     catch (error) {
       return { kind: 'refused', denial: technical('start_failed', messageOf(error)) }
@@ -404,20 +406,20 @@ export function killQuietly(target: number): void {
   catch {}
 }
 
-export function spawnDetached(run: DetachedSpawn): number {
+export function spawnDetached(run: DetachedSpawn, programs: Programs = processPrograms): number {
   mkdirSync(path.dirname(run.log), { recursive: true })
   const fd = openSync(run.log, 'a')
   try {
-    const child = spawn(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, stdio: ['pipe', fd, fd] })
-    child.on('error', () => {})
-    if (run.ended !== undefined)
-      child.on('exit', run.ended)
-    child.stdin?.on('error', () => {})
-    child.stdin?.end(run.input)
-    child.unref()
-    if (child.pid === undefined)
+    const { pid, input, exited } = unlessRefused(programs.start(run.command, run.args, { cwd: run.cwd, env: run.env, detached: true, input: 'piped', output: fd, errors: fd }))
+    if (pid === null)
       throw new Error(`${run.command} did not start`)
-    return child.pid
+    void (async () => {
+      const { exitCode, signal } = await exited
+      run.ended?.(exitCode, signal as NodeJS.Signals | null)
+    })()
+    input?.on('error', () => {})
+    input?.end(run.input)
+    return pid
   }
   finally {
     closeSync(fd)

@@ -8,24 +8,25 @@ import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
 import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
+import { cardChainReadsOf } from '../../core/repositories/pull-request-observation-repository.js'
 import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
-import { stillSilent } from '../../supervisor/heartbeat.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { BOARD_BUS, BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
+import { stillSilent } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { CLOSE_BUS } from '../bus/close-detection.js'
 import { sha } from '../bus/github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, WINDOW_BOARD_PARTS } from '../bus/merge-bench.js'
 
 const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const PROJECTIONS = busProjections()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 
 const CARD = 1800
 const PR = 1801
@@ -99,7 +100,7 @@ function board(bench: Bench): ReturnType<typeof readBoard> {
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {
-  return cardChain(BOARD_PAGE_BUS.chain, bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+  return cardChain(cardChainReadsOf(bench.db, BOARD_PAGE_BUS.chain), CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
 }
 
 function closedEvent(bench: Bench): number {

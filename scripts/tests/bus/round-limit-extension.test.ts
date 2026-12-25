@@ -10,16 +10,16 @@ import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent, cardBodyText } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED, ROUND_EXTENDED, ROUND_MUTATIONS_PARKED, SHARD_ISSUED } from '../../core/events.js'
-import { plans } from '../../core/plan-readings.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { recutRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { reviewPrompt } from '../../nodes/review/review-prompt.js'
 import { reviewOf } from '../../nodes/review/review-record.js'
 import { decisionsOnTheCard, REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-worker.js'
-import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { cardWitnessesOf } from '../../policy/policy.js'
 import { changesRoundsOf, closedByRounds, limitRuleOf, mergeDecidedPastRoundLimit, mutationsParkedGrantOf, PARKED_MUTATION_PREFIX, RECUT_ACTOR, REPEAT_FINDINGS, sameFindings } from '../../policy/round-limit-decision.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
@@ -90,7 +90,7 @@ function fixture(shard = true, text = cardText(CARD)): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.includes('/issues?') ? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ bus: RECUT_BUS, db: bench.db, gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds(), planOfCard: plans.ofCard })
+  const recutter = new RoundLimitRecutter({ repository: recutRecordsOf(bench.db, RECUT_BUS), gitHub, post, patch: bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardBusOnTheFake(bench.db).closedWaitIds() })
   const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: 'changes', findings: reviewer.findings, ...(reviewer.survivingMutations === undefined ? {} : { survivingMutations: reviewer.survivingMutations }), session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', recut: { recut: (at) => {
     const outcome = recutter.recut(at)
     outcomes.push(outcome)
@@ -319,11 +319,11 @@ describe('the round-limit rule and the verdict mark', () => {
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"survivingMutations":[1]}', 's')).toThrow(/survivingMutations/)
   })
 
-  it('the review prompt asks for the mark and says a finding outside it is a defect', () => {
+  it('the review prompt still names the mark, which the bus reads, and asks to leave it out', () => {
     const lease = { taskKey: 'k', queue: 'review', cardId: CARD, pr: PR, head: HEADS[0], leaseGen: 1, actor: 'a' } as Parameters<typeof reviewPrompt>[0]
     const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tree', '/verdict.json')
 
     expect(prompt).toContain('"survivingMutations"')
-    expect(prompt).toContain('A finding outside it counts as a defect.')
+    expect(prompt).toContain('survivingMutations is optional: leave it out')
   })
 })

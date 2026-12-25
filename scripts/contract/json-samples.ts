@@ -1,5 +1,5 @@
+import type { Programs } from '../ports/child-process.js'
 import type { JsonKeysReading, Unbaselined } from './semantic-diff.js'
-import { spawnSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import { SOULKILL_EXIT } from '../../src/commands/soulkill.js'
 import { SYNC_APPLY_EXIT, SYNC_EXIT } from '../../src/commands/sync/index.js'
 import { repositoryRoot } from '../core/built-entry.js'
 import { BUS_DB_VARIABLE } from '../core/bus-path.js'
+import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
 import { unbaselined } from './semantic-diff.js'
 
@@ -68,16 +69,16 @@ export function cliEnv(home: string): NodeJS.ProcessEnv {
   return env
 }
 
-function run(cli: ObservedCli, args: string[], world: World): { status: number | null, stdout: string } {
-  const result = spawnSync(process.execPath, cliArgs(cli, [...args, '--dir', world.dir]), { env: cliEnv(world.home), encoding: 'utf8' })
-  return { status: result.status, stdout: result.stdout }
+function run(cli: ObservedCli, args: string[], world: World, programs: Programs): { status: number | null, stdout: string } {
+  const { exitCode, output } = programs.run(process.execPath, cliArgs(cli, [...args, '--dir', world.dir]), { env: cliEnv(world.home) })
+  return { status: exitCode, stdout: output }
 }
 
 class Scratch {
   private count = 0
   private initialised: string | null = null
 
-  constructor(readonly root: string, readonly cli: ObservedCli) {}
+  constructor(readonly root: string, readonly cli: ObservedCli, readonly programs: Programs) {}
 
   world(): World {
     this.count += 1
@@ -91,7 +92,7 @@ class Scratch {
   init(): World {
     const world = this.world()
     if (this.initialised == null) {
-      const status = run(this.cli, ['init', '--yes', '--preset', SAMPLE_PRESET], world).status
+      const status = run(this.cli, ['init', '--yes', '--preset', SAMPLE_PRESET], world, this.programs).status
       if (status !== 0)
         throw new Error(`init --preset ${SAMPLE_PRESET} exited ${status} while building the --json samples`)
       this.initialised = world.dir
@@ -160,7 +161,7 @@ function attachedWorld(scratch: Scratch): World {
   const world = scratch.world()
   cpSync(EXISTING_MONOREPO, world.dir, { recursive: true })
   processGit.succeeds(world.dir, ['init', '-q'])
-  const status = run(scratch.cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], world).status
+  const status = run(scratch.cli, ['attach', '--yes', '--harness', 'pnpm run quality', '--required-check', 'quality'], world, scratch.programs).status
   if (status !== 0)
     throw new Error(`attach exited ${status} while building the --json samples`)
   return world
@@ -210,7 +211,7 @@ function judgeArgs(reportFile: string): string[] {
 }
 
 function withBaseline(scratch: Scratch, world: World): World {
-  const status = run(scratch.cli, ['mutate', 'judge', '--baseline', '--report', report(world, 'baseline.json', Date.now(), 'passed')], world).status
+  const status = run(scratch.cli, ['mutate', 'judge', '--baseline', '--report', report(world, 'baseline.json', Date.now(), 'passed')], world, scratch.programs).status
   if (status !== 0)
     throw new Error(`mutate judge --baseline exited ${status} while building the --json samples`)
   return world
@@ -218,7 +219,7 @@ function withBaseline(scratch: Scratch, world: World): World {
 
 function applied(scratch: Scratch): World {
   const world = withBaseline(scratch, mutationTarget(scratch.world()))
-  const status = run(scratch.cli, applyArgs(world), world).status
+  const status = run(scratch.cli, applyArgs(world), world, scratch.programs).status
   if (status !== 0)
     throw new Error(`mutate apply exited ${status} while building the --json samples`)
   return world
@@ -347,7 +348,7 @@ function sampled(sample: Sample, scratch: Scratch, forms: Map<string, Set<string
   for (const flag of typedFlags(args))
     form.add(flag)
   forms.set(sample.command, form)
-  const { status, stdout } = run(scratch.cli, args, world)
+  const { status, stdout } = run(scratch.cli, args, world, scratch.programs)
   const parsed = parsedOutput(sample, status, stdout)
   if (scratch.cli.holdsHeadInvariants)
     heldHeadInvariants(sample, status, parsed)
@@ -363,8 +364,8 @@ interface Observed<T> {
   forms: JsonForms
 }
 
-function observedJson<T>(cli: ObservedCli, unsampled: UnsampledPair<T>): Observed<T> {
-  const scratch = new Scratch(realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-json-'))), cli)
+function observedJson<T>(cli: ObservedCli, unsampled: UnsampledPair<T>, programs: Programs = processPrograms): Observed<T> {
+  const scratch = new Scratch(realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-json-'))), cli, programs)
   try {
     const keys: Record<string, Record<string, JsonSample | T>> = {}
     const forms = new Map<string, Set<string>>()
@@ -384,16 +385,16 @@ function observedJson<T>(cli: ObservedCli, unsampled: UnsampledPair<T>): Observe
   }
 }
 
-export function observedJsonKeys<T>(cli: ObservedCli, unsampled: UnsampledPair<T>): Record<string, Record<string, JsonSample | T>> {
-  return observedJson(cli, unsampled).keys
+export function observedJsonKeys<T>(cli: ObservedCli, unsampled: UnsampledPair<T>, programs?: Programs): Record<string, Record<string, JsonSample | T>> {
+  return observedJson(cli, unsampled, programs).keys
 }
 
 function rethrown(_command: string, _state: string, error: unknown): never {
   throw error
 }
 
-export function headJson(): { keys: JsonKeys, forms: JsonForms } {
-  return observedJson(HEAD_CLI, rethrown)
+export function headJson(programs?: Programs): { keys: JsonKeys, forms: JsonForms } {
+  return observedJson(HEAD_CLI, rethrown, programs)
 }
 
 export function failureLine(error: unknown): string {
@@ -405,6 +406,6 @@ function unobservedPair(command: string, state: string, error: unknown): Unbasel
   return unbaselined(`${command} ${state} could not be observed from the tag: ${failureLine(error)}`)
 }
 
-export function tagJsonKeys(cli: ObservedCli): JsonKeysReading {
-  return observedJsonKeys(cli, unobservedPair)
+export function tagJsonKeys(cli: ObservedCli, programs?: Programs): JsonKeysReading {
+  return observedJsonKeys(cli, unobservedPair, programs)
 }

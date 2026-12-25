@@ -1,16 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusContract, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusStoredTask, BusWaitAsk, BusWaitLift, BusWaitLiftKind } from '../core/bus-contract.js'
+import type { BusWaitAsk, BusWaitLiftKind } from '../core/bus-contract.js'
 import type { HoldBus } from '../core/card-hold.js'
-import type { CardReads } from '../core/card-reads.js'
-import type { EventReads, Shape } from './expected-time.js'
+import type { RoundRepository } from '../core/repositories/round-repository.js'
+import type { Shape } from './expected-time.js'
 import type { CardDecision, DeadEndMove, RouteNode } from './route-table.js'
 import { isBackfill } from '../core/backfill-source.js'
+import { deadEndQuestion } from '../core/bus-questions.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { holderOf, holdLayersOn } from '../core/card-hold.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
-import * as prs from '../core/pr-readings.js'
 import { QUEUE_ACTOR, QUEUED } from '../core/stored-event.js'
-import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 import { requeuableKeyOf } from './requeuable-key.js'
 import { DEAD_END, deadEndMoveOf } from './route-table.js'
@@ -47,24 +45,8 @@ export interface UnheldCard {
   lastEvent: LastEvent
 }
 
-export interface DeadEndBus {
-  appendEvent: BusContract['appendEvent']
-  inTransaction: BusInTransaction
-  byId: BusContract['byId']
-  events: BusEventsOf
-  ofCard: (db: DatabaseSync, card: number, query?: Omit<BusEventsWhere, 'card'>) => BusEventRow[]
-  currentHeadOf: (db: DatabaseSync, pr: number) => string | null
-  liftHeldAtOpen: (db: DatabaseSync, ask: Pick<BusWaitAsk, 'lift' | 'pr'>) => BusWaitLiftKind | null
-  openOwnerWait: BusOpenOwnerWait
-  tasksOfCard: (db: DatabaseSync, card: number) => BusStoredTask[]
-  cards: (db: DatabaseSync) => Pick<CardReads, 'closedWaitIds' | 'openOwnerWaits'>
-  ownerWaitsReduced: <T>(db: DatabaseSync, read: () => T) => { rows: T, behind: unknown }
-  leased: string
-  read: EventReads['read']
-}
-
 export interface DeadEndEvents {
-  bus: DeadEndBus
+  rounds: RoundRepository
   lastStopReason: (card: number) => string | null
   cardsOfUnclosedOwnerWaits: () => readonly number[]
   cardsNobodyHolds: (heldElsewhere: readonly string[], ignoredActor: string) => readonly UnheldCard[]
@@ -82,6 +64,7 @@ export interface StoppedCardFacts {
 export type RelaunchesOnItsAnswer = (stopped: StoppedCardFacts) => boolean
 
 export interface DeadEndParts {
+  decisionCommandOf: (card: number) => string
   selecting: Selecting
   events: DeadEndEvents
   relaunchesOnItsAnswer: RelaunchesOnItsAnswer
@@ -126,19 +109,19 @@ export function brokenRouteLine(node: RouteNode): string {
   return `; the route table sends it to ${node}, so the alarm names a broken route of ${node} and asks the owner nothing`
 }
 
-export function deadEndWaitAsk(card: number, pr: number | null, text: string): BusWaitAsk {
-  return { need: 'decision', text, command: cardDecisionCommand(card), card, ...(pr === null ? {} : { pr }) }
+export function deadEndWaitAsk(card: number, pr: number | null, text: string, command: string): BusWaitAsk {
+  return { need: 'decision', question: deadEndQuestion(card, pr, text), command, card, ...(pr === null ? {} : { pr }) }
 }
 
 export class DeadEnds {
   private readonly measures: RoundMeasures
 
-  constructor(private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly parts: DeadEndParts) {
-    this.measures = new RoundMeasures(parts.events.bus, db)
+  constructor(private readonly clock: () => Date, private readonly parts: DeadEndParts) {
+    this.measures = new RoundMeasures(parts.events.rounds)
   }
 
-  private get bus(): DeadEndBus {
-    return this.parts.events.bus
+  private get rounds(): RoundRepository {
+    return this.parts.events.rounds
   }
 
   found(): DeadEnd[] {
@@ -174,10 +157,10 @@ export class DeadEnds {
 
   step(): string[] {
     const ts = this.clock().toISOString()
-    return [...this.relaunched(ts), ...this.found().flatMap(end => this.bus.inTransaction(this.db, () => {
+    return [...this.relaunched(ts), ...this.found().flatMap(end => this.rounds.inTransaction(() => {
       const taskKey = this.requeuableKeyOf(end) ?? this.parts.events.latestTaskKey(end.card)
       const payload = taskKey === null ? { reason: end.reason, detail: DEAD_END } : { reason: end.reason, detail: DEAD_END, task_key: taskKey }
-      const raised = this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
+      const raised = this.rounds.append({ ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
       if (!raised)
         return []
       const { routed, asksTheOwner } = this.moveOf(end)
@@ -193,26 +176,25 @@ export class DeadEnds {
   private verdictOf(last: LastEvent): string | null {
     if (last.type !== REVIEW_RECORDED)
       return null
-    const verdict = this.bus.byId(this.db, last.id)?.data?.verdict
+    const verdict = this.rounds.byId(last.id)?.data?.verdict
     return typeof verdict === 'string' ? verdict : null
   }
 
   private decisionOf(card: number): CardDecision {
-    const admitted = this.bus.ofCard(this.db, card, { types: [CARD_ADMITTED], newestFirst: true, limit: 1 })[0]
+    const admitted = this.rounds.ofCard(card, { types: [CARD_ADMITTED], newestFirst: true, limit: 1 })[0]
     return admitted?.data?.decision === OWNER_DECISION ? OWNER_DECISION : AUTO_DECISION
   }
 
   private requeuableKeyOf(end: DeadEnd): string | null {
-    const head = end.pr === null ? null : this.bus.currentHeadOf(this.db, end.pr)
-    const live: readonly string[] = [QUEUED, this.bus.leased]
-    return requeuableKeyOf(this.bus.tasksOfCard(this.db, end.card), { movers: end.movers, pr: end.pr, head }, task => !live.includes(task.state))
+    const head = end.pr === null ? null : this.rounds.currentHeadOf(end.pr)
+    return requeuableKeyOf(this.rounds.tasksOfCard(end.card), { movers: end.movers, pr: end.pr, head }, task => task.state !== QUEUED && !this.rounds.isLeased(task))
   }
 
   private relaunched(ts: string): string[] {
-    return this.relaunches().flatMap(({ card, stop, admitted }) => this.bus.inTransaction(this.db, () => {
+    return this.relaunches().flatMap(({ card, stop, admitted }) => this.rounds.inTransaction(() => {
       const admission = `${ANSWERED_ADMISSION}:${stop}`
       const payload = { ...declaredPart(CARD_ADMITTED, admitted), admission }
-      const readmitted = this.bus.appendEvent(this.db, { ts, type: CARD_ADMITTED, actor: QUEUE_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload, legacy: false })
+      const readmitted = this.rounds.append({ ts, type: CARD_ADMITTED, actor: QUEUE_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload, legacy: false })
       return readmitted ? [`${CARD_ADMITTED} #${card}: the owner answered stop ${stop} and the card has no open pull request, so it is admitted again and launches on its tree`] : []
     }))
   }
@@ -220,27 +202,23 @@ export class DeadEnds {
   private answeredRelaunchOf(card: UnheldCard): AnsweredRelaunch | null {
     if (card.state !== STOPPED_CARD || this.waitsOnItsLift(card))
       return null
-    const stop = this.bus.ofCard(this.db, card.card, { types: CARD_TURNS, newestFirst: true, limit: 1 })[0]
+    const stop = this.rounds.ofCard(card.card, { types: CARD_TURNS, newestFirst: true, limit: 1 })[0]
     if (stop?.type !== CARD_STOPPED)
       return null
-    const openPr = prs.open(this.db).find(row => row.card_id === card.card)?.pr ?? null
-    const admitted = this.bus.ofCard(this.db, card.card, { types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data).find(data => data !== null && !isBackfill(data))
+    const openPr = this.rounds.openPrOfCard(card.card)
+    const admitted = this.rounds.ofCard(card.card, { types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data).find(data => data !== null && !isBackfill(data))
     if (admitted === undefined || admitted === null)
       return null
     return this.parts.relaunchesOnItsAnswer({ openPr, waits: this.waitsAfter(card.card, stop.id) }) ? { card: card.card, stop: stop.id, admitted } : null
   }
 
   private waitsAfter(card: number, stop: number): StoppedCardFacts['waits'] {
-    const reduced = new Set<unknown>(this.cardReads().closedWaitIds())
-    const closes = this.bus.events(this.db, { types: [OWNER_WAIT_CLOSED] })
-    return this.bus.ofCard(this.db, card, { types: [OWNER_WAIT_OPENED], since: stop }).map((opened) => {
+    const reduced = new Set<unknown>(this.rounds.closedWaitIds())
+    const closes = this.rounds.events({ types: [OWNER_WAIT_CLOSED] })
+    return this.rounds.ofCard(card, { types: [OWNER_WAIT_OPENED], since: stop }).map((opened) => {
       const own = closes.filter(close => close.data?.id === opened.data?.id)
       return { closed: own.length > 0 || reduced.has(opened.data?.id), byTheOwner: own.some(close => typeof close.data?.request === 'number') }
     })
-  }
-
-  private cardReads(): Pick<CardReads, 'closedWaitIds' | 'openOwnerWaits'> {
-    return this.bus.cards(this.db)
   }
 
   private ownerWaitOf(end: DeadEnd, ts: string): string | null {
@@ -249,23 +227,22 @@ export class DeadEnds {
     const standing = this.openDeadEndWaitOf(end.card)
     if (standing !== null)
       return standing
-    const head = end.pr === null ? null : this.bus.currentHeadOf(this.db, end.pr)
-    const lift: BusWaitLift = { on: DEAD_END_LIFTS, ...(head === null ? {} : { head }) }
-    const ask = { ...deadEndWaitAsk(end.card, end.pr, deadEndWaitText(end)), lift }
-    return this.bus.liftHeldAtOpen(this.db, ask) === null ? this.bus.openOwnerWait(this.db, ts, DEAD_END_ACTOR, ask) : null
+    const head = end.pr === null ? null : this.rounds.currentHeadOf(end.pr)
+    const ask = { ...deadEndWaitAsk(end.card, end.pr, deadEndWaitText(end), this.parts.decisionCommandOf(end.card)), lift: { on: DEAD_END_LIFTS, ...(head === null ? {} : { head }) } }
+    return this.rounds.liftHeldAtOpen(ask) === null ? this.rounds.openOwnerWait(ts, DEAD_END_ACTOR, ask) : null
   }
 
   private windowCarriesAnOwnerAnswer(card: UnheldCard): boolean {
-    const action = this.bus.ofCard(this.db, card.card, { types: WINDOW_ACTIONS, before: card.lastEvent.id + 1, newestFirst: true, limit: 1 })[0]
+    const action = this.rounds.ofCard(card.card, { types: WINDOW_ACTIONS, before: card.lastEvent.id + 1, newestFirst: true, limit: 1 })[0]
     if (action === undefined || !this.onlyTrailBetween(card.card, action.id, card.lastEvent.id + 1, REQUEST_TRAIL))
       return false
-    const asked = new Set(this.bus.ofCard(this.db, card.card, { types: [OWNER_WAIT_OPENED] }).map(opened => opened.data?.id))
-    const answer = this.bus.events(this.db, { types: [OWNER_WAIT_CLOSED], before: action.id, newestFirst: true }).find(closed => asked.has(closed.data?.id))
+    const asked = new Set(this.rounds.ofCard(card.card, { types: [OWNER_WAIT_OPENED] }).map(opened => opened.data?.id))
+    const answer = this.rounds.events({ types: [OWNER_WAIT_CLOSED], before: action.id, newestFirst: true }).find(closed => asked.has(closed.data?.id))
     return answer !== undefined && this.onlyTrailBetween(card.card, answer.id, action.id, NOT_A_MOVE_OF_THE_CARD)
   }
 
   private onlyTrailBetween(card: number, since: number, before: number, trail: readonly string[]): boolean {
-    return this.bus.ofCard(this.db, card, { since, before }).every(between => trail.includes(between.type))
+    return this.rounds.ofCard(card, { since, before }).every(between => trail.includes(between.type))
   }
 
   private waitsOnItsLift(card: UnheldCard): boolean {
@@ -275,8 +252,8 @@ export class DeadEnds {
   }
 
   private openDeadEndWaitOf(card: number): string | null {
-    const closed = new Set<unknown>([...this.cardReads().closedWaitIds(), ...this.bus.events(this.db, { types: [OWNER_WAIT_CLOSED] }).map(each => each.data?.id)])
-    const open = this.bus.ofCard(this.db, card, { types: [OWNER_WAIT_OPENED] }).filter(opened => opened.actor === DEAD_END_ACTOR && !closed.has(opened.data?.id))
+    const closed = new Set<unknown>([...this.rounds.closedWaitIds(), ...this.rounds.events({ types: [OWNER_WAIT_CLOSED] }).map(each => each.data?.id)])
+    const open = this.rounds.ofCard(card, { types: [OWNER_WAIT_OPENED] }).filter(opened => opened.actor === DEAD_END_ACTOR && !closed.has(opened.data?.id))
     const id = open.at(-1)?.data?.id
     return typeof id === 'string' ? id : null
   }
@@ -284,10 +261,10 @@ export class DeadEnds {
   private lastMoveIsItsOwnRejectedRaise(card: UnheldCard): boolean {
     if (card.lastEvent.type !== REJECTED)
       return false
-    const rejected = this.bus.ofCard(this.db, card.card, { types: [REJECTED], ids: [card.lastEvent.id] })[0]?.data?.event_id
+    const rejected = this.rounds.ofCard(card.card, { types: [REJECTED], ids: [card.lastEvent.id] })[0]?.data?.event_id
     if (typeof rejected !== 'number')
       return false
-    return this.bus.ofCard(this.db, card.card, { types: RAISED_TYPES, ids: [rejected] }).some(raised => raised.actor === DEAD_END_ACTOR)
+    return this.rounds.ofCard(card.card, { types: RAISED_TYPES, ids: [rejected] }).some(raised => raised.actor === DEAD_END_ACTOR)
   }
 
   private stopReasonOf(card: UnheldCard): string | null {
@@ -295,9 +272,9 @@ export class DeadEnds {
   }
 
   private cardsUnderAnOpenOwnerWait(): Set<number> {
-    const reduced = this.bus.ownerWaitsReduced(this.db, () => this.cardReads().openOwnerWaits())
-    const held = new Set(reduced.rows.flatMap(wait => wait.card === null ? [] : [wait.card]))
-    if (reduced.behind !== null)
+    const { cards, behind } = this.rounds.cardsUnderOpenWaits()
+    const held = new Set(cards)
+    if (behind)
       this.parts.events.cardsOfUnclosedOwnerWaits().forEach(card => held.add(card))
     return held
   }

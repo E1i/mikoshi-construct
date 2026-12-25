@@ -17,8 +17,11 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_FAILED, ReviewExecutor, windowRouteLine } from '../../nodes/review/review-executor.js'
+import { reviewPrompt, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/review-prompt.js'
+import { osDescendants } from '../../nodes/review/review-session.js'
+import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, osDescendants, REVIEW_CEILING, ReviewFailed, reviewPrompt, ReviewTrees, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, REVIEW_CEILING, ReviewFailed } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientCommand, sessionSpawner } from '../../ports/session.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
@@ -80,7 +83,7 @@ function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorke
 }
 
 function ungated(descendants: SessionDescendants): ReviewStart {
-  return { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
+  return { env: process.env, gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants, verdictPollMs: 20 }
 }
 
 function reviewerOver(spawn: (params: SpawnSessionParams) => Promise<number>, descendants: SessionDescendants = osDescendants(new InMemoryProcessTable({}))): Reviewer {
@@ -160,13 +163,14 @@ describe('a review ended at its ceiling goes to the window', () => {
     expect([alive(root!), alive(background!)]).toEqual([false, false])
   })
 
-  it('the review prompt names the card witnesses and mutations and forbids directory runs and polling loops', () => {
+  it('the review prompt names the card witnesses, no mutation, and forbids directory runs and polling loops', () => {
     const lease = { taskKey: `review:${CARD}:${PR}:${HEAD}`, queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
     const prompt = reviewPrompt(lease, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json', cardText())
 
     expect(prompt).toContain(WITNESS_RUNS_LINE)
     expect(prompt).toContain(VERDICT_ENDS_LINE)
-    expect(WITNESS_RUNS_LINE).toMatch(/the card's witnesses and its mutations/)
+    expect(WITNESS_RUNS_LINE).toMatch(/^Run the card's witnesses, each by the command the card names/)
+    expect(WITNESS_RUNS_LINE).not.toContain('mutation')
     expect(WITNESS_RUNS_LINE).toMatch(/never run vitest over a whole test directory/)
     expect(WITNESS_RUNS_LINE).toMatch(/never move a run to the background/)
     expect(WITNESS_RUNS_LINE).toMatch(/never wait on a run in a polling loop/)

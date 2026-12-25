@@ -1,12 +1,16 @@
 import type { BoardFormat } from '../../cli/board-page.js'
+import type { BoardPageRepository } from '../../cli/board-page/bus-port.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import { printBoard } from '../../cli/board-page.js'
+import { boardFactViewsOf } from '../../cli/board-page/bus-port.js'
 import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { plannedStalls, questionReleasedOverlaps } from '../../nodes/launch/launch-candidates.js'
+import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
+import { ownerWaitingOverlaps, questionReleasedOverlaps } from '../../nodes/launch/launch-holds.js'
 import { currentDecisions } from '../../policy/decisions/index.js'
 import { boardPageBusOnFakeStore } from './bus-fake.js'
 import { LAUNCH_BUS } from './merge-bench.js'
@@ -17,10 +21,13 @@ const SERVICE_EVENTS: ReadonlySet<string> = new Set([SESSION_HEARTBEAT, CARD_PUL
 
 export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
   binding: boardBusBindingOf,
-  launch: {
-    planned: (db, nowMs) => plannedStalls(LAUNCH_BUS, db, nowMs),
-    released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS, db, nowMs),
-  },
+  factViewsOf: boardFactViewsOf,
+  openBoard: openBoardRepository,
+  launch: db => ({
+    planned: nowMs => plannedStalls(LAUNCH_BUS.launches(db), nowMs),
+    released: nowMs => questionReleasedOverlaps(LAUNCH_BUS.launches(db), nowMs),
+    ownerWaiting: nowMs => ownerWaitingOverlaps(LAUNCH_BUS.launches(db), nowMs),
+  }),
   contract,
   openReadOnly: contract.openReadOnly,
   serviceEvents: SERVICE_EVENTS,
@@ -29,6 +36,10 @@ export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
 })
 
 export const { board: BOARD_BUS } = BOARD_PAGE_BUS
+
+export function boardOnTheFake(db: DatabaseSync): BoardPageRepository {
+  return boardRepositoryOf(db, BOARD_PAGE_BUS)
+}
 
 export function printBoardOnTheFake(busPath: string, now: Date, write: (text: string) => void, handoffFile?: string, format?: BoardFormat, eddiesFile?: string, liveOnly?: boolean): number {
   return printBoard(BOARD_PAGE_BUS, busPath, now, write, handoffFile, format, eddiesFile, liveOnly)
