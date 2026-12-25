@@ -2,7 +2,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusCandidateRules, BusContract, BusEventDraft } from '../../../core/bus-contract.js'
 import type { bodyNotFoldedYet } from '../../../core/card-bodies.js'
 import type { ContinuationReads } from '../../../core/card-decisions.js'
-import type { CardBusEvent, OwnerWaitRow } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { headOf } from '../../../core/pr-readings.js'
 import type { AnswerCandidateBus, AnswerPort, AnswerReadPort, answerRepositoryOf } from '../../../core/repositories/answer-repository.js'
@@ -13,7 +12,6 @@ import type { AnswerParts } from '../../../nodes/answer/answer-candidates.js'
 import type { AnswerExecutor, AnswerParts as AnswerExecutorParts } from '../../../nodes/answer/answer-executor.js'
 import type { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerRun, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../../nodes/answer/answer-worker.js'
-import type { AnswerReadsOf } from '../../../owner/answer-process.js'
 import type { LauncherWaits } from '../../../ports/bin-launcher.js'
 import type { Lease, LeaseOrder, Queue } from './names.js'
 import type { FakeNodeWiring } from './node-base.js'
@@ -29,19 +27,8 @@ import { CARD_STOPPED, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, LAUNCH_STOP_WITH_N
 import { QueueNodeOnFakeStore } from './node-base.js'
 import { FAKE_QUEUE_SQL } from './queue-reads.js'
 import { busOnFakeStore, taskBusOn, TaskQueueFake } from './queue.js'
-import { busWriteOn, CARD_RELEASED, cardBodyIn, childLogOn, closedWaitsIn, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, lastPerCardIn, machineOverloadedLine, MERGED_CARDS_OF_THE_QUERY, OPEN_OWNER_WAIT, openCandidatesOn, ownerWaitOpenedOn, POLICY_DENIED, tasksOf, timeoutUnderLoadOutside } from './readings.js'
-import { BusFakeStore, cardTreeOf, EITHER_JOURNAL, OWNER_WAITS_TABLE } from './store.js'
-
-const FAKE_WAIT_ROW = `SELECT id, state, need, card_id, pr FROM ${OWNER_WAITS_TABLE}`
-
-export function answerReadsOnFakeStore(rejection: RejectionClass): AnswerReadsOf {
-  return db => ({
-    ownerWaitOf: id => (db.prepare(`${FAKE_WAIT_ROW} WHERE id = ?`).get(id) ?? null) as OwnerWaitRow | null,
-    openWaitsOfCard: cardId => db.prepare(`${FAKE_WAIT_ROW} WHERE card_id = ? AND state = '${OPEN_OWNER_WAIT}' ORDER BY event_id`).all(cardId) as unknown as OwnerWaitRow[],
-    events: query => new BusFakeStore(db, rejection).events(query) as CardBusEvent[],
-    optionSaid: () => null,
-  })
-}
+import { busWriteOn, CARD_RELEASED, cardBodyIn, childLogOn, closedWaitsIn, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, lastPerCardIn, machineOverloadedLine, MERGED_CARDS_OF_THE_QUERY, openCandidatesOn, ownerWaitOpenedOn, POLICY_DENIED, tasksOf, timeoutUnderLoadOutside } from './readings.js'
+import { BusFakeStore, cardTreeOf, EITHER_JOURNAL } from './store.js'
 
 function rowsUnderMergedCards<Row>(db: DatabaseSync, query: string, mergedCards: readonly number[]): Row[] {
   MERGED_CARDS_OF_THE_QUERY.set(db, mergedCards)
