@@ -5,6 +5,7 @@
     "scripts/window/plan-export.ts",
     "scripts/window/plan-folds.ts",
     "scripts/core/plan-readings.ts",
+    "scripts/core/plan-writes.ts",
     "scripts/cli/card-chain.ts",
     "src/card/slice-depends.ts",
     "scripts/core/order/"

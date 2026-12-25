@@ -48,7 +48,7 @@ import { busSessionPulseOn, recordHeartbeatOn, recordJudged, recordProcessHeartb
 import { recordWindowHeartbeat } from './bound-window.js'
 import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, projectionsOnTheFake, WINDOW_BOARD_PARTS } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
@@ -64,7 +64,7 @@ const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const ROLE_BUS = { ...BUS_CONTRACT, ...roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS)) }
 const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const { heartbeats: HEARTBEAT_BUS } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WINDOW_SESSION_BUS, db) })
 const TICK_BUS = {
   supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
   compose: (db: DatabaseSync): DatabaseSync => {

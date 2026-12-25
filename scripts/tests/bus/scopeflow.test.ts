@@ -22,7 +22,7 @@ import { requestFromWindow, WindowRequests } from '../../window/window-requests.
 import { questionBlock, questionRecord } from '../nodes/question-report.js'
 import { stillSilent } from './bound-supervisor.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox, WINDOW_BOARD_PARTS } from './merge-bench.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openBusWait = openBusWaitOnFakeStore(Rejection)
@@ -30,7 +30,7 @@ const LAUNCH_WIRING = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty 
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
 const benches: MergeBench[] = []

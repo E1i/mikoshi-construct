@@ -56,15 +56,7 @@ const MEMBERS_OF_PLANS_IN_STATE = `
   WHERE plans.state = ? ORDER BY card_releases.card_id
 `
 const CARDS_OF_PLAN_ITEMS = 'SELECT cards FROM plan_items WHERE plan_id = ? ORDER BY item_id'
-const PUT_INTO_RELEASE = 'INSERT INTO card_releases (card_id, release, event_id) VALUES (?, ?, ?) ON CONFLICT (card_id) DO UPDATE SET release = excluded.release, event_id = excluded.event_id'
-const TAKE_OUT_OF_RELEASE = 'DELETE FROM card_releases WHERE card_id = ?'
-const OPEN_THE_PLAN = 'INSERT INTO plans (plan_id, title, goal, plan_file, state, event_id, gate) VALUES (?, ?, ?, ?, ?, ?, ?)'
-const MOVE_THE_PLAN = 'UPDATE plans SET state = ?, event_id = ? WHERE plan_id = ?'
-const GATE_THE_PLAN = 'UPDATE plans SET gate = ?, event_id = ? WHERE plan_id = ?'
 const CARDS_OF_ITEM = 'SELECT cards FROM plan_items WHERE plan_id = ? AND item_id = ?'
-const ADD_ITEM = 'INSERT INTO plan_items (plan_id, item_id, title, cards, event_id) VALUES (?, ?, ?, ?, ?)'
-const LINK_CARDS = 'UPDATE plan_items SET cards = ?, event_id = ? WHERE plan_id = ? AND item_id = ?'
-const REMOVE_ITEM = 'DELETE FROM plan_items WHERE plan_id = ? AND item_id = ?'
 const PLAN_TABLES = ['plans', 'card_releases']
 const TABLES_PRESENT = `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (SELECT value FROM json_each(?))`
 
@@ -81,27 +73,12 @@ export const releases = {
     const rows = db.prepare(MEMBERS_OF_PLANS_IN_STATE).all(state) as { card: number, release: string }[]
     return rows.map(row => ({ card: Number(row.card), release: String(row.release) }))
   },
-  put(db: DatabaseSync, cardId: number, release: string, eventId: number): void {
-    db.prepare(PUT_INTO_RELEASE).run(cardId, release, eventId)
-  },
-  takeOut(db: DatabaseSync, cardId: number): void {
-    db.prepare(TAKE_OUT_OF_RELEASE).run(cardId)
-  },
 }
 
 export const planItems = {
   cardsOf(db: DatabaseSync, planId: string, itemId: string): number[] | null {
     const item = db.prepare(CARDS_OF_ITEM).get(planId, itemId) as { cards: string } | undefined
     return item === undefined ? null : JSON.parse(item.cards) as number[]
-  },
-  add(db: DatabaseSync, planId: string, itemId: string, title: string, eventId: number): void {
-    db.prepare(ADD_ITEM).run(planId, itemId, title, '[]', eventId)
-  },
-  link(db: DatabaseSync, planId: string, itemId: string, cards: readonly number[], eventId: number): void {
-    db.prepare(LINK_CARDS).run(JSON.stringify(cards), eventId, planId, itemId)
-  },
-  remove(db: DatabaseSync, planId: string, itemId: string): void {
-    db.prepare(REMOVE_ITEM).run(planId, itemId)
   },
 }
 
@@ -119,15 +96,6 @@ export const plans = {
     return state === null ? null : { plan, state }
   },
   stateOf: stateOfPlan,
-  open(db: DatabaseSync, plan: PlanToOpen, eventId: number): void {
-    db.prepare(OPEN_THE_PLAN).run(plan.id, plan.title, plan.goal, plan.planFile, plan.state, eventId, plan.gate)
-  },
-  move(db: DatabaseSync, planId: string, state: string, eventId: number): void {
-    db.prepare(MOVE_THE_PLAN).run(state, eventId, planId)
-  },
-  setGate(db: DatabaseSync, planId: string, gate: string, eventId: number): void {
-    db.prepare(GATE_THE_PLAN).run(gate, eventId, planId)
-  },
   inState(db: DatabaseSync, state: string): PlanRow[] {
     return db.prepare(PLANS_IN_STATE).all(state) as unknown as PlanRow[]
   },

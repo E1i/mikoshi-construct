@@ -34,7 +34,7 @@ import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { busSessionPulseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, stillSilent } from './bound-supervisor.js'
 import { AnswerNodeOnFakeStore as AnswerNode, busOnFakeStore, CloseNodeOnFakeStore as CloseNode, heartbeatBusOnFakeStore, LEASE_MS, MergeNodeOnFakeStore as MergeNode, RENEW_MS, ReviewNodeOnFakeStore as ReviewNode, reviewPulseOnFakeStore, UpdateNodeOnFakeStore as UpdateNode, windowBoardReadsOnFakeStore } from './bus-fake.js'
-import { cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
+import { cardTransitionsOnTheFake as cardTransitions, WINDOW_BOARD_PARTS } from './merge-bench.js'
 import { reviewReadingsOnTheFake, reviewStartOnTheFake } from './review-detection.js'
 
 const changing = vi.hoisted(() => ({ eachRead: false, reads: 0 }))
@@ -48,7 +48,7 @@ vi.mock('../../policy/role-contract.js', async (importOriginal) => {
 const { expireLeases, leaseWhileFree, openBus, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_STAMP: RoleStamp = { role: 'review', role_version: 3, instruction_sha: 'c'.repeat(64) }
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(HEARTBEAT_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(HEARTBEAT_BUS, db) })
 const busReviewPulse = reviewPulseOnFakeStore(HEARTBEAT_BUS, { pulseOn: busSessionPulseOn, lineOf: reviewBeatLine })
 
 function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {

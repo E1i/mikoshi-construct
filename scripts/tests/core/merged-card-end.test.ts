@@ -19,14 +19,14 @@ import { stillSilent } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { CLOSE_BUS } from '../bus/close-detection.js'
 import { sha } from '../bus/github-fake.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, WINDOW_BOARD_PARTS } from '../bus/merge-bench.js'
 
 const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const PROJECTIONS = busProjections()
 const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
-const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { ...WINDOW_BOARD_PARTS, stillSilent: db => stillSilent(WATCH_BUS, db) })
 
 const CARD = 1800
 const PR = 1801
