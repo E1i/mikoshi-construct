@@ -111,7 +111,7 @@ export function detachedChildIdentity(table: ProcessTable = new StoredProcessTab
   return spawnedIdentity(table, 'leads-its-group')
 }
 
-export function generationEnv(code: { head: () => string }, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function generationEnv(code: { head: () => string }, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   try {
     return { ...env, [GENERATION_VARIABLE]: code.head() }
   }

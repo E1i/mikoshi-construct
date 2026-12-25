@@ -1,8 +1,8 @@
 id: bus
 title: bus tick composition
 description: >-
-  `composeBusTick` in `scripts/supervisor/run.ts` is the composition root of the bus loop `pnpm bus:run` keeps
-  alive. Each tick NetWatch polls GitHub and writes what it observed; a poll that was skipped or refused
+  `scripts/supervisor/run-root.ts` is the entry `pnpm bus:run` starts, and it hands its environment to
+  `composeBusTick` in `scripts/supervisor/run.ts`, which composes the bus loop it keeps alive. Each tick NetWatch polls GitHub and writes what it observed; a poll that was skipped or refused
   ends the tick there. A ticked poll runs the rest in sequence on the one `bus.db`: the window
   requests, the reducer and the queues it derives. Before the queues, `sliceParentsOnce` runs the slice-parent
   backfill while the bus holds no `slice.parents.backfilled` event and a slice card without a parent, and never
@@ -34,8 +34,8 @@ boundaries:
     label: Report · GitHub status and the board
 nodes:
   - id: root
-    label: composeBusTick · the loop pnpm bus:run keeps alive
-    path: scripts/supervisor/run.ts
+    label: main → composeBusTick · the loop pnpm bus:run keeps alive
+    path: scripts/supervisor/run-root.ts
     boundary: entry
   - id: netwatch
     label: NetWatch.poll → the observed events and release.run · a skipped poll ends the tick

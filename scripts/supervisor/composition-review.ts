@@ -16,7 +16,7 @@ import { measureCardSession } from './heartbeat.js'
 
 export const REVIEW_BUS = { ...BUS_CONTRACT, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, tasksOfQueue: tasks.ofQueue } as const
 
-export const cardSessionMeasure: (client: ClientAdapter) => SessionMeasure = measureCardSession
+export const cardSessionMeasure: (client: ClientAdapter, env: NodeJS.ProcessEnv) => SessionMeasure = measureCardSession
 
 export function reviewsDue(rules: ReviewRules): Required<QueueSource>['enqueue'] {
   return (db, ts) => reviewCandidates(candidateRepositoryOf(db, rules), ts)

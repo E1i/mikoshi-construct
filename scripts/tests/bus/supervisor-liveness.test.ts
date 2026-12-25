@@ -631,7 +631,7 @@ function machine(): Machine {
           journal: () => {},
           now: () => 0,
         }),
-        relaunch: { busDir: '', start: () => {
+        relaunch: { busDir: '', env: process.env, start: () => {
           const fresh = ++pid
           m.alive.push({ pid: fresh, args: SUPERVISOR_ARGS })
           return { stdout: [String(fresh)], stderr: [], exitCode: 0 }
@@ -999,7 +999,7 @@ describe('the supervisor restarts itself after a merge under scripts/bus', () =>
     await superviseUntilReplaced({
       supervisor,
       keeper: new WorkerKeeper({ wanted: () => [], start: ok, processes: () => alive, reduce: () => [], journal: () => {}, now: () => 0 }),
-      relaunch: { busDir: '', start: () => {
+      relaunch: { busDir: '', env: process.env, start: () => {
         relaunched.push(500)
         return { stdout: ['501'], stderr: [], exitCode: 0 }
       } },
@@ -1177,7 +1177,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     const clock = { now: BEAT_AT + SILENT_MS }
     recordProcessHeartbeat(db, at(0), 'bus:merge')
     recordProcessHeartbeat(db, at(SILENT_MS), 'netwatch')
-    recordHeartbeat(db, at(0), { card: 1160, pr: null, head: null, step: 'launch', session: 's-1160', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(0), { card: 1160, pr: null, head: null, step: 'launch', session: 's-1160', lease: null }, measureCardSession(claudeClient, process.env))
     recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(SILENT_MS), 'w-1')
     expect(lastProcessBeats(db).map(beat => beat.process)).toEqual(['bus:merge', `${CARD_PROCESS}1160`, 'netwatch', `${WINDOW_PROCESS}w-1`])
     const restarted: string[] = []
@@ -1210,7 +1210,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
     recordProcessHeartbeat(db, at(0), 'bus:merge')
-    recordHeartbeat(db, at(0), { card: 1170, pr: null, head: null, step: 'launch', session: 's-1170', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(0), { card: 1170, pr: null, head: null, step: 'launch', session: 's-1170', lease: null }, measureCardSession(claudeClient, process.env))
     recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(0), 'w-2')
     const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => BEAT_AT + 2 * SILENT_MS, () => expectedRunning(LEASE_HOLDER_BUS, db, [workerLaunches(reviewLaunch(() => [])).review]))
 
@@ -1241,7 +1241,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     appendEvent(db, { ts: at(0), type: CARD_STARTED, actor: 'worker:launch:earlier', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:earlier-${cardId}`, payload: { session: `s-${cardId}`, worktree: root, branch: `feat/card-${cardId}`, base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
     reduce(db, 'pending', busProjections())
     expect(db.prepare('SELECT state FROM cards WHERE card_id = ?').get(cardId)).toEqual({ state: RUNNING_CARD })
-    recordHeartbeat(db, at(0), { card: cardId, pr: null, head: null, step: 'launch', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(0), { card: cardId, pr: null, head: null, step: 'launch', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient, process.env))
     const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => BEAT_AT + SILENT_MS + 1, () => expectedRunning(LEASE_HOLDER_BUS, db, []))
 
     await judge.step()
@@ -1260,7 +1260,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     }
     appendEvent(db, { ts: at(0), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { card: `#${cardId} part [implement/netwatch/S/cheap/auto] · depends — · blocks —`, lane: null, decision: 'auto', contour: 'cheap', depends: [] }, legacy: false })
     started(0, 's-old')
-    recordHeartbeat(db, at(0), { card: cardId, pr: null, head: null, step: 'launch', session: 's-old', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(0), { card: cardId, pr: null, head: null, step: 'launch', session: 's-old', lease: null }, measureCardSession(claudeClient, process.env))
     started(NEW_LIFE_MS, 's-new')
     reduce(db, 'pending', busProjections())
     expect(db.prepare('SELECT state FROM cards WHERE card_id = ?').get(cardId)).toEqual({ state: RUNNING_CARD })
@@ -1268,7 +1268,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => clock.now, () => expectedRunning(LEASE_HOLDER_BUS, db, []))
 
     expect(await judge.step()).toEqual([])
-    recordHeartbeat(db, at(NEW_LIFE_MS + 20_000), { card: cardId, pr: null, head: null, step: 'launch', session: 's-new', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(NEW_LIFE_MS + 20_000), { card: cardId, pr: null, head: null, step: 'launch', session: 's-new', lease: null }, measureCardSession(claudeClient, process.env))
     clock.now = BEAT_AT + NEW_LIFE_MS + SILENT_MS
     expect(await judge.step()).toEqual([])
     expect(judgedRows(db)).toEqual([])
@@ -1418,7 +1418,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
       supervisor,
       keeper,
       judge: new LivenessJudge(LEASE_HOLDER_BUS, db, () => clock.now, expecting(SUPERVISOR_PROCESS)),
-      relaunch: { busDir: '', start: () => ({ stdout: [], stderr: [], exitCode: 1 }) },
+      relaunch: { busDir: '', env: process.env, start: () => ({ stdout: [], stderr: [], exitCode: 1 }) },
       print: line => lines.push(line),
       pause: async () => {
         sampleBeat()
@@ -1520,7 +1520,7 @@ describe('the switch is a flag, and the supervisor moves each worker to it', () 
     const lines: string[] = []
     const oneTick = new Error('one tick')
 
-    await expect(superviseUntilReplaced({ supervisor, keeper, relaunch: { busDir: '', start: () => ({ stdout: [], stderr: [], exitCode: 1 }) }, print: line => lines.push(line), pause: async () => {
+    await expect(superviseUntilReplaced({ supervisor, keeper, relaunch: { busDir: '', env: process.env, start: () => ({ stdout: [], stderr: [], exitCode: 1 }) }, print: line => lines.push(line), pause: async () => {
       throw oneTick
     } })).rejects.toBe(oneTick)
 
