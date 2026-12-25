@@ -79,8 +79,10 @@
     "module",
     "operator",
     "pr",
+    "reason",
     "release",
     "replacement",
+    "run",
     "source",
     "state"
   ],

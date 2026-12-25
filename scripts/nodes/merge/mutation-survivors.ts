@@ -1,6 +1,6 @@
-import type { SurvivingMutant, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
+import type { MutantsLeft, SurvivingMutant, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
 import type { BusEventDraft } from '../../core/bus-contract.js'
-import type { MutationRepository } from '../../core/repositories/mutation-repository.js'
+import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
 import type { PullRequestRuns } from '../../ports/ci-reading.js'
 import { MUTATIONS_JOB } from '../../ci/mutants/survivors.js'
 import { messageOf } from '../../core/errors.js'
@@ -31,7 +31,7 @@ export interface MutationSurvivorsParts {
   merged: () => readonly MergedHead[]
   runOn: (head: string) => MutationsRun
   artifactOf: (run: number, head: string) => SurvivorsOfRun
-  mutations: Pick<MutationRepository, 'survived'>
+  mutations: Pick<MutationRepository, 'survived' | 'unchecked'>
   together: (work: () => void) => void
   releaseOf: (card: number) => string | null
   modules: () => ModuleRegistry
@@ -39,8 +39,13 @@ export interface MutationSurvivorsParts {
   clock: () => Date
 }
 
+interface AddedToTheBus {
+  added: number
+  uncheckedAdded: number
+}
+
 export type SurvivorsOutcome
-  = | { kind: 'recorded', pr: number, survivors: number, added: number }
+  = | { kind: 'recorded', pr: number, survivors: number, unchecked: number, unnamed: number } & AddedToTheBus
     | { kind: 'going', pr: number }
     | { kind: 'no-job', pr: number }
     | { kind: 'later', pr: number, why: string }
@@ -83,10 +88,14 @@ export function unreadAlarm(merged: MergedHead, why: string, ts: string): BusEve
   return { ts, type: BOARD_ALARM, actor: MUTATION_SURVIVORS_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${MUTATIONS_UNREAD}:${ref}`, payload: { reason: MUTATIONS_UNREAD, ref, detail: `pull request #${merged.pr} of card #${merged.card}: ${why}` }, legacy: false }
 }
 
+function unnamedNote(unnamed: number): string {
+  return unnamed === 0 ? '' : `; ${unnamed} more were unchecked and are not known: its artifact carries only their number`
+}
+
 export function survivorsLine(outcome: SurvivorsOutcome): string | null {
   switch (outcome.kind) {
     case 'recorded':
-      return `mutations: pull request #${outcome.pr} left ${outcome.survivors} survivors, ${outcome.added} of them new to the bus`
+      return `mutations: pull request #${outcome.pr} left ${outcome.survivors} survivors, ${outcome.added} of them new to the bus, and ${outcome.unchecked} unchecked, ${outcome.uncheckedAdded} of them new to the bus${unnamedNote(outcome.unnamed)}`
     case 'later':
       return `mutations: pull request #${outcome.pr} is asked again on a later turn: ${outcome.why}`
     case 'unread':
@@ -135,7 +144,7 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
         return { ...run, pr }
       const artifact = this.parts.artifactOf(run.run, head)
       if (artifact.kind === 'read')
-        return { kind: 'recorded', pr, survivors: artifact.survivors.length, added: this.record(merged, artifact.survivors) }
+        return { kind: 'recorded', pr, survivors: artifact.survivors.length, unchecked: artifact.unchecked.length, unnamed: artifact.unnamed, ...this.record(merged, run.run, artifact) }
       if (artifact.kind === 'unread')
         this.parts.alarms.tell(merged, artifact.why)
       return { ...artifact, pr }
@@ -145,17 +154,19 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
     }
   }
 
-  private record({ pr, card, head }: MergedHead, survivors: readonly SurvivingMutant[]): number {
+  private record({ pr, card, head }: MergedHead, run: number, { survivors, unchecked }: MutantsLeft): AddedToTheBus {
     const { mutations, together, releaseOf, modules, clock } = this.parts
-    if (survivors.length === 0)
-      return 0
+    const counted: AddedToTheBus = { added: 0, uncheckedAdded: 0 }
+    if (survivors.length + unchecked.length === 0)
+      return counted
     const ts = clock().toISOString()
     const release = releaseOf(card)
     const registry = modules()
-    let added = 0
+    const placed = <Mutant extends SurvivingMutant>(mutant: Mutant): Mutant & Survivor => ({ ...mutant, card, pr, release, module: moduleOfFile(registry, mutant.file) })
     together(() => {
-      added = survivors.filter(survivor => mutations.survived(ts, MUTATION_SURVIVORS_ACTOR, head, { ...survivor, card, pr, release, module: moduleOfFile(registry, survivor.file) })).length
+      counted.added = survivors.filter(survivor => mutations.survived(ts, MUTATION_SURVIVORS_ACTOR, head, placed(survivor), run)).length
+      counted.uncheckedAdded = unchecked.filter(mutant => mutations.unchecked(ts, MUTATION_SURVIVORS_ACTOR, head, placed(mutant), run)).length
     })
-    return added
+    return counted
   }
 }

@@ -39,7 +39,7 @@ import { registerCardFunctions } from '../../core/card-functions.js'
 import * as cardHold from '../../core/card-hold.js'
 import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
@@ -338,7 +338,8 @@ const STORE_STEPS: Readonly<Record<string, readonly BusEvent[]>> = {
   ],
   'an import that leaves recorded decisions out': [event({ dedupeKey: 'imported', type: DECISIONS_IMPORTED, actor: 'netwatch', payload: { decisions: [{ decision_id: 5, text: 'only in the file.', scope: [] }] } })],
   'a merge that spends a decision of its card': [decision(6, [DECIDED_CARD]), event({ dedupeKey: 'merged', type: MERGE_DONE, actor: 'worker:merge:s1', cardId: DECIDED_CARD, pr: 40, head: HEAD })],
-  'a mutation that survives, and a kill of one nobody recorded': [
+  'a mutation that survives, one left unchecked, and a kill of one nobody recorded': [
+    event({ dedupeKey: 'unchecked', type: MUTATION_UNCHECKED, actor: 'policy', cardId: 9, pr: 40, head: HEAD, payload: { contract: 2, file: 'src/b.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null, reason: 'no test loads its file', run: 42 } }),
     event({ dedupeKey: 'survived', type: MUTATION_SURVIVED, actor: 'policy', cardId: 9, pr: 40, head: HEAD, payload: { contract: 1, file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null } }),
     event({ dedupeKey: 'killed', type: MUTATION_KILLED, actor: 'policy', cardId: null, head: HEAD, payload: { id: 'unknown' } }),
   ],
@@ -1785,7 +1786,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
 
   it('the bus and the node rows list the same understood versions, the one before this build among them', () => {
     expect(UNDERSTOOD_NOW).toEqual(REVIEW_NODE.understands)
-    expect(UNDERSTOOD_NOW.bus.slice(-2)).toEqual([versionModule.BUS_VERSION_BEFORE_MUTATION_RECORD, versionModule.BUS_VERSION])
+    expect(UNDERSTOOD_NOW.bus.slice(-2)).toEqual([versionModule.BUS_VERSION_BEFORE_UNCHECKED_MUTATION, versionModule.BUS_VERSION])
   })
 
   const TURNS: Readonly<Record<string, { run: (turning: Turning, db: DatabaseSync, clock: Clock) => Promise<unknown>, answers: unknown }>> = {

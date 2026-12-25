@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 
-export const MUTATION_CONTRACT = 1
-export const MUTATION_STATES = ['open', 'killed', 'gone'] as const
+export const MUTATION_CONTRACT = 2
+export const MUTATION_CONTRACT_BEFORE_UNCHECKED = 1
+export const MUTATION_STATES = ['open', 'unchecked', 'killed', 'gone'] as const
 export const OPEN_MUTATION = 'open'
+export const UNCHECKED_MUTATION = 'unchecked'
 export const KILLED_MUTATION = 'killed'
 export const GONE_MUTATION = 'gone'
 
@@ -23,6 +25,7 @@ export interface MutationRecord extends MutationIdentity {
   release: string | null
   module: string | null
   state: MutationState
+  reason: string | null
 }
 
 export type ParsedMutation = { record: MutationRecord } | { refused: string[] }
@@ -49,7 +52,9 @@ const FIELDS: Readonly<Record<keyof MutationRecord, Check>> = {
   release: isFilledTextOrNull,
   module: isFilledTextOrNull,
   state: { holds: value => (MUTATION_STATES as readonly unknown[]).includes(value), expected: `one of ${MUTATION_STATES.join(', ')}` },
+  reason: isFilledTextOrNull,
 }
+const REASON_OUT_OF_PLACE = `mutation.reason: expected the reason of an ${UNCHECKED_MUTATION} mutation, and null in any other state`
 
 function fieldFaults(value: object): string[] {
   return Object.entries(FIELDS).flatMap(([key, { holds, expected }]) => {
@@ -63,11 +68,20 @@ function unknownKeys(value: object): string[] {
   return Object.keys(value).filter(key => !Object.hasOwn(FIELDS, key)).map(key => `mutation.${key}: unknown key`)
 }
 
+function inTheContractOfNow(value: object): object {
+  const { contract } = value as { contract?: unknown }
+  return contract === MUTATION_CONTRACT_BEFORE_UNCHECKED ? { reason: null, ...value, contract: MUTATION_CONTRACT } : value
+}
+
 export function parseMutation(value: unknown): ParsedMutation {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     return { refused: ['mutation: expected an object'] }
-  const refused = [...fieldFaults(value), ...unknownKeys(value)]
-  return refused.length > 0 ? { refused } : { record: value as MutationRecord }
+  const asked = inTheContractOfNow(value)
+  const refused = [...fieldFaults(asked), ...unknownKeys(asked)]
+  if (refused.length > 0)
+    return { refused }
+  const record = asked as MutationRecord
+  return (record.state === UNCHECKED_MUTATION) === (record.reason !== null) ? { record } : { refused: [REASON_OUT_OF_PLACE] }
 }
 
 export function mutationIdOf({ file, operator, source, replacement }: MutationIdentity): string {

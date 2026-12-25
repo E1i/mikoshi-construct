@@ -1,0 +1,16 @@
+{
+  "event": "mutation.unchecked",
+  "constant": "MUTATION_UNCHECKED",
+  "payload": [
+    "contract",
+    "file",
+    "line",
+    "module",
+    "operator",
+    "reason",
+    "release",
+    "replacement",
+    "run",
+    "source"
+  ]
+}

@@ -1,7 +1,8 @@
+import type { MutationRecord } from '../../core/mutation-record.js'
 import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MUTATION_KILLED, MUTATION_SURVIVED, REJECTED } from '../../core/events.js'
+import { MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, REJECTED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { MUTATION_FOLDS, mutationRowsOf } from '../../core/mutation-rows.js'
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
@@ -16,7 +17,13 @@ const LAST_HEAD = 'c'.repeat(40)
 const SURVIVOR: Survivor = { file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', card: 7, pr: 70, release: 'factory-0.53.0', module: 'quality' }
 const ELSEWHERE: Survivor = { ...SURVIVOR, line: 12, card: 8, pr: 80, release: null, module: null }
 const ID = mutationIdOf(SURVIVOR)
-const OPEN = { contract: 1, ...SURVIVOR, state: 'open' }
+const OPEN = { contract: 2, ...SURVIVOR, state: 'open', reason: null }
+const REASON = 'no test loads its file'
+const LATER_REASON = 'the time of the run ended before it was judged'
+const UNCHECKED = { ...OPEN, state: 'unchecked', reason: REASON }
+const OLDER_RUN = 41
+const RUN = 42
+const NEWER_RUN = 43
 
 const stores: BusFakeStore[] = []
 
@@ -87,9 +94,73 @@ describe('the mutation repository', () => {
 
     const rows = store.db.prepare('SELECT ts, type, actor, card_id, pr, head, payload, legacy FROM events ORDER BY id').all()
     expect(rows.map(row => ({ ...row, payload: JSON.parse(String(row.payload)) as unknown }))).toEqual([
-      { ts: TS, type: MUTATION_SURVIVED, actor: ACTOR, card_id: card, pr, head: HEAD, payload: { contract: 1, ...fields }, legacy: 0 },
+      { ts: TS, type: MUTATION_SURVIVED, actor: ACTOR, card_id: card, pr, head: HEAD, payload: { contract: 2, ...fields }, legacy: 0 },
       { ts: TS, type: MUTATION_KILLED, actor: ACTOR, card_id: null, pr: null, head: NEXT_HEAD, payload: { id: ID }, legacy: 0 },
     ])
+  })
+
+  it('an unchecked mutation carries its reason, and every event the run it was read from', () => {
+    const { store, mutations } = bench()
+    mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: REASON }, RUN)
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR, RUN)
+    mutations.killed(TS, ACTOR, HEAD, ID, RUN)
+    mutations.gone(TS, ACTOR, HEAD, ID, RUN)
+    const { card, pr, ...fields } = SURVIVOR
+
+    const rows = store.db.prepare('SELECT type, card_id, pr, head, payload FROM events ORDER BY id').all()
+    expect(rows.map(row => ({ ...row, payload: JSON.parse(String(row.payload)) as unknown }))).toEqual([
+      { type: MUTATION_UNCHECKED, card_id: card, pr, head: HEAD, payload: { contract: 2, ...fields, reason: REASON, run: RUN } },
+      { type: MUTATION_SURVIVED, card_id: card, pr, head: HEAD, payload: { contract: 2, ...fields, run: RUN } },
+      { type: MUTATION_KILLED, card_id: null, pr: null, head: HEAD, payload: { id: ID, run: RUN } },
+      { type: MUTATION_GONE, card_id: null, pr: null, head: HEAD, payload: { id: ID, run: RUN } },
+    ])
+  })
+
+  it('an unchecked mutation is read apart from the open ones, and once per head and pull request', () => {
+    const { mutations, folded } = bench()
+
+    expect(mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: REASON }, RUN)).toBe(true)
+    expect(mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: LATER_REASON }, RUN)).toBe(false)
+    expect(folded()).toBe(0)
+    expect(mutations.uncheckedRecords()).toEqual([UNCHECKED])
+    expect(mutations.openRecords()).toEqual([])
+  })
+
+  it('an unchecked mutation seen again takes the reason of the newer run and keeps the one of an equal or older run', () => {
+    const { mutations, folded } = bench()
+    const again = (head: string, run: number): MutationRecord | null => {
+      mutations.unchecked(TS, ACTOR, head, { ...ELSEWHERE, reason: LATER_REASON }, run)
+      expect(folded()).toBe(0)
+      return mutations.record(ID)
+    }
+    mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: REASON }, RUN)
+
+    expect(again(NEXT_HEAD, OLDER_RUN)).toEqual(UNCHECKED)
+    expect(again(HEAD, RUN)).toEqual(UNCHECKED)
+    expect(again(LAST_HEAD, NEWER_RUN)).toEqual({ ...UNCHECKED, reason: LATER_REASON })
+  })
+
+  it('an event with no run is older than any run, and a closed record remembers the newest run that closed it', () => {
+    const { mutations, folded } = bench()
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR, OLDER_RUN)
+    mutations.killed(TS, ACTOR, HEAD, ID)
+    expect(folded()).toBe(0)
+    expect(mutations.record(ID)?.state).toBe('open')
+
+    mutations.killed(TS, ACTOR, NEXT_HEAD, ID, OLDER_RUN)
+    mutations.gone(TS, ACTOR, HEAD, ID, NEWER_RUN)
+    mutations.survived(TS, ACTOR, NEXT_HEAD, SURVIVOR, RUN)
+    expect(folded()).toBe(0)
+    expect(mutations.record(ID)).toEqual({ ...OPEN, state: 'killed' })
+  })
+
+  it.each([0, -1, 1.5, '42'])('a run written as %j is rejected by name', (run) => {
+    const { mutations, folded, rejections } = bench()
+    mutations.survived(TS, ACTOR, HEAD, SURVIVOR, run as number)
+
+    expect(folded()).toBe(1)
+    expect(rejections()).toEqual([expect.stringContaining('run is not the id of a run')])
+    expect(mutations.record(ID)).toBeNull()
   })
 
   it.each(['killed', 'gone'] as const)('%s closes the open record with that state and leaves the others open', (state) => {
@@ -167,7 +238,7 @@ describe('the mutation repository', () => {
   it('the repository hands out no connection and no SQL', () => {
     const { mutations } = bench()
 
-    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'openRecords', 'record', 'survived'])
+    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
     expect(Object.values(mutations).every(member => typeof member === 'function')).toBe(true)
   })
 })
