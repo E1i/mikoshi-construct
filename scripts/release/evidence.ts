@@ -10,7 +10,7 @@ import { parseCard } from '../../src/card/grammar.js'
 import { INTAKE_EVENT } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { SHIFT_JOURNAL } from '../core/places.js'
-import { GREEN } from '../policy/policy.js'
+import { GREEN } from '../policy/witness-denial.js'
 
 export const PREFIX = '[release:evidence] '
 export const USAGE = `usage: ${pnpmCommand('release:evidence', '<from>', '<to>')}`

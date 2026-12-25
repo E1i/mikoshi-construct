@@ -12,7 +12,7 @@ import { CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORD
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { GREEN, UNCHECKED } from '../../policy/policy.js'
+import { GREEN, UNCHECKED } from '../../policy/witness-denial.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'

@@ -1,10 +1,10 @@
 import type { RuleEvent, WitnessRecordRules } from '../../core/rule-reads.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events.js'
-import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
 
+const MERGE_POLICY = '../../policy/policy.js'
 const POLICY_DIR = path.join(import.meta.dirname, '../../policy')
 const POLICY = 'policy.ts'
 const WITNESS_DENIAL = 'witness-denial.ts'
@@ -30,6 +30,19 @@ async function witnessRules(): Promise<typeof import('../../policy/witness-denia
   return import('../../policy/witness-denial.js')
 }
 
+async function witnessRulesWhereTheMergePolicyCannotLoad(): Promise<typeof import('../../policy/witness-denial.js')> {
+  vi.resetModules()
+  vi.doMock(MERGE_POLICY, () => {
+    throw new Error('the judgement of the witnesses loads the merge policy')
+  })
+  return witnessRules()
+}
+
+afterEach(() => {
+  vi.doUnmock(MERGE_POLICY)
+  vi.resetModules()
+})
+
 function rulesInMemory(verdict: string | null, { text = CARD_TEXT, mergeRecord = null }: { text?: string, mergeRecord?: Record<string, unknown> | null } = {}): WitnessRecordRules {
   const event = (id: number, type: string, head: string | null, data: Record<string, unknown>): RuleEvent => ({ id, ts: null, type, card_id: CARD, head, data })
   const journal = [
@@ -53,7 +66,7 @@ describe('the policy of a merge is split by duty', () => {
   })
 
   it('a witness with no green record denies without the merge policy', async () => {
-    const { witnessDenial } = await witnessRules()
+    const { GREEN, RED, UNCHECKED, witnessDenial } = await witnessRulesWhereTheMergePolicyCannotLoad()
     const detailUnder = (verdict: string | null): string | undefined => witnessDenial(rulesInMemory(verdict), CARD, HEAD, BASE)?.detail
     expect(detailUnder(null)).toContain(`no ${WITNESS_RECORDED} for card #${CARD} at head ${HEAD} on the base ${BASE} under card body ${BODY}`)
     expect(detailUnder(RED)).toContain('is red: the run')
@@ -64,14 +77,14 @@ describe('the policy of a merge is split by duty', () => {
   })
 
   it('a card with no witness is not denied, and a missing head or base is named', async () => {
-    const { witnessDenial } = await witnessRules()
+    const { GREEN, witnessDenial } = await witnessRules()
     expect(witnessDenial(rulesInMemory(null, { text: 'Do it.' }), CARD, HEAD, BASE)).toBeNull()
     expect(witnessDenial(rulesInMemory(GREEN), CARD, null, BASE)?.detail).toContain('names no head')
     expect(witnessDenial(rulesInMemory(GREEN), CARD, HEAD, null)?.detail).toContain('names no base')
   })
 
   it('a close judges the witnesses on the base its merge was recorded with', async () => {
-    const { closeWitnessDenial } = await witnessRules()
+    const { closeWitnessDenial, GREEN } = await witnessRules()
     const closedAfter = (mergeRecord: Record<string, unknown> | null): ReturnType<typeof closeWitnessDenial> => closeWitnessDenial(rulesInMemory(GREEN, { mergeRecord }), CARD, PR, HEAD)
     expect(closedAfter(null)).toBeNull()
     expect(closedAfter({ witnessBase: BASE })).toBeNull()

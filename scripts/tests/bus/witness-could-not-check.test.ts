@@ -15,7 +15,7 @@ import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../c
 import { evidenceBusFileOf } from '../../core/repositories/release-evidence-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { GREEN, RED, UNCHECKED } from '../../policy/policy.js'
+import { GREEN, RED, UNCHECKED } from '../../policy/witness-denial.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { greenWitnesses as greenWitnessesOn } from '../../release/evidence.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'

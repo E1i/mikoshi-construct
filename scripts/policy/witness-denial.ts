@@ -3,10 +3,12 @@ import type { Witness } from '../ports/witnesses.js'
 import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
 import { isChangeWitness } from '../../src/commands/intake/check.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
-import { GREEN, RED, UNCHECKED } from './policy.js'
 import { createdPaths } from './touch-scope.js'
 
 export const WITNESS_REASON = 'witness'
+export const GREEN = 'green'
+export const RED = 'red'
+export const UNCHECKED = 'unchecked'
 
 const CREATES_LINE = /^creates:(.*)$/m
 const BACKTICKED = /`([^`]+)`/g

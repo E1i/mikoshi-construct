@@ -601,7 +601,3 @@ export function underOwnerDecision(verdict: MergeVerdict, decisionId: number, pr
     return verdict
   return pastRoundLimit(verdict.detail, decisionId, pr, head)
 }
-
-export const GREEN = 'green'
-export const RED = 'red'
-export const UNCHECKED = 'unchecked'

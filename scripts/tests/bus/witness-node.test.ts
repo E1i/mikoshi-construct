@@ -15,7 +15,7 @@ import { CARD_ADMITTED, PR_OBSERVED, WITNESS_PHASE, WITNESS_RECORDED } from '../
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { gitWitnessTrees, realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { GREEN, RED } from '../../policy/policy.js'
+import { GREEN, RED } from '../../policy/witness-denial.js'
 import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
