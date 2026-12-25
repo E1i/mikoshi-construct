@@ -20,7 +20,7 @@ export interface OpenedWaitRow {
   id: string
   need: string
   text: string
-  command: string
+  command: string | null
   card: number | null
   pr: number | null
 }

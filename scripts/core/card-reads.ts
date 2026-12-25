@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from './events.js'
+import { ownerWaitCommand } from './owner-commands.js'
 
 export interface CardWithItsLine {
   id: number
@@ -366,7 +367,7 @@ function openOwnerWaits<Need extends string>(db: DatabaseSync, events: CardEvent
   const decisions = events.decisionsOfWaitOpenings(open.map(wait => wait.id))
   return open.map((wait) => {
     const decision = decisions.get(wait.id) ?? null
-    return { ...wait, decision, lifter: decision === null ? 'owner' : 'window' }
+    return { ...wait, command: ownerWaitCommand(wait, wait.command), decision, lifter: decision === null ? 'owner' : 'window' }
   })
 }
 

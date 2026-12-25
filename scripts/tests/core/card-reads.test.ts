@@ -85,6 +85,21 @@ describe('the card reads shape the card tables and the events the bus passes in'
     ])
   })
 
+  it('the command an open owner wait shows is built from the asked one when it is read', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, opened_at) VALUES
+      ('Q1', 'decision', 'a', NULL, 1, NULL, 'open', '${TS}'),
+      ('Q2', 'merge', 'b', NULL, 2, 20, 'open', '${TS}'),
+      ('Q3', 'command', 'c', 'pnpm intake --admit 3', 3, NULL, 'open', '${TS}'),
+      ('Q4', 'command', 'd', 'pnpm run x', 4, NULL, 'open', '${TS}')`)
+    expect(cardReadsOf(db, noEvents()).openOwnerWaits().map(wait => wait.command)).toEqual([
+      'construct-answer Q1 <option> [comment]',
+      'merge PR #20 (owner)',
+      'pnpm intake --admit 3',
+      'construct-answer Q4 <option> [comment]',
+    ])
+  })
+
   it('cards with a state leave out the stateless, and cards among given ids carry their state and pr', () => {
     const db = tables()
     db.exec(`INSERT INTO cards VALUES (1, 'running', 10, 5), (2, NULL, NULL, 6), (3, 'stopped', NULL, 7)`)

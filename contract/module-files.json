@@ -738,6 +738,7 @@
     "scripts/tests/bus/node-tick-lock.test.ts",
     "scripts/tests/bus/node-versions.test.ts",
     "scripts/tests/bus/node.test.ts",
+    "scripts/tests/bus/one-cause-one-alarm.test.ts",
     "scripts/tests/bus/one-overlap-verdict.test.ts",
     "scripts/tests/bus/open-pr-overlap-from-its-diff.test.ts",
     "scripts/tests/bus/option-answer.ts",

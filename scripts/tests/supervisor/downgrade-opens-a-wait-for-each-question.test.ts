@@ -17,7 +17,7 @@ function openedBy(payload: object, standingText: string | null = null): [string,
       opened.push([id, text])
     },
   }
-  const parts: Pick<OwnerWaitParts, 'commandOf' | 'closeWaitsOfAnEndedCard'> = { commandOf: () => 'the command', closeWaitsOfAnEndedCard: () => {} }
+  const parts: Pick<OwnerWaitParts, 'closeWaitsOfAnEndedCard'> = { closeWaitsOfAnEndedCard: () => {} }
   OWNER_WAIT_FOLDS[CARD_WAITING]!({ ...parts, waits } as OwnerWaitParts, { id: EVENT, ts: '2026-12-24T10:00:00.000Z', type: CARD_WAITING, card_id: CARD, pr: null, head: null, dedupe_key: `${CARD_WAITING}:${EVENT}`, payload: JSON.stringify(payload) })
   return opened
 }
