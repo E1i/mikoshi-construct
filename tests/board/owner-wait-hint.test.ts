@@ -69,8 +69,7 @@ describe('the owner wait hint is owner:answer', () => {
       expectOnly(waitHint(wait).command, merges(wait.pr!))
       expect(waitHint(wait).command).not.toContain('owner:answer')
     }
-    for (const id of ['W12', 'W12.2'])
-      expectOnly(waitHint(ownerWait(id, 'decision', 1807, null)).command, answers(id))
+    expect(['W12', 'W12.2'].map(id => waitHint(ownerWait(id, 'decision', 1807, null)).command)).toEqual(['W12', 'W12.2'].map(answers))
     const waits = [...answered, ...merged]
     const [line] = waitsLines({ waits } as Parameters<typeof waitsLines>[0], PLAIN_LORE)
     for (const wait of answered)

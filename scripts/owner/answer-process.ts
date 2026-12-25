@@ -163,7 +163,8 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
   const reads = readsOf(db)
   const label = 'id' in target ? target.id : `#${target.card}`
   const wait = openWaitNamed(reads, target)
-  const option = wait !== null && ('id' in target || isDowngradeWait(wait.id)) ? reads.optionSaid(wait.id, args[1]!, ownerWordsOf(args.slice(2))) : null
+  const movesTheCard = 'card' in target && (stopReasonOf(words) ?? dropReasonOf(words)) !== null
+  const option = wait !== null && !movesTheCard && ('id' in target || isDowngradeWait(wait.id)) ? reads.optionSaid(wait.id, args[1]!, ownerWordsOf(args.slice(2))) : null
   if (option !== null && wait !== null)
     return optionAnswered(db, channel, now, out, wait.id, option, toWindow)
   const asked = askedMoveOf(reads, wait)

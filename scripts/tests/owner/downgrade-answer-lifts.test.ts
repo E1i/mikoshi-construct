@@ -1,6 +1,6 @@
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -10,11 +10,11 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { downgradeAction, keptAsAsked, ownerAllowed } from '../../../src/commands/intake/admit.js'
 import { downgradeQuestion, ownerKeptTheWitness } from '../../../src/commands/intake/downgrade-answer.js'
 import { downgradeWaitId } from '../../core/downgrade-wait.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WINDOW_REQUEST, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
-import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
+import { decisionOnAWait, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
@@ -204,6 +204,29 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(stateOf(at, wait!)).toBe('open')
     expect(decisionWords(at)).toEqual([])
+  })
+
+  it.each([['stop', 'owner.stop'], ['drop', 'owner.drop']])('%s: with a reason, said of the card, asks for that move and leaves the wait unanswered', (move, kind) => {
+    const at = room()
+    const [wait] = downgradeWaits(at)
+
+    expect(said(at, [`#${CARD}`, `${move}: the card is cut`])).toMatchObject({ exit: 0 })
+
+    expect(events(at.bench.db, { types: [WINDOW_REQUEST] }).map(({ data }) => data)).toEqual([expect.objectContaining({ kind, card: CARD, reason: 'the card is cut' })])
+    expect(stateOf(at, wait!)).toBe('open')
+  })
+
+  it('words sent to the bus past the answer command do not close a wait that asks by options', () => {
+    const at = room()
+    const [wait] = downgradeWaits(at)
+    const words = downgradeAction(CARD, WITNESS, ADMITTED)
+    sayToOwnerChannel(at.channel, `answer #${CARD}: ${words}`, at.bench.clock.now())
+    requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, at.bench.clock.now().toISOString(), 'test', { kind: 'owner.answer', card: CARD, text: words, from: ANSWER_SOURCE })
+
+    expect(requestsRun(at)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('words are not a choice') }])
+
+    expect([allowed(at), stateOf(at, wait!)]).toEqual([false, 'open'])
+    expect(readdirSync(at.channel)).toEqual([expect.not.stringContaining(USED_WORD)])
   })
 
   it('a waiting that carries an empty action opens no wait', () => {

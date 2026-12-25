@@ -11,6 +11,7 @@ import { BUS_DB_VARIABLE } from '../../scripts/core/bus-path.js'
 import { registerCardFunctions } from '../../scripts/core/card-functions.js'
 import { CARD_WAITING } from '../../scripts/core/events.js'
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../scripts/core/inbox.js'
+import { ownerOptionForm } from '../../scripts/core/owner-commands.js'
 import { parseQuestion } from '../../scripts/core/question.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import * as intake from '../../scripts/intake/bus-intake.js'
@@ -22,7 +23,9 @@ import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, i
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../../scripts/tests/bus/merge-bench.js'
 import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../scripts/window/window-requests.js'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
-import { runAdmit } from '../../src/commands/intake/admit.js'
+import { printAdmit, runAdmit } from '../../src/commands/intake/admit.js'
+import { createUi } from '../../src/ui/console.js'
+import { resolveTheme } from '../../src/ui/theme.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { events } = BUS_CONTRACT
@@ -73,9 +76,9 @@ function world(): World {
   return { db, root, busPath }
 }
 
-function admit({ db, root }: World, witnesses: readonly string[]): AdmitResult {
+function admit({ db, root }: World, witnesses: readonly string[], run: Partial<Parameters<typeof runAdmit>[0]> = {}): AdmitResult {
   const body = `card: #${CARD} clean-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: src/board/**\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n${witnesses.map(witness => `- ${witness}\n`).join('')}`
-  const result = runAdmit({ file: path.join(root, `${CARD}.md`), body, dir: path.join(root, 'repo'), dryRun: false, autoConfirm: true, parkingRoot: path.join(root, '.construct', 'parking'), events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db), decisions: new BusDecisions(db) }, () => NOW)
+  const result = runAdmit({ file: path.join(root, `${CARD}.md`), body, dir: path.join(root, 'repo'), dryRun: false, autoConfirm: true, parkingRoot: path.join(root, '.construct', 'parking'), events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db), decisions: new BusDecisions(db), ...run }, () => NOW)
   reduce(db, 'pending', projectionsOnTheFake())
   return result
 }
@@ -102,6 +105,13 @@ function answered(at: World, wait: string, ...said: string[]): RequestOutcome {
   reduce(at.db, 'pending', projectionsOnTheFake())
   expect(outcome!.kind, outcome!.detail).toBe('done')
   return outcome!
+}
+
+function printed(result: AdmitResult): string {
+  const lines: string[] = []
+  for (const plain of [true, false])
+    printAdmit(createUi(resolveTheme({ plain }), line => lines.push(line)), result)
+  return lines.join('\n')
 }
 
 function lowered(admittedWith: readonly string[], amendedTo: readonly string[]): World {
@@ -163,6 +173,37 @@ describe('what intake asks about a weakened witness', () => {
 
     expect(questionsAsked(at).map(({ id }) => id)).toEqual([`dropped-witness-${CARD}-W1`, `dropped-witness-${CARD}-W2`])
     expect(openWaits(at)).toHaveLength(1)
+  })
+
+  it('only a run that leaves a wait open tells the owner to answer by an option', () => {
+    const at = lowered([STRONG[0]], [WEAK[0]])
+    const open = printed(admit(at, [WEAK[0]]))
+    expect(open).toContain(ownerOptionForm(`#${CARD}`))
+    expect(open).toContain('is in the bus')
+
+    const dry = printed(admit(at, [WEAK[0]], { dryRun: true }))
+    const noBus = printed(admit(at, [WEAK[0]], { events: undefined }))
+    expect(dry).not.toContain(ownerOptionForm(`#${CARD}`))
+    expect(noBus).toContain('no bus is wired')
+    answered(at, openWaits(at)[0]!, KEEP)
+    const kept = printed(admit(at, [WEAK[0]]))
+    const keptDry = printed(admit(at, [WEAK[0]], { dryRun: true }))
+    expect(kept).toContain('the owner answered to keep the old witness, so no wait was opened')
+    expect(keptDry).toContain('no owner wait')
+    for (const lines of [dry, noBus, kept, keptDry]) {
+      expect(lines).toContain('разрешить понижение свидетеля #80 W1')
+      expect(lines).not.toContain(ownerOptionForm(`#${CARD}`))
+      expect(lines).not.toContain('is in the bus')
+    }
+  })
+
+  it('an allowed witness is let in still weaker without a question, and the option says so', () => {
+    const at = lowered([STRONG[0]], [WEAK[0]])
+    expect(questionsAsked(at)[0]!.options[0]!.effect).toContain('a later, still weaker one, without a question')
+    answered(at, openWaits(at)[0]!, ALLOW)
+
+    expect(admit(at, [WEAK[1]])).toMatchObject({ status: 'admitted' })
+    expect(questionsAsked(at)).toHaveLength(1)
   })
 
   it('a removed witness is asked with nothing in its place', () => {

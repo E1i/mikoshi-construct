@@ -104,7 +104,7 @@ export type AdmitResult
     | { status: 'admitted' | 'alreadyAdmitted' | 'dryRun', file: string, card: SlicedCard, autoConfirm: boolean, source: AdmitSource, inBus: boolean, event: number | null, windowShard: string | null }
     | { status: 'awaiting', file: string, card: SlicedCard, token: string, stale: boolean }
     | { status: 'waiting', file: string, card: SlicedCard, waitingOn: number[], inBus: boolean, dryRun: boolean }
-    | { status: 'ownerWait', file: string, card: SlicedCard, downgrades: string[], actions: string[], command: string, inBus: boolean, dryRun: boolean }
+    | { status: 'ownerWait', file: string, card: SlicedCard, downgrades: string[], actions: string[], asked: string[], command: string, inBus: boolean, dryRun: boolean }
 
 const ANY_FORM_OF_FAILING_ON_MAIN = /(?:\s*[;,—–-])?\s*(?:red|non-zero) on main/i
 const DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетеля'
@@ -695,7 +695,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     const asked = held.filter(witness => !ownerKeptTheWitness(writtenByTheOwner(decisions), card.id, actionOf(witness)))
     if (!options.dryRun && asked.length > 0)
       options.events?.(downgradeEvent(card.id, asked, asked.map(actionOf), asked.map(witness => downgradeQuestion(card.id, loweredWitness(witness, previous, next, scope))), bodySha(admitted.text), now()))
-    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions: held.map(actionOf), command: downgradeCommand(card.id, held, previous), inBus: base.inBus, dryRun: options.dryRun }
+    return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions: held.map(actionOf), asked: asked.map(actionOf), command: downgradeCommand(card.id, held, previous), inBus: base.inBus, dryRun: options.dryRun }
   }
   if (options.dryRun)
     return { ...base, status: 'dryRun' }
@@ -726,6 +726,12 @@ function printJournalledEvent(ui: Ui, event: number | null): void {
     ui.line(ui.theme.dim(`  ${ui.lore.intakeAdmittedEvent(event)}`))
 }
 
+function waitAfterADowngrade({ asked, inBus }: { asked: readonly string[], inBus: boolean }): 'open' | 'kept' | 'noBus' {
+  if (asked.length === 0)
+    return 'kept'
+  return inBus ? 'open' : 'noBus'
+}
+
 export function printAdmit(ui: Ui, result: AdmitResult): number {
   if (result.status === 'refused') {
     ui.flatline(ui.lore.intakeRefusedUnreadable(result.why))
@@ -746,9 +752,9 @@ export function printAdmit(ui: Ui, result: AdmitResult): number {
     return INTAKE_EXIT.waiting
   }
   if (result.status === 'ownerWait') {
-    ui.line(result.dryRun ? ui.lore.intakeAdmitDowngradeDryRun(result.file, card.line, result.downgrades.length) : ui.lore.intakeAdmitDowngrade(result.file, card.line, result.downgrades.length, result.inBus))
+    ui.line(result.dryRun ? ui.lore.intakeAdmitDowngradeDryRun(result.file, card.line, result.downgrades.length, result.asked.length > 0) : ui.lore.intakeAdmitDowngrade(result.file, card.line, result.downgrades.length, waitAfterADowngrade(result)))
     for (const action of result.actions)
-      ui.line(`  - ${ui.lore.intakeAdmitDowngradeAction(card.id, action)}`)
+      ui.line(`  - ${ui.lore.intakeAdmitDowngradeAction(card.id, action, result.inBus && !result.dryRun && result.asked.includes(action))}`)
     ui.line(`  ${result.command}`)
     return INTAKE_EXIT.waiting
   }

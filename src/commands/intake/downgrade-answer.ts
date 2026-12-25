@@ -21,7 +21,7 @@ export function downgradeQuestion(card: number, { id, old, weaker, unfit }: Lowe
     text: `card #${card} weakens its witness ${id}; old: ${old}; new: ${weaker ?? 'no witness in its place'}`,
     paths: [],
     options: [
-      { label: 'allow this weaker witness', effect: `the next admit of card #${card} takes ${id} as it is written now`, action: 'allow-downgrade' },
+      { label: 'allow this weaker witness', effect: `while this answer is in force, card #${card} is admitted with any form of ${id}: the one written now, and a later, still weaker one, without a question`, action: 'allow-downgrade' },
       { label: 'keep the old one', effect: `card #${card} is not admitted with a weaker ${id}, and intake does not ask it again while this answer is in force` },
     ],
     recommended: unfit ? 1 : 2,
