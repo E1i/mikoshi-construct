@@ -65,7 +65,7 @@ export interface DecisionReads {
   decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
 }
 
-export interface DecisionRepository extends DecisionReads {
+export interface DecisionJournal extends DecisionReads {
   netwatch: string
   holds: (decisionId: number) => boolean
   scopedInForce: () => ScopedDecision[]
@@ -83,10 +83,13 @@ export interface DecisionRepository extends DecisionReads {
   record: (decision: OwnerDecision) => boolean
   expire: (ts: string, decisionId: number, until: string) => boolean
   startProjecting: (ts: string) => boolean
+  reducePending: (projections: DecisionProjections) => void
+}
+
+export interface DecisionRepository extends DecisionJournal {
   insert: (entry: DecisionEntry, supersedes: readonly number[]) => void
   putInForce: (entry: DecisionEntry) => void
   archive: (decisionId: number) => void
-  reducePending: (projections: DecisionProjections) => void
 }
 
 interface DecisionTableRow {

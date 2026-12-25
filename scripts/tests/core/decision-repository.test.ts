@@ -1,7 +1,7 @@
 import type { DecisionPort, DecisionRepository } from '../../core/repositories/decision-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { decisionReadsOf, decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
+import { decisionJournalOf, decisionReadsOf, decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
@@ -40,6 +40,12 @@ describe('the repository of the decisions', () => {
     expect(decisions.scopedInForce()).toEqual([{ decisionId: 2, text: `the second. · until ${UNTIL}`, cards: [CARD] }])
     expect(Object.values(decisions)).not.toContain(store.db)
     expect(Object.values(decisionReadsOf(store.db))).not.toContain(store.db)
+  })
+
+  it('the journal of the decisions holds everything but the writes into the table, which only the folds are given', () => {
+    const { store, decisions } = bench()
+    const journal = Object.keys(decisionJournalOf(store.db, PORT))
+    expect(Object.keys(decisions).filter(operation => !journal.includes(operation)).sort()).toEqual(['archive', 'insert', 'putInForce'])
   })
 
   it('a decision is recorded once under its number', () => {

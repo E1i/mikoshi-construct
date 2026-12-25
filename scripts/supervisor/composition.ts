@@ -16,7 +16,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
-import type { DecisionPort, DecisionRepository, OwnerDecision } from '../core/repositories/decision-repository.js'
+import type { DecisionJournal, DecisionPort, DecisionRepository, OwnerDecision } from '../core/repositories/decision-repository.js'
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { RoundPort } from '../core/repositories/round-repository.js'
@@ -85,7 +85,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
-import { decisionReadsOf, decisionRepositoryOf } from '../core/repositories/decision-repository.js'
+import { decisionJournalOf, decisionReadsOf, decisionRepositoryOf } from '../core/repositories/decision-repository.js'
 import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
 import { planRepositoryOf } from '../core/repositories/plan-repository.js'
@@ -396,7 +396,8 @@ export const DECISION_EVENT_READS: DecisionPort = {
   reducePending: (db, projections) => void reduce(db, 'pending', projections),
 }
 
-export const decisionsOfTheBus = (db: BusConnection): DecisionRepository => decisionRepositoryOf(db, DECISION_EVENT_READS)
+const decisionsInTheFolds = (db: BusConnection): DecisionRepository => decisionRepositoryOf(db, DECISION_EVENT_READS)
+export const decisionsOfTheBus = (db: BusConnection): DecisionJournal => decisionJournalOf(db, DECISION_EVENT_READS)
 
 export const recordDecision = (db: BusConnection, decision: OwnerDecision): void => recordDecisionIn(decisionsOfTheBus(db), decision)
 
@@ -404,7 +405,7 @@ function cardWaitParts(): OnAConnection<CardWaitParts> {
   const folds = busCardFolds()
   return db => ({
     waits: waitRowsOf(db),
-    archiveSpentDecisions: () => archiveSpentDecisions(decisionsOfTheBus(db)),
+    archiveSpentDecisions: () => archiveSpentDecisions(decisionsInTheFolds(db)),
     prRow: pr => cardBusOfTheBus(db).prOf(pr) ?? undefined,
     prsOfCard: cardId => prs.ofCard(db, cardId).map(row => row.pr),
     foldCard: event => folds[event.type]!(db, event),
@@ -458,7 +459,7 @@ export function busPrFolds(): Record<string, Fold> {
   }), busCardLinkFolds())
 }
 
-export const decisionFoldsOfTheBus = (): Record<string, Fold> => foldsOver(DECISION_FOLDS, decisionsOfTheBus)
+export const decisionFoldsOfTheBus = (): Record<string, Fold> => foldsOver(DECISION_FOLDS, decisionsInTheFolds)
 
 export function busDecisionFolds(): Record<string, Fold> {
   return followedBy(decisionFoldsOfTheBus(), busCardReleaseFolds())
@@ -495,7 +496,7 @@ export function busProjections(): Projections & { report: ReportBus } {
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
     settle: (db) => {
       closeWaitsOpenedBeforeTheEndOn(ownerWaits(db))
-      archiveSpentDecisions(decisionsOfTheBus(db))
+      archiveSpentDecisions(decisionsInTheFolds(db))
     },
   }
   return { ...projections, report: reportBusOf(projections) }

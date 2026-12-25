@@ -1,4 +1,4 @@
-import type { DecisionProjections, DecisionRepository } from '../../core/decision-tables.js'
+import type { DecisionJournal, DecisionProjections } from '../../core/decision-tables.js'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { decisionsFileOf, PREFIX, projectDecisions } from './decisions.js'
 import { decisionRows, expireDecisions, recordDecision, recordedNumbers } from './index.js'
@@ -9,7 +9,7 @@ export type DecisionsAdder = (args: string[]) => { code: number, lines: string[]
 
 export type DecisionsSettler = () => void
 
-export type OnDecisionsOfABus = <Answer>(busPath: string, work: (decisions: DecisionRepository) => Answer) => Answer
+export type OnDecisionsOfABus = <Answer>(busPath: string, work: (decisions: DecisionJournal) => Answer) => Answer
 
 function readIfThere(file: string): string {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
@@ -20,7 +20,7 @@ function writeIfChanged(file: string, before: string, after: string): void {
     writeFileSync(file, after)
 }
 
-export function decisionsSettler(decisions: DecisionRepository, file: string, now: () => Date, projections: DecisionProjections): DecisionsSettler {
+export function decisionsSettler(decisions: DecisionJournal, file: string, now: () => Date, projections: DecisionProjections): DecisionsSettler {
   return () => {
     if (!decisions.projectedBefore())
       decisions.startProjecting(now().toISOString())
@@ -40,7 +40,7 @@ export function decisionsSettler(decisions: DecisionRepository, file: string, no
   }
 }
 
-export function decisionsAdder(decisions: DecisionRepository, file: string, now: () => Date): DecisionsAdder {
+export function decisionsAdder(decisions: DecisionJournal, file: string, now: () => Date): DecisionsAdder {
   return (args) => {
     const lines: string[] = []
     const code = runDecisionsAdd(args, {
@@ -65,7 +65,7 @@ export interface DecisionWritesOfTheBus {
   settleDecisions: DecisionsSettler
 }
 
-export function decisionWritesOfBus(decisions: DecisionRepository, busPath: string, now: () => Date, projections: DecisionProjections): DecisionWritesOfTheBus {
+export function decisionWritesOfBus(decisions: DecisionJournal, busPath: string, now: () => Date, projections: DecisionProjections): DecisionWritesOfTheBus {
   const file = decisionsFileOf(busPath)
   return { addDecision: decisionsAdder(decisions, file, now), settleDecisions: decisionsSettler(decisions, file, now, projections) }
 }
