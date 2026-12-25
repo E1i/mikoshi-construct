@@ -13,7 +13,7 @@ import * as intake from '../../scripts/intake/bus-intake.js'
 import { launchWaitsOf } from '../../scripts/nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../scripts/policy/decisions/index.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
@@ -129,7 +129,7 @@ describe('an admitted -slice-N card renders in a slice group on the board', () =
       const text = screenLines(facts, PLAIN_LORE).join('\n')
       expect(text).toContain(`#${ADMITTED_SLICE} ◧ 1/${SLICES} · of #${HELD_SLICE}`)
       expect(text).toContain(`#${HELD_SLICE} ◧ 2/${SLICES} · of #${HELD_SLICE}`)
-      const json = JSON.parse(busJson(BOARD_PAGE_BUS, w.db, NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
+      const json = JSON.parse(busJson(boardOnTheFake(w.db), NOW)) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null }[] }
       expect(json.tally).toEqual({ cards: SLICES, tasks: 1 })
       expect(json.cards.map(card => [card.id, card.mark])).toEqual([
         [HELD_SLICE, `◧ 2/${SLICES} · of #${HELD_SLICE}`],

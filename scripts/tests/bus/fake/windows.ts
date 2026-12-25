@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../../src/commands/board/bus-binding.js'
 import type { goalOf } from '../../../../src/commands/board/goal.js'
-import type { BoardDecisions, BoardPageBus } from '../../../cli/board-page/bus-port.js'
+import type { BoardDecisions, boardFactViewsOf, BoardPageBus, LaunchStalls } from '../../../cli/board-page/bus-port.js'
 import type { BusContract } from '../../../core/bus-contract.js'
 import type * as cardHold from '../../../core/card-hold.js'
 import type { CardBusEvent, cardReadsOf } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
+import type { openBoardRepository } from '../../../core/repositories/board-repository.js'
 import type { BeatWrites } from '../../../core/repositories/session-beat-repository.js'
 import type { OpenStore } from '../../../core/repositories/watch-cursor-repository.js'
 import type { windowBoardRepositoryOf, WindowCountRepository } from '../../../core/repositories/window-board-repository.js'
@@ -120,7 +121,9 @@ type CurrentDecisions = Extract<BoardDecisions, { stale: null }>
 
 export interface FakeBoardParts {
   binding: (readings: BoardReadings) => BoardPageBus['board']
-  launch: BoardPageBus['launch']
+  factViewsOf: typeof boardFactViewsOf
+  openBoard: typeof openBoardRepository
+  launch: (db: DatabaseSync) => LaunchStalls
   contract: BusContract
   openReadOnly: (file: string) => DatabaseSync
   serviceEvents: ReadonlySet<string>
@@ -136,28 +139,33 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
     db.prepare('SELECT id FROM events LIMIT 0').all()
     return storeOf(db)
   }
-  return {
-    board: parts.binding({
-      busCardReads: db => boardReadsIn(storeHoldingEvents(db as DatabaseSync)),
-      EITHER_JOURNAL,
-      IN_ORDER_MARK,
-      eventsWhere: fakeEventsWhere,
-      latestOfEachType: (db, types) => types.flatMap(type => storeOf(db as DatabaseSync).events({ types: [type] }).slice(-1)).sort((a, b) => b.id - a.id).map(event => ({ at: event.ts })),
-      CARDS: 'cards',
-      OWNER_WAITS: OWNER_WAITS_TABLE,
-      readLastReduced: (db, projections, read) => ({ rows: read(), behind: projections.map(projection => behindLineIn(storeOf(db as DatabaseSync), projection)).find(line => line !== null) ?? null }),
-      behindLine: line => line,
-      currentLane: (db, card) => currentLaneIn(storeOf(db as DatabaseSync), card),
-    }),
-    launch: parts.launch,
+  const board = parts.binding({
+    busCardReads: db => boardReadsIn(storeHoldingEvents(db as DatabaseSync)),
+    EITHER_JOURNAL,
+    IN_ORDER_MARK,
+    eventsWhere: fakeEventsWhere,
+    latestOfEachType: (db, types) => types.flatMap(type => storeOf(db as DatabaseSync).events({ types: [type] }).slice(-1)).sort((a, b) => b.id - a.id).map(event => ({ at: event.ts })),
+    CARDS: 'cards',
+    OWNER_WAITS: OWNER_WAITS_TABLE,
+    readLastReduced: (db, projections, read) => ({ rows: read(), behind: projections.map(projection => behindLineIn(storeOf(db as DatabaseSync), projection)).find(line => line !== null) ?? null }),
+    behindLine: line => line,
+    currentLane: (db, card) => currentLaneIn(storeOf(db as DatabaseSync), card),
+  })
+  const bus: BoardPageBus = {
+    board,
     heldCardReads: db => heldCardReadsIn(storeOf(db)),
     chain: { ...parts.contract, ofPr: (db, pr, query) => storeOf(db).events({ ...query, pr }) },
-    withArchivedCards: facts => facts,
     rounds: { read: slicesOf } as unknown as BoardPageBus['rounds'],
     slices: (db, where, type, fields, take) => slicesOf(db).where(where).slice(type, fields, take),
-    decisions: db => parts.currentDecisions(db, (bus, read) => {
-      const stale = staleLineIn(storeOf(bus), ['decisions'])
-      return stale === null ? { stale, rows: read(), at: storeOf(bus).events({ types: READ_PROJECTIONS.decisions!.inOrder }).at(-1)?.id ?? 0 } : { stale }
+    views: db => ({
+      ...parts.factViewsOf(board, db),
+      version: parts.version,
+      withArchivedCards: facts => facts,
+      decisions: () => parts.currentDecisions(db, (current, read) => {
+        const stale = staleLineIn(storeOf(current), ['decisions'])
+        return stale === null ? { stale, rows: read(), at: storeOf(current).events({ types: READ_PROJECTIONS.decisions!.inOrder }).at(-1)?.id ?? 0 } : { stale }
+      }),
+      launch: parts.launch(db),
     }),
     cursorReads: db => ({
       lastEventId: () => storeOf(db).lastEventId(),
@@ -165,6 +173,7 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
       serviceEvents: parts.serviceEvents,
     }),
     openReadOnly: parts.openReadOnly,
+    open: busPath => parts.openBoard(bus, busPath),
     openBeats: (busPath) => {
       const beats = new Database(busPath)
       return { record: ts => recordBoardBeat(beats, ts), close: () => beats.close() }
@@ -173,6 +182,7 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
     periodMs: FAKE_BOARD_PERIOD_MS,
     version: parts.version,
   }
+  return bus
 }
 
 const FAKE_QUEUES_HELD_BY_A_SESSION: readonly Queue[] = ['review']
