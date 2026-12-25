@@ -50,7 +50,7 @@ const ROOT_IS_THE_ENTRY = /if \(process\.argv\[1\] !== undefined && realpathSync
 const BOARD_SCRIPT = /"board": "[^"]*scripts\/cli\/board-root\.ts"/
 const PAGE_PERIOD = /BOARD_PERIOD_MS|BOARD_TIMER_PERIOD_MS|\b10_000\b/
 const TIMER_TAKES_THE_PERIOD = /export function startBoardTimer\(busPath: string, periodMs: number,/
-const BUS_PASSES_THE_PORT_PERIOD = /startBoardThread = \(db: DatabaseSync, busPath: string, periodMs: number = RUN_BUS\.boardPeriodMs/
+const BUS_PASSES_THE_PORT_PERIOD = /startBoardThread = \(db: BusConnection, busPath: string, periodMs: number = RUN_BUS\.boardPeriodMs/
 const BUS_PORT_PERIOD = /boardPeriodMs: WINDOW_SESSION_BUS\.BOARD_TIMER_PERIOD_MS,/
 const WINDOW_SESSION_BUS_PERIOD = /export const WINDOW_SESSION_BUS = \{[^\n]*\bBOARD_TIMER_PERIOD_MS\b/
 const COMPOSITION = 'scripts/supervisor/composition.ts'

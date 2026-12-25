@@ -54,7 +54,9 @@ import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
+import { eventsWakerOf } from '../../core/repositories/bus-run-repository.js'
 import { roundReadsOf } from '../../core/repositories/round-repository.js'
+import { sessionBeatsAt } from '../../core/repositories/session-beat-repository.js'
 import { windowCountsOf } from '../../core/repositories/window-board-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
@@ -2069,14 +2071,14 @@ describe('the node, review, answerer and report parts of the fake answer as the 
   it('the runner hands the node the events stamp beside the bus, and only a waking event moves it', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     type Mark = () => string | null
-    const marked = async (bus: Parameters<typeof eventsNotifier>[0], runner: (busPath: string, hand: (mark: Mark | undefined) => void) => Promise<number>): Promise<unknown[]> => {
+    const marked = async (bus: Parameters<typeof eventsWakerOf>[1], runner: (busPath: string, hand: (mark: Mark | undefined) => void) => Promise<number>): Promise<unknown[]> => {
       const busPath = path.join(scratch(), 'bus.db')
       const db = openBus(busPath)
       let mark: Mark | undefined
       const answers: unknown[] = [await runner(busPath, (handed) => {
         mark = handed
       }), mark!()]
-      const notify = eventsNotifier(bus, db, busPath, line => answers.push(line))
+      const notify = eventsNotifier(eventsWakerOf(db, bus), busPath, line => answers.push(line))
       notify(0)
       answers.push(mark!())
       for (const type of Object.keys(EVENT_PAYLOADS)) {
@@ -2812,7 +2814,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
   })
 
   it('the run lock is taken, refused and put to the owner as the real one is', () => {
-    const fakeBus = fakeModule.runLockBusOnFakeStore(DatabaseSync, Rejection, fakeModule.eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal: () => false })
+    const fakeBus = fakeModule.runLockBusOnFakeStore(DatabaseSync, Rejection, fakeModule.eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} }), { dirOf: busDirOf, answersSignal: () => false, sessionBeatsAt })
     const NOBODY = 2 ** 30
     const unreadable = (): never => {
       throw new Error('spawnSync ps EPERM')

@@ -6,8 +6,8 @@ import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
+import { busTickOver } from '../bus/bound-run.js'
 import { busOnFakeStore, netWatchBusOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
@@ -44,7 +44,7 @@ describe('the bus tick folds with the projection list it was given', () => {
     const db = openBus(':memory:')
     buses.push(db)
     const clock = new Clock()
-    const tick = new BusTickOn(RUN_BUS_ON_THE_FAKE, db, { folds: PR_FOLDS, incremental: [] }, new NetWatchThatTicks(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now, prObservedBy(db, clock))
+    const tick = busTickOver(RUN_BUS_ON_THE_FAKE, db, { folds: PR_FOLDS, incremental: [] }, new NetWatchThatTicks(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now, prObservedBy(db, clock))
     expect(tick.run()?.reduced).toEqual({ applied: 1, rejected: 0 })
     expect(db.prepare('SELECT pr, head FROM prs').all().map(row => ({ ...row }))).toEqual([{ pr: PR, head: HEAD }])
   })

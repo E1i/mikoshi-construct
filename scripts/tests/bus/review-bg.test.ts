@@ -18,9 +18,9 @@ import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetach
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busShadowProblemsOn, startReviewWorkerOn } from '../../supervisor/review-bg-process.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
+import { busTickOver } from './bound-run.js'
 import { processBeatsOn, recordProcessHeartbeatOn, reviewBgBusOf } from './bound-supervisor.js'
 import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, heartbeatBusOnFakeStore, leaseHoldersOnFakeStore, registerFakeQueueFunctions, reportBusOnFakeStore, REVIEW_INSTANCE_FILE, supervisorDbOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
@@ -361,7 +361,7 @@ describe('pnpm bus:review:bg', () => {
     mkdirSync(w.busDir, { recursive: true })
     const db = openBus(busPath)
     gitHub.open({ number: 966 })
-    new BusTickOn(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
+    busTickOver(TICK_BUS, db, PROJECTIONS, benchNetWatch(db, gitHub.client, clock.now), clock.now).run()
     db.close()
     gitHub.open({ number: 966, head: sha('c') })
     gitHub.failing = true
