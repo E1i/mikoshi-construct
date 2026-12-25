@@ -1514,6 +1514,7 @@
     "scripts/tests/nodes/close/dropped-card-frees-everything.test.ts",
     "scripts/tests/nodes/close/revived-card-keeps-its-tree-and-probe.test.ts",
     "scripts/tests/nodes/close/tree-pool-has-a-ceiling.test.ts",
+    "scripts/tests/nodes/consent-widens-the-card.test.ts",
     "scripts/tests/nodes/empty-round-wait-reads-current-state.test.ts",
     "scripts/tests/nodes/launch-header-generated.test.ts",
     "scripts/tests/nodes/launch-holds-no-connection.test.ts",

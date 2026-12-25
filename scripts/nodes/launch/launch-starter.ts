@@ -216,14 +216,14 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const refusal = this.unnamedChanges(card.cardId, held.worktree, session)
     if (refusal !== null)
       return refusal
-    return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, session, null), ended)
+    return this.sessionIn(card, held, this.continuationOn(card.cardId, held.worktree, session, null, card.returned), ended)
   }
 
-  private continuationOn(cardId: number, worktree: string, ended: string | undefined, withNoMerge: string | null): SessionTree['body'] {
+  private continuationOn(cardId: number, worktree: string, ended: string | undefined, withNoMerge: string | null, returned?: string): SessionTree['body'] {
     return (task, places) => {
       const merge = this.mergeOfARound(worktree, () => this.journalsOf(worktree, this.sessionsOf(cardId, ended)))
       const line = merge === null ? withNoMerge : unfinishedMergeLine(worktree, merge.conflicted)
-      return `${line === null ? '' : `${line}\n\n`}${continuationBody(task, places)}`
+      return [...(returned === undefined ? [] : [returned]), ...(line === null ? [] : [line]), continuationBody(task, places)].join('\n\n')
     }
   }
 

@@ -2,6 +2,7 @@ import type { Question, QuestionKind } from '../../core/question.js'
 import type { SessionQuestion } from '../../policy/session-question.js'
 import type { Role } from '../../ports/client/contract.js'
 import { describe, expect, it } from 'vitest'
+import { parseQuestion } from '../../core/question.js'
 import { answerQuestion } from '../../nodes/answer/answer-questions.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { ROLE_CONTRACTS } from '../../policy/role-contract.js'
@@ -62,6 +63,28 @@ describe('the question of a session and the contract of its role', () => {
   it('a question about a path of risk R1 stays the owner\'s, whatever its role decides', () => {
     for (const file of [R1_PATH, `./${R1_PATH}`])
       expect(asked('window', rawOf('agent-question', [file])), file).toEqual(recordOf(rawOf('agent-question', [R1_PATH])))
+  })
+
+  it('a question with a path and no widen option is refused with the mark, the path and the missing action', () => {
+    const unwidened = (change: Partial<Question>): string => JSON.stringify(questionRecord('may it?', { options: [{ label: 'yes', effect: 'the card goes on' }, { label: 'no', effect: 'the card is cut' }], ...change }))
+    const raw = unwidened({ paths: [FREE_PATH] })
+    expect(asked('launch', raw)).toEqual({ refused: { raw, reasons: [expect.stringMatching(new RegExp(`${FREE_PATH}.*"action": "widen"`))], owners: false, lacksWiden: true } })
+    expect(asked('launch', unwidened({ paths: [R1_PATH] }))).toMatchObject({ refused: { owners: true, lacksWiden: true } })
+    expect(parseQuestion(JSON.parse(raw))).toHaveProperty('record')
+
+    expect(asked('launch', unwidened({}))).toHaveProperty('record')
+    const second = { paths: [FREE_PATH], options: [{ label: 'no', effect: 'cut' }, { label: 'yes', effect: 'goes on', action: 'widen' as const }] }
+    expect(asked('launch', unwidened(second))).toHaveProperty('record')
+  })
+
+  it('the refusal of another fault carries no mark, and a ratchet question needs no widen option', () => {
+    const options = [{ label: 'yes', effect: 'the card goes on' }, { label: 'no', effect: 'the card is cut' }]
+    const faulty = asked('window', JSON.stringify(questionRecord('may it?', { kind: 'agent-question', paths: [FREE_PATH], options })))
+    expect(faulty).toMatchObject({ refused: { reasons: [settles('window', 'agent-question'), expect.stringContaining('"action": "widen"')] } })
+    expect(faulty).not.toHaveProperty('refused.lacksWiden')
+
+    const growth = asked('launch', JSON.stringify(questionRecord('may it grow?', { kind: 'ratchet-growth', paths: [FREE_PATH], options })))
+    expect(growth).toMatchObject({ refused: { reasons: [expect.stringContaining('question.rows')] } })
   })
 
   it('a launch, a ladder and an answer are each read by the contract of their own role', () => {
