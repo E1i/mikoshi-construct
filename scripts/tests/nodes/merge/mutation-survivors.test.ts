@@ -24,7 +24,9 @@ const SURVIVOR: SurvivingMutant = { file: 'scripts/ci/a.ts', line: 3, operator: 
 const UNOWNED: SurvivingMutant = { ...SURVIVOR, file: 'scripts/ci/unowned.ts' }
 const RELEASE = 'factory-0.53.0'
 const ENDED: MutationsRun = { kind: 'ended', run: RUN }
-const READ: SurvivorsOfRun = { kind: 'read', survivors: [SURVIVOR, UNOWNED] }
+const readOf = (survivors: SurvivingMutant[]): SurvivorsOfRun => ({ kind: 'read', survivors, unchecked: [], unnamed: 0 })
+const READ = readOf([SURVIVOR, UNOWNED])
+const NONE_UNCHECKED = { unchecked: 0, unnamed: 0, uncheckedAdded: 0 }
 
 const stores: BusFakeStore[] = []
 
@@ -71,7 +73,7 @@ function bench(world: World, change: Partial<MutationSurvivorsParts> = {}): Benc
       return mutationRowsOf(store.db).openRecords()
     },
     kill: (survivor) => {
-      mutations.killed(LATER_TS, 'worker:ci:test', NEXT_HEAD, mutationIdOf(survivor))
+      mutations.killed(LATER_TS, 'worker:ci:test', NEXT_HEAD, mutationIdOf(survivor), RUN + 1)
       fold()
     },
     started: () => new MutationSurvivorsWatch({
@@ -109,10 +111,10 @@ describe('the survivors of a merged pull request', () => {
   it('each survivor becomes a record with the card, the release and the module of its file, and an unknown one is null', () => {
     const { started, openRecords, transactions, rowsOf } = bench(mergedWithArtifact())
 
-    expect(started().watch()).toEqual([{ kind: 'recorded', pr: 70, survivors: 2, added: 2 }])
+    expect(started().watch()).toEqual([{ kind: 'recorded', pr: 70, survivors: 2, added: 2, ...NONE_UNCHECKED }])
     expect(openRecords()).toEqual([
-      { contract: 1, ...SURVIVOR, card: 7, pr: 70, release: RELEASE, module: 'quality', state: 'open' },
-      { contract: 1, ...UNOWNED, card: 7, pr: 70, release: RELEASE, module: null, state: 'open' },
+      { contract: 2, ...SURVIVOR, card: 7, pr: 70, release: RELEASE, module: 'quality', state: 'open', reason: null },
+      { contract: 2, ...UNOWNED, card: 7, pr: 70, release: RELEASE, module: null, state: 'open', reason: null },
     ])
     expect(rowsOf(MUTATION_SURVIVED).map(({ actor, head }) => [actor, head])).toEqual([[MUTATION_SURVIVORS_ACTOR, HEAD], [MUTATION_SURVIVORS_ACTOR, HEAD]])
     expect(transactions()).toBe(1)
@@ -130,12 +132,12 @@ describe('the survivors of a merged pull request', () => {
   })
 
   it('the same survivor twice makes one record', () => {
-    const { world, started, openRecords } = bench({ merged: [MERGED, NEXT_MERGED], runs: { [HEAD]: ENDED, [NEXT_HEAD]: ENDED }, artifacts: { [HEAD]: { kind: 'read', survivors: [SURVIVOR] }, [NEXT_HEAD]: { kind: 'read', survivors: [{ ...SURVIVOR, line: 9 }] } } })
+    const { world, started, openRecords } = bench({ merged: [MERGED, NEXT_MERGED], runs: { [HEAD]: ENDED, [NEXT_HEAD]: ENDED }, artifacts: { [HEAD]: readOf([SURVIVOR]), [NEXT_HEAD]: readOf([{ ...SURVIVOR, line: 9 }]) } })
 
     expect(started().watch().map(({ pr }) => pr)).toEqual([80, 70])
     expect(openRecords()).toHaveLength(1)
     world.merged = [MERGED]
-    expect(started().watch()).toEqual([{ kind: 'recorded', pr: 70, survivors: 1, added: 0 }])
+    expect(started().watch()).toEqual([{ kind: 'recorded', pr: 70, survivors: 1, added: 0, ...NONE_UNCHECKED }])
     expect(openRecords()).toHaveLength(1)
   })
 
@@ -150,10 +152,10 @@ describe('the survivors of a merged pull request', () => {
   })
 
   it('an artifact that was read, an empty one and a run with no job are asked for once', () => {
-    const { world, started, asked, transactions } = bench({ merged: [MERGED, NEXT_MERGED], runs: { [HEAD]: ENDED }, artifacts: { [HEAD]: { kind: 'read', survivors: [] } } })
+    const { world, started, asked, transactions } = bench({ merged: [MERGED, NEXT_MERGED], runs: { [HEAD]: ENDED }, artifacts: { [HEAD]: readOf([]) } })
     const watch = started()
 
-    expect(watch.watch()).toEqual([{ kind: 'no-job', pr: 80 }, { kind: 'recorded', pr: 70, survivors: 0, added: 0 }])
+    expect(watch.watch()).toEqual([{ kind: 'no-job', pr: 80 }, { kind: 'recorded', pr: 70, survivors: 0, added: 0, ...NONE_UNCHECKED }])
     expect(watch.watch()).toEqual([])
     expect(asked).toHaveLength(world.merged.length)
     expect(transactions()).toBe(0)
@@ -226,7 +228,10 @@ describe('the mutations job of a run', () => {
 
 describe('what the step says', () => {
   it('names what it recorded or could not read, and is silent on a run still going or without the job', () => {
-    expect(survivorsLine({ kind: 'recorded', pr: 70, survivors: 2, added: 1 })).toBe('mutations: pull request #70 left 2 survivors, 1 of them new to the bus')
+    const recorded = { kind: 'recorded', pr: 70, survivors: 2, added: 1, unchecked: 5, uncheckedAdded: 4, unnamed: 0 } as const
+    const line = 'mutations: pull request #70 left 2 survivors, 1 of them new to the bus, and 5 unchecked, 4 of them new to the bus'
+    expect(survivorsLine(recorded)).toBe(line)
+    expect(survivorsLine({ ...recorded, unnamed: 3 })).toBe(`${line}; 3 more were unchecked and are not known: its artifact carries only their number`)
     expect(survivorsLine({ kind: 'later', pr: 70, why: 'rate limit' })).toContain('is asked again on a later turn: rate limit')
     expect(survivorsLine({ kind: 'unread', pr: 70, why: 'refused' })).toContain('not asked again: refused')
     expect(survivorsLine({ kind: 'going', pr: 70 })).toBeNull()

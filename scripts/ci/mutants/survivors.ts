@@ -10,7 +10,8 @@ import { messageOf } from '../../core/errors.js'
 export const MUTATIONS_JOB = 'mutations'
 export const SURVIVORS_ARTIFACT = 'mutation-survivors'
 export const SURVIVORS_FILE = 'mutation-survivors.json'
-export const SURVIVORS_CONTRACT = 1
+export const SURVIVORS_CONTRACT = 2
+export const SURVIVORS_CONTRACT_BEFORE_UNCHECKED = 1
 
 export interface SurvivingMutant {
   file: string
@@ -20,11 +21,18 @@ export interface SurvivingMutant {
   replacement: string
 }
 
-export interface Survivors {
-  contract: typeof SURVIVORS_CONTRACT
-  head: string
-  unchecked: number
+export interface UncheckedMutant extends SurvivingMutant {
+  reason: string
+}
+
+export interface MutantsLeft {
   survivors: SurvivingMutant[]
+  unchecked: UncheckedMutant[]
+  unnamed: number
+}
+
+export interface Survivors extends MutantsLeft {
+  head: string
 }
 
 export type ParsedSurvivors = { read: Survivors } | { refused: string }
@@ -41,11 +49,19 @@ const isCountFrom = (least: number) => (value: unknown): boolean => Number.isInt
 const REPORT_FIELDS: Checks = {
   contract: value => value === SURVIVORS_CONTRACT,
   head: value => isText(value) && FULL_SHA.test(String(value)),
-  unchecked: isCountFrom(0),
+  unchecked: Array.isArray,
   survivors: Array.isArray,
 }
+const FIELDS_BEFORE_UNCHECKED: Checks = { ...REPORT_FIELDS, contract: value => value === SURVIVORS_CONTRACT_BEFORE_UNCHECKED, unchecked: isCountFrom(0) }
 
 const SURVIVOR_FIELDS: Checks = { file: isFilledText, line: isCountFrom(1), operator: isFilledText, source: isFilledText, replacement: isText }
+const UNCHECKED_FIELDS: Checks = { ...SURVIVOR_FIELDS, reason: isFilledText }
+
+interface Report {
+  head: string
+  survivors: SurvivingMutant[]
+  unchecked: UncheckedMutant[] | number
+}
 
 export function survivorOf(file: string, source: string, { operator, line, start, end, text }: Pick<Mutant, 'operator' | 'line' | 'start' | 'end' | 'text'>): SurvivingMutant {
   const from = source.slice(0, start).lastIndexOf(LINE_BREAK) + 1
@@ -54,7 +70,7 @@ export function survivorOf(file: string, source: string, { operator, line, start
   return { file, line, operator, source: source.slice(from, to), replacement: source.slice(from, start) + text + source.slice(end, to) }
 }
 
-export function survivorsText(head: string, unchecked: number, survivors: readonly SurvivingMutant[]): string {
+export function survivorsText(head: string, unchecked: readonly UncheckedMutant[], survivors: readonly SurvivingMutant[]): string {
   return `${JSON.stringify({ contract: SURVIVORS_CONTRACT, head, unchecked, survivors }, null, 2)}\n`
 }
 
@@ -68,6 +84,14 @@ function faultIn(name: string, value: unknown, fields: Checks): string | null {
   return unknown === undefined ? null : `${name}.${unknown} is an unknown key`
 }
 
+function faultAmong(name: string, mutants: readonly unknown[], fields: Checks): string | null {
+  return mutants.map((mutant, at) => faultIn(`${name}[${at}]`, mutant, fields)).find(found => found !== null) ?? null
+}
+
+function isBeforeUnchecked(value: unknown): boolean {
+  return (value as { contract?: unknown } | null)?.contract === SURVIVORS_CONTRACT_BEFORE_UNCHECKED
+}
+
 export function parseSurvivors(text: string): ParsedSurvivors {
   let value: unknown
   try {
@@ -76,13 +100,17 @@ export function parseSurvivors(text: string): ParsedSurvivors {
   catch (error) {
     return { refused: `it is not JSON: ${messageOf(error)}` }
   }
-  const fault = faultIn('survivors', value, REPORT_FIELDS)
-    ?? (value as Survivors).survivors.map((survivor, at) => faultIn(`survivors[${at}]`, survivor, SURVIVOR_FIELDS)).find(found => found !== null)
-  return typeof fault === 'string' ? { refused: fault } : { read: value as Survivors }
+  const misshapen = faultIn('survivors', value, isBeforeUnchecked(value) ? FIELDS_BEFORE_UNCHECKED : REPORT_FIELDS)
+  if (misshapen !== null)
+    return { refused: misshapen }
+  const { head, survivors, unchecked } = value as Report
+  const [named, unnamed] = typeof unchecked === 'number' ? [[], unchecked] : [unchecked, 0]
+  const fault = faultAmong('survivors', survivors, SURVIVOR_FIELDS) ?? faultAmong('unchecked', named, UNCHECKED_FIELDS)
+  return fault === null ? { read: { head, survivors, unchecked: named, unnamed } } : { refused: fault }
 }
 
 export type SurvivorsOfRun
-  = | { kind: 'read', survivors: SurvivingMutant[] }
+  = | { kind: 'read' } & MutantsLeft
     | { kind: 'later', why: string }
     | { kind: 'unread', why: string }
 
@@ -99,9 +127,10 @@ export function survivorsOfRun(download: SurvivorsDownload, run: number, head: s
     const parsed = parseSurvivors(readFileSync(path.join(dir, SURVIVORS_FILE), 'utf8'))
     if ('refused' in parsed)
       return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} was refused: ${parsed.refused}` }
-    if (parsed.read.head !== head)
-      return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} names the head ${parsed.read.head}, not ${head}` }
-    return { kind: 'read', survivors: parsed.read.survivors }
+    const { head: judged, ...left } = parsed.read
+    if (judged !== head)
+      return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} names the head ${judged}, not ${head}` }
+    return { kind: 'read', ...left }
   }
   catch (error) {
     return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} could not be read: ${messageOf(error)}` }

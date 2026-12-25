@@ -166,7 +166,9 @@ CREATE TABLE IF NOT EXISTS mutation_records (
   release TEXT,
   module TEXT,
   state TEXT NOT NULL,
-  event_id INTEGER NOT NULL REFERENCES events(id)
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  reason TEXT,
+  run INTEGER
 );
 CREATE TABLE IF NOT EXISTS projection_watermarks (
   projection TEXT PRIMARY KEY,
@@ -540,10 +542,20 @@ export class BusFake {
 }
 
 const READ_ONLY_DATABASE = /readonly database/
+const COLUMNS_ADDED_TO_MUTATION_RECORDS = { reason: 'TEXT', run: 'INTEGER' }
+
+function addTheColumnsOfMutationRecords(db: DatabaseSync): void {
+  const present = db.prepare('SELECT name FROM pragma_table_info(\'mutation_records\')').all().map(row => row.name)
+  for (const [column, type] of Object.entries(COLUMNS_ADDED_TO_MUTATION_RECORDS)) {
+    if (!present.includes(column))
+      db.exec(`ALTER TABLE mutation_records ADD COLUMN ${column} ${type}`)
+  }
+}
 
 function laySchemaWhereWritable(db: DatabaseSync): void {
   try {
     db.exec(STORE_SCHEMA)
+    addTheColumnsOfMutationRecords(db)
   }
   catch (error) {
     if (!READ_ONLY_DATABASE.test(String(error)))
