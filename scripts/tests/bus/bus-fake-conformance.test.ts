@@ -84,7 +84,7 @@ import * as watchStore from '../../window/watch-store.js'
 import * as watchModule from '../../window/watch.js'
 import * as windowPrs from '../../window/window-prs.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { openWindowQuestion, requestActor } from '../../window/window-requests.js'
+import { requestActor } from '../../window/window-requests.js'
 import { windowOf } from '../../window/window.js'
 import { claudeClient } from '../client/claude-client.js'
 import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
@@ -104,6 +104,7 @@ import { witnessCases, witnessSourceOnTheFake } from './conformance/witness.js'
 import { Clock } from './github-fake.js'
 import { cardBusOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH, projectionsOnTheFake } from './merge-bench.js'
 import { decisionReadsOnTheCard, QUEUES as FAKE_QUEUES, queuesOnTheFake } from './merge-detection.js'
+import { openWindowQuestion } from './window-requests-on.js'
 
 interface Subject {
   append: (event: BusEvent) => boolean

@@ -9,10 +9,11 @@ import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repos
 import { Rejection } from '../../core/stored-event.js'
 import { latestGitHubNumber, PrCloser } from '../../nodes/review/pr-close.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })

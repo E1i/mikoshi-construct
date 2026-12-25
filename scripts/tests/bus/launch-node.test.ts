@@ -63,7 +63,6 @@ import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.
 import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
 import { heartbeatEnv, measureCardSession } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { blockOf, questionBlock, questionRecord } from '../nodes/question-report.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
@@ -71,6 +70,7 @@ import { busOnFakeStore, FAKE_CARD_TEXT_HEADING as CARD_TEXT_HEADING, continuedO
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { ghostLinesText } = BUS_CONTRACT
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

@@ -8,7 +8,7 @@ import { downgradeAskedOn, isDowngradeWait } from '../../core/downgrade-wait.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { writtenGeneralDecision } from './general-decision.js'
 import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
-import { ANSWER_SOURCE, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, decisionsInForceAt, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
+import { ANSWER_SOURCE, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 import { continueFixesOfPrAtHead, movedHeadRefused, roundLimitedPr } from './round-limit-answer.js'
 
@@ -27,7 +27,7 @@ export function bound(context: RequestContext, words: string, card: number | nul
 export function decisionOf(context: RequestContext, wait: Wait, answer: string): string {
   const words = decisionOnAWait(wait.id, answer)
   if (wait.card_id === null) {
-    const decision = writtenGeneralDecision({ inForce: () => decisionsInForceAt(context.db, context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
+    const decision = writtenGeneralDecision({ inForce: () => context.port.decisionsInForceAt(context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
     return decision.done ? `written as a general decision: ${decision.why}` : `the general decision is not written: ${decision.why}`
   }
   const decision = bound(context, words, wait.card_id)
@@ -109,7 +109,7 @@ function widened(context: RequestContext, choice: CardChoice): Executed {
 
 function downgradeAnswered(context: RequestContext, choice: CardChoice, recordedAs: (action: string) => string): Executed {
   const { at, id, request, said, chosen } = choice
-  const askedBy = (wait: string): readonly string[] => downgradeAskedOn(query => context.port.events(context.db, query), wait)?.actions ?? []
+  const askedBy = (wait: string): readonly string[] => downgradeAskedOn(query => context.port.events(query), wait)?.actions ?? []
   const [action] = askedBy(id)
   if (action === undefined)
     return left(choice, `${id} stays open: it asks about no weaker witness`)
@@ -118,7 +118,7 @@ function downgradeAnswered(context: RequestContext, choice: CardChoice, recorded
     return left(choice, `${id} stays open: ${binding.line}`)
   const others = context.cards.openDecisionWaitsOfCard(at.cardId).map(wait => wait.id).filter(wait => wait !== id && askedBy(wait).length === 1 && askedBy(wait)[0] === action)
   const within = (): string => {
-    const closed = others.filter(wait => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait, said, request))
+    const closed = others.filter(wait => context.port.closeOwnerWait(context.now(), QUEUE_ACTOR, wait, said, request))
     return [recordedAs(action), binding.line, ...(closed.length === 0 ? [] : [`closed ${closed.join(', ')}`])].join('; ')
   }
   return closedByTheMove(context, choice, { within, after: () => 'the next intake --admit reads it' }, () => '')
@@ -158,7 +158,7 @@ function moved(context: RequestContext, choice: Choice): Executed {
     return MOVES_WITHOUT_A_CARD[action](context, choice)
   if (wait.card_id === null)
     return left(choice, `${id} stays open: it names no card to ${action ?? 'keep a witness of'}`)
-  const pr = wait.pr ?? openPrOfCard(context.db, wait.card_id)
+  const pr = wait.pr ?? openPrOfCard(context.port, wait.card_id)
   const at: Answered = { id, request, cardId: wait.card_id, wait: { state: OPEN_WAIT, card_id: wait.card_id, need: wait.need, pr }, answer: words }
   return action === undefined ? downgradeAnswered(context, { ...choice, at }, keptAsAsked) : MOVES_OF_A_CARD[action](context, { ...choice, at })
 }

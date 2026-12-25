@@ -17,12 +17,13 @@ import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { decisionOnAWait, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { requestFromWindow, requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { AnswerExecutorOnTheFake as AnswerExecutor } from './answer-detection.js'
 import { busOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 import { ownerChooses } from './option-answer.js'
+import { requestFromWindow, runRequest, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openBusWait = openBusWaitOnFakeStore(Rejection)

@@ -18,11 +18,11 @@ import { pathsOutside } from '../../policy/touch-scope.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { questionBlock, questionRecord } from '../nodes/question-report.js'
 import { stillSilent } from './bound-supervisor.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, openBusWaitOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, runInbox, WINDOW_BOARD_PARTS } from './merge-bench.js'
+import { requestFromWindow, WindowRequests } from './window-requests-on.js'
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openBusWait = openBusWaitOnFakeStore(Rejection)

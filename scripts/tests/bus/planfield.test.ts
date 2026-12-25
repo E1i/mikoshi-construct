@@ -12,10 +12,10 @@ import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
-import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { runRequest, WindowRequests } from './window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })

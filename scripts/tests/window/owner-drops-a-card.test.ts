@@ -17,10 +17,11 @@ import { ownerMoveAnswerLine, ownerMoveCommand } from '../../core/owner-commands
 import { Rejection } from '../../core/stored-event.js'
 import { dropReasonOf, runOwnerAnswer } from '../../owner/answer-process.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
-import { ownerAnswerReads, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { requestOf } from '../../window/window-requests.js'
 import { BOARD_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, leaseWhileFree, recordChildEnded, recordChildStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)

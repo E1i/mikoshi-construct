@@ -1,4 +1,4 @@
-import type { CardBusTask } from '../../core/card-reads.js'
+import type { RequestTask } from '../../core/repositories/window-request-repository.js'
 import type { CloseOutcome, CloseRequest, DryRunRecord } from './reach.js'
 import path from 'node:path'
 import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
@@ -18,9 +18,7 @@ export const OWNER_ANSWER_USAGE = `an owner's word from the channel closes a wai
 export const ENDED_CARDS: ReadonlySet<string | null | undefined> = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const LIVE_STATES: ReadonlySet<string> = new Set([QUEUED, LEASED])
 
-export interface RequestTask extends CardBusTask {
-  id: number
-}
+export type { RequestTask } from '../../core/repositories/window-request-repository.js'
 
 function liveAmong(tasksOfTheCard: readonly RequestTask[]): RequestTask[] {
   return tasksOfTheCard.filter(task => LIVE_STATES.has(task.state))
