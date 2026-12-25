@@ -201,6 +201,7 @@
       "core/factory-paths.js"
     ],
     "src/program.ts": [
+      "cli/board-page/question-options.js",
       "core/bus-path.js",
       "core/bus-readings.js",
       "core/eddies.js",

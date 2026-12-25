@@ -376,6 +376,11 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardSessionNoPulse: (minutes: number) => string
   boardWindowRole: string
   boardWindowName: string
+  boardQuestionAsks: (wait: string, text: string) => string
+  boardQuestionOption: (number: number, label: string, effect: string, command: string) => string
+  boardQuestionRecommended: (number: number, why: string) => string
+  boardQuestionDecider: (decider: 'owner' | 'window') => string
+  boardQuestionUnreadable: (wait: string, text: string, reasons: string) => string
   boardHint: (who: string, command: string) => string
   boardNoPlan: (hint: string) => string
   boardReleaseDropped: (cards: string[]) => string

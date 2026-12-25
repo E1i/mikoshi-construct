@@ -79,6 +79,15 @@ describe('the owner wait hint is owner:answer', () => {
     expect(line).not.toContain('decisions:add')
   })
 
+  it('a wait with no question prints as before when the board can show questions', () => {
+    const facts = { waits: [ownerWait('Q1', 'decision', 1937, null), ownerWait('Q3', 'merge', 1937, 669)] } as Parameters<typeof waitsLines>[0]
+    expect(waitsLines(facts, PLAIN_LORE, () => null)).toEqual(waitsLines(facts, PLAIN_LORE))
+    const [line, ...rest] = waitsLines(facts, PLAIN_LORE, wait => wait.id === 'Q1' ? ['the question'] : null)
+    expect(line).not.toContain('wait Q1')
+    expect(line).toContain(`wait Q3 · owner runs: ${merges(669)}`)
+    expect(rest).toEqual(['the question'])
+  })
+
   it('the command a wait carries in the bus is owner:answer', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'owner-wait-hint-'))
     roots.push(root)
