@@ -39,11 +39,14 @@ const FACTORY_FILES = [
   'scripts/supervisor/launchd/dev.mikoshi.bus.plist',
   'scripts/cli/board-page.ts',
   'scripts/supervisor/run.ts',
+  'scripts/supervisor/run-root.ts',
   'scripts/supervisor/supervisor.ts',
+  'scripts/supervisor/supervisor-root.ts',
   'scripts/nodes/answer/answer-worker.ts',
   'scripts/nodes/close/close-worker.ts',
   'scripts/nodes/restart/restart-worker.ts',
   'scripts/supervisor/review-bg.ts',
+  'scripts/supervisor/review-bg-root.ts',
   'scripts/nodes/review/review-worker.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/window/window-request-tools.ts',
@@ -55,7 +58,7 @@ const FACTORY_FILES = [
 ]
 const OWNER_NAMES = [/E1i/, /projects\/mikoshi-construct/, /'projects', 'mikoshi-construct'/]
 const MACHINE_BUS_PLACES = [/'\.construct', 'bus'/, /\.construct\/bus/, /'bus\.db'/, /'dry-run-reviews'/]
-const SUPERVISOR_ENTRY = path.join(ROOT, 'scripts/supervisor/supervisor.ts')
+const SUPERVISOR_ENTRY = path.join(ROOT, 'scripts/supervisor/supervisor-root.ts')
 const TSX_LOADER = pathToFileURL(path.join(ROOT, 'node_modules/tsx/dist/esm/index.mjs')).href
 const SYSTEM_PATH = [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter)
 const FAKE_TOKEN = ['fake', 'gh', 'token', 'factoryOffOwnerMachine'].join('-')

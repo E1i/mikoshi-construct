@@ -2,12 +2,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventRow, BusLease } from '../core/bus-contract.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { Heartbeat, HeldLease, Judged, LastHeartbeat, LeaseBeat, ProcessBeat, QueueCapacity, SessionMeasure, VitalsReading } from './heartbeat.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { SESSION_BUS } from './composition.js'
 import { beatsOfLeaseOn, busSessionPulseOn, heartbeatsOfLeaseOn, lastHeartbeatOn, lastProcessBeatsOn, recordHeartbeatOn, recordProcessHeartbeatOn, runHeartbeatOn, stillSilent as stillSilentOn } from './heartbeat.js'
 
@@ -48,6 +42,3 @@ export function busSessionPulse(busPath: string, clock: () => Date, measure: Ses
 export function runHeartbeat(client: ClientAdapter, env: NodeJS.ProcessEnv, session: string | undefined, busPath: string, now: () => Date, home?: string, root?: string): number {
   return runHeartbeatOn(SESSION_BUS, client, env, session, busPath, now, home, root)
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runHeartbeat(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env, process.argv[2], defaultBusPath(), () => new Date())

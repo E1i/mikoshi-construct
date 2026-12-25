@@ -59,7 +59,7 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
 export type ComposedTickOnTheFake = ComposedTickOn<ReturnType<typeof projectionsOnTheFake>>
 
 export function composeBusTickOnTheFake(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ComposedTickOnTheFake {
-  return composeBusTickOn(RUN_BUS_ON_THE_FAKE, db, busPath, gitHub, post, clock, home)
+  return composeBusTickOn(RUN_BUS_ON_THE_FAKE, db, busPath, gitHub, post, clock, home, {})
 }
 
 export function cardStandingsOnTheFake(db: DatabaseSync): CardStanding[] {

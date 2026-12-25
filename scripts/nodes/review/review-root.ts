@@ -282,13 +282,13 @@ async function main(): Promise<number> {
   const argv = process.argv.slice(2)
   const busPath = REVIEW_BUS.defaultPath()
   const client = clientAdapterOfTheBus()
-  stampLogOutput()
+  stampLogOutput(process.env)
   const trees = new ReviewTrees(cwd, reviewsDir(BUS_DIR, reviewMode(argv)), sparingLiveLeases(busPath))
   return runReview(argv, {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(REVIEW_BUS, busPath, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    reviewer: claudeReviewer(client, trees, realReviewStart(REVIEW_BUS, busPath, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
     plan: busReviewPlanner(REVIEW_BUS, cardBodiesAt(busPath), cwd, busPath),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),

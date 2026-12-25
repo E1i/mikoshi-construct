@@ -47,7 +47,7 @@ const EXCEPTIONS: Readonly<Record<string, Exception>> = {
   'scripts/nodes/launch/launch-root.ts#cut': { reason: NO_LAUNCHER, commands: TASK_START },
   'scripts/window/window-request-tools.ts#cutTree': { reason: NO_LAUNCHER, commands: TASK_START },
   'scripts/supervisor/bg.ts#startDetached': { reason: 'starts a bus script under nohup, and each of them is node', commands: Object.keys(SCRIPTS).filter(name => name.startsWith('bus:')).map(name => `pnpm --silent ${name}`) },
-  'scripts/supervisor/start.ts#spawnChildProcess': { reason: 'starts the installed construct, which is outside the tree' },
+  'scripts/supervisor/start-root.ts#spawnChildProcess': { reason: 'starts the installed construct, which is outside the tree' },
   'scripts/nodes/launch/launch-starter.ts#spawnDetached': { reason: 'starts a shell whose pull request step carries the shell form of the repair' },
   'scripts/nodes/merge/version-smoke.ts#detachedStart': { reason: 'starts node by its own path' },
   'scripts/nodes/answer/duties/client.ts#spawnClient': { reason: CLIENT },

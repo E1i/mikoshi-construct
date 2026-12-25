@@ -43,7 +43,6 @@ import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
 import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
-import process from 'node:process'
 import { blocksJsonOfLine } from '../../src/card/grammar.js'
 import { WINDOW_WHO } from '../../src/card/parking.js'
 import { readAttachRecord } from '../../src/commands/attach/record.js'
@@ -177,11 +176,11 @@ export interface NodeLiveness {
   silentMs: number
 }
 
-export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
+export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): WorkerIdentity {
   return { worker, pid: start.pid, started: start.started, ...instanceOf(env), ...provenIdentity(start, own()) }
 }
 
-export function recordOwnStart(db: DatabaseSync, kind: string, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): boolean {
+export function recordOwnStart(db: DatabaseSync, kind: string, env: NodeJS.ProcessEnv, own: () => ProcessIdentity | null = ownIdentity): boolean {
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`

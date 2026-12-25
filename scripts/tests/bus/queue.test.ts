@@ -76,11 +76,11 @@ function queuedAnswer(made: MergeBench): string {
 }
 
 function beat(made: MergeBench, lease: Lease): void {
-  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'answer', session: 'session-1', lease: { taskKey: lease.taskKey, leaseGen: lease.leaseGen } }, measureCardSession(claudeClient, {}))
 }
 
 function cardBeat(made: MergeBench): void {
-  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient))
+  recordHeartbeatOn(heartbeats, made.db, now(made), { card: CARD, pr: PR, head: HEAD, step: 'launch', session: 'session-1', lease: null }, measureCardSession(claudeClient, {}))
 }
 
 function failUntilTheLast(made: MergeBench): void {

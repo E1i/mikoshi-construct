@@ -126,7 +126,7 @@ describe('the supervisor tick that publishes the window subagents', () => {
         ticks += 1
         return ['published']
       } },
-      relaunch: { busDir: '', start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
+      relaunch: { busDir: '', env: {}, start: () => ({ stdout: [], stderr: [], exitCode: 0 }) },
       print: line => printed.push(line),
       pause: async () => {},
     })

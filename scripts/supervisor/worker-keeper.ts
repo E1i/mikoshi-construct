@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS } from '../core/cadence.js'
 import { PROCESS_JUDGED, WORKER_DOWN } from '../core/events.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { launchName, PREFIX, runningInstance } from './bg.js'
+import { formerEntryOf, launchName, PREFIX, runningInstance } from './bg.js'
 import { REDUCE_IN_PROCESS } from './bus-heal.js'
 import { lastProcessBeatsOn } from './heartbeat.js'
 import { processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
@@ -26,7 +26,7 @@ export const SUPERVISOR_LAUNCH: DetachedLaunch = {
   prefix: PREFIX,
   script: 'bus:bg',
   args: [SUPERVISE_FLAG],
-  markers: [`${FACTORY_RUNTIME.busSupervisor} ${SUPERVISE_FLAG}`, `--silent bus:bg ${SUPERVISE_FLAG}`],
+  markers: [`${FACTORY_RUNTIME.busSupervisor} ${SUPERVISE_FLAG}`, `${formerEntryOf(FACTORY_RUNTIME.busSupervisor)} ${SUPERVISE_FLAG}`, `--silent bus:bg ${SUPERVISE_FLAG}`],
   instanceFile: SUPERVISOR_INSTANCE_FILE,
   startLock: 'bus-bg-supervise.lock',
   log: 'supervisor.log',

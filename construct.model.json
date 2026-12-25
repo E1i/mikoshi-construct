@@ -947,11 +947,14 @@
           "scripts/supervisor/launchd/dev.mikoshi.bus.plist",
           "scripts/supervisor/liveness-sites.known.json",
           "scripts/supervisor/liveness-sites.ts",
+          "scripts/supervisor/review-bg-root.ts",
           "scripts/supervisor/review-bg.ts",
+          "scripts/supervisor/run-root.ts",
           "scripts/supervisor/run.ts",
           "scripts/supervisor/scheduler.ts",
           "scripts/supervisor/stamp.ts",
-          "scripts/supervisor/start.ts",
+          "scripts/supervisor/start-root.ts",
+          "scripts/supervisor/supervisor-root.ts",
           "scripts/supervisor/supervisor.ts",
           "scripts/supervisor/workers.ts"
         ]

@@ -16,6 +16,7 @@ const PACKED_BESIDE_THE_BUILD = ['package.json', 'README.md', 'LICENSE', 'templa
 const TARBALL_ROOT = 'package'
 const PACK_TIMEOUT_MS = 300_000
 const BUS_RUN = 'scripts/supervisor/run.ts'
+const BUS_RUN_ROOT = 'scripts/supervisor/run-root.ts'
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const BOARD_WINDOW = 'scripts/window/board.ts'
 const EVENTS = 'scripts/core/events.ts'
@@ -117,7 +118,7 @@ async function runTheBusForTwoPeriods(): Promise<BusRun> {
   const busPath = env.CONSTRUCT_BUS_DB!
   const boardHtml = path.join(path.dirname(busPath), shipped.BOARD_FILE)
   const started = performance.now()
-  const child = spawn(process.execPath, [builtPathOf(BUS_RUN)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(twoPeriodsMs()), killSignal: 'SIGKILL' })
+  const child = spawn(process.execPath, [builtPathOf(BUS_RUN_ROOT)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(twoPeriodsMs()), killSignal: 'SIGKILL' })
   const ended = once(child, 'close')
   let output = ''
   let boardHtmlAtMs: number | null = null
@@ -164,7 +165,7 @@ async function runTheBusWithAThreadKilledOnce(): Promise<KilledBusRun> {
   let restored = false
   let projectedAfterRestore = 0
   try {
-    const child = spawn(process.execPath, [builtPathOf(BUS_RUN)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(KILLED_BUS_RUN_PERIODS * shipped.BOARD_TIMER_PERIOD_MS), killSignal: 'SIGKILL' })
+    const child = spawn(process.execPath, [builtPathOf(BUS_RUN_ROOT)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(KILLED_BUS_RUN_PERIODS * shipped.BOARD_TIMER_PERIOD_MS), killSignal: 'SIGKILL' })
     const ended = once(child, 'close')
     const read = (text: string): void => {
       output += text

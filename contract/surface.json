@@ -1797,7 +1797,7 @@
     },
     "bus:agent": {
       "entries": [
-        "scripts/supervisor/launchd/install.ts"
+        "scripts/supervisor/launchd/install-root.ts"
       ],
       "exits": [
         2
@@ -1821,7 +1821,7 @@
     },
     "bus:bg": {
       "entries": [
-        "scripts/supervisor/supervisor.ts"
+        "scripts/supervisor/supervisor-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1986,7 +1986,7 @@
     },
     "bus:review:bg": {
       "entries": [
-        "scripts/supervisor/review-bg.ts"
+        "scripts/supervisor/review-bg-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1995,7 +1995,7 @@
     },
     "bus:run": {
       "entries": [
-        "scripts/supervisor/run.ts"
+        "scripts/supervisor/run-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2339,7 +2339,7 @@
     },
     "factory:start": {
       "entries": [
-        "scripts/supervisor/start.ts"
+        "scripts/supervisor/start-root.ts"
       ],
       "exits": [
         2

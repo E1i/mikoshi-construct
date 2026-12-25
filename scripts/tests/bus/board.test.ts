@@ -570,7 +570,7 @@ describe('the factory board', () => {
 
   it('a card whose heartbeat carries no fields has no bar and reads unread, never spent 0', () => {
     const bench = boardBench()
-    recordHeartbeat(bench.db, bench.ts(), { card: 872, pr: null, head: null, step: 'implement', session: 's-872', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(bench.db, bench.ts(), { card: 872, pr: null, head: null, step: 'implement', session: 's-872', lease: null }, measureCardSession(claudeClient, process.env))
     recordHeartbeat(bench.db, bench.ts(), { card: 873, pr: null, head: null, step: 'implement', session: 's-873', lease: null }, () => ({}))
     const unread = { ts: bench.ts(), context: null, spent: null, model: null, unread: ['model', 'spent'] }
     expect(cardGauges(boardReadsOfTheBus(bench.db))).toEqual([{ card: 872, ...unread }, { card: 873, ...unread }])
@@ -584,7 +584,7 @@ describe('the factory board', () => {
     appendEvent(working.db, { ts: working.ts(), type: CARD_STARTED, actor: 'policy', cardId: 850, pr: null, head: null, dedupeKey: `${CARD_STARTED}:850`, payload: {}, legacy: false })
     for (let minute = 0; minute < 30; minute++) {
       if (minute === 20)
-        recordHeartbeat(working.db, working.ts(), { card: 850, pr: null, head: null, step: 'implement', session: 's-850', lease: null }, measureCardSession(claudeClient))
+        recordHeartbeat(working.db, working.ts(), { card: 850, pr: null, head: null, step: 'implement', session: 's-850', lease: null }, measureCardSession(claudeClient, process.env))
       expect(working.tick().progress.stalled).toBe(false)
     }
     const stalled = working.tick()

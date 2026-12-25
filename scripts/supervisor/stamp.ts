@@ -56,7 +56,7 @@ export function stampStream(stream: NodeJS.WritableStream, stamper: LineStamper 
   }) as typeof stream.write
 }
 
-export function stampLogOutput(env: NodeJS.ProcessEnv = process.env): void {
+export function stampLogOutput(env: NodeJS.ProcessEnv): void {
   if (env[STAMP_ENV] !== '1')
     return
   delete env[STAMP_ENV]

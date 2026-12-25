@@ -31,7 +31,7 @@ const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rej
 
 const SCRIPTS = path.resolve(import.meta.dirname, '..', '..')
 const TESTS = path.join(SCRIPTS, 'tests')
-const START_SOURCE = path.join(SCRIPTS, 'supervisor', 'start.ts')
+const START_SOURCES = ['start-root.ts', 'start.ts'].map(name => path.join(SCRIPTS, 'supervisor', name))
 const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install-process.ts')
 const OWNER_TEMPLATE = path.join(SCRIPTS, 'supervisor', 'launchd', 'dev.mikoshi.bus.plist')
 const MIKO_SOURCE = path.join(SCRIPTS, 'window', 'miko.ts')
@@ -78,7 +78,9 @@ describe('the factory starts only through Miko', () => {
 
   it('miko starts the factory bus', async () => {
     const route = mikoRoute([FACTORY_START_WORD], MIKO_SOURCE)
-    expect(route).toEqual({ script: START_SOURCE, args: [FACTORY_STARTER_FLAG] })
+    expect(START_SOURCES).toContain(route.script)
+    expect(existsSync(route.script)).toBe(true)
+    expect(route.args).toEqual([FACTORY_STARTER_FLAG])
     expect(FACTORY_STARTER_FLAG).toBe(MIKO_FLAG)
     expect(startCommandOf(route.args)).toEqual({ kind: 'start', hold: false })
     expect(startCommandOf([])).toBeNull()
@@ -267,7 +269,7 @@ function storedIn(machine: string): StoredProcessTable {
 }
 
 async function startFromSnapshot(busDir: string, machine: string): Promise<BgResult> {
-  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)))
+  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)), process.env)
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {

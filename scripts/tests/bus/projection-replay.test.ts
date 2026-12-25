@@ -54,7 +54,7 @@ function liveTasks(): DatabaseSync {
   reduce(db, 'pending', busProjections())
   const done = leaseNext(db, pullRequests(db), at(1), 'launch', ACTOR)!
   renewLease(db, at(2), done)
-  recordHeartbeat(db, at(3), { card: done.cardId, pr: null, head: null, step: 'launch', session: 'session-1', lease: { taskKey: done.taskKey, leaseGen: done.leaseGen } }, measureCardSession(claudeClient))
+  recordHeartbeat(db, at(3), { card: done.cardId, pr: null, head: null, step: 'launch', session: 'session-1', lease: { taskKey: done.taskKey, leaseGen: done.leaseGen } }, measureCardSession(claudeClient, {}))
   completeTask(db, cardTransitions(), at(4), done, [])
   for (let failure = 1; failure <= FAILURES_TO_STOP; failure += 1)
     failTask(db, cardTransitions(), at(10 + failure), leaseNext(db, pullRequests(db), at(10 + failure), 'launch', ACTOR)!, { reason: 'session_failed', withdraw: false }, SILENT_MS)

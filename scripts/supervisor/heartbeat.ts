@@ -5,12 +5,11 @@ import type { BusEvent } from '../ports/bus-shapes.js'
 import type { ClientAdapter, ReportedGauges } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
-import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
-import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { builtEntry } from '../core/built-entry.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
@@ -178,12 +177,12 @@ function beatPayloadGauges(reading: BeatReading): Omit<BeatReading, 'model' | 's
   return { ...reading, ...reportedGauges(reading) }
 }
 
-export function measureSession(session: string): BeatReading {
-  return sessionGauges(os.homedir(), projectRoot(process.env), session)
+export function measureSession(session: string, env: NodeJS.ProcessEnv): BeatReading {
+  return sessionGauges(os.homedir(), projectRoot(env), session)
 }
 
-export function measureCardSession(client: ClientAdapter): SessionMeasure {
-  return session => beatReading(client, os.homedir(), projectRoot(process.env), session)
+export function measureCardSession(client: ClientAdapter, env: NodeJS.ProcessEnv): SessionMeasure {
+  return session => beatReading(client, os.homedir(), projectRoot(env), session)
 }
 
 export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>): Record<string, string> {
@@ -276,11 +275,11 @@ export function runHeartbeatOn(bus: RecordingBus & Pick<HeartbeatBus, 'openBus'>
   return 0
 }
 
-export const HEARTBEAT_ROOT = 'heartbeat-process.ts'
-
-export function heartbeatRootArgv(execArgv: readonly string[], args: readonly string[]): string[] {
-  return [...execArgv, path.join(import.meta.dirname, HEARTBEAT_ROOT), ...args]
+async function handToHeartbeatRoot(): Promise<void> {
+  const root = builtEntry(new URL('./heartbeat-root.ts', import.meta.url), import.meta.url)
+  process.argv[1] = root.file
+  await import(root.url.href)
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = spawnSync(process.execPath, heartbeatRootArgv(process.execArgv, process.argv.slice(2)), { stdio: 'inherit', env: process.env }).status ?? 1
+  void handToHeartbeatRoot()

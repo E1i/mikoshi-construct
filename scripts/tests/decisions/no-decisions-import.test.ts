@@ -43,7 +43,7 @@ function busWithDecisionsFile(text: string): { db: DatabaseSync, file: string, t
   const db = openBus(busPath)
   opened.push(db)
   const clock = new Clock()
-  const { busTick } = composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, home)
+  const { busTick } = composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, home, {})
   const tick = (): void => {
     expect(busTick.run()?.poll.kind).toBe('ticked')
     clock.advance(TICK_MS)

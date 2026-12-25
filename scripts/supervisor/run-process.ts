@@ -284,7 +284,7 @@ export interface ComposedTickOn<P> {
 
 export const QUIET_REDUCED_MS = TICK_MS
 
-export function composeReducerPassOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'compose' | 'projections' | 'windowRequests'>, db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass<P> {
+export function composeReducerPassOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'compose' | 'projections' | 'windowRequests'>, db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string, env: NodeJS.ProcessEnv, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass<P> {
   bus.compose(db)
   const projections = bus.projections()
   const requests = bus.windowRequests(db, busPath, clock, home, repo, env, projections)
@@ -305,8 +305,8 @@ export function busProcessTable(client: Pick<ClientAdapter, 'processes'>): OsPro
   return new OsProcessTable(client.processes)
 }
 
-export function composeBusTickOn<P>(bus: RunBus<P>, db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string, spools: () => string[] = () => [], placement: ReducerPlacement = 'inline'): ComposedTickOn<P> {
-  const reducer = placement === 'inline' ? composeReducerPassOn(bus, db, busPath, clock, home, process.cwd(), process.env, console.log, 0) : null
+export function composeBusTickOn<P>(bus: RunBus<P>, db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string, env: NodeJS.ProcessEnv, spools: () => string[] = () => [], placement: ReducerPlacement = 'inline'): ComposedTickOn<P> {
+  const reducer = placement === 'inline' ? composeReducerPassOn(bus, db, busPath, clock, home, process.cwd(), env, console.log, 0) : null
   const statuses = (): void => {
     if (statusesSwitchedOff(busPath))
       return

@@ -295,7 +295,7 @@ describe('the one-time conversion at bus start', () => {
     fresh.close()
     expect(backups).toHaveLength(1)
     expect(convertBusAtStart(live.busPath)).toEqual([])
-    const main = readFileSync(path.join(import.meta.dirname, '../../supervisor/run.ts'), 'utf8').split('async function main')[1]!
+    const main = readFileSync(path.join(import.meta.dirname, '../../supervisor/run-root.ts'), 'utf8').split('async function main')[1]!
     expect(main.indexOf('convertBusAtStart(')).toBeGreaterThan(0)
     expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startReducerLoop('))
     expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startBoardThread('))

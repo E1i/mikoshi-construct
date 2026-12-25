@@ -17,7 +17,7 @@ export const WINDOW_SCRIPTS: ReadonlyArray<readonly [readonly string[], string]>
 export const FACTORY_START_WORD = 'start'
 export const FACTORY_STARTER_FLAG = '--miko'
 
-const FACTORY_STARTER = path.join('..', 'supervisor', 'start')
+const FACTORY_STARTER = path.join('..', 'supervisor', 'start-root')
 const SOURCE_EXTENSION = '.ts'
 const PRODUCT_CLI_FROM_SOURCE = path.join('..', '..', 'src', 'cli.ts')
 const PRODUCT_CLI_BUILT = path.join('..', '..', 'cli.js')

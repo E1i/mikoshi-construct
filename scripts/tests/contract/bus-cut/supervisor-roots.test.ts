@@ -10,7 +10,7 @@ const SESSION_DECLARATION = 'declarations/modules/session.json'
 const SUPERVISOR_FOLDER = 'scripts/supervisor/'
 const TS = '.ts'
 
-const SUPERVISOR_ROOTS = ['supervisor/run.ts', 'supervisor/review-bg.ts', 'supervisor/supervisor.ts', 'supervisor/reducer-thread.ts', 'supervisor/launchd/install.ts'] as const
+const SUPERVISOR_ROOTS = ['supervisor/run.ts', 'supervisor/run-root.ts', 'supervisor/review-bg.ts', 'supervisor/review-bg-root.ts', 'supervisor/supervisor.ts', 'supervisor/supervisor-root.ts', 'supervisor/reducer-thread.ts', 'supervisor/reducer-thread-root.ts', 'supervisor/start-root.ts', 'supervisor/launchd/install-root.ts'] as const
 
 const MOVED_TO_SESSION = ['signal', 'stillSilent'] as const
 

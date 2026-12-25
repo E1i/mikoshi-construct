@@ -1317,7 +1317,7 @@ describe('the launch node', () => {
   }
 
   function beat(made: MergeBench, cardId: number): void {
-    recordHeartbeatOn(HEARTBEAT_BUS, made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(HEARTBEAT_BUS, made.db, made.clock.now().toISOString(), { card: cardId, pr: null, head: null, step: 'PostToolUse', session: `s-${cardId}`, lease: null }, measureCardSession(claudeClient, process.env))
   }
 
   it('a card.started with no pull request and no heartbeat for 20 minutes is warned once and keeps running', async () => {

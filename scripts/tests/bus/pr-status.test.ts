@@ -126,7 +126,7 @@ const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
 })
 
 function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ReturnType<typeof composeBusTickOn<ReturnType<typeof busProjections>>> {
-  return composeBusTickOn(RUN_BUS, db, busPath, gitHub, post, clock, home)
+  return composeBusTickOn(RUN_BUS, db, busPath, gitHub, post, clock, home, {})
 }
 
 const HEAD = 'b'.repeat(40)

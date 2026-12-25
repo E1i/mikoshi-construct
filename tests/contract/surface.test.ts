@@ -57,8 +57,8 @@ describe('contract/surface.json records the surface the generator observes', () 
 })
 
 describe('the flags of a script entry are read through the constants it imports', () => {
-  it('factory:start keeps --mode on its surface though start.ts takes MODE_FLAG from owner-commands', () => {
-    const start = readFileSync(path.resolve(import.meta.dirname, '../../scripts/supervisor/start.ts'), 'utf8')
+  it('factory:start keeps --mode on its surface though its entry takes MODE_FLAG from owner-commands', () => {
+    const start = readFileSync(path.resolve(import.meta.dirname, '../../scripts/supervisor/start-root.ts'), 'utf8')
 
     expect(start).not.toContain(`'${MODE_FLAG}'`)
     expect(start).toMatch(/import \{[^}]*\bMODE_FLAG\b[^}]*\} from '\.\.\/core\/owner-commands\.js'/)

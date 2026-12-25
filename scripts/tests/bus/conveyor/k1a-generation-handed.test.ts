@@ -5,6 +5,7 @@ import type { WorkerKeeper } from '../../../supervisor/worker-keeper.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE, defaultBusPath } from '../../../core/bus-path.js'
@@ -71,7 +72,7 @@ async function relaunchTakesItsStart(): Promise<boolean> {
     await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
-      relaunch: { busDir: '', start: () => {
+      relaunch: { busDir: '', env: process.env, start: () => {
         taken = true
         return { stdout: [], stderr: [], exitCode: 1 }
       } },
@@ -92,7 +93,7 @@ describe('k1a: the supervisor hands the generation to what it starts itself', ()
     await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
-      relaunch: { busDir, start: recordedStart },
+      relaunch: { busDir, env: process.env, start: recordedStart },
       print: line => printed.push(line),
       pause: async () => {
         throw new Error(printed.join('\n'))
@@ -104,7 +105,7 @@ describe('k1a: the supervisor hands the generation to what it starts itself', ()
   it('bus:bg starts with a real generation', async () => {
     expect(await relaunchTakesItsStart(), 'a build whose startBus takes no start would spawn real bus processes here').toBe(true)
     const { busDir, db } = unhandedBus()
-    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], undefined, recordedStart)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], undefined, recordedStart, undefined, process.env)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(supervisorRecords(db)).toEqual([expect.objectContaining({ pid: STARTED_PID, generation: gitCode(process.cwd()).head() })])
     expect(eventsOf(db, WORKER_STARTED).map(record => record.generation)).not.toContain(UNHANDED)
@@ -121,7 +122,7 @@ describe('the generation of a factory installed as a package is the package vers
 
   it('bus:bg hands the package version to every process it starts, not the HEAD of the repository it runs in', async () => {
     const { busDir, db } = unhandedBus()
-    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart)
+    const result = await startBusOn(SUPERVISOR_PROCESS_BUS, busDir, () => [], packageGeneration(installedRoot({ version: PACKAGE_VERSION })), recordedStart, undefined, process.env)
     expect(result.exitCode, [...result.stdout, ...result.stderr].join('\n')).toBe(0)
     expect(new Set(eventsOf(db, WORKER_STARTED).map(record => record.generation))).toEqual(new Set([PACKAGE_VERSION]))
   })
@@ -131,7 +132,7 @@ describe('the generation of a factory installed as a package is the package vers
     await superviseUntilReplacedOn(SUPERVISOR_PROCESS_BUS, {
       supervisor: { step: async () => [], ownCodeBehind: GENERATION } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
-      relaunch: { busDir, start: recordedStart, generation: installedGeneration(installedRoot({ version: PACKAGE_VERSION })) },
+      relaunch: { busDir, env: process.env, start: recordedStart, generation: installedGeneration(installedRoot({ version: PACKAGE_VERSION })) },
       print: () => {},
       pause: async () => {
         throw new Error('one tick')

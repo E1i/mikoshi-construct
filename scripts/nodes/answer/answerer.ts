@@ -507,7 +507,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<ty
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
-    pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client)),
+    pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client, process.env)),
     cardText,
     available: card => hasClientTranscript(process.env, card.worktree, card.session),
     remoteHead,

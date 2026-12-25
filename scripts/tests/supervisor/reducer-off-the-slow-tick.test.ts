@@ -189,7 +189,7 @@ describe('the reducer pass and its loop', () => {
         fail = listener
       }, terminate }
     })
-    expect(started!.entry.pathname).toMatch(/reducer-thread\.ts$/)
+    expect(started!.entry.pathname).toMatch(/reducer-thread-root\.ts$/)
     expect(started!.workerData).toEqual({ [REDUCER_LOOP_BUS_PATH]: '/bus/home/bus.db', [REDUCER_LOOP_HOME]: '/home', [REDUCER_LOOP_PERIOD]: 1234 })
     const { db } = scratchBus()
     const { tick } = slowTick(db, () => true)
@@ -203,8 +203,8 @@ describe('the reducer pass and its loop', () => {
   })
 
   it('the thread entry has the extension of the module that starts it, so the compiled package starts its .js', () => {
-    expect(reducerThreadBeside('file:///pkg/dist/scripts/supervisor/reducer-loop.js').href).toBe('file:///pkg/dist/scripts/supervisor/reducer-thread.js')
-    expect(reducerThreadBeside('file:///repo/scripts/supervisor/reducer-loop.ts').href).toBe('file:///repo/scripts/supervisor/reducer-thread.ts')
+    expect(reducerThreadBeside('file:///pkg/dist/scripts/supervisor/reducer-loop.js').href).toBe('file:///pkg/dist/scripts/supervisor/reducer-thread-root.js')
+    expect(reducerThreadBeside('file:///repo/scripts/supervisor/reducer-loop.ts').href).toBe('file:///repo/scripts/supervisor/reducer-thread-root.ts')
   })
 
   it('the factory build reaches the reducer thread', () => {

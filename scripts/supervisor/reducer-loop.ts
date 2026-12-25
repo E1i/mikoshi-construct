@@ -11,7 +11,7 @@ export const REDUCER_LOOP_BUS_PATH = 'reducerLoopBusPath'
 export const REDUCER_LOOP_PERIOD = 'reducerLoopPeriodMs'
 export const REDUCER_LOOP_HOME = 'reducerLoopHome'
 export const REDUCER_PASS_DONE = 'reducer.pass.done'
-export const REDUCER_THREAD = 'scripts/supervisor/reducer-thread.ts'
+export const REDUCER_THREAD = 'scripts/supervisor/reducer-thread-root.ts'
 
 export type ReducerBus<P> = Pick<BusSupervisorDb<P>, 'appendEvent' | 'lastEventId' | 'reduce' | 'reducedThrough'>
 

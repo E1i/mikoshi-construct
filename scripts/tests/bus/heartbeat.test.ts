@@ -101,7 +101,7 @@ function heldBy(lease: Lease): HeldLease {
 }
 
 function beat(db: DatabaseSync, ms: number, lease: Lease | null, session = 'session-1'): void {
-  recordHeartbeat(db, at(ms), { card: lease?.cardId ?? 1110, pr: lease?.pr ?? null, head: lease?.head ?? null, step: lease?.queue ?? 'launch', session, lease: lease === null ? null : heldBy(lease) }, measureCardSession(claudeClient))
+  recordHeartbeat(db, at(ms), { card: lease?.cardId ?? 1110, pr: lease?.pr ?? null, head: lease?.head ?? null, step: lease?.queue ?? 'launch', session, lease: lease === null ? null : heldBy(lease) }, measureCardSession(claudeClient, process.env))
 }
 
 interface Tokens {
@@ -222,7 +222,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     expect(session.env).not.toHaveProperty(CARD_VARIABLE)
 
     const lines: string[] = []
-    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), measureCardSession(claudeClient))(lease, 'reviewer-1')
+    busReviewPulse(file, () => new Date(at(RENEW_MS)), line => lines.push(line), measureCardSession(claudeClient, process.env))(lease, 'reviewer-1')
     expect(lines).toEqual([reviewBeatLine(lease, 'reviewer-1', at(RENEW_MS))])
     expect(lastHeartbeat(db, 1110)).toEqual({ ts: at(RENEW_MS), pr: 940, head: HEAD, step: 'review', session: 'reviewer-1' })
     expect(expireLeases(db, cardTransitions(), at(LEASE_MS + 1), SILENT_MS)).toEqual([])
@@ -247,7 +247,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     const lease = reviewLease(db)
     beat(db, 60_000, null, 'session-1')
     beat(db, 120_000, lease, 'session-2')
-    recordHeartbeat(db, at(180_000), { card: 1111, pr: null, head: null, step: 'launch', session: 'session-3', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(180_000), { card: 1111, pr: null, head: null, step: 'launch', session: 'session-3', lease: null }, measureCardSession(claudeClient, process.env))
     const last = lastHeartbeat(db, 1110)
     expect(last).toEqual({ ts: at(120_000), pr: 940, head: HEAD, step: 'review', session: 'session-2' })
     expect(lastHeartbeat(db, 1112)).toBeNull()
@@ -512,7 +512,7 @@ describe('every session heartbeat carries the model and the spend the client rep
   it('the board keeps a beat with neither context nor spent and names what is unread', () => {
     const { db } = bus()
     emptyClientHome()
-    recordHeartbeat(db, at(0), { card: 1110, pr: null, head: null, step: 'review', session: 's-unread', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeat(db, at(0), { card: 1110, pr: null, head: null, step: 'review', session: 's-unread', lease: null }, measureCardSession(claudeClient, process.env))
     expect(cardGauges(boardReadsOfTheBus(db))).toEqual([{ card: 1110, ts: at(0), context: null, spent: null, model: null, unread: ['model', 'spent'] }])
     db.close()
   })

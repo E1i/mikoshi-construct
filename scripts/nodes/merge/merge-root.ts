@@ -208,6 +208,6 @@ async function main(): Promise<number> {
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  stampLogOutput()
+  stampLogOutput(process.env)
   process.exitCode = await main()
 }

@@ -32,7 +32,7 @@ const WORKER_START = 'new Worker('
 const IMPORTS_BUILT_ENTRY = /^import \{[^}]*\bbuiltEntry\b[^}]*\} from '[./]+\/core\/built-entry\.js'$/m
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const REDUCER_LOOP = 'scripts/supervisor/reducer-loop.ts'
-const REDUCER_THREAD = 'scripts/supervisor/reducer-thread.ts'
+const REDUCER_THREAD = 'scripts/supervisor/reducer-thread-root.ts'
 
 function twinOf(source: string): string {
   return source.replace(SOURCE_MODULE, BUILT_MODULE)
