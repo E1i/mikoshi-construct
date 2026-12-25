@@ -10,9 +10,8 @@ import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { Rejection } from '../../core/stored-event.js'
 import { parseDecisions, projectDecisions } from '../../policy/decisions/decisions.js'
-import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { decisionsSettler } from '../../policy/decisions/projection.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { BusDecisions, decisionsSettler, recordDecision } from '../bus/decisions-on.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

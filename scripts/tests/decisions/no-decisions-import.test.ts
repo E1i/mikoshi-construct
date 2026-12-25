@@ -9,12 +9,12 @@ import { TICK_MS } from '../../core/cadence.js'
 import { DECISION_RECORDED, DECISIONS_IMPORTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { composeBusTick } from '../../supervisor/run.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { inForceDecisions, recordDecision } from '../bus/decisions-on.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 
-const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const NODES_WOKEN_BY_A_DECISION = ['answer', 'merge']
@@ -65,7 +65,7 @@ describe('owner-decisions.md is not an input of the bus', () => {
     expect(eventsOfType(bus.db, DECISIONS_IMPORTED)).toBe(0)
     expect(inForceDecisions(bus.db)).toEqual([])
 
-    recordDecision(bus.db, { ts: bus.clock.now().toISOString(), decisionId: 7, text: '[owner] recorded through the bus.', cards: [] }, { appendEvent })
+    recordDecision(bus.db, { ts: bus.clock.now().toISOString(), decisionId: 7, text: '[owner] recorded through the bus.', cards: [] }, decisionEventReadsOnFakeStore(DatabaseSync, Rejection))
     bus.tick()
     expect(eventsOfType(bus.db, DECISION_RECORDED)).toBe(1)
     expect(inForceDecisions(bus.db).map(decision => decision.decisionId)).toEqual([7])

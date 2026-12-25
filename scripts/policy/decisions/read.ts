@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardStates, JournalEntry } from '../../../src/card/closed.js'
 import type { EventType } from '../../core/events.js'
 import type { Decision } from './decisions.js'
@@ -35,14 +34,14 @@ interface HeadRow {
   head: string | null
 }
 
-export type EventsOfPr = (db: DatabaseSync, pr: number, query: { types: readonly EventType[] }) => readonly HeadRow[]
+export type EventsOfPr = (query: { types: readonly EventType[] }) => readonly HeadRow[]
 
 export function headsOf(rows: readonly HeadRow[]): string[] {
   return rows.flatMap(row => row.head === null ? [] : [row.head])
 }
 
-export function observedHeadsOf(db: DatabaseSync, pr: number, ofPr: EventsOfPr): string[] {
-  const heads = headsOf(ofPr(db, pr, { types: [PR_OPENED, PR_OBSERVED] }))
+export function observedHeadsOf(eventsOfPr: EventsOfPr): string[] {
+  const heads = headsOf(eventsOfPr({ types: [PR_OPENED, PR_OBSERVED] }))
   return heads.filter((head, at) => at === 0 || heads[at - 1] !== head)
 }
 

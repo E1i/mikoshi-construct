@@ -10,11 +10,12 @@ import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS,
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
 import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/board-repository.js'
+import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
 import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
 import { ownerWaitingOverlaps, questionReleasedOverlaps } from '../../nodes/launch/launch-holds.js'
-import { currentDecisions, decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
+import { inForceDecisions } from '../../policy/decisions/index.js'
 import { boardFactViewsOf } from './bus-port.js'
 
 export const BOARD_BUS = boardBusBindingOf(busReadings)
@@ -25,7 +26,7 @@ export const cursorReadsOf: BoardPageBus['cursorReads'] = db => ({
   serviceEvents: SERVICE_EVENTS,
 })
 
-const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions, decisionRecordedAfter }
+const LAUNCH_PORT: LaunchPort = { ...LAUNCH_BUS_PARTS, inForceDecisions: db => inForceDecisions(decisionReadsOf(db)), decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId) }
 
 export const launchesOf: LaunchBinding['launches'] = db => launchRepositoryOf(db, LAUNCH_PORT)
 
@@ -34,7 +35,7 @@ const boardViewsOf: BoardPageBus['views'] = db => ({
   version: BUS_VERSION,
   withArchivedCards: facts => BUS_CONTRACT.withArchivedCards(facts, db),
   decisions: () => {
-    const reading = currentDecisions(db, (bus, read) => readCurrent(bus, [DECISIONS], read))
+    const reading = readCurrent(db, [DECISIONS], () => inForceDecisions(decisionReadsOf(db)))
     return reading.stale === null ? reading : { stale: staleLine(reading.stale) }
   },
   launch: {

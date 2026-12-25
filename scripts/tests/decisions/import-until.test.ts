@@ -5,9 +5,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DECISIONS_IMPORTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { termInWords } from '../../policy/decisions/read.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { expireDecisions, inForceDecisions } from '../bus/decisions-on.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

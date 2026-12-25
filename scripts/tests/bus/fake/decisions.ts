@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
+import type { DecisionPort } from '../../../core/repositories/decision-repository.js'
 import type { StoredEvent } from '../../../core/stored-event.js'
 import type { sayToOwnerChannel } from '../../../owner/channel.js'
 import type { roundLimitHeadRefusal } from '../../../policy/decisions/add.js'
-import type { DecisionEventReads } from '../../../policy/decisions/index.js'
 import type * as decisionWriter from '../../../policy/decisions/writer.js'
 import type { observedHeadsOnTheBus } from '../../../policy/round-limit-decision.js'
 import type { runShard, ShardDeps, ShardRequest } from '../../../policy/shard.js'
@@ -45,8 +45,8 @@ const DECISIONS_PROJECTED: EventType = 'decisions.projected'
 const DECISION_EXPIRED: EventType = 'decision.expired'
 const ENDED_CARD_STATES: readonly (string | null)[] = ['merged', 'closed', 'dropped']
 
-export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): DecisionEventReads {
-  const { openBus, reduce } = busOnFakeStore(Database, rejection)
+export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): DecisionPort {
+  const { reduce } = busOnFakeStore(Database, rejection)
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
     actorOf: (db, eventId) => storeOf(db).events({ ids: [eventId], legacy: EITHER_JOURNAL })[0]?.actor ?? null,
@@ -60,9 +60,9 @@ export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection
     netwatch: NETWATCH_ACTOR,
     cardStates: db => new Map((db.prepare('SELECT card_id, state FROM cards ORDER BY card_id').all() as { card_id: number, state: string | null }[]).map(row => [row.card_id, row.state] as const)),
     reducePending: (db, projections) => void reduce(db, 'pending', projections),
-    openBus,
   }
 }
+
 const SHARD_ISSUED: EventType = 'shard.issued'
 const SHARD_USED: EventType = 'shard.used'
 const ENDS_OF_A_SHARD: readonly EventType[] = ['shard.revoked', 'shard.expired']

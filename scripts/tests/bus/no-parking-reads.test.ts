@@ -18,9 +18,9 @@ import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { catalogOfTheBus, gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { claudeClient } from '../client/claude-client.js'
 import { answererBusOnFakeStore, busOnFakeStore, cardTreeOf, intakeOnFakeStore, intakePortsOnFakeStore, readOnlyPortOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)

@@ -1,4 +1,4 @@
-import type { OwnerDecision } from '../../policy/decisions/index.js'
+import type { OwnerDecision } from '../../core/repositories/decision-repository.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

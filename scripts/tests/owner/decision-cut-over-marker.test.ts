@@ -4,9 +4,9 @@ import { DECISIONS_CUT_OVER } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { replayDifferences } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, reportBusOnFakeStore } from '../bus/bus-fake.js'
+import { recordDecision } from '../bus/decisions-on.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

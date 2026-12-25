@@ -1,5 +1,5 @@
+import type { OwnerDecision } from '../../core/decision-tables.js'
 import type { Decision } from './decisions.js'
-import type { OwnerDecision } from './index.js'
 import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import process from 'node:process'
 import { pnpmCommand } from '../../core/owner-commands.js'

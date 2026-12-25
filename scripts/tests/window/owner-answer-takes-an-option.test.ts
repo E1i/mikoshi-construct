@@ -24,13 +24,13 @@ import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { BusDecisions, waitsTheDecisionNames } from '../../policy/decisions/index.js'
-import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
+import { waitsTheDecisionNames } from '../../policy/decisions/index.js'
 import { allowedEntry, derivedGrowthLine, unallowedGrowth } from '../../policy/derived-files.js'
 import { mergeDecidedPastRoundLimit } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { busOnFakeStore, composeBusOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BusDecisions, decisionsAdderOfBus, decisionsSettlerOfBus } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
 import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
@@ -250,7 +250,7 @@ describe('the owner answers a question by the number of an option', () => {
     asks(at, questionWith(undefined))
     expect(chosen(at, '1', 'Q1427 and W77 stay open').kind).toBe('done')
 
-    const named = decisionsOf(at).flatMap(words => waitsTheDecisionNames(at.db, words, { waitIdsAmong: (_db, ids) => [...ids] }))
+    const named = decisionsOf(at).flatMap(words => waitsTheDecisionNames({ waitIdsAmong: ids => [...ids] }, words))
 
     expect(named).toEqual([WAIT])
   })

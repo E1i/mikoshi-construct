@@ -6,10 +6,10 @@ import { CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import { closedByRounds, pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { sha } from './github-fake.js'
 import { cardTransitionsOnTheFake, liveBench } from './merge-bench.js'
 
