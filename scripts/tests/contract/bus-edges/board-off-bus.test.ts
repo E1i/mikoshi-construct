@@ -42,7 +42,7 @@ const ROOT_BINDS_THE_BOARD_BUS = /export const BOARD_BUS = boardBusBindingOf\(bu
 const ROOT_TAKES_THE_READINGS = /import \* as busReadings from '[./]*(?:scripts\/)?core\/bus-readings\.js'/
 const ROOT_TAKES_THE_BINDING = /import \{ boardBusBindingOf \} from '[./]*(?:src\/)?commands\/board\/bus-binding\.js'/
 const PAGE_BUS_BOUND_AT_THE_PORT = /export const BOARD_PAGE_BUS: BoardPageBus = \{\s*board: BOARD_BUS,/
-const ROOT_TAKES_THE_PAGE_BUS = /import \{ BOARD_BUS, BOARD_PAGE_BUS \} from '\.\/board-page\/board-bus\.js'/
+const ROOT_TAKES_THE_PAGE_BUS = /import \{ BOARD_PAGE_BUS, boardOf \} from '\.\/board-page\/board-bus\.js'/
 const BINDS_THE_CORE = /boardBusOf\(|readLastReduced\(|function lastReducedAsLine/
 const BOARD_ROOTS = [PROGRAM, BOARD_ROOT, BOARD_PORT, BINDING]
 const BINDERS = [PROGRAM, BOARD_PORT]

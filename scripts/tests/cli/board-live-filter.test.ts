@@ -11,7 +11,7 @@ import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER } from '../../cli/board-page/
 import { PAGE_SCRIPTS as SCRIPT } from '../../cli/board-page/page-scripts.js'
 import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { boardOnTheFake, printBoardOnTheFake } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { projectedBoard } from './projected-board.js'
 
@@ -61,7 +61,7 @@ function seededBus(): { busPath: string, db: DatabaseSync } {
 function projectedRows(busPath: string, db: DatabaseSync): string {
   const texts = new Map<string, string>()
   const files: BoardFiles = { write: (file, text) => texts.set(file, text), rename: (from, to) => texts.set(to, texts.get(from)!) }
-  const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+  const projection = boardProjection(boardOnTheFake(db), busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
   projection.project(NOW)
   return projectedBoard(projection.dataFile, file => texts.get(file)).slots.rows
 }

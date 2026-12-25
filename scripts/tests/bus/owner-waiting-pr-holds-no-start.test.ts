@@ -12,12 +12,11 @@ import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js
 import { launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { holdReason, startHold } from '../../nodes/launch/launch-holds.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { boardOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { busCardEvents } from './intake-on-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
@@ -118,7 +117,7 @@ class Bench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(NOW_MS))
+    return plannedStallLines(boardOnTheFake(this.db), new Date(NOW_MS))
   }
 
   private append(type: string, cardId: number, pr: number | null, payload: Record<string, unknown>, head: string | null = null): this {

@@ -1,5 +1,5 @@
 import type { BoardBeatWriter } from '../board-page.js'
-import type { BoardPageBus } from './bus-port.js'
+import type { BoardPageFile } from './bus-port.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, workerData } from 'node:worker_threads'
 import { readOnlyBoardProjection } from '../board-page.js'
@@ -34,7 +34,7 @@ export function boardBeatRecorder(clock: () => Date = () => new Date()): (writer
   }
 }
 
-export async function runBoardTimer(bus: BoardPageBus, busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {
+export async function runBoardTimer(bus: BoardPageFile, busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {
   const board = readOnlyBoardProjection(bus, busPath, periodMs, boardBeatRecorder())
   try {
     const timer = new BoardTimer(board.projection.project)
@@ -48,7 +48,7 @@ export async function runBoardTimer(bus: BoardPageBus, busPath: string, periodMs
   }
 }
 
-export async function runBoardTimerOfThisThread(bus: BoardPageBus): Promise<void> {
+export async function runBoardTimerOfThisThread(bus: BoardPageFile): Promise<void> {
   const started = workerData as Record<string, unknown> | null
   if (!isMainThread && typeof started?.[BOARD_TIMER_BUS_PATH] === 'string')
     await runBoardTimer(bus, started[BOARD_TIMER_BUS_PATH], Number(started[BOARD_TIMER_PERIOD]))

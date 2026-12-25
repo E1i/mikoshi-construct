@@ -1,46 +1,71 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusFacts } from '../../../src/commands/board/bus.js'
+import type { BusCardEvent, BusFacts, BusTask, OverheadReading } from '../../../src/commands/board/bus.js'
+import type { Goal } from '../../../src/commands/board/goal.js'
 import type { BoardPort } from '../../../src/commands/board/index.js'
-import type { EventType } from '../../core/events.js'
-import type { CardChainPort } from '../../core/repositories/pull-request-observation-repository.js'
-import type { RoundReadPort } from '../../core/repositories/round-repository.js'
-import type { HeldCardReads } from '../../core/repositories/window-watch-repository.js'
+import type { FactoryState } from '../../../src/commands/liveness.js'
+import type { BusGlance } from '../../core/bus-path.js'
+import type { BoardRepository, BoardRepositoryBus } from '../../core/repositories/board-repository.js'
+import type { PlannedStall } from '../../nodes/launch/launch-candidates.js'
+import type { QuestionReleasedOverlap } from '../../nodes/launch/launch-holds.js'
+import type { OwnerWaitingOverlap } from '../../nodes/launch/owner-waiting-pr.js'
 import type { InForceDecision } from '../../policy/decisions/index.js'
-import type { LaunchStalls } from '../board-warnings.js'
-import type { CursorReads } from './sections.js'
+import { latestCardEvents } from '../../../src/commands/board/bus-lanes.js'
+import { boardFacts, openTasks } from '../../../src/commands/board/bus.js'
+import { goalOf } from '../../../src/commands/board/goal.js'
+import { glanceBus } from '../../../src/commands/board/index.js'
+import { factoryLiveness } from '../../../src/commands/liveness.js'
 
 export type BoardDecisions = { stale: null, rows: InForceDecision[], at: number } | { stale: string }
-
-export interface BoardSlice {
-  id: number
-  ts: string | null
-  card: number | null
-  fields: Readonly<Record<string, unknown>>
-}
-
-export interface BoardSliceWhere {
-  card?: number
-  from?: number
-}
 
 export interface BoardBeats {
   record: (ts: string) => boolean
   close: () => void
 }
 
-export interface BoardPageBus {
-  board: BoardPort
+export interface LaunchStalls {
+  planned: (nowMs: number) => PlannedStall[]
+  released: (nowMs: number) => QuestionReleasedOverlap[]
+  ownerWaiting: (nowMs: number) => OwnerWaitingOverlap[]
+}
+
+export interface BoardFactViews {
+  facts: (now: Date, overhead?: (now: Date) => OverheadReading) => BusFacts
+  goal: (now: Date) => Goal | null
+  cardEvents: (perCard: number) => Map<number, BusCardEvent[]>
+  openTasks: () => BusTask[]
+  ownerHolds: (stoppedOutside: ReadonlyMap<number, string>) => Map<number, string>
+  liveness: (busPath: string, nowMs: number) => FactoryState
+  glance: (busPath: string) => BusGlance
+}
+
+export interface BoardViews extends BoardFactViews {
+  version: number
+  withArchivedCards: (facts: BusFacts) => BusFacts
+  decisions: () => BoardDecisions
   launch: LaunchStalls
-  heldCardReads: HeldCardReads
-  chain: CardChainPort
-  withArchivedCards: (facts: BusFacts, db: DatabaseSync) => BusFacts
-  rounds: RoundReadPort
-  slices: (db: DatabaseSync, where: BoardSliceWhere, type: EventType, fields: readonly string[], take: 'all' | 'last') => BoardSlice[]
-  decisions: (db: DatabaseSync) => BoardDecisions
-  cursorReads: (db: DatabaseSync) => CursorReads
-  openReadOnly: (busPath: string) => DatabaseSync
+}
+
+export type BoardPageRepository = BoardRepository & BoardViews
+
+export interface BoardPageFile {
+  open: (busPath: string) => BoardPageRepository & { close: () => void }
   openBeats: (busPath: string) => BoardBeats
   staleTicks: number
+}
+
+export interface BoardPageBus extends BoardRepositoryBus<BoardViews>, BoardPageFile {
+  board: BoardPort
   periodMs: number
   version: number
+}
+
+export function boardFactViewsOf(board: BoardPort, db: Parameters<BoardPort['cardReads']>[0]): BoardFactViews {
+  return {
+    facts: (now, overhead) => boardFacts(overhead === undefined ? board : { ...board, overhead: (_, at) => overhead(at) }, db, now),
+    goal: now => goalOf(db, now, board),
+    cardEvents: perCard => latestCardEvents(board, db, perCard),
+    openTasks: () => openTasks(board, db),
+    ownerHolds: stoppedOutside => board.ownerHolds(db, stoppedOutside),
+    liveness: (busPath, nowMs) => factoryLiveness(busPath, nowMs, board.readOnly).state,
+    glance: busPath => glanceBus(busPath, board.glance),
+  }
 }

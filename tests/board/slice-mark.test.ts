@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../scripts/core/events.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { screenLines, tallyLine } from '../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
@@ -105,7 +105,7 @@ describe('a slice card is told apart from a whole card on the board', () => {
   })
 
   it('marks each slice in --json and counts cards apart from tasks', () => {
-    const json = JSON.parse(readBus(db => busJson(BOARD_PAGE_BUS, db, NOW))) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null, parent: unknown }[] }
+    const json = JSON.parse(readBus(db => busJson(boardOnTheFake(db), NOW))) as { tally: { cards: number, tasks: number }, cards: { id: number, mark: string | null, parent: unknown }[] }
     expect(json.tally).toEqual({ cards: 5, tasks: 4 })
     expect(json.cards.map(each => [each.id, each.mark])).toEqual([[WHOLE, null], [FIRST_SLICE, FIRST_MARK], [SECOND_SLICE, SECOND_MARK], [BACKFILLED_SLICE, BACKFILLED_MARK], [OTHER_WHOLE, null]])
     expect(json.cards.find(each => each.id === FIRST_SLICE)!.parent).toEqual({ card: CUT_PARENT, part: 1, of: 2 })

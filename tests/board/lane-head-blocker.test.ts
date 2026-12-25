@@ -11,7 +11,7 @@ import * as intake from '../../scripts/intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
 import { holdReason } from '../../scripts/nodes/launch/launch-holds.js'
-import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { BOARD_PAGE_BUS, boardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../scripts/tests/bus/merge-bench.js'
 import { textSha } from '../../src/card/text-sha.js'
@@ -124,7 +124,7 @@ describe('the board prints no lane head outside QUEUE, though the bus still read
     const waits = laneTree(reading.facts, { priorityOf: () => null, cardOfPr: pr => pr === OPEN_PR ? PR_CARD : null }).chains.flatMap(chain => chain.rows).filter(row => row.card.id === PR_HELD).map(row => row.wait)
     expect(waits).toEqual([{ kind: 'card', card: PR_CARD, file: SHARED_PATH }])
 
-    const json = JSON.parse(busJson(BOARD_PAGE_BUS, bus.db, NOW)) as { laneHeads?: unknown }
+    const json = JSON.parse(busJson(boardOnTheFake(bus.db), NOW)) as { laneHeads?: unknown }
     expect(json.laneHeads).toBeUndefined()
   })
 })
