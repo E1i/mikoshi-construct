@@ -328,6 +328,7 @@ function decision(id: number, scope: number[], fields: Record<string, unknown> =
   return event({ dedupeKey: `${DECISION_RECORDED}:${id}`, type: DECISION_RECORDED, actor: 'owner', payload: { decision_id: id, text: `decision ${id}.`, scope, source: 'owner', ...fields } })
 }
 
+const A_MUTATION_STEP = 'a mutation that survives, one left unchecked, and a kill of one nobody recorded'
 const STORE_STEPS: Readonly<Record<string, readonly BusEvent[]>> = {
   'an admission, a queued task and an observed pull request': ADMISSION_AND_TASK,
   'decisions, one superseding another, and a forged one': [decision(1, []), decision(2, [DECIDED_CARD], { supersedes: [1] }), { ...decision(3, []), actor: 'policy' }],
@@ -338,7 +339,7 @@ const STORE_STEPS: Readonly<Record<string, readonly BusEvent[]>> = {
   ],
   'an import that leaves recorded decisions out': [event({ dedupeKey: 'imported', type: DECISIONS_IMPORTED, actor: 'netwatch', payload: { decisions: [{ decision_id: 5, text: 'only in the file.', scope: [] }] } })],
   'a merge that spends a decision of its card': [decision(6, [DECIDED_CARD]), event({ dedupeKey: 'merged', type: MERGE_DONE, actor: 'worker:merge:s1', cardId: DECIDED_CARD, pr: 40, head: HEAD })],
-  'a mutation that survives, one left unchecked, and a kill of one nobody recorded': [
+  [A_MUTATION_STEP]: [
     event({ dedupeKey: 'unchecked', type: MUTATION_UNCHECKED, actor: 'policy', cardId: 9, pr: 40, head: HEAD, payload: { contract: 2, file: 'src/b.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null, reason: 'no test loads its file', run: 42 } }),
     event({ dedupeKey: 'survived', type: MUTATION_SURVIVED, actor: 'policy', cardId: 9, pr: 40, head: HEAD, payload: { contract: 1, file: 'src/a.ts', line: 3, operator: 'code:===', source: '===', replacement: '!==', release: null, module: null } }),
     event({ dedupeKey: 'killed', type: MUTATION_KILLED, actor: 'policy', cardId: null, head: HEAD, payload: { id: 'unknown' } }),
@@ -375,6 +376,36 @@ describe('the projection store of the fake holds the tables of the real bus, fol
       expect(schemaOf(real.db).length).toBeGreaterThan(0)
       expect(schemaOf(fake.db)).toEqual(schemaOf(real.db))
     })
+  })
+
+  it('a bus of the version before the unchecked mutations gets the same columns and keeps the same records in both', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'bus-before-unchecked-'))
+    const oldBus = (name: string): string => {
+      const file = path.join(dir, name)
+      const db = openBus(file)
+      STORE_STEPS[A_MUTATION_STEP]!.filter(({ type }) => type === MUTATION_SURVIVED).forEach(each => appendEvent(db, each))
+      reduce(db, 'pending', busProjections())
+      for (const table of ['mutation_records', 'mutation_records_snapshot'])
+        db.exec(`ALTER TABLE ${table} DROP COLUMN reason; ALTER TABLE ${table} DROP COLUMN run`)
+      db.exec(`${versionModule.BUS_VERSION_RECORD} = ${versionModule.BUS_VERSION_BEFORE_UNCHECKED_MUTATION}`)
+      db.close()
+      return file
+    }
+    const real = openBus(oldBus('real.db'))
+    const fake = new BusFakeStore(new DatabaseSync(oldBus('fake.db')), Rejection).db
+    try {
+      const columnsOf = (db: DatabaseSync): unknown[] => db.prepare('SELECT name, type FROM pragma_table_info(\'mutation_records\')').all().map(row => ({ ...row }))
+      const recordsOf = (db: DatabaseSync): unknown[] => db.prepare('SELECT * FROM mutation_records').all().map(row => ({ ...row }))
+      expect(columnsOf(real).slice(-2)).toEqual([{ name: 'reason', type: 'TEXT' }, { name: 'run', type: 'INTEGER' }])
+      expect(columnsOf(fake)).toEqual(columnsOf(real))
+      expect(recordsOf(real)).toMatchObject([{ file: 'src/a.ts', state: 'open', reason: null, run: null }])
+      expect(recordsOf(fake)).toEqual(recordsOf(real))
+    }
+    finally {
+      real.close()
+      fake.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('after every step the store counts, projects and journals as the real bus does', () => {

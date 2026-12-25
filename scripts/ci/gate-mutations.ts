@@ -12,6 +12,7 @@ import { weightOf } from './shard.js'
 
 export const UNCHECKED = 'mutations unchecked'
 export const TIME_RAN_OUT = 'the time of the run ended before it was judged'
+export const NO_REASON_GIVEN = 'it was not judged and gave no reason'
 export const SURVIVED_HEADER = 'mutations survived — no test file that imports the changed code kills them. They hold no merge: the bus records each of them after it.'
 
 export type ChangedCode = ReadonlyMap<string, ReadonlySet<number>>
@@ -97,6 +98,12 @@ function taskOf(candidate: Candidate, parts: MutationGateParts): MutantTask {
   return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: rankOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
 }
 
+function reasonOf({ why }: MutantResult): string {
+  if (why === null)
+    return TIME_RAN_OUT
+  return why === '' ? NO_REASON_GIVEN : why
+}
+
 export async function mutationGate(parts: MutationGateParts): Promise<MutationReading> {
   const candidates = generated(parts)
   const results = await parts.run(candidates.map(candidate => taskOf(candidate, parts)))
@@ -107,7 +114,7 @@ export async function mutationGate(parts: MutationGateParts): Promise<MutationRe
   return {
     judged: judged.length - unchecked.length,
     survivors: survived.map(leftOf),
-    unchecked: unchecked.map(({ candidate, result }) => ({ ...leftOf(candidate), reason: result.why ?? TIME_RAN_OUT })),
+    unchecked: unchecked.map(({ candidate, result }) => ({ ...leftOf(candidate), reason: reasonOf(result) })),
     lines: [
       ...(survived.length === 0 ? [] : [SURVIVED_HEADER, ...survivedLines(survived)]),
       ...(unchecked.length === 0 ? [] : [`${UNCHECKED}: ${unchecked.length}`, ...unchecked.map(({ candidate, result }) => `${placeOf(candidate)}${result.why === null ? '' : ` — ${result.why}`}`)]),
