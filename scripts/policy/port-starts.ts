@@ -10,6 +10,12 @@ export interface PortStart {
   text: string
   line: string
   at: number
+  start: string
+}
+
+interface StartReading {
+  end: number
+  expressions: readonly [program: string, args: string] | null
 }
 
 interface PortNames {
@@ -28,6 +34,9 @@ const START_METHODS: ReadonlySet<string> = new Set(['run', 'runInTerminal', 'sta
 const CALLED_PATH = /(?<![\w$#.])(?<lead>\.{0,3})(?<path>[\w$#]+(?:\s*[?!]?\.\s*[\w$#]+)*)\s*(?:\?\.\s*)?\(/g
 const NOT_CODE = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|(?<![^\n])[ \t]*\*[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*(?:`|$)/g
 const HUNK_HEADER = /^@@ -(?<before>\d+)(?:,\d+)? \+(?<after>\d+)/
+const KEY_SEPARATOR = '\u0000'
+const UNSPLITTABLE_CODE = /["'`/<]/
+const UNSPLITTABLE_TEXT = /^\s*\*|`[^`]*\$\{[^}`]*`/m
 
 export function sideText(hunk: string, side: PatchSide): string {
   return hunk.split('\n').filter(line => line[0] === ' ' || line[0] === side).map(line => line.slice(1)).join('\n')
@@ -95,21 +104,80 @@ function startsProgram(lead: string, path: string, names: PortNames): boolean {
   return (lead !== '.' && names.functions.has(path)) || (receiver !== undefined && START_METHODS.has(method) && names.receivers.has(receiver))
 }
 
+function argumentEndsFrom(code: string, open: number): { ends: number[], closed: boolean } {
+  const ends: number[] = []
+  let depth = 0
+  for (let index = open; index < code.length; index += 1) {
+    const char = code[index]!
+    if ('([{'.includes(char))
+      depth += 1
+    else if (')]}'.includes(char))
+      depth -= 1
+    if (depth < 0)
+      return { ends: [...ends, index], closed: true }
+    if (depth === 0 && char === ',')
+      ends.push(index)
+    if (ends.length === 2)
+      return { ends, closed: true }
+  }
+  return { ends, closed: false }
+}
+
+function withoutIndentation(expression: string): string {
+  return expression.includes('`') ? expression.trim() : expression.split('\n').map(line => line.trim()).join('\n').trim()
+}
+
+function startReadingFrom(text: string, code: string, open: number): StartReading {
+  const { ends, closed } = argumentEndsFrom(code, open)
+  if (!closed)
+    return { end: text.length, expressions: null }
+  const end = ends.at(-1)!
+  const programEnd = ends[0]!
+  const read = code.slice(open, end)
+  const splits = !UNSPLITTABLE_CODE.test(read) && !UNSPLITTABLE_TEXT.test(text.slice(open, end)) && !read.trimStart().startsWith('...')
+  return { end, expressions: splits ? [withoutIndentation(text.slice(open, programEnd)), withoutIndentation(text.slice(programEnd + 1, end))] : null }
+}
+
+function opensAndClosesAsOften(line: string): boolean {
+  return line.split('(').length === line.split(')').length
+}
+
 function startsInHunk(hunk: string, side: PatchSide, names: PortNames): PortStart[] {
   const header = HUNK_HEADER.exec(hunk)?.groups
   const first = Number(side === '+' ? header?.after : header?.before)
-  const marks = hunk.split('\n').map(line => line[0]).filter(mark => mark === ' ' || mark === side)
+  const marks = hunk.split('\n').map(line => line[0])
+  const shown = marks.flatMap((mark, index) => mark === ' ' || mark === side ? [index] : [])
   const text = sideText(hunk, side)
+  const code = codeLinesOf(text).join('\n')
   const lines = text.split('\n')
   const lineAt = (index: number): number => text.slice(0, index).split('\n').length - 1
+  const changedBetween = (from: number, to: number): boolean => marks.slice(shown[from], shown[to]! + 1).some(mark => mark === '+' || mark === '-')
   return [...text.matchAll(CALLED_PATH)].flatMap((match) => {
     const { lead, path } = match.groups as { lead: string, path: string }
+    const callee = path.replace(/[\s?!]/g, '')
+    if (!startsProgram(lead, callee, names))
+      return []
+    const open = match.index + match[0].length
     const from = lineAt(match.index)
-    const to = lineAt(match.index + match[0].length)
-    if (!marks.slice(from, to + 1).includes(side) || !startsProgram(lead, path.replace(/[\s?!]/g, ''), names))
+    const to = lineAt(open)
+    const inCode = code[open - 1] === '('
+    const { end, expressions } = inCode ? startReadingFrom(text, code, open) : { end: open, expressions: null }
+    if (!changedBetween(from, lineAt(end)))
       return []
     const held = lines.slice(from, to + 1).map(line => line.trim()).join(' ')
-    return [{ form: PORT_START, text: held, line: held, at: first + from }]
+    const pairedBy = expressions ?? (!inCode && opensAndClosesAsOften(held) ? [held] : [`unread on ${side}`])
+    return [{ form: PORT_START, text: held, line: held, at: first + from, start: [PORT_START, callee.split('.').at(-1)!, ...pairedBy].join(KEY_SEPARATOR) }]
+  })
+}
+
+export function unpairedCalls<Call>(calls: readonly Call[], others: readonly Call[], keyOf: (call: Call) => string): Call[] {
+  const held = new Map<string, number>()
+  for (const other of others)
+    held.set(keyOf(other), (held.get(keyOf(other)) ?? 0) + 1)
+  return calls.filter((call) => {
+    const left = held.get(keyOf(call)) ?? 0
+    held.set(keyOf(call), left - 1)
+    return left <= 0
   })
 }
 
