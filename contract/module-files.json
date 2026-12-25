@@ -894,6 +894,7 @@
     "scripts/tests/ci/layers.test.ts",
     "scripts/tests/ci/mutants-generate.test.ts",
     "scripts/tests/ci/mutants-run.test.ts",
+    "scripts/tests/ci/mutation-tests-through-the-loader.test.ts",
     "scripts/tests/ci/mutations-before-push.test.ts",
     "scripts/tests/ci/mutations-in-ci.test.ts",
     "scripts/tests/ci/no-match-reporter.test.ts",

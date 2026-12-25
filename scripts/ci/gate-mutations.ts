@@ -38,10 +38,30 @@ interface Judged { candidate: Candidate, result: MutantResult }
 
 const MUTATED_CODE = new RegExp(`^(?:${FACTORY_ROOT}|src)/.+\\.[cm]?[jt]s$`)
 const DECLARATIONS_ONLY = /\.d\.[cm]?ts$/
-const CODE_RANK = 0
-const REGEX_RANK = 1
 const SHOWN_CHARACTERS = 80
 const REGEX_LOSSES: Readonly<Record<string, string>> = { [DROP_BRANCH]: 'the branches', [DROP_OPTIONAL_GROUP]: 'the optional groups' }
+
+export const OPERATOR_GROUPS: readonly (readonly string[])[] = [
+  [
+    'code:condition-true',
+    'code:condition-false',
+    'code:===',
+    'code:!==',
+    'code:<',
+    'code:<=',
+    'code:>',
+    'code:>=',
+    'code:&&',
+    'code:||',
+    'code:??',
+    'code:drop-not',
+    'code:drop-statement',
+    'code:drop-call',
+    'code:swap-call',
+  ],
+  ['code:+', 'code:-', 'code:number', 'code:boolean'],
+  [DROP_BRANCH, DROP_OPTIONAL_GROUP],
+]
 
 export function isMutated(file: string): boolean {
   return MUTATED_CODE.test(file) && !DECLARATIONS_ONLY.test(file) && !isTest(file) && !file.startsWith(`${FACTORY_FOLDERS.tests[0]}/`) && generatorOf(file) === null
@@ -49,7 +69,18 @@ export function isMutated(file: string): boolean {
 
 export function testsOfChange(graph: Graph): MutationGateParts['testsOf'] {
   const importers = reverseGraph(graph)
-  return file => [...new Set(importers.get(file))].filter(isTest).sort()
+  return (file) => {
+    const seen = new Set([file])
+    let step = [file]
+    while (step.length > 0) {
+      step = [...new Set(step.flatMap(each => importers.get(each) ?? []))].filter(each => !seen.has(each))
+      const tests = step.filter(isTest)
+      if (tests.length > 0)
+        return tests.sort()
+      step.forEach(each => seen.add(each))
+    }
+    return []
+  }
 }
 
 function clipped(text: string): string {
@@ -81,8 +112,9 @@ function survivedLines(survived: readonly Candidate[]): string[] {
   return [...gaps.values()].map(gap => `survived: ${gap[0]!.file}:${Math.min(...gap.map(({ mutant }) => mutant.line))} ${lossesOf(gap)}`)
 }
 
-function rankOf({ mutant }: Candidate): number {
-  return mutant.kind === 'code' ? CODE_RANK : REGEX_RANK
+export function rankOf(operator: string): number {
+  const place = OPERATOR_GROUPS.findIndex(group => group.includes(operator))
+  return place === -1 ? OPERATOR_GROUPS.length : place
 }
 
 function generated(parts: MutationGateParts): Candidate[] {
@@ -90,12 +122,12 @@ function generated(parts: MutationGateParts): Candidate[] {
     const tests = parts.testsOf(file)
     return parts.generator.mutantsOf(parts.read(file), lines).map((mutant): Candidate => ({ file, mutant, tests }))
   })
-  return candidates.sort((a, b) => rankOf(a) - rankOf(b))
+  return candidates.sort((a, b) => rankOf(a.mutant.operator) - rankOf(b.mutant.operator))
 }
 
 function taskOf(candidate: Candidate, parts: MutationGateParts): MutantTask {
   const { file, mutant, tests } = candidate
-  return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: rankOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
+  return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: rankOf(mutant.operator), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
 }
 
 function reasonOf({ why }: MutantResult): string {
