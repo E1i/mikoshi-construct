@@ -3,8 +3,14 @@ import type { BusEventRow, BusEventsQuery, BusQueueName } from '../bus-contract.
 import type { CardEventReads } from '../card-reads.js'
 import type { PrRow } from '../pr-readings.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
-import { cardPriorityOf } from '../card-reads.js'
+import { cardPriorityOf, cardReadsOf } from '../card-reads.js'
+import { POLICY_DENIED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../events.js'
 import { all, ofPr, openPrsWhere } from '../pr-readings.js'
+
+const MERGE = 'merge'
+const NEVER = 0
+
+type ReadEvents = UpdateRepository['events']
 
 export interface UpdateRow {
   pr: number | null
@@ -22,6 +28,7 @@ export interface UpdateCauses extends UpdateRow {
 }
 
 export interface SentToUpdate extends UpdateRow {
+  mergeable: string | null
   sent_at: number
 }
 
@@ -78,7 +85,8 @@ export interface UpdateBusReads {
 
 export interface UpdateRepository extends Pick<UpdateBusReads, 'keyOf' | 'holdsTheTurn' | 'noTurnHeldBeside' | 'completed' | 'mergeRefused'> {
   openPrsWithTheirUpdateCauses: (admits: (row: UpdateCauses) => boolean) => UpdateRow[]
-  openPrsAMergeSentToUpdate: (admits: AdmitsUpdate) => SentToUpdate[]
+  openPrsAMergeSentToUpdate: (admits: (row: SentToUpdate) => boolean) => SentToUpdate[]
+  prsWaitingOnlyForTheOwnerMerge: (ts: string) => ReadonlySet<number>
   recordedOrder: () => UpdateOrder
   aMergeCandidate: (ts: string) => AdmitsUpdate
   decidedPastRoundLimit: (ts: string) => AdmitsUpdate
@@ -101,7 +109,27 @@ function openPrsWithTheirUpdateCauses(port: UpdateBusReads, topPriority: string)
 }
 
 function openPrsAMergeSentToUpdate(port: UpdateBusReads, topPriority: string): string {
-  return openPrsByCardPriority(topPriority, `sent_at IS NOT NULL`, `, ${port.aMergeSentToUpdate} AS sent_at`)
+  return openPrsByCardPriority(topPriority, `sent_at IS NOT NULL`, `, prs.mergeable, ${port.aMergeSentToUpdate} AS sent_at`)
+}
+
+function newestWindowShardInForce(events: ReadEvents, ts: string): number {
+  const ended = new Set(events({ types: [SHARD_REVOKED, SHARD_EXPIRED] }).map(event => event.data?.id))
+  const inForce = events({ types: [SHARD_ISSUED], newestFirst: true }).find(({ data }) =>
+    data?.window === true && !ended.has(data.id) && typeof data.until === 'string' && Date.parse(data.until) > Date.parse(ts))
+  return inForce?.id ?? NEVER
+}
+
+function lastAuthorityDenialOfTheMerge(events: ReadEvents, pr: number): number {
+  return events({ types: [POLICY_DENIED], pr, newestFirst: true }).find(({ data }) => data?.command === MERGE && data.kind === 'authority')?.id ?? NEVER
+}
+
+function prsWaitingOnlyForTheOwnerMerge(db: DatabaseSync, port: UpdateBusReads, ts: string): ReadonlySet<number> {
+  const waiting = cardReadsOf(db, port.cardReads(db)).openWaitPrsOf(MERGE)
+  if (waiting.size === 0)
+    return waiting
+  const events: ReadEvents = query => port.events(db, query)
+  const shard = newestWindowShardInForce(events, ts)
+  return new Set([...waiting].filter(pr => shard <= lastAuthorityDenialOfTheMerge(events, pr)))
 }
 
 export function updateRepositoryOf(db: DatabaseSync, port: UpdateBusReads, topPriority: string): UpdateRepository {
@@ -112,7 +140,8 @@ export function updateRepositoryOf(db: DatabaseSync, port: UpdateBusReads, topPr
     completed: port.completed,
     mergeRefused: port.mergeRefused,
     openPrsWithTheirUpdateCauses: admits => port.rowsAdmitted(db, openPrsWithTheirUpdateCauses(port, topPriority), row => admits(row as UpdateCauses)),
-    openPrsAMergeSentToUpdate: admits => port.rowsAdmitted(db, openPrsAMergeSentToUpdate(port, topPriority), admits) as SentToUpdate[],
+    openPrsAMergeSentToUpdate: admits => port.rowsAdmitted(db, openPrsAMergeSentToUpdate(port, topPriority), row => admits(row as SentToUpdate)) as SentToUpdate[],
+    prsWaitingOnlyForTheOwnerMerge: ts => prsWaitingOnlyForTheOwnerMerge(db, port, ts),
     recordedOrder: () => port.recordedOrder(db),
     aMergeCandidate: ts => port.aMergeCandidate(db, ts),
     decidedPastRoundLimit: ts => port.decidedPastRoundLimit(db, ts),
