@@ -1562,6 +1562,7 @@
     "scripts/tests/nodes/review/round-limit-opens-owner-wait.test.ts",
     "scripts/tests/nodes/review/visual-review-reads-the-shots.test.ts",
     "scripts/tests/nodes/update-holds-no-connection.test.ts",
+    "scripts/tests/nodes/update/an-owner-waiting-pr-is-not-updated.test.ts",
     "scripts/tests/nodes/update/update-key-per-action.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",
