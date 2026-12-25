@@ -29,10 +29,12 @@ function updateDue(repository: UpdateRepository, ts: string): (row: UpdateCauses
   const order = repository.recordedOrder()
   const mayMerge: AdmitsUpdate = repository.aMergeCandidate(ts)
   const decided: AdmitsUpdate = repository.decidedPastRoundLimit(ts)
+  const ownerMergeAwaited = repository.prsWaitingOnlyForTheOwnerMerge(ts)
   return (row) => {
-    const ownWork = row.mergeable === 'dirty' ? row.answering === 0 : row.dependency_due === 1
+    const conflictToResolve = row.mergeable === 'dirty' && row.answering === 0
+    const behindWork = (row.mergeable !== 'dirty' && row.dependency_due === 1) || row.sent_at !== null || order.needUpdate.has(row.pr!)
     const turn = repository.holdsTheTurn(order, row.pr) || (decided(row) && repository.noTurnHeldBeside(order, row.pr))
-    return turn && mayMerge(row) && (ownWork || row.sent_at !== null || order.needUpdate.has(row.pr!))
+    return turn && mayMerge(row) && (conflictToResolve || (behindWork && !ownerMergeAwaited.has(row.pr!)))
   }
 }
 
@@ -47,7 +49,9 @@ export function updateCandidates(repository: UpdateRepository, ts: string): Queu
 }
 
 function updatesSpentBeforeAMergeSentThem(repository: UpdateRepository, ts: string): UpdateRequeue[] {
-  return repository.openPrsAMergeSentToUpdate(repository.aMergeCandidate(ts)).flatMap((row) => {
+  const mayMerge: AdmitsUpdate = repository.aMergeCandidate(ts)
+  const ownerMergeAwaited = repository.prsWaitingOnlyForTheOwnerMerge(ts)
+  return repository.openPrsAMergeSentToUpdate(row => mayMerge(row) && (row.mergeable === 'dirty' || !ownerMergeAwaited.has(row.pr!))).flatMap((row) => {
     const spent: UpdateRequeue = { task_key: repository.keyOf({ queue: UPDATE_KIND, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, decision: repository.decisionKeyOf(ts, row.card_id) }), queue: UPDATE_KIND, card_id: row.card_id, pr: row.pr, head: row.head, failure: Number(row.sent_at) }
     const task = repository.taskByKey(spent.task_key)
     return task?.state === repository.completed && Number(task.event_id) < spent.failure ? [spent] : []
