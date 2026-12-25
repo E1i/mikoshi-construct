@@ -9,7 +9,7 @@ import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { busCardEvents } from '../scripts/tests/bus/intake-on-fake.js'
 import { projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { parseCard } from '../src/card/grammar.js'
-import { witnessDowngrades } from '../src/commands/intake/admit.js'
+import { witnessDowngrades } from '../src/commands/intake/admit-witnesses.js'
 import { parseDraft } from '../src/commands/intake/draft.js'
 import { runIntake } from '../src/commands/intake/index.js'
 
