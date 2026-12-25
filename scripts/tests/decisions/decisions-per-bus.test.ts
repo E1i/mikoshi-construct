@@ -61,7 +61,7 @@ function busAt(home: string, busPath: string, clock: Clock): Bus {
   writeFileSync(decisionsFileOf(busPath), '# Owner decisions\n\n')
   const db = openBus(busPath)
   opened.push(db)
-  return { path: busPath, db, composed: composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, home) }
+  return { path: busPath, db, composed: composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, home, {}) }
 }
 
 function twoBuses(): { home: string, clock: Clock, machine: Bus, repository: Bus } {

@@ -502,7 +502,7 @@ export function realAnswererTools(bus: AnswererBus & { heartbeats: SessionBeatBu
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
-    pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, () => new Date(), measureCardSession(client)),
+    pulse: busSessionPulseOn(sessionBeatsAt(bus.heartbeats), busPath, () => new Date(), measureCardSession(client, env)),
     cardText,
     available: card => hasClientTranscript(env, card.worktree, card.session),
     remoteHead,

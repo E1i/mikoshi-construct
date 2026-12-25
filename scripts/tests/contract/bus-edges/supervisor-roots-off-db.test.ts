@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import * as flags from '../../../ports/bus-process-flags.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const ROOTS = ['scripts/supervisor/bg.ts', 'scripts/supervisor/start.ts', 'scripts/supervisor/supervisor.ts', 'scripts/supervisor/workers.ts']
+const ROOTS = ['scripts/supervisor/bg.ts', 'scripts/supervisor/start-root.ts', 'scripts/supervisor/supervisor.ts', 'scripts/supervisor/supervisor-root.ts', 'scripts/supervisor/workers.ts']
 const LEAF = 'scripts/ports/bus-process-flags.ts'
 const DB = 'scripts/core/db.ts'
 const NODE = 'scripts/core/node.ts'

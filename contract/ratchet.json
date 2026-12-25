@@ -1,5 +1,4 @@
 {
-  "debt:env:scripts/supervisor": 12,
   "debt:spawn:scripts/ci": 3,
   "debt:spawn:scripts/construct": 5,
   "debt:spawn:src/commands": 2,

@@ -1,9 +1,11 @@
 {
   "scripts/supervisor/composition.ts": [
-    "scripts/supervisor/start.ts",
+    "scripts/supervisor/start-root.ts",
     "scripts/supervisor/run.ts",
+    "scripts/supervisor/run-root.ts",
     "scripts/supervisor/supervisor.ts",
     "scripts/supervisor/review-bg.ts",
+    "scripts/supervisor/review-bg-root.ts",
     "scripts/supervisor/netwatch-root.ts",
     "scripts/supervisor/reducer-thread.ts",
     "scripts/supervisor/reduce-root.ts",
@@ -19,7 +21,7 @@
     "scripts/nodes/launch/tree-pr-cli.ts",
     "scripts/window/window-door.ts",
     "scripts/owner/inbox-root.ts",
-    "scripts/supervisor/heartbeat-process.ts",
+    "scripts/supervisor/heartbeat-root.ts",
     "scripts/supervisor/slot-root.ts",
     "scripts/supervisor/report-root.ts",
     "scripts/intake/witness-fields-backfill-root.ts",
