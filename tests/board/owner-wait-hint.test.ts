@@ -1,5 +1,5 @@
 import type { CardReads } from '../../scripts/core/card-reads.js'
-import type { OwnerWait } from '../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../src/commands/board/index.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

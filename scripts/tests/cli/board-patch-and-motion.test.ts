@@ -1,5 +1,5 @@
-import type { BusFamily } from '../../../src/commands/board/bus-panel.js'
-import type { BusFacts, BusPanelFacts, BusSlot } from '../../../src/commands/board/bus.js'
+import type { BusFamily, BusPanelFacts } from '../../../src/commands/board/bus-panel.js'
+import type { BusFacts, BusSlot } from '../../../src/commands/board/bus.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'

@@ -1,4 +1,4 @@
-import type { OwnerWait } from '../../../src/commands/board/bus.js'
+import type { OwnerWait } from '../../../src/commands/board/index.js'
 import type { BoardFormat } from '../../cli/board-page.js'
 import type { Question } from '../../core/question.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'

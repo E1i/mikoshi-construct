@@ -1,5 +1,6 @@
 import type { Lore } from '../../ui/lore/index.js'
-import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, LaneHead, OwnerWait } from './bus.js'
+import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, LaneHead } from './bus.js'
+import type { OwnerWait } from './index.js'
 import type { CardStage, CardStanding } from './live-view.js'
 import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
 import { SHORT_SHA } from './bus.js'
