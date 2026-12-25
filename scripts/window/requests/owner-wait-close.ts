@@ -1,10 +1,11 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
+import { isDowngradeWait } from '../../core/downgrade-wait.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
 import { execute as amend } from './amend.js'
 import { askedOnTheWait, wordsRefused } from './asked-question.js'
 import { backToTheQueue } from './owner-launch.js'
-import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, ASKED_SEPARATOR, BOARD_ALARM, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, SHARD_DECIDED, stopKindOf } from './reach.js'
+import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, BOARD_ALARM, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
 interface WaitToClose {
@@ -93,28 +94,9 @@ export interface Answered {
   cardId: number
   wait: WaitToClose
   answer: string
-  asked: readonly string[] | null
 }
 
 const NOTHING_AFTER = (): string => ''
-const DOWNGRADE_WAIT_ID = /^W\d+$/
-function downgradeReading(cardId: number, allowed: readonly string[], kept: readonly string[]): string {
-  const allows = allowed.length > 0 ? `read as allowing ${allowed.join(ASKED_SEPARATOR)}` : ''
-  const keeps = kept.length > 0 ? `read as not allowing ${kept.join(ASKED_SEPARATOR)}: only a plain consent, or words that name the card #${cardId} and the witness id, allow a witness downgrade, and intake does not ask it again while this answer is in force` : ''
-  return [allows, keeps].filter(line => line !== '').join('; ')
-}
-
-function downgradeAnswered(context: RequestContext, at: Answered, asked: readonly string[]): string {
-  const read = ownerAnswerOnADowngrade(at.id, asked, at.answer)
-  return `${downgradeReading(at.cardId, read.allowed, read.kept)}; ${bindingWordsToTheCard(context, at.cardId, read.words).line}`
-}
-
-export function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
-  if (!DOWNGRADE_WAIT_ID.test(id))
-    return null
-  const asked = context.cards.openDecisionWaitsOfCard(cardId).find(wait => wait.id === id)?.text
-  return asked === undefined ? null : asked.split(ASKED_SEPARATOR)
-}
 
 interface UnmovedAnswer {
   id: string
@@ -136,16 +118,12 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
     return ''
   if (context.liveTask(cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
-  if (at.asked !== null)
-    return `the owner's answer to ${at.id} is recorded on the witness downgrade of card #${cardId} it asked: the next intake --admit reads it, and the answer round the wait parked is queued again once it closes`
   return raiseDeadEnd(context, { ...at, pr: at.wait.pr }, `card #${cardId} has no queued or leased task and no live session`)
 }
 
 function todaysAnswer(context: RequestContext, at: Answered): string {
   if (at.wait.need === MERGE_NEED)
     return answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer)
-  if (at.asked !== null)
-    return downgradeAnswered(context, at, at.asked)
   return WAITS_A_DECISION_ANSWERS.has(at.wait.need) ? bindingWordsToTheCard(context, at.cardId, decisionOnAWait(at.id, at.answer)).line : ''
 }
 
@@ -239,8 +217,6 @@ export function widenOnOwnerWord(context: RequestContext, at: Answered, word: { 
 }
 
 function moveOf(context: RequestContext, at: Answered): Move | Binding {
-  if (at.asked !== null)
-    return noActionMove(context, at, '')
   switch (ownerActionOf(at.answer)) {
     case 'merge':
       return mergeMove(context, at)
@@ -272,6 +248,16 @@ export function closedWith(context: RequestContext, request: number, id: string,
   }
 }
 
+export function onlyDowngradeWaitOf(context: RequestContext, cardId: number | null): string | null {
+  const [wait, ...others] = cardId === null ? [] : context.cards.openWaitsOfCard(cardId)
+  return wait !== undefined && others.length === 0 && isDowngradeWait(wait.id) ? wait.id : null
+}
+
+export function closedAllowingNothing(context: RequestContext, request: number, id: string, answer: string, left: (why: string) => Executed): Executed {
+  const outcome = closedWith(context, request, id, answer, { within: NOTHING_AFTER, after: NOTHING_AFTER })
+  return outcome.closed ? { done: true, why: `closed ${id}: ${answer}; ${id} was opened without a question, so its answer allows nothing: the next intake --admit or --amend asks again, with options` } : left(outcome.refusal)
+}
+
 function closeWaitOnOwnerWord(context: RequestContext, request: number, id: string, wait: WaitToClose, stop: number | null): Executed {
   if (wait.state !== OPEN_WAIT)
     return { done: false, why: `${id} is closed already` }
@@ -283,8 +269,10 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, answer, asked: downgradeAskedBy(context, id, wait.card_id) }
-  if (at !== null && at.asked === null && ownerActionOf(answer) === 'widen')
+  if (isDowngradeWait(id))
+    return closedAllowingNothing(context, request, id, answer, left)
+  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, answer }
+  if (at !== null && ownerActionOf(answer) === 'widen')
     return widenOnOwnerWord(context, at, word, wideningInWords(context, at))
   const move = at === null ? cardlessMove(context, { id, request, pr: wait.pr, answer }) : moveOf(context, at)
   if (!('within' in move))

@@ -5,8 +5,10 @@ import type { StoredEvent } from '../core/stored-event.js'
 import { riskOf } from '../../src/card/risk.js'
 import { ownersAuthorityUnder, windowDecisionOf } from '../core/bus-contract.js'
 import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
+import { DOWNGRADE_WAIT_PREFIX, downgradeWaitId, isDowngradeWait } from '../core/downgrade-wait.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
+import { parseQuestion } from '../core/question.js'
 import { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, payloadOf, reject, WAIT_ID } from '../core/stored-event.js'
 import { cardIdOf, positiveInteger } from '../ports/identifier-shapes.js'
 
@@ -39,9 +41,6 @@ export function standingStopOn(bus: Pick<CardBus, 'standingStopOf'>, cardId: num
 }
 
 export type EndedCardWaitsBus = Pick<CardBus, 'cardsWithAState' | 'openWaitsOfCard' | 'append'>
-
-export const DOWNGRADE_WAIT_PREFIX = 'W'
-const DOWNGRADE_WAIT_ID = new RegExp(`^${DOWNGRADE_WAIT_PREFIX}\\d+$`)
 
 export interface OwnerWaitFacts {
   id: string
@@ -86,10 +85,6 @@ function busNamesTheAction(need: string, command: string | null, pr: number | nu
   return command !== null || (need === 'decision' && pr !== null)
 }
 
-function refusing(id: string): (why: string) => never {
-  return why => reject(`${id} is refused: ${why}`)
-}
-
 type WaitReason = Parameters<WaitRows['standingBeside']>[0]
 
 function refusedAsStanding(waits: WaitRows, reason: WaitReason, refuse: (why: string) => never): void {
@@ -102,7 +97,7 @@ function refusedAsStanding(waits: WaitRows, reason: WaitReason, refuse: (why: st
 function foldOwnerWaitOpened(parts: OwnerWaitParts, event: StoredEvent): void {
   const payload = payloadOf(event)
   const id = typeof payload.id === 'string' && WAIT_ID.test(payload.id) ? payload.id : reject('id is not Q<N>')
-  const refuse = refusing(id)
+  const refuse = (why: string): never => reject(`${id} is refused: ${why}`)
   const need = isOwnerWaitNeed(payload.need) ? payload.need : refuse(`need is not one of ${OWNER_WAIT_NEEDS.join(' | ')}`)
   const text = filled(payload.text) ?? refuse('text is empty')
   const command = optional(payload, 'command', filled)
@@ -130,7 +125,7 @@ function refusedOpening(id: string, parts: OwnerWaitParts): boolean {
 
 function foldOwnerWaitClosed(parts: OwnerWaitParts, event: StoredEvent): void {
   const payload = payloadOf(event)
-  const id = typeof payload.id === 'string' && (WAIT_ID.test(payload.id) || DOWNGRADE_WAIT_ID.test(payload.id)) ? payload.id : reject(`id is not Q<N> or ${DOWNGRADE_WAIT_PREFIX}<N>`)
+  const id = typeof payload.id === 'string' && (WAIT_ID.test(payload.id) || isDowngradeWait(payload.id)) ? payload.id : reject(`id is not Q<N> or ${DOWNGRADE_WAIT_PREFIX}<N>`)
   const answer = filled(payload.answer) ?? reject('answer is empty')
   const state = parts.waits.stateOf(id)
   if (state === null && refusedOpening(id, parts))
@@ -142,8 +137,9 @@ function foldOwnerWaitClosed(parts: OwnerWaitParts, event: StoredEvent): void {
   parts.waits.close(id, { answer, event: event.id })
 }
 
-export function downgradeWaitId(eventId: number): string {
-  return `${DOWNGRADE_WAIT_PREFIX}${eventId}`
+function downgradeTextsOf(questions: unknown, actions: readonly unknown[]): string[] {
+  const parsed = Array.isArray(questions) ? questions.map(parseQuestion) : [{ record: { text: actions.join('; ') } }]
+  return parsed.map(each => 'record' in each ? each.record.text : reject(`a witness downgrade asks a question the contract refuses: ${each.refused.join('; ')}`))
 }
 
 function foldWitnessDowngradeWait(parts: OwnerWaitParts, event: StoredEvent): void {
@@ -152,11 +148,14 @@ function foldWitnessDowngradeWait(parts: OwnerWaitParts, event: StoredEvent): vo
     return
   const card = event.card_id ?? reject('a witness downgrade names no card')
   const actions = Array.isArray(payload.actions) ? payload.actions.map(filled) : []
-  if (actions.length === 0 || actions.includes(null))
+  if (actions.length === 0 || actions.includes(null) || (Array.isArray(payload.questions) && payload.questions.length !== actions.length))
     reject('a witness downgrade names no action for the owner')
-  const [id, need, text] = [downgradeWaitId(event.id), 'decision', actions.join('; ')]
-  refusedAsStanding(parts.waits, { id, card, need, text, prefix: DOWNGRADE_WAIT_PREFIX }, refusing(id))
-  parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr: null }, null), card, pr: null }, event)
+  const asked = downgradeTextsOf(payload.questions, actions).map((text, at, { length }) => ({ id: downgradeWaitId(event.id, at + 1, length), card, need: 'decision', text, prefix: DOWNGRADE_WAIT_PREFIX }))
+  const fresh = asked.filter(wait => parts.waits.standingBeside(wait) === null)
+  if (fresh.length === 0)
+    refusedAsStanding(parts.waits, asked[0]!, why => reject(`${asked[0]!.id} is refused: ${why}`))
+  for (const { id, need, text } of fresh)
+    parts.waits.open({ id, need, text, command: parts.commandOf({ id, need, card, pr: null }, null), card, pr: null }, event)
   parts.closeWaitsOfAnEndedCard(card, event.id)
 }
 

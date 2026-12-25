@@ -101,7 +101,7 @@ export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly str
   return { kind: request, card, ...(reason === null ? {} : { reason }) }
 }
 
-const ANSWERED_BY_ID = /^Q\d+$/
+const ANSWERED_BY_ID = /^(?:Q\d+|W\d+(?:\.\d+)?)$/
 const WINDOW_COMMANDS = [INTAKE_COMMAND, BUS_REQUEST_COMMAND].map(head => `${head} `)
 
 export interface OwnerWaitFacts {

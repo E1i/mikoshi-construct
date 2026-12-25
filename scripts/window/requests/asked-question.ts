@@ -1,6 +1,7 @@
 import type { CardBusEvent, CardBusEventsQuery } from '../../core/card-reads.js'
 import type { Answer, Question, QuestionOption, Refused } from '../../core/question.js'
 import type { RequestContext } from './context.js'
+import { downgradeAskedOn } from '../../core/downgrade-wait.js'
 import { ANSWER_CONTRACT, chosenOption, OWNER_WAIT_OPENED, ownerOptionForm, parseAnswer, parseQuestion } from './reach.js'
 
 const OPTION_NUMBER = /^\d+$/
@@ -22,11 +23,9 @@ export interface OptionSaid {
 
 export function questionOfWait({ events }: QuestionReads, id: string): Question | Refused | null {
   const [opened] = events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`] })
-  const asked = opened?.data?.question ?? null
-  if (asked === null)
-    return null
-  const parsed = parseQuestion(asked)
-  return 'record' in parsed ? parsed.record : parsed
+  const asked = opened?.data?.question ?? downgradeAskedOn(events, id)?.question ?? null
+  const parsed = asked === null ? null : parseQuestion(asked)
+  return parsed !== null && 'record' in parsed ? parsed.record : parsed
 }
 
 export function askedOnTheWait({ port, db }: RequestContext, id: string): Question | Refused | null {

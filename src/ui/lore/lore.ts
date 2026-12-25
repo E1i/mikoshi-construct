@@ -237,11 +237,10 @@ export const LORE: Lore = {
     ? `WAITING // ${file}: ${card}; depends ${depends} not merged, not admitted; card.waiting is in the bus. Admit again once they merge`
     : `WAITING // ${file}: ${card}; depends ${depends} not merged, not admitted. NO BUS // nothing written. Admit again once they merge`,
   intakeAdmitWaitingDryRun: (file: string, card: string, depends: string) => `DRY RUN // WAITING // ${file}: ${card}; depends ${depends} not merged, so --admit would not admit it and would write card.waiting. Nothing written`,
-  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, inBus: boolean) => inBus
-    ? `OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, not admitted; an owner wait is in the bus. Admit again once the owner allows it`
-    : `OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, not admitted. NO BUS // nothing written. Admit again once the owner allows it`,
-  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number) => `DRY RUN // OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so --admit would not admit it and would open an owner wait. Nothing written`,
-  intakeAdmitDowngradeAction: (cardId: number, action: string) => `OWNER // ${action} — ${pnpmCommand('owner:answer')} #${cardId} "${action}" // A WAIT THAT ASKS A QUESTION: ${ownerOptionForm('Q<N>')}`,
+  intakeAdmitDowngrade: (file: string, card: string, witnesses: number, wait: 'open' | 'kept' | 'noBus') =>
+    `OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, not admitted${{ open: '; an owner wait is in the bus', kept: '. WITNESS KEPT // the owner answered to keep the old one, no wait opened', noBus: '. NO BUS // nothing written' }[wait]}. Admit again once the owner allows it`,
+  intakeAdmitDowngradeDryRun: (file: string, card: string, witnesses: number, asks: boolean) => `DRY RUN // OWNER WAIT // ${file}: ${card}; the amend lowers ${witnesses} admitted witness${witnesses === 1 ? '' : 'es'}, so --admit would not admit it and would open ${asks ? 'an owner wait' : 'no owner wait: the owner answered to keep the old one'}. Nothing written`,
+  intakeAdmitDowngradeAction: (cardId: number, action: string, waitIsOpen: boolean) => `OWNER // ${action} — ${waitIsOpen ? `${ownerOptionForm(`#${cardId}`)} // SEVERAL WAITS OPEN: ${ownerOptionForm('W<event>.<n>')}` : 'NO WAIT OPENED BY THIS RUN // the decision below allows it'}`,
   notCarried: 'NOT CLAIMED HERE: this preset can make these and this repository does not carry them. No level, because nothing is enforced by a claim that was never made.',
   notCarriedDoesNotHold: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} does not carry what it would stand on.`,
   notCarriedUnevaluable: (claimId: string, target: string) => `  ${claimId} \u2014 ${target} could not be read, so whether it would stand cannot be determined.`,
