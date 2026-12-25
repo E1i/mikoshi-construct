@@ -1,5 +1,6 @@
-import type { BusCard, BusFacts, CardStage } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts } from '../../src/commands/board/bus.js'
 import type { Goal, PlanProgress } from '../../src/commands/board/goal.js'
+import type { CardStage } from '../../src/commands/board/live-view.js'
 import { describe, expect, it } from 'vitest'
 import { planLine } from '../../src/commands/board/goal.js'
 import { backlogCards, backlogLines, boardScreens, flowLines, goalLines, inLiveView, matrixLines, progressBar, pulseLines, screenLines, servicesLines, standingLine, standingOf } from '../../src/commands/board/screens.js'

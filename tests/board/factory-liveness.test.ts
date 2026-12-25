@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_STARTED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../scripts/core/events.js'
 import { SUPERVISOR_PROCESS } from '../../scripts/supervisor/liveness-judge.js'
 import { printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
-import { SESSION_SHOWN_MINUTES } from '../../src/commands/board/bus.js'
+import { SESSION_SHOWN_MINUTES } from '../../src/commands/board/bus-sessions.js'
 import { WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
 import { writeBus } from './bus-fixture.js'
 
