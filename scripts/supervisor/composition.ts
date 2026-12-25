@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CardAutomaton, CardCondition } from '../ci/card-automaton.js'
 import type { BoundReadOnlyBus, OwnerWaitNeed } from '../core/bus-readings.js'
@@ -148,12 +147,13 @@ export { CLOSE_BUS } from './composition-close.js'
 export { LAUNCH_BUS, launchSessionEnv } from './composition-launch.js'
 export { mainOverlapAt, mutationSurvivorsWatch } from './composition-merge.js'
 export { cardSessionMeasure } from './composition-review.js'
+export type BusConnection = ReturnType<typeof openBus>
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
-export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
-export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, reduceProjections: (db: DatabaseSync, scope: Parameters<typeof reduce>[1]) => reduce(db, scope, busProjections()), EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
+export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: BusConnection) => cardReadsOfTheBus(db).cardsWithAState() } as const
+export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, reduceProjections: (db: BusConnection, scope: Parameters<typeof reduce>[1]) => reduce(db, scope, busProjections()), EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
 export const ANSWER_BUS = { ...ANSWER_NODE_BUS, heartbeats: SESSION_BUS, cardsOf: cardReadsOfTheBus, read: LEASE_HOLDER_BUS.read } as const
-export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
+export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: BusConnection) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
 export const PROCESS_ENVIRONMENT: NodeJS.ProcessEnv = process.env
@@ -163,13 +163,13 @@ export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, ...UPDATE_NODE_BUS } as const
 export const ROLE_BUS = { ...BUS_CONTRACT, processBeats, signStampsSince, windowActor: WINDOW_ACTOR, ownerAnswerLift: OWNER_ANSWER_LIFT, leaseMs: LEASE_MS, reduceRoles } as const
 export const RESTART_BUS = { ...ROLE_BUS, cardReads: busCardReads, expireLeases, leaseNext, recordWorkerIdentity } as const
 const WAIT_BUS: WaitPort = { events, appendEvent, cards: cardReadsOfTheBus, openOwnerWait, closeOwnerWait, currentHeadOf, headPassed, mergeOfPr, inTransaction, queueTask }
-export const sessionBeatsOfTheBus = (db: DatabaseSync): ReturnType<typeof sessionBeatRepositoryOf> => sessionBeatRepositoryOf(db, SESSION_BUS)
+export const sessionBeatsOfTheBus = (db: BusConnection): ReturnType<typeof sessionBeatRepositoryOf> => sessionBeatRepositoryOf(db, SESSION_BUS)
 
-export function waitsOfTheBus(db: DatabaseSync): WaitRepository {
+export function waitsOfTheBus(db: BusConnection): WaitRepository {
   return waitRepositoryOf(db, WAIT_BUS)
 }
 
-export function releaseWaitsOfTheBus(db: DatabaseSync): ReleaseWaits {
+export function releaseWaitsOfTheBus(db: BusConnection): ReleaseWaits {
   return { ...waitsOfTheBus(db), slices: () => new BusRead(db), ownerAnswerLift: OWNER_ANSWER_LIFT }
 }
 
@@ -192,7 +192,7 @@ export function workerIdentity(worker: string, start: HolderStart, env: NodeJS.P
   return { worker, pid: start.pid, started: start.started, ...instanceOf(env), ...provenIdentity(start, own()) }
 }
 
-export function recordOwnStart(db: DatabaseSync, kind: string, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): boolean {
+export function recordOwnStart(db: BusConnection, kind: string, env: NodeJS.ProcessEnv = process.env, own: () => ProcessIdentity | null = ownIdentity): boolean {
   try {
     const { instance } = instanceOf(env)
     const worker = `worker:${kind}:${instance === UNHANDED ? randomUUID() : instance}`
@@ -213,7 +213,7 @@ export function nodeLiveness(): NodeLiveness {
 
 export type { SessionMeasure as CardSessionMeasure, DetectionMode, NodeDeclaration, Scope }
 
-export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: Understood): string | null {
+export function refusesForeignCard(db: BusConnection, lease: Lease, understands: Understood): string | null {
   const version = admittedCardVersion(BUS_CONTRACT, db, lease.cardId)
   return version === null ? null : foreignVersion(understands, 'card', version, `card #${lease.cardId} (${lease.taskKey})`)
 }
@@ -232,15 +232,15 @@ export function busPortAt(busPath: string): BoundReadOnlyBus {
   return readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)
 }
 
-export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
+export function cardStatesOfTheBus(db: BusConnection): CardsOfTheBus {
   return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db), slicesOf: BUS_CONTRACT.slicesOf })
 }
 
-export function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
+export function cardReadsOfTheBus(db: BusConnection): CardReads<OwnerWaitNeed> {
   return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
-export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
+export function boardReadsOfTheBus(db: BusConnection): BoardReads {
   const [reads, cards] = [busCardReads(db), cardReadsOfTheBus(db)]
   return {
     ...reads,
@@ -257,7 +257,7 @@ export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
   }
 }
 
-export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
+export function cardBusOfTheBus(db: BusConnection): CardBus<OwnerWaitNeed> {
   const reads = busCardReads(db)
   return {
     ...cardReadsOf<OwnerWaitNeed>(db, reads),
@@ -273,22 +273,22 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
   }
 }
 
-function statesWithTheArchive(db: DatabaseSync, cardIds: readonly number[]): Map<number, string | null> {
+function statesWithTheArchive(db: BusConnection, cardIds: readonly number[]): Map<number, string | null> {
   return ARCHIVE_READINGS.withArchivedStates(db, cardIds, cardReadsOfTheBus(db).cardStatesAmong(cardIds))
 }
 
-function endedCardBusOf(db: DatabaseSync): EndedCardBus {
+function endedCardBusOf(db: BusConnection): EndedCardBus {
   return { cardStatesAmong: cardIds => statesWithTheArchive(db, cardIds), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
 }
 
-const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
+const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: BusConnection, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
 export { WITNESS_BUS, witnessChildIdentity } from './composition-witness.js'
 
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
 }
 
-export type CardTransitionsOfTheBus = CardTransitions & { bus: typeof ANSWER_BUS, busOf: (db: DatabaseSync) => CardBus<OwnerWaitNeed> }
+export type CardTransitionsOfTheBus = CardTransitions & { bus: typeof ANSWER_BUS, busOf: (db: BusConnection) => CardBus<OwnerWaitNeed> }
 
 export function cardBodiesAt(busPath: string): CardBodyReader {
   return cardBodyReaderOf(cardBodiesOn(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)))
@@ -302,7 +302,7 @@ export function cardTransitions(): CardTransitionsOfTheBus {
   return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event), busOf: cardBusOfTheBus }
 }
 
-export function pullRequests(db: DatabaseSync): readonly PullHead[] {
+export function pullRequests(db: BusConnection): readonly PullHead[] {
   return prs.all(db)
 }
 
@@ -325,7 +325,7 @@ export function nodeSupply(): NodeSupply {
   return {
     cards: cardTransitions(),
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
-    recordProcessHeartbeat: (db: DatabaseSync, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
+    recordProcessHeartbeat: (db: BusConnection, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[3]) => recordProcessHeartbeatOn(sessionBeatsOfTheBus(db), ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
     ...snapshotIdentities(),
@@ -348,7 +348,7 @@ export function cardSessionPulse(busPath: string, clock: () => Date, measure: Se
 
 const PLAN_PARTS: PlanParts = { owner: OWNER, recut: RECUT_ACTOR, payloadOf }
 
-function foldPlanByItsActors(db: DatabaseSync, event: StoredEvent): void {
+function foldPlanByItsActors(db: BusConnection, event: StoredEvent): void {
   foldPlanEvent(planRepositoryOf(db, { byId }), event, PLAN_PARTS)
 }
 
@@ -356,15 +356,15 @@ function planFolds(): Record<string, Fold> {
   return Object.fromEntries([PLAN_OPENED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_CLOSED, CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED].map(type => [type, foldPlanByItsActors]))
 }
 
-export function ratchetThresholdSets(db: DatabaseSync): (cardId: number) => ThresholdSet[] {
+export function ratchetThresholdSets(db: BusConnection): (cardId: number) => ThresholdSet[] {
   return ratchetThresholdSetsIn(new BusRead(db))
 }
 
-export function cardAllowances(db: DatabaseSync): (cardId: number) => string[] {
+export function cardAllowances(db: BusConnection): (cardId: number) => string[] {
   return cardId => cardAllowancesIn(new BusDecisions(db), cardId)
 }
 
-export function derivedHolds(db: DatabaseSync, readTree: (db: DatabaseSync, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree))): DerivedHolds {
+export function derivedHolds(db: BusConnection, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree))): DerivedHolds {
   return derivedHoldsUnder(cardAllowances(db), cardId => readTree(db, cardId))
 }
 
@@ -393,7 +393,7 @@ export const DECISION_EVENT_READS: DecisionEventReads = {
   openBus,
 }
 
-export function recordDecision(db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void {
+export function recordDecision(db: BusConnection, decision: Parameters<typeof recordDecisionWith>[1]): void {
   recordDecisionWith(db, decision, DECISION_EVENT_READS)
 }
 
@@ -413,9 +413,9 @@ function cardWaitParts(): OnAConnection<CardWaitParts> {
 
 const PR_FIELDS = { isFullSha, prOf }
 
-type CardLink = (db: DatabaseSync, cardId: number, pr: number, refusal: string | null, eventId: number) => void
+type CardLink = (db: BusConnection, cardId: number, pr: number, refusal: string | null, eventId: number) => void
 
-function linkTheCardOfThePr(db: DatabaseSync, event: StoredEvent, pr: number, link: CardLink): void {
+function linkTheCardOfThePr(db: BusConnection, event: StoredEvent, pr: number, link: CardLink): void {
   const bus = cardBusOfTheBus(db)
   const cardId = bus.prOf(pr)?.card_id ?? event.card_id
   if (cardId !== null)
@@ -432,7 +432,7 @@ export function busCardLinkFolds(): Record<string, Fold> {
   }
 }
 
-function releaseTheCardsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent): void {
+function releaseTheCardsTheDecisionsAnswer(db: BusConnection, event: StoredEvent): void {
   for (const answer of answersOfTheDecisions(db, event.id, DECISION_EVENT_READS))
     cardsAnswered(BUS_CONTRACT, db, JSON.parse(answer.scope) as number[], answer.named, event.id, CARD_PR_READINGS)
 }
@@ -500,26 +500,26 @@ export function busProjections(): Projections & { report: ReportBus } {
   return { ...projections, report: reportBusOf(projections) }
 }
 
-function reduceRoles(db: DatabaseSync): void {
+function reduceRoles(db: BusConnection): void {
   for (const projection of busProjections().incremental.filter(each => each.table === 'roles'))
     BUS_CONTRACT.reduceProjection(db, projection)
 }
 
-const decisionsAt = (db: DatabaseSync, ts: string): InForceDecision[] => decisionsInForceAt(db, new Date(ts))
+const decisionsAt = (db: BusConnection, ts: string): InForceDecision[] => decisionsInForceAt(db, new Date(ts))
 
 const MERGED_PR_STATE = 'merged'
 
 export const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => prs.ofCard(db, cardId).filter(row => row.state === MERGED_PR_STATE).map(row => row.event_id) }
 
-export const ownerAnswersOfTheBus = (db: DatabaseSync): ReturnType<typeof ownerAnswerRepositoryOf> => ownerAnswerRepositoryOf(db, { cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS })
+export const ownerAnswersOfTheBus = (db: BusConnection): ReturnType<typeof ownerAnswerRepositoryOf> => ownerAnswerRepositoryOf(db, { cardBusOf: cardBusOfTheBus, prs: INBOX_PR_READINGS })
 
-export function composeBus(db: DatabaseSync): DatabaseSync {
+export function composeBus(db: BusConnection): BusConnection {
   registerCardFunctions(db, CARD_BLOCKS, blocksJsonOfLine)
   db.function(OWNER_QUESTION_ANSWERED, stop => stop === null ? 0 : Number(ownerQuestionAnsweredOn(cardBusOfTheBus(db), Number(stop), cardId => INBOX_PR_READINGS.mergedAt(db, cardId))))
   return db
 }
 
-export function openComposedBus(file: string = defaultBusPath()): DatabaseSync {
+export function openComposedBus(file: string = defaultBusPath()): BusConnection {
   return composeBus(openBus(file))
 }
 
@@ -542,11 +542,11 @@ export function candidateRules(): QueueRules & MergeRules {
   return { ...rules, fastLane: fastLaneOnTheBus(latest), bus: mergeReadsUnder(rules) }
 }
 
-export function reviewCandidatesOfTheBus(db: DatabaseSync, ts: string): QueuedTask[] {
+export function reviewCandidatesOfTheBus(db: BusConnection, ts: string): QueuedTask[] {
   return reviewsDue(candidateRules())(db, ts)
 }
 
-export function closeCandidatesOfTheBus(db: DatabaseSync, ts: string): QueuedTask[] {
+export function closeCandidatesOfTheBus(db: BusConnection, ts: string): QueuedTask[] {
   return closesDue(candidateRules())(db, ts)
 }
 
@@ -609,13 +609,13 @@ function sourceSelects(source: QueueSource): CardsSelected {
   return (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)]
 }
 
-function openOwnerWaitCards(db: DatabaseSync): number[] {
+function openOwnerWaitCards(db: BusConnection): number[] {
   const read = new BusRead(db)
   const closed = new Set(read.slice(OWNER_WAIT_CLOSED, ['id']).map(event => event.fields.id))
   return read.where({ card: ANY }).slice(OWNER_WAIT_OPENED, ['id']).filter(event => !closed.has(event.fields.id)).map(event => event.card!)
 }
 
-function cardsDeferredByTheOwner(db: DatabaseSync): number[] {
+function cardsDeferredByTheOwner(db: BusConnection): number[] {
   const read = new BusRead(db).where({ card: ANY })
   const movedLast = new Map(read.slice(CARD_MOVED, [], 'last-per-card').map(event => [event.card!, event.id]))
   return read.slice(CARD_DEFERRED, [], 'last-per-card').filter(event => (movedLast.get(event.card!) ?? 0) < event.id).map(event => event.card!)
@@ -638,7 +638,7 @@ const TASK_KEY_FIELD = ['task_key'] as const
 
 export const DEAD_END_BUS: RoundPort = { appendEvent, inTransaction, byId, events, ofCard, currentHeadOf, liftHeldAtOpen, openOwnerWait, tasksOfCard: (db, card) => tasks.ofCard(db, card), cards: cardReadsOfTheBus, ownerWaitsReduced: (db, read) => readLastReduced(db, [OWNER_WAITS], read), leased: LEASED, read: LEASE_HOLDER_BUS.read }
 
-export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
+export function deadEndEvents(db: BusConnection): DeadEndEvents {
   const read = new BusRead(db)
   return {
     rounds: roundRepositoryOf(db, DEAD_END_BUS),
@@ -659,7 +659,7 @@ export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   }
 }
 
-export function deadEndParts(db: DatabaseSync, candidates: readonly NodeCandidates[] = nodeCandidates()): DeadEndParts {
+export function deadEndParts(db: BusConnection, candidates: readonly NodeCandidates[] = nodeCandidates()): DeadEndParts {
   return { decisionCommandOf: cardDecisionCommand, selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, candidates), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
@@ -667,13 +667,13 @@ export function queuePass(): QueuePass {
   return { ...QUEUE_PORT, sources: queueSources(), mayRequeue: mayRequeue(), decisionsAt, held: (db, ts, work) => withDecisionsHeldAt(db, new Date(ts), work) }
 }
 
-export function sliceParentsOnce(db: DatabaseSync, ts: string): SliceParentsBackfill | null {
+export function sliceParentsOnce(db: BusConnection, ts: string): SliceParentsBackfill | null {
   if (new BusRead(db).slice(SLICE_PARENTS_BACKFILLED, [], 'last').length > 0)
     return null
   return backfillPendingSliceParents(BUS_CONTRACT, db, ts)
 }
 
-export function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): Derived {
+export function deriveQueuesOfTheBus(db: BusConnection, ts: string): Derived {
   sliceParentsOnce(db, ts)
   return derivedQueues(queuePassOf(db, queuePass()), ts)
 }
@@ -682,17 +682,17 @@ export function gateRunSpoolPlaces(env: NodeJS.ProcessEnv, busPath: string, repo
   return { homes: cardTreeRoots(env, busPath, repo).homes, spool: GATE_RUN_SPOOL }
 }
 
-export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: DatabaseSync) => DriftWatch {
+export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: BusConnection) => DriftWatch {
   return weightsDriftWatchOver(gitHub, busPath, cardStatesOfTheBus)
 }
 
-export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
+export function busOrderTick(db: BusConnection, root: string): PrOrderTick {
   return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(cardBodyReadsOf(db), cardReadsOfTheBus(db), card)?.touches ?? null)
 }
 
 const BEFORE_ANY_SHARD_MS = 0
 
-export function shardTermTick(db: DatabaseSync, ended: () => string | null): ShardTerm {
+export function shardTermTick(db: BusConnection, ended: () => string | null): ShardTerm {
   return new ShardTerm({
     noticeHours: SHARD_NOTICE_HOURS,
     renewal: shardRenewalCommand(WINDOW_SHARD_HOURS, FACTORY_MODES[1]),
@@ -713,7 +713,7 @@ export function shardTermTick(db: DatabaseSync, ended: () => string | null): Sha
   }, () => new Date(), PREFIX)
 }
 
-export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
+export function waitLiftParts(db: BusConnection, clock: () => Date): WaitLiftParts {
   return {
     waits: waitsOfTheBus(db),
     decidedForTheCardSince: (card, eventId) => {
@@ -734,7 +734,7 @@ const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
 
 const ANSWER_ACTOR_PREFIX = 'worker:answer:'
 
-function taskAfterALiftedStop(db: DatabaseSync, stop: LiftedStop): QueuedTask | null {
+function taskAfterALiftedStop(db: BusConnection, stop: LiftedStop): QueuedTask | null {
   if (!STATES_A_LIFTED_STOP_QUEUES.includes(cardReadsOfTheBus(db).cardsWithAState().get(stop.card) ?? ''))
     return null
   if (stop.actor?.startsWith(ANSWER_ACTOR_PREFIX) === true) {
@@ -774,7 +774,7 @@ function mergeOnGitHub(gh: GhCaller, ask: MergeAsk): MergeSeen | null {
   return pull === null ? null : mergeSeenOf(pull, ask.card)
 }
 
-export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingParts {
+export function mergeReadingParts(db: BusConnection, gh: GhCaller): MergeReadingParts {
   return {
     waits: waitsOfTheBus(db),
     unendedCards: () => [...cardReadsOfTheBus(db).cardsWithAState()].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
@@ -784,7 +784,7 @@ export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingP
   }
 }
 
-export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Date(), gh: GhCaller | null = null): { step: () => string[] } {
+export function waitLiftsTick(db: BusConnection, clock: () => Date = () => new Date(), gh: GhCaller | null = null): { step: () => string[] } {
   const merges = gh === null ? null : new UnrecordedMerges(clock, mergeReadingParts(db, gh))
   const lifts = new WaitLifts(clock, waitLiftParts(db, clock))
   return { step: () => [...merges?.step() ?? [], ...lifts.step()].map(line => `${PREFIX}${line}`) }
@@ -792,7 +792,7 @@ export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Da
 
 const prefixed = (tick: { step: () => string[] }): { step: () => string[] } => ({ step: () => tick.step().map(line => `${PREFIX}${line}`) })
 
-export function orderAndShardTermTicks(db: DatabaseSync, root: string, endedTerm: () => string | null): { step: () => string[] } {
+export function orderAndShardTermTicks(db: BusConnection, root: string, endedTerm: () => string | null): { step: () => string[] } {
   const ticks = [busOrderTick(db, root), shardTermTick(db, endedTerm), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(releaseWaitsOfTheBus(db), () => new Date()))]
   return { step: () => ticks.flatMap(tick => tick.step()) }
 }

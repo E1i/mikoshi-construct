@@ -36,7 +36,6 @@ import { windowShardEnded } from '../../policy/shards.js'
 import { pollLine } from '../../ports/netwatch.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { measureCardSession } from '../../supervisor/heartbeat.js'
-import { BusTickOn } from '../../supervisor/run-process.js'
 import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
@@ -44,6 +43,7 @@ import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/wind
 import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { busTickOver } from './bound-run.js'
 import { busSessionPulseOn, recordHeartbeatOn, recordJudged, recordProcessHeartbeatOn, stillSilent } from './bound-supervisor.js'
 import { recordWindowHeartbeat } from './bound-window.js'
 import { answererBusOnFakeStore, boardRequestOf, busOnFakeStore, decisionRequestsOnFakeStore, eventsStampOnFakeStore, LEASE_MS, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, queuedAnswerCardsOnFakeStore, registerFakeQueueFunctions, RENEW_MS, reportBusOnFakeStore, roleBusOnFakeStore, supervisorDbOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore } from './bus-fake.js'
@@ -164,7 +164,7 @@ function boardBench(): BoardBench {
   const gitHub = new FakeGitHub()
   const clock = new Clock()
   const bench: BoardBench = { db, gitHub, clock, watched: [reviewWorker(REVIEW_PID)], leaseOrders: {}, boards: [], tick: () => bench.boards.at(-1)!, ts: () => clock.now().toISOString() }
-  const busTick = new BusTickOn(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const busTick = busTickOver(TICK_BUS, db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   bench.tick = () => {
     const before = bench.boards.length
     busTick.run()
