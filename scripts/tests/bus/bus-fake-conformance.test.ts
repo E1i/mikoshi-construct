@@ -29,7 +29,7 @@ import { USAGE as MEASURES_USAGE, runMeasures } from '../../cli/measures-root.js
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { measureLines, measures as measuresOn } from '../../conveyor/measures.js'
 import { archivePathOf, busDirOf, busWorktreeHome } from '../../core/bus-path.js'
-import { windowQuestion } from '../../core/bus-questions.js'
+import { lostRecutQuestion, windowQuestion } from '../../core/bus-questions.js'
 import { IN_ORDER_MARK, REBUILD_RULES_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
@@ -37,7 +37,7 @@ import { admittedCardVersion } from '../../core/card-bodies.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
 import * as cardHold from '../../core/card-hold.js'
-import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, openWordedWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
+import { appendEvent, closeOwnerWait, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_HELD, CARD_PLANNED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, MUTATION_KILLED, MUTATION_SURVIVED, NODE_DETECTED, NUMBERS_FOREIGN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PR_STATUS_REFUSED, PR_STATUS_SET, PROCESS_HEARTBEAT, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
@@ -2370,7 +2370,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     expect(afterEveryStep(steps, read(REAL_RECUT), read(FAKE_RECUT))).toEqual([EITHER_JOURNAL, 55, [[true, 3, 'pr:40:closed:after-3'], [false, null, 'pr:41:closed']], [BODY, null]])
     const written = (bus: Pick<Recut, 'openOwnerWait' | 'inTransaction'>): unknown => {
       const db = openComposedBus(':memory:')
-      const ask = { need: 'decision', text: 'past the limit', card: CARD, pr: 40, lift: { on: ['decision'] } } as const
+      const ask = { need: 'decision', question: lostRecutQuestion(CARD, 40, 'past the limit'), card: CARD, pr: 40, lift: { on: ['decision'] } } as const
       const opened = [1, 2].map(() => bus.inTransaction(db, () => bus.openOwnerWait(db, [], NOW, 'policy', { ...ask, lift: { on: [...ask.lift.on] } })))
       const rolledBack = attempt(() => bus.inTransaction(db, () => {
         appendEvent(db, event({ dedupeKey: 'rolled back' }))
@@ -2380,7 +2380,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
       db.close()
       return { opened, rolledBack, events }
     }
-    const real = written({ openOwnerWait: openWordedWait, inTransaction: REAL_RECUT.inTransaction })
+    const real = written({ openOwnerWait: openBusWait, inTransaction: REAL_RECUT.inTransaction })
     expect(written(FAKE_RECUT)).toEqual(real)
     expect(real).toMatchObject({ opened: ['Q1', 'Q1'], events: [{ type: OWNER_WAIT_OPENED }] })
   })

@@ -13,6 +13,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
+import { roundLimitQuestion } from '../../nodes/review/round-limit-question.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -108,6 +109,13 @@ function roundLimitWait(at: Room, pr = PR): string {
   return wait
 }
 
+function roundLimitQuestionWait(at: Room): string {
+  const question = roundLimitQuestion({ cardId: CARD, pr: PR, head: HEAD, line: `PR #${PR} reached the review round limit (D-104).`, blocking: ['scripts/a.ts:rowsOf drops the second row'], repeats: false, offersACut: false })
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', question, card: CARD, pr: PR })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
+  return wait
+}
+
 function mergeWait(at: Room): string {
   const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
@@ -178,12 +186,12 @@ function eventIds(at: Room, type: string): { id: number, payload: Record<string,
 }
 
 describe('an owner answer that names a node action moves the card in the same close', () => {
-  it('an owner answer merge on a round-limit wait past the limit queues the merge task and no answer task', () => {
+  it('the merge option of a round-limit wait past the limit queues the merge task and no answer task', () => {
     const at = room()
     spendReviewRounds(at.bench, PR, HEAD)
-    const wait = roundLimitWait(at)
+    const wait = roundLimitQuestionWait(at)
 
-    const outcome = ownerAnswers(at, wait, 'merge')
+    const outcome = ownerAnswerCommand(at, wait, '1')
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'merge'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued', task_key: expect.stringMatching(/:decision-[1-9]\d*$/) })])

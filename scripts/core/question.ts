@@ -19,6 +19,7 @@ export const QUESTION_KINDS = {
   'bus-repair': 'owner',
   'intake-choice': 'owner',
   'window-question': 'owner',
+  'round-limit': 'owner',
 } as const satisfies Readonly<Record<string, 'owner' | 'window'>>
 
 const QUESTION_CONTRACT = 1
@@ -31,11 +32,7 @@ export type OptionAction = typeof OPTION_ACTIONS[number]
 export type QuestionKind = keyof typeof QUESTION_KINDS
 export type QuestionDecider = typeof QUESTION_KINDS[QuestionKind]
 
-export interface QuestionOption {
-  label: string
-  effect: string
-  action?: OptionAction
-}
+export interface QuestionOption { label: string, effect: string, action?: OptionAction }
 
 export interface Question {
   contract: typeof QUESTION_CONTRACT
@@ -49,6 +46,7 @@ export interface Question {
   why: string
   decision?: string | null
   rows?: string[]
+  at?: { pr: number, head: string }
 }
 
 export interface Answer {
@@ -59,9 +57,7 @@ export interface Answer {
   comment: string | null
 }
 
-export interface Refused {
-  refused: string[]
-}
+export interface Refused { refused: string[] }
 
 export type Parsed<T> = { record: T } | Refused
 export type Chosen = { option: QuestionOption } | Refused
@@ -108,11 +104,12 @@ const isDecider = refusedUnless(value => value === 'owner' || value === 'window'
 const isKind = refusedUnless(value => typeof value === 'string' && Object.hasOwn(QUESTION_KINDS, value), `a known kind, one of ${Object.keys(QUESTION_KINDS).join(', ')}`)
 const isAction = refusedUnless(value => (OPTION_ACTIONS as readonly unknown[]).includes(value), `a known action, one of ${OPTION_ACTIONS.join(', ')}`)
 const isDecision = refusedUnless(value => typeof value === 'string' && /^D-\d+$/.test(value), 'a decision in force, D-<N>')
+const isHead = refusedUnless(value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value), 'a full head sha')
 const areOptions = listOf(fieldsOf({ label: isFilledText, effect: isFilledText }, { action: isAction }))
 const areEnough: Check = (value, at) => Array.isArray(value) && value.length < MIN_OPTIONS ? [`${at}: fewer than ${MIN_OPTIONS} options`] : []
 const questionFaults = fieldsOf(
   { contract: versionIs(QUESTION_CONTRACT), id: isFilledText, kind: isKind, card: orNull(isWholeNumber), text: isFilledText, paths: listOf(isFilledText), options: (value, at) => [...areOptions(value, at), ...areEnough(value, at)], recommended: isWholeNumber, why: isFilledText },
-  { decision: orNull(isDecision), rows: listOf(isFilledText) },
+  { decision: orNull(isDecision), rows: listOf(isFilledText), at: fieldsOf({ pr: isWholeNumber, head: isHead }) },
 )
 const answerFaults = fieldsOf({ contract: versionIs(ANSWER_CONTRACT), question: isFilledText, option: isWholeNumber, by: isDecider, comment: orNull(refusedUnless(value => typeof value === 'string', 'text')) })
 
@@ -133,7 +130,8 @@ function actionFaults(value: unknown, isRefused: (action: unknown) => boolean, w
 
 export function parseQuestion(value: unknown): Parsed<Question> {
   const namesNoPath = isRecord(value) && Array.isArray(value.paths) && value.paths.length === 0
-  const refused = [...questionFaults(value, 'question'), ...recommendationFaults(value), ...actionFaults(value, action => namesNoPath && action === 'widen', 'widen needs a path in question.paths')]
+  const namesNoHead = isRecord(value) && value.kind === 'round-limit' && !Object.hasOwn(value, 'at')
+  const refused = [...questionFaults(value, 'question'), ...recommendationFaults(value), ...actionFaults(value, action => namesNoPath && action === 'widen', 'widen needs a path in question.paths'), ...(namesNoHead ? ['question.at: a round-limit question names the head it is asked for'] : [])]
   return refused.length > 0 ? { refused } : { record: value as Question }
 }
 

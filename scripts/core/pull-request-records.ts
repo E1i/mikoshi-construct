@@ -1,15 +1,15 @@
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { BusEventDraft, BusLease } from './bus-contract.js'
 import type { CardDependent } from './card-reads.js'
+import type { Question } from './question.js'
 
 export interface RoundLimitAsk {
   need: 'decision'
-  text: string
+  question: Question
   card: number
   pr: number
   lift: { on: ('decision' | 'amend' | 'pr-merged')[] }
 }
-
 export interface OpenCardPr {
   pr: number
   cardId: number

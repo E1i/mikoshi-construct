@@ -141,7 +141,7 @@ describe('the answer node reads the question record (#3108)', () => {
 
     const ownersKinds = Object.entries(QUESTION_KINDS).flatMap(([kind, decider]) => decider === 'owner' && kind !== 'ratchet-growth' ? [kind as QuestionKind] : [])
     for (const kind of ownersKinds) {
-      const owners = await answering(writtenQuestion(PLAIN, { kind }))
+      const owners = await answering(writtenQuestion(PLAIN, { kind, ...(kind === 'round-limit' ? { at: { pr: CARD, head: sha('a') } } : {}) }))
       expect(owners.stop, kind).toMatchObject({ reason: QUESTION_OWNER, detail: PLAIN })
       expect(owners.waits, kind).toEqual([expect.objectContaining({ text: `card #${CARD} asks: ${PLAIN}`, question: expect.objectContaining({ kind, card: CARD }) })])
     }

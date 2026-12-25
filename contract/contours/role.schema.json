@@ -15,28 +15,7 @@
     "decides": {
       "type": "array",
       "items": {
-        "enum": [
-          "version-pr",
-          "npm-stage",
-          "security-invariants",
-          "ratchet-growth",
-          "claude-config",
-          "owner-merges",
-          "workflows",
-          "dropped-witness",
-          "witness-moved",
-          "outside-touches",
-          "agent-question",
-          "card-recut",
-          "owner-kept-decision",
-          "owner-path",
-          "owner-command",
-          "dead-end",
-          "release-run",
-          "bus-repair",
-          "intake-choice",
-          "window-question"
-        ]
+        "enum": ["version-pr", "npm-stage", "security-invariants", "ratchet-growth", "claude-config", "owner-merges", "workflows", "dropped-witness", "witness-moved", "outside-touches", "agent-question", "card-recut", "owner-kept-decision", "owner-path", "owner-command", "dead-end", "release-run", "bus-repair", "intake-choice", "window-question", "round-limit"]
       }
     },
     "instruction": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
