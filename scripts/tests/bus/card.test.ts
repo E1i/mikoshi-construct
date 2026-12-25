@@ -14,9 +14,9 @@ import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { CONTRACT_FIELDS, CONTRACTS } from '../../intake/card-contract.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { busOnFakeStore, cardRequestOf, intakeOnFakeStore, intakePortsOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)

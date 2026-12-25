@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { DecisionEventReads } from './index.js'
+import type { DecisionRepository } from '../../core/decision-tables.js'
 import { allowLiveCommandsEverPrinted, namesQueueLive } from '../live-decision.js'
 import { waitsTheDecisionNames } from './index.js'
 
@@ -17,12 +16,11 @@ function commandsTheDecisionAnswers(text: string): string[] {
   return QUEUE_NAME.test(queue) && namesQueueLive(text, queue) ? allowLiveCommandsEverPrinted(queue) : []
 }
 
-export function answersOfTheDecisions(db: DatabaseSync, eventId: number, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): DecisionAnswer[] {
-  const decisions = db.prepare('SELECT decision_id, text, scope FROM decisions WHERE event_id = ?').all(eventId) as { decision_id: number, text: string, scope: string | null }[]
-  return decisions.map(decision => ({
-    answer: `D-${decision.decision_id}`,
-    scope: decision.scope ?? '[]',
-    commands: commandsTheDecisionAnswers(decision.text),
-    named: waitsTheDecisionNames(db, decision.text, reads),
+export function answersOfTheDecisions(decisions: Pick<DecisionRepository, 'ofEvent' | 'waitIdsAmong'>, eventId: number): DecisionAnswer[] {
+  return decisions.ofEvent(eventId).map(({ decisionId, text, scope }) => ({
+    answer: `D-${decisionId}`,
+    scope,
+    commands: commandsTheDecisionAnswers(text),
+    named: waitsTheDecisionNames(decisions, text),
   }))
 }

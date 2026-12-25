@@ -460,7 +460,7 @@ function changesHeadsOf(db: DatabaseSync, reads: RoundReads, pr: number): Set<st
 }
 
 export function observedHeadsOnTheBus(db: DatabaseSync, reads: RoundReads, pr: number): string[] {
-  return observedHeadsOf(db, pr, reads.ofPr)
+  return observedHeadsOf(query => reads.ofPr(db, pr, query))
 }
 
 function continuedPastRoundLimit(db: DatabaseSync, reads: RoundReads, ts: string, queue: string, pr: number, head: string | null): boolean {

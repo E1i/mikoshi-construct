@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { SHARD_REVOKED } from '../core/events.js'
 import type { InForceDecision } from './decisions/index.js'
+import { decisionReadsOf } from '../core/decision-tables.js'
 import { SHARD_EXPIRED } from '../core/events.js'
 import { decisionCommand, lapsed, termOf, visibleToCard } from './decisions/decisions.js'
 import { inForceDecisions } from './decisions/index.js'
@@ -126,7 +127,7 @@ export function decisionsInForceAt(db: DatabaseSync, now: Date): InForceDecision
   const held = heldDecisions.get(db)
   if (held !== undefined && held.at === now.getTime())
     return held.decisions
-  return inForceDecisions(db).filter(decision => !lapsed(termOf(decision.text), now))
+  return inForceDecisions(decisionReadsOf(db)).filter(decision => !lapsed(termOf(decision.text), now))
 }
 
 export function withDecisionsHeldAt<T>(db: DatabaseSync, now: Date, work: () => T): T {

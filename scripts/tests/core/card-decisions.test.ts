@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { busCardDecisions, CARD_DECISIONS_HEADING, cardDecisionBlock, cardFragmentsQuery, continuesTheCard, oneContinuationPerCard, withCardDecisions } from '../../core/card-decisions.js'
 import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionLines } from '../../policy/shards.js'
 import { BusFakeStore, continuationReadsOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { recordDecision } from '../bus/decisions-on.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const CONTINUATION_READS = continuationReadsOnFakeStore(Rejection, (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'open').at(-1) ?? null)

@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { DecisionPort, DecisionProjections } from '../../core/repositories/decision-repository.js'
 import type { RequestToolsPort } from '../../core/repositories/window-request-repository.js'
 import type { WindowRequestBus, WindowRequestRepository } from '../../window/requests/context.js'
 import type { RequestInvocation, RequestTools } from '../../window/window-requests.js'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { requestToolRecordsOf } from '../../core/repositories/window-request-repository.js'
 import { decisionWritesOfBus } from '../../policy/decisions/projection.js'
 import { RequestContext as ContextOverARepository } from '../../window/requests/context.js'
@@ -13,7 +15,6 @@ export * from '../../window/window-requests.js'
 type RestOf<Arguments extends unknown[], Taken extends unknown[]> = Arguments extends [...Taken, ...infer Rest] ? Rest : never
 type AfterTheTools = RestOf<ConstructorParameters<typeof requests.WindowRequests>, [WindowRequestRepository, () => Date, RequestTools]>
 type ContextParts = ConstructorParameters<typeof ContextOverARepository>
-type DecisionParts = Parameters<typeof decisionWritesOfBus>
 
 export function requestRepositoryOn(db: DatabaseSync, bus: WindowRequestBus): WindowRequestRepository {
   return requests.requestRepositoryOver(bus)(db)
@@ -47,6 +48,6 @@ export function runRequest(bus: WindowRequestBus, argv: readonly string[], db: D
   return requests.runRequest(requestRepositoryOn(db, bus), argv, now, session, out, invocation)
 }
 
-export function realRequestTools(bus: RequestToolsPort, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: DecisionParts[3], decisionReads: DecisionParts[4], programs?: Parameters<typeof realToolsOver>[5]): RequestTools {
-  return realToolsOver(requestToolRecordsOf(db, bus), decisionWritesOfBus(db, busPath, () => new Date(), projections, decisionReads), busPath, repo, env, programs)
+export function realRequestTools(bus: RequestToolsPort, db: DatabaseSync, busPath: string, repo: string, env: NodeJS.ProcessEnv, projections: DecisionProjections, decisionReads: DecisionPort, programs?: Parameters<typeof realToolsOver>[5]): RequestTools {
+  return realToolsOver(requestToolRecordsOf(db, bus), decisionWritesOfBus(decisionRepositoryOf(db, decisionReads), busPath, () => new Date(), projections), busPath, repo, env, programs)
 }

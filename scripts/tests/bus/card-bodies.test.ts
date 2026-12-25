@@ -13,8 +13,8 @@ import { replayDifferences } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BusDecisions } from '../../policy/decisions/index.js'
 import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, reportBusOnFakeStore } from './bus-fake.js'
+import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)

@@ -1,15 +1,19 @@
+import type { DecisionRepository } from '../../core/repositories/decision-repository.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { decisionRepositoryOf } from '../../core/repositories/decision-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { decisionHistory, decisionRows, inForceDecisions, recordDecision, recordedNumbers, startProjectingDecisions } from '../../policy/decisions/index.js'
+import { decisionHistory, decisionRows, recordedNumbers } from '../../policy/decisions/index.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { inForceDecisions, recordDecision } from '../bus/decisions-on.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const RECORDED_AT = '2026-10-11T16:48:41.490Z'
 const SECOND_AT = '2026-10-12T04:27:41.909Z'
 const IMPORTED_AT = '2026-11-05T17:26:35.942Z'
-const AFTER_THE_CUT = new Date('2026-11-05T18:20:46.056Z')
+const AFTER_THE_CUT = '2026-11-05T18:20:46.056Z'
+const decisionsOf = (db: DatabaseSync): DecisionRepository => decisionRepositoryOf(db, DECISION_EVENT_READS)
 const opened: BusFakeStore[] = []
 
 afterEach(() => {
@@ -53,7 +57,7 @@ describe('the history of decisions reads the events', () => {
     recordTwo(store)
     removeAsTheFoldBefore1604Did(db, 84)
 
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([
+    expect(decisionHistory(decisionsOf(db))).toEqual([
       { decisionId: 84, text: 'first.', cards: [], supersedes: [], eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
       { decisionId: 90, text: 'second.', cards: [841], supersedes: [84], eventId: eventIdOf(db, 90), recordedAt: SECOND_AT },
     ])
@@ -64,14 +68,14 @@ describe('the history of decisions reads the events', () => {
     const { db } = store
     recordDecision(db, { ts: RECORDED_AT, decisionId: 84, text: 'first.', cards: [] }, DECISION_EVENT_READS)
     store.reduce('pending', projectionsOnTheFake())
-    const before = decisionHistory(db, DECISION_EVENT_READS)
+    const before = decisionHistory(decisionsOf(db))
 
     imported(store, 'reworded', [{ decision_id: 84, text: 'first, reworded in the file.', scope: [] }])
 
     const row = db.prepare('SELECT d.text, d.source, e.ts FROM decisions d JOIN events e ON e.id = d.event_id WHERE d.decision_id = 84').get() as { text: string, source: string, ts: string }
     expect(row).toEqual({ text: 'first, reworded in the file.', source: 'owner-decisions.md', ts: IMPORTED_AT })
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual(before)
-    expect(decisionRows(db, DECISION_EVENT_READS).map(decision => decision.recordedAt)).toEqual([RECORDED_AT])
+    expect(decisionHistory(decisionsOf(db))).toEqual(before)
+    expect(decisionRows(decisionsOf(db)).map(decision => decision.recordedAt)).toEqual([RECORDED_AT])
   })
 
   it('a decision an import leaves out stays in the history and the table keeps it archived', () => {
@@ -81,7 +85,7 @@ describe('the history of decisions reads the events', () => {
 
     imported(store, 'without-both', [{ decision_id: 54, text: 'only in the file.', scope: [] }])
 
-    expect(decisionHistory(db, DECISION_EVENT_READS).map(decision => decision.decisionId)).toEqual([84, 90])
+    expect(decisionHistory(decisionsOf(db)).map(decision => decision.decisionId)).toEqual([84, 90])
     expect(inForceDecisions(db)).toEqual([{ decisionId: 54, text: 'only in the file.', cards: [] }])
     expect(db.prepare('SELECT decision_id, state FROM decisions ORDER BY 1').all().map(row => ({ ...row }))).toEqual([
       { decision_id: 54, state: 'in-force' },
@@ -122,7 +126,7 @@ describe('the history of decisions reads the events', () => {
     const { db } = store
     recordTwo(store)
 
-    expect(decisionHistory(db, DECISION_EVENT_READS).map(decision => decision.decisionId)).toEqual([84, 90])
+    expect(decisionHistory(decisionsOf(db)).map(decision => decision.decisionId)).toEqual([84, 90])
     expect(inForceDecisions(db)).toEqual([{ decisionId: 90, text: 'second.', cards: [841] }])
   })
 
@@ -130,15 +134,15 @@ describe('the history of decisions reads the events', () => {
     const store = bus()
     const { db } = store
     recordTwo(store)
-    startProjectingDecisions(db, AFTER_THE_CUT, DECISION_EVENT_READS)
+    decisionsOf(db).startProjecting(AFTER_THE_CUT)
     store.reduce('pending', projectionsOnTheFake())
-    const history = decisionHistory(db, DECISION_EVENT_READS)
-    const rows = decisionRows(db, DECISION_EVENT_READS)
+    const history = decisionHistory(decisionsOf(db))
+    const rows = decisionRows(decisionsOf(db))
 
     imported(store, 'after-the-cut', [{ decision_id: 84, text: 'late words.', scope: [] }])
 
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual(history)
-    expect(decisionRows(db, DECISION_EVENT_READS)).toEqual(rows)
+    expect(decisionHistory(decisionsOf(db))).toEqual(history)
+    expect(decisionRows(decisionsOf(db))).toEqual(rows)
   })
 
   it('a number stays given when its row has left the table, and a number only the file gave stays given too', () => {
@@ -148,7 +152,7 @@ describe('the history of decisions reads the events', () => {
     imported(store, 'file-number', [{ decision_id: 54, text: 'only in the file.', scope: [] }])
     removeAsTheFoldBefore1604Did(db, 84)
 
-    expect(recordedNumbers(db, DECISION_EVENT_READS).sort((a, b) => a - b)).toEqual([54, 84, 90])
+    expect(recordedNumbers(decisionsOf(db)).sort((a, b) => a - b)).toEqual([54, 84, 90])
   })
 
   it('a second event with a number already given is refused by the fold and moves neither the history nor the date', () => {
@@ -158,10 +162,10 @@ describe('the history of decisions reads the events', () => {
     store.append({ ts: SECOND_AT, type: 'decision.recorded', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:84:again', payload: { decision_id: 84, text: 'again.', scope: [], source: 'owner' }, legacy: false })
     store.reduce('pending', projectionsOnTheFake())
 
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([
+    expect(decisionHistory(decisionsOf(db))).toEqual([
       { decisionId: 84, text: 'first.', cards: [], supersedes: [], eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
     ])
-    expect(decisionRows(db, DECISION_EVENT_READS).map(row => [row.number, row.text, row.recordedAt])).toEqual([[84, 'first.', RECORDED_AT]])
+    expect(decisionRows(decisionsOf(db)).map(row => [row.number, row.text, row.recordedAt])).toEqual([[84, 'first.', RECORDED_AT]])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected'`).get()).toEqual({ n: 1 })
   })
 
@@ -172,7 +176,7 @@ describe('the history of decisions reads the events', () => {
     store.append({ ts: RECORDED_AT, type: 'decision.recorded', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:malformed', payload: { decision_id: 'D-7', text: 'no number.', scope: [], source: 'owner' }, legacy: false })
     recordDecision(db, { ts: SECOND_AT, decisionId: 90, text: 'second.', cards: [] }, DECISION_EVENT_READS)
 
-    expect(decisionHistory(db, DECISION_EVENT_READS).map(decision => decision.decisionId)).toEqual([84, 90])
+    expect(decisionHistory(decisionsOf(db)).map(decision => decision.decisionId)).toEqual([84, 90])
   })
 
   it.each([
@@ -186,9 +190,9 @@ describe('the history of decisions reads the events', () => {
     const { db } = store
     store.append({ ts: RECORDED_AT, type: 'decision.recorded', actor, cardId: null, pr: null, head: null, dedupeKey: 'decision.recorded:7', payload, legacy: false })
 
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([])
+    expect(decisionHistory(decisionsOf(db))).toEqual([])
     store.reduce('pending', projectionsOnTheFake())
-    expect(decisionHistory(db, DECISION_EVENT_READS)).toEqual([])
+    expect(decisionHistory(decisionsOf(db))).toEqual([])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected'`).get()).toEqual({ n: 1 })
   })
 })
