@@ -19,6 +19,7 @@ import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
+import type { RoundPort } from '../core/repositories/round-repository.js'
 import type { WaitPort, WaitRepository } from '../core/repositories/wait-repository.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
@@ -38,7 +39,7 @@ import type { PlanParts } from '../window/plan-folds.js'
 import type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus } from '../window/window-requests.js'
 import type { DetachedLaunch } from './bg.js'
 import type { CardWaitParts, EndedCardBus, OwnerWaitParts } from './card-waits.js'
-import type { DeadEndBus, DeadEndEvents, DeadEndParts } from './dead-ends.js'
+import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaits } from './release-waits.js'
@@ -84,6 +85,7 @@ import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
 import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
+import { roundReadsOf, roundRepositoryOf } from '../core/repositories/round-repository.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { rolesProjection } from '../core/roles.js'
@@ -101,7 +103,7 @@ import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
 import { archiveSpentDecisions, BusDecisions, decidedOnTheCardAfter, decisionFolds, recordDecision as recordDecisionWith } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
-import { activeWindowShards, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
+import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
 import { cardAllowancesIn } from '../policy/touch-scope.js'
 import { cardTreeReading, realCardTrees, recordedTreeOf } from '../ports/card-tree.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
@@ -618,7 +620,7 @@ export function nodeCandidates(sources: readonly NamedQueueSource[] = namedQueue
     { node: 'review', selects: reviewCardsSelected(rules) },
     { node: 'merge', selects: mergeCardsSelected(rules) },
     { node: 'close', selects: closeCardsSelected(rules) },
-    { node: 'supervisor', selects: db => unendedStarts(LEASE_HOLDER_BUS, db).map(start => start.card_id) },
+    { node: 'supervisor', selects: db => unendedStarts(roundReadsOf(db, LEASE_HOLDER_BUS)).map(start => start.card_id) },
     { node: OWNER, selects: db => [...openOwnerWaitCards(db), ...cardsDeferredByTheOwner(db)] },
   ]
 }
@@ -626,12 +628,12 @@ export function nodeCandidates(sources: readonly NamedQueueSource[] = namedQueue
 const TASK_KEY_NAMED_BY = [TASK_ENQUEUED, TASK_REQUEUED] as const
 const TASK_KEY_FIELD = ['task_key'] as const
 
-export const DEAD_END_BUS: DeadEndBus = { appendEvent, inTransaction, byId, events, ofCard, currentHeadOf, liftHeldAtOpen, openOwnerWait, tasksOfCard: (db, card) => tasks.ofCard(db, card), cards: cardReadsOfTheBus, ownerWaitsReduced: (db, read) => readLastReduced(db, [OWNER_WAITS], read), leased: LEASED, read: LEASE_HOLDER_BUS.read }
+export const DEAD_END_BUS: RoundPort = { appendEvent, inTransaction, byId, events, ofCard, currentHeadOf, liftHeldAtOpen, openOwnerWait, tasksOfCard: (db, card) => tasks.ofCard(db, card), cards: cardReadsOfTheBus, ownerWaitsReduced: (db, read) => readLastReduced(db, [OWNER_WAITS], read), leased: LEASED, read: LEASE_HOLDER_BUS.read }
 
 export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   const read = new BusRead(db)
   return {
-    bus: DEAD_END_BUS,
+    rounds: roundRepositoryOf(db, DEAD_END_BUS),
     lastStopReason: (card) => {
       const reason = read.where({ card }).slice(CARD_STOPPED, ['reason'], 'last')[0]?.fields.reason
       return typeof reason === 'string' ? reason : null
@@ -650,7 +652,7 @@ export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 export function deadEndParts(db: DatabaseSync, candidates: readonly NodeCandidates[] = nodeCandidates()): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, candidates), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { decisionCommandOf: cardDecisionCommand, selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, candidates), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 export function queuePass(): QueuePass {

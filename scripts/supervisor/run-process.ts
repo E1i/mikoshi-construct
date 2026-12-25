@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusDerived, BusReduceCount, BusSupervisorDb } from '../core/bus-contract.js'
 import type { GitHubPost } from '../core/pr-status.js'
+import type { StalledRounds } from '../core/repositories/round-repository.js'
 import type { SessionBeatBus } from '../core/repositories/session-beat-repository.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GitHub } from '../ports/github.js'
@@ -41,7 +42,6 @@ export interface StartedBoardTimer {
 }
 
 export type BoardTimerSpawn = (entry: URL, workerData: Record<string, unknown>) => { on: ((event: 'error', listener: (error: Error) => void) => unknown) & ((event: 'exit', listener: (code: number) => void) => unknown), terminate: () => Promise<unknown> }
-type StalledParts = ConstructorParameters<typeof StalledSessions>[2]
 
 export interface CardStanding {
   card: number
@@ -74,8 +74,8 @@ export interface RunBus<P> {
   windowRequests: (db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string, env: NodeJS.ProcessEnv, projections: P) => WindowRequestRun
   statusBus: Parameters<typeof setStepStatuses>[0]
   client: () => Pick<ClientAdapter, 'processes'>
-  cards: () => StalledParts['cards']
-  deadEndParts: (db: DatabaseSync) => ConstructorParameters<typeof DeadEnds>[2]
+  stalledRounds: (db: DatabaseSync) => StalledRounds
+  deadEndParts: (db: DatabaseSync) => ConstructorParameters<typeof DeadEnds>[1]
   netWatchOf: (db: DatabaseSync, gitHub: GitHub, clock: () => Date, name: string) => NetWatchReading
   pollLine: (poll: PollReading) => string
   boardTimer: (busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, ended: (cause: string) => void) => StartedBoardTimer
@@ -321,12 +321,12 @@ export function composeBusTickOn<P>(bus: RunBus<P>, db: DatabaseSync, busPath: s
     }
   }
   const table = busProcessTable(bus.client())
-  const silent = new StalledSessions(db, clock, { cards: bus.cards(), lifeOf: sessionLifeIn(table), prefix: PREFIX, trees: table })
+  const silent = new StalledSessions(clock, { rounds: bus.stalledRounds(db), lifeOf: sessionLifeIn(table), prefix: PREFIX, trees: table })
   const stalled = (): void => {
     for (const line of silent.step())
       console.log(line)
   }
-  const ends = new DeadEnds(db, clock, bus.deadEndParts(db))
+  const ends = new DeadEnds(clock, bus.deadEndParts(db))
   const deadEnds = (): void => {
     for (const line of ends.step())
       console.log(`${PREFIX}${line}`)

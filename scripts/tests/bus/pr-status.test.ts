@@ -26,10 +26,11 @@ import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js
 import * as prs from '../../core/pr-readings.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
 import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
@@ -42,11 +43,11 @@ import { claudeClient } from '../client/claude-client.js'
 import { ANSWER_QUEUE_SOURCE } from './answer-detection.js'
 import { BOARD_PAGE_BUS } from './board-on-fake.js'
 import { watchedOn } from './bound-netwatch.js'
-import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_OWNER_QUESTION_ANSWERED, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { closeCandidatesOf } from './close-detection.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { LAUNCH_SOURCE } from './launch-detection.js'
-import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, taskRowOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, roundsOnTheFake, stalledRoundsOnTheFake, taskRowOnTheFake } from './merge-bench.js'
 import { candidatesOnTheFake, contract, decisionReadsOnTheCard, MERGE_SOURCE, mergeCandidatesOf, queuePassOnTheFake, QUEUES, queuesOnTheFake } from './merge-detection.js'
 import { reviewCandidatesOf } from './review-detection.js'
 import { UPDATE_SOURCE, updateCandidatesOf } from './update-detection.js'
@@ -59,7 +60,6 @@ const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
 const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection, prs.all)
-const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
 const slicesOf = slicesOnFakeStore(Rejection)
 const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
 const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
@@ -87,6 +87,7 @@ const NAMED_QUEUE_SOURCES: readonly { node: string, source: BusQueueSource }[] =
 
 function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   return deadEndEventsOnFakeStore(Rejection, db, {
+    roundsOf: roundRepositoryOf,
     cardsOf: cardBusOnTheFake,
     holdsOf: cardBusOnTheFake,
     mergedCards: prs.mergedCards,
@@ -107,20 +108,20 @@ const CANDIDATES: readonly NodeCandidates[] = [
   { node: 'review', selects: (db, ts) => reviewCandidatesOf(db, ts).map(task => task.cardId) },
   { node: 'merge', selects: (db, ts) => mergeCandidatesOf(db, ts).map(task => task.cardId) },
   { node: 'close', selects: (db, ts) => closeCandidatesOf(db, ts).map(task => task.cardId) },
-  { node: 'supervisor', selects: db => unendedStarts(LEASE_HOLDER_READS, db).map(start => start.card_id) },
+  { node: 'supervisor', selects: db => unendedStarts(roundsOnTheFake(db)).map(start => start.card_id) },
   { node: OWNER, selects: db => [...deadEndEvents(db).cardsOfUnclosedOwnerWaits(), ...cardsDeferredByTheOwner(db)] },
 ]
 
 const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
   compose,
   projections: busProjections,
-  cards: cardTransitionsOnTheFake,
+  stalledRounds: stalledRoundsOnTheFake,
   client: () => claudeClient,
   deriveQueues: (db, ts) => {
     sliceParentsOnce(db, ts)
     return derivedQueues(queuePassOnTheFake(db, NAMED_QUEUE_SOURCES.map(named => named.source)), ts)
   },
-  deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
+  deadEndParts: db => ({ decisionCommandOf: cardDecisionCommand, selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
   netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, ...watchedOn(NETWATCH_BUS, db), gitHub, clock, name, () => requiredCheckOf(readAttachRecord)),
   pollLine: poll => pollLine(poll as Poll),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),

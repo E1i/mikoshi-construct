@@ -13,6 +13,7 @@ import { unprovenHolderQuestion } from '../core/bus-questions.js'
 import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
 import { pullRequestObservationRepositoryOf } from '../core/repositories/pull-request-observation-repository.js'
+import { stalledRoundsOf } from '../core/repositories/round-repository.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
@@ -42,7 +43,7 @@ const RUN_BUS: RunBus<Projections> = {
   deriveQueues: deriveQueuesOfTheBus,
   statusBus: STATUS_BUS,
   client: clientAdapterOfTheBus,
-  cards: cardTransitions,
+  stalledRounds: db => stalledRoundsOf(db, cardTransitions()),
   deadEndParts: db => deadEndParts(db),
   boardThread: busContract().boardTimerProcess,
   boardPeriodMs: WINDOW_SESSION_BUS.BOARD_TIMER_PERIOD_MS,

@@ -8,10 +8,11 @@ import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { selectingNodes } from '../../ci/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import * as prs from '../../core/pr-readings.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { ownerChannelOfBus } from '../../owner/channel.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { NetWatch, pollLine } from '../../ports/netwatch.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
@@ -21,7 +22,7 @@ import { WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { watchedOn } from './bound-netwatch.js'
 import { deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake, stalledRoundsOnTheFake } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 
 const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
@@ -36,12 +37,14 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
     return db
   },
   projections: projectionsOnTheFake,
-  cards: cardTransitionsOnTheFake,
+  stalledRounds: stalledRoundsOnTheFake,
   client: () => claudeClient,
   deriveQueues: (db, ts) => derivedQueues(queuePassOnTheFake(db), ts),
   deadEndParts: db => ({
+    decisionCommandOf: cardDecisionCommand,
     selecting: (card, ts) => selectingNodes([], ts, card),
     events: deadEndEventsOnFakeStore(Rejection, db, {
+      roundsOf: roundRepositoryOf,
       cardsOf: cardBusOnTheFake,
       holdsOf: cardBusOnTheFake,
       mergedCards: prs.mergedCards,

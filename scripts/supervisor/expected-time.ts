@@ -1,7 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusLease, BusLeaseHolders, BusQueueName, BusSliceReader } from '../core/bus-contract.js'
+import type { BusLease, BusQueueName } from '../core/bus-contract.js'
+import type { RoundEvents, RoundJournal, RoundReads } from '../core/repositories/round-repository.js'
 import { SIZES } from '../../src/card/grammar.js'
-import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GATE_RUN, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
+import { BOARD_ALARM, GATE_RUN } from '../core/events.js'
 
 export const MIN_SAMPLES = 3
 export const EXPECTED_PERCENTILE = 0.9
@@ -14,13 +14,8 @@ const SECOND_MS = 1000
 const ROUND_QUEUES: readonly string[] = ['answer', 'review', 'launch']
 const SIZED_ONLY: ReadonlySet<SampleKind> = new Set(['launch'])
 const SIZE_ORDER: readonly string[] = SIZES
-const ANY = 'any'
 
 type Lease = BusLease<BusQueueName>
-
-export type EventReads = Pick<BusLeaseHolders, 'read'>
-
-export type ExpectedTimeBus = Pick<BusLeaseHolders, 'read' | 'appendEvent'>
 
 export type RoundKind = 'answer' | 'review' | 'launch'
 export type SampleKind = RoundKind | 'answer step'
@@ -112,7 +107,7 @@ export class RoundMeasures {
   private readonly openStarts = new Map<number, OpenStart>()
   private from = 0
 
-  constructor(private readonly bus: EventReads, private readonly db: DatabaseSync) {}
+  constructor(private readonly rounds: Pick<RoundReads, 'measuredFrom'>) {}
 
   shapeOfCard(card: number): Shape {
     return shapeOf(this.lines.get(card) ?? null)
@@ -124,19 +119,19 @@ export class RoundMeasures {
   }
 
   private readNew(): void {
-    const read = this.bus.read(this.db).where({ from: this.from })
+    const read = this.rounds.measuredFrom(this.from)
     let last = this.from - 1
-    for (const admitted of read.where({ card: ANY }).slice(CARD_ADMITTED, ['text'], 'last-per-card')) {
+    for (const admitted of read.admitted) {
       if (typeof admitted.fields.text === 'string')
         this.lines.set(admitted.card!, admitted.fields.text)
       last = Math.max(last, admitted.id)
     }
-    const answered = read.slice(CARD_ANSWERED, ['minutes']).flatMap(event => measured(event.card, 'answer', positive(event.fields.minutes)).map(sample => ({ ...sample, id: event.id })))
-    const reviewed = read.slice(REVIEW_RECORDED, ['review_ms']).flatMap((event) => {
+    const answered = read.answered.flatMap(event => measured(event.card, 'answer', positive(event.fields.minutes)).map(sample => ({ ...sample, id: event.id })))
+    const reviewed = read.reviewed.flatMap((event) => {
       const ms = positive(event.fields.review_ms)
       return measured(event.card, 'review', ms === null ? null : ms / MINUTE_MS).map(sample => ({ ...sample, id: event.id }))
     })
-    const steps = read.slice(ANSWER_STEP, ['seconds']).flatMap((event) => {
+    const steps = read.steps.flatMap((event) => {
       const seconds = positive(event.fields.seconds)
       return measured(event.card, 'answer step', seconds === null ? null : seconds * SECOND_MS / MINUTE_MS).map(sample => ({ ...sample, id: event.id }))
     })
@@ -148,11 +143,10 @@ export class RoundMeasures {
     this.from = last + 1
   }
 
-  private launchRounds(read: BusSliceReader): (CardMinutes & { id: number })[] {
-    const cards = read.where({ card: ANY })
-    const starts = cards.slice(CARD_STARTED, ['session', 'pid']).map(event => ({ event, mark: launchOrWindowStart(event.fields.pid) }))
-    const beats = cards.where({ present: ['session'] }).slice(SESSION_HEARTBEAT, ['session']).map(event => ({ event, mark: 'beat' as const }))
-    const ends = cards.slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, mark: 'end' as const }))
+  private launchRounds(read: Pick<RoundEvents, 'starts' | 'beats' | 'ends'>): (CardMinutes & { id: number })[] {
+    const starts = read.starts.map(event => ({ event, mark: launchOrWindowStart(event.fields.pid) }))
+    const beats = read.beats.map(event => ({ event, mark: 'beat' as const }))
+    const ends = read.ends.map(event => ({ event, mark: 'end' as const }))
     return [...starts, ...beats, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, mark }) => {
       const card = event.card!
       const session = sessionOf(event.fields.session)
@@ -193,8 +187,8 @@ function lastSignOrEndMs(open: OpenStart, endSession: string | null, startMs: nu
   return lastSignMs !== undefined && lastSignMs > startMs && lastSignMs < endMs ? lastSignMs : endMs
 }
 
-export function roundSamples(bus: EventReads, db: DatabaseSync): RoundSample[] {
-  return new RoundMeasures(bus, db).samples()
+export function roundSamples(rounds: Pick<RoundReads, 'measuredFrom'>): RoundSample[] {
+  return new RoundMeasures(rounds).samples()
 }
 
 function matching(samples: readonly RoundSample[], kind: SampleKind, shape: Shape): number[] {
@@ -252,9 +246,9 @@ export function coverageLines(samples: readonly RoundSample[]): string[] {
   })
 }
 
-function roundGateOf(bus: EventReads, db: DatabaseSync, lease: Pick<Lease, 'cardId' | 'head'>, leasedAt: string): RoundGate {
+function roundGateOf(rounds: Pick<RoundReads, 'gateRunsOfCard'>, lease: Pick<Lease, 'cardId' | 'head'>, leasedAt: string): RoundGate {
   const since = Date.parse(leasedAt)
-  const sinceTheLease = bus.read(db).where({ card: lease.cardId }).slice(GATE_RUN, ['seconds']).filter(run => run.ts !== null && Date.parse(run.ts) >= since && (run.head === null || lease.head === null || run.head === lease.head))
+  const sinceTheLease = rounds.gateRunsOfCard(lease.cardId).filter(run => run.ts !== null && Date.parse(run.ts) >= since && (run.head === null || lease.head === null || run.head === lease.head))
   const runSeconds = sinceTheLease.flatMap(run => positive(run.fields.seconds) ?? [])
   const seconds = Math.round(runSeconds.reduce((sum, run) => sum + run, 0))
   return { runs: runSeconds.length, seconds, minutes: Math.ceil(seconds * SECOND_MS / MINUTE_MS) }
@@ -281,8 +275,8 @@ export function roundLine(reading: Omit<RoundReading, 'line'>): string {
 export class RoundOverTime {
   private readonly measures: RoundMeasures
 
-  constructor(private readonly bus: ExpectedTimeBus, private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly actionOf: ActionOf) {
-    this.measures = new RoundMeasures(bus, db)
+  constructor(private readonly rounds: Pick<RoundJournal, 'measuredFrom' | 'gateRunsOfCard' | 'append'>, private readonly clock: () => Date, private readonly actionOf: ActionOf) {
+    this.measures = new RoundMeasures(rounds)
   }
 
   readings(rounds: readonly LeasedRound[]): (RoundReading & { round: LeasedRound })[] {
@@ -296,7 +290,7 @@ export class RoundOverTime {
       const shape = this.measures.shapeOfCard(round.lease.cardId)
       const expected = expectedMinutes(samples, queue, shape)
       const basis = basisOf(samples, queue, shape)
-      const gate = expected === null ? NO_GATE : roundGateOf(this.bus, this.db, round.lease, round.leasedAt)
+      const gate = expected === null ? NO_GATE : roundGateOf(this.rounds, round.lease, round.leasedAt)
       const reading = { card: round.lease.cardId, queue, shape, elapsed: Math.floor((now - Date.parse(round.leasedAt)) / MINUTE_MS), expected, samples: basis.minutes.length, basisSize: basis.size, gate }
       return { ...reading, line: roundLine(reading), round }
     })
@@ -316,7 +310,7 @@ export class RoundOverTime {
       const { lease, session } = reading.round
       const action = this.actionOf(reading.card, session, reading.queue) ?? unreadAction(session)
       const detail = `${reading.line}; the session runs on and is not stopped; ${action}`
-      const raised = this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: EXPECTED_TIME_ACTOR, cardId: reading.card, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${OVER_TIME}:${lease.taskKey}:${lease.leaseGen}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: OVER_TIME, detail }, legacy: false })
+      const raised = this.rounds.append({ ts, type: BOARD_ALARM, actor: EXPECTED_TIME_ACTOR, cardId: reading.card, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${OVER_TIME}:${lease.taskKey}:${lease.leaseGen}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: OVER_TIME, detail }, legacy: false })
       return raised ? [`${BOARD_ALARM} #${reading.card} ${OVER_TIME}: ${detail}`] : []
     })
   }
@@ -334,10 +328,8 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value !== '' ? value : null
 }
 
-export function cardSessionOf(bus: EventReads, db: DatabaseSync, card: number): CardSession | null {
-  const read = bus.read(db).where({ card })
-  const beats = read.where({ present: ['session'] }).slice(SESSION_HEARTBEAT, ['session'])
-  const start = read.slice(CARD_STARTED, ['session', 'worktree'], 'last')[0]
+export function cardSessionOf(rounds: Pick<RoundReads, 'sessionOfCard'>, card: number): CardSession | null {
+  const { start, beats } = rounds.sessionOfCard(card)
   const worktree = text(start?.fields.worktree)
   const beat = beats.at(-1)
   const session = text(beat?.fields.session)
@@ -352,8 +344,6 @@ export function cardSessionOf(bus: EventReads, db: DatabaseSync, card: number): 
   return { card, session: started, worktree, startedAt: start.ts, lastBeat: start.ts }
 }
 
-const ENDS_OF_A_START = [CARD_SESSION_ENDED, CARD_STOPPED, CARD_ANSWERED, MERGE_DONE, CARD_CLOSED, CARD_DROPPED] as const
-
 export interface UnendedStart {
   id: number
   card_id: number
@@ -367,26 +357,21 @@ function startedByNoLaunchedSession(pid: unknown): boolean {
   return pid === undefined || pid === null
 }
 
-export function unendedStarts(bus: EventReads, db: DatabaseSync): UnendedStart[] {
-  const read = bus.read(db).where({ card: ANY })
+export function unendedStarts(rounds: Pick<RoundReads, 'lastStartsAndEnds'>): UnendedStart[] {
+  const { starts, ends } = rounds.lastStartsAndEnds()
   const lastEnd = new Map<number, number>()
-  for (const type of ENDS_OF_A_START) {
-    for (const end of read.slice(type, [], 'last-per-card'))
-      lastEnd.set(end.card!, Math.max(lastEnd.get(end.card!) ?? 0, end.id))
-  }
-  return read.slice(CARD_STARTED, ['session', 'worktree', 'base', 'pid'], 'last-per-card')
+  for (const end of ends)
+    lastEnd.set(end.card!, Math.max(lastEnd.get(end.card!) ?? 0, end.id))
+  return starts
     .filter(start => start.ts !== null && startedByNoLaunchedSession(start.fields.pid) && (lastEnd.get(start.card!) ?? 0) < start.id)
     .map(start => ({ id: start.id, card_id: start.card!, ts: start.ts!, session: text(start.fields.session), worktree: text(start.fields.worktree), base: text(start.fields.base) }))
 }
 
-export function firstPushAfter(bus: EventReads, db: DatabaseSync, start: UnendedStart): { pr: number | null, head: string } | null {
-  const after = bus.read(db).where({ card: start.card_id, from: start.id + 1 })
-  const push = [...after.slice(PR_OPENED, []), ...after.slice(PR_OBSERVED, [])]
-    .filter(seen => seen.head !== null && seen.head !== start.base)
-    .sort((left, right) => left.id - right.id)[0]
+export function firstPushAfter(rounds: Pick<RoundReads, 'pushesOfCardFrom'>, start: UnendedStart): { pr: number | null, head: string } | null {
+  const push = rounds.pushesOfCardFrom(start.card_id, start.id + 1).find(seen => seen.head !== null && seen.head !== start.base)
   return push === undefined ? null : { pr: push.pr, head: push.head! }
 }
 
-export function firstReleaseAfter(bus: EventReads, db: DatabaseSync, start: UnendedStart): number | null {
-  return bus.read(db).where({ card: start.card_id, from: start.id + 1 }).slice(CARD_RELEASED, [])[0]?.id ?? null
+export function firstReleaseAfter(rounds: Pick<RoundReads, 'releasesOfCardFrom'>, start: UnendedStart): number | null {
+  return rounds.releasesOfCardFrom(start.card_id, start.id + 1)[0]?.id ?? null
 }

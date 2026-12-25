@@ -29,7 +29,7 @@ import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-ses
 import { claudeClient } from '../client/claude-client.js'
 import { recordHeartbeatOn } from './bound-supervisor.js'
 import { answererBusOnFakeStore, busOnFakeStore, keyOf, LaunchNodeOnFakeStore } from './bus-fake.js'
-import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, mergeBench, stalledRoundsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, failTask, leaseNext, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
@@ -133,7 +133,7 @@ describe('a live session is warned on silence or over time and only the owner st
     const reviewLine = NO_PROGRESS_LINES.review
     let now = 0
     const stopped: string[] = []
-    const watch = new StalledSessions(db, () => new Date(now), { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => '4100', overTime: { check: () => [] } })
+    const watch = new StalledSessions(() => new Date(now), { rounds: stalledRoundsOnTheFake(db), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => '4100', overTime: { check: () => [] } })
     const beatReview = (leased: Lease, at: number): void => {
       appendEvent(db, { ts: new Date(at).toISOString(), type: SESSION_HEARTBEAT, actor: leased.actor, cardId: leased.cardId, pr: leased.pr, head: leased.head, dedupeKey: `${SESSION_HEARTBEAT}:${leased.taskKey}:${leased.leaseGen}:${at}`, payload: { task_key: leased.taskKey, lease_gen: leased.leaseGen, session: 'review-session', context: 1000 }, legacy: false })
     }
