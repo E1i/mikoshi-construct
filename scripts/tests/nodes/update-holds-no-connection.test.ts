@@ -24,7 +24,7 @@ const CAUSES: UpdateCauses = { pr: PR, card_id: CARD, head: HEAD, verdict_on_hea
 const PULL = { pr: PR, card_id: CARD, head: HEAD, state: 'open', mergeable: 'dirty' } as PrRow
 const CARD_FIELDS = { branch: 'feat/seven', state: 'running', lane: null, touches: ['scripts/a.ts'], creates: [] } as unknown as CardFields
 
-function repositoryInMemory({ rows, turn, sentAt, task }: { rows: readonly UpdateCauses[], turn: number | null, sentAt?: number, task?: { state: string, event_id: number } }): UpdateRepository {
+function repositoryInMemory({ rows, turn, sentAt, task, ownerMergeAwaited = [] }: { rows: readonly UpdateCauses[], turn: number | null, sentAt?: number, task?: { state: string, event_id: number }, ownerMergeAwaited?: readonly number[] }): UpdateRepository {
   const order = { groups: [{ prs: rows.map(row => row.pr!), turn }], needUpdate: new Set<number>() }
   return {
     keyOf: ({ queue, cardId, pr, head }) => `${queue}:${cardId}:${pr}:${head}`,
@@ -33,7 +33,8 @@ function repositoryInMemory({ rows, turn, sentAt, task }: { rows: readonly Updat
     completed: 'completed',
     mergeRefused: 'merge_refused',
     openPrsWithTheirUpdateCauses: admits => rows.filter(admits),
-    openPrsAMergeSentToUpdate: admits => sentAt === undefined ? [] : rows.filter(admits).map(row => ({ ...row, sent_at: sentAt })),
+    openPrsAMergeSentToUpdate: admits => sentAt === undefined ? [] : rows.map(row => ({ ...row, sent_at: sentAt })).filter(admits),
+    prsWaitingOnlyForTheOwnerMerge: () => new Set(ownerMergeAwaited),
     recordedOrder: () => order,
     aMergeCandidate: () => row => row.verdict_on_head === 'pass',
     decidedPastRoundLimit: () => () => false,
@@ -120,6 +121,22 @@ describe('the update node is given a repository', () => {
     expect(requeued({ state: 'queued', event_id: 4 })).toEqual([])
     expect(requeued(undefined)).toEqual([])
     expect(asked).toEqual(Array.from({ length: 4 }).fill('a connection'))
+  })
+
+  it('a pull request that waits only for the merge by the owner is a candidate on a conflict nobody answers, and on nothing else', () => {
+    const candidatesOf = (row: Partial<UpdateCauses>): (number | undefined)[] => updateCandidates(repositoryInMemory({ rows: [{ ...CAUSES, ...row }], turn: PR, ownerMergeAwaited: [PR] }), TS).map(task => task.pr)
+    expect(candidatesOf({})).toEqual([PR])
+    expect(candidatesOf({ answering: 1, sent_at: 4 })).toEqual([])
+    expect(candidatesOf({ mergeable: 'behind', dependency_due: 1 })).toEqual([])
+    expect(candidatesOf({ mergeable: 'behind', sent_at: 4 })).toEqual([])
+  })
+
+  it('the source requeues the spent update of a pull request that waits only for the merge by the owner on a conflict alone', () => {
+    const requeued = (mergeable: string, ownerMergeAwaited: readonly number[]): string[] => updateSource(() => repositoryInMemory({ rows: [{ ...CAUSES, mergeable }], turn: PR, sentAt: 5, task: { state: 'completed', event_id: 4 }, ownerMergeAwaited })).requeue('a connection', TS).map(row => row.task_key)
+
+    expect(requeued('behind', [PR])).toEqual([])
+    expect(requeued('dirty', [PR])).toEqual([TASK_KEY])
+    expect(requeued('behind', [PR + 1])).toEqual([TASK_KEY])
   })
 
   it('the recorded verdict is read through a function that takes the query alone', () => {
