@@ -4,6 +4,7 @@ import type { ShiftTask } from '../../../../src/card/task-file.js'
 import type { BusCardTransitions, BusReadOnlyPort } from '../../../core/bus-contract.js'
 import type { cardReadsOf } from '../../../core/card-reads.js'
 import type { handoffDirOf } from '../../../core/handoff-dir.js'
+import type { TreePullRequestBus } from '../../../core/repositories/tree-pull-request-repository.js'
 import type { LadderSteps } from '../../../ladder/ladder-starter.js'
 import type { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../../ladder/ladder.js'
 import type { reviewOf } from '../../../ladder/verdict.js'
@@ -13,7 +14,6 @@ import type { NextCardOf, SessionContinuer, SessionTaking, ShiftCardStarter, Sta
 import type { LaunchDuty, LaunchDutyParts, LaunchStep, SessionStart } from '../../../nodes/launch/launch-worker.js'
 import type { renderPrompt } from '../../../nodes/launch/prompt.js'
 import type { collectReport, missingReportDetail, recordedExitCode } from '../../../nodes/launch/report-collect.js'
-import type { TreePrBus } from '../../../nodes/launch/tree-pr-process.js'
 import type { ClientAdapter } from '../../../ports/client/contract.js'
 import type { readyForSession, TreePreparer } from '../../../ports/prepare-tree.js'
 import type { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../../ports/session.js'
@@ -33,12 +33,14 @@ import { busOnFakeStore, taskBusOn, TaskQueueFake } from './queue.js'
 import { admissionsIn, busWriteOn, childLogOn, handedInstance, machineOverloadedLine, notOnTheFake, replacesTheAdmission, timeoutUnderLoadOutside } from './readings.js'
 import { BusFakeStore, cardTreeOf, FAKE_WORKTREE_HOME_VARIABLE, UNRECORDED_VERSION } from './store.js'
 
-export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): TreePrBus {
+export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, allowancesOf: TreePullRequestBus['allowancesOf'] = () => () => []): TreePullRequestBus {
   const { openBus } = busOnFakeStore(Database, rejection)
   return {
     ...contractOnFakeStore(rejection, { openReadOnly: openBus, cardVersion: { current: UNRECORDED_VERSION, of: () => UNRECORDED_VERSION } }),
     open: openBus,
     cardReads: cardJournalOnFakeStore(rejection),
+    allowancesOf,
+    ownerWait: openOwnerWaitOnFakeStore(rejection),
   }
 }
 const MACHINE_OVERLOADED = 'machine-overloaded'

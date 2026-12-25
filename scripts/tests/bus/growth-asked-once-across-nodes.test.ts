@@ -15,6 +15,7 @@ import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
 import { answerFollowed, derivedSplit, ownerHeardOn } from '../../nodes/launch/tree-pr-widening.js'
@@ -48,7 +49,7 @@ const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], re
   update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition-update.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
   answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
 }
-const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(LAUNCH_BUS, REAL_BUS\.busPath, cardAllowances\),\s+closedWaitTexts: busClosedWaitTexts\(LAUNCH_BUS, REAL_BUS\.busPath\)/ }
+const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(TREES, REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(TREES, REAL_BUS\.busPath\)/ }
 const JUDGES = ['scripts/policy/derived-files.ts', 'scripts/policy/touch-scope.ts']
 
 function json(value: unknown): string {
@@ -188,7 +189,7 @@ function launchedWaits(from: number, to: number, decide: (made: MergeBench) => v
   const tree = launchedTree(from, to)
   const card: TreeCard = { branch: `feat/card-${CARD}`, title: `growth-asked-once (#${CARD})`, commitMessage: `growth-asked-once (#${CARD})`, cardLine: cardText(CARD).split('\n')[0]!, contour: 'cheap', touches: [TOUCHED], runs: [], namedPathReason: null, cardId: CARD }
   const opened: string[] = []
-  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath) }, card, tree, null)
+  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), made.busPath) }, card, tree, null)
   expect(launched).toMatchObject({ kind: 'pr', number: String(PR) })
   return opened
 }

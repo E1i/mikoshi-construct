@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { eddiesJournalPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { ANSWER_RESTARTS } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -30,7 +31,7 @@ import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './me
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, leaseNext, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection))
 
 const benches: MergeBench[] = []
 const roots: string[] = []
