@@ -11,10 +11,12 @@ import { EITHER_JOURNAL, events } from './events-query.js'
 import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events.js'
 import { HELD_BY_A_LIVE_EXECUTOR, heldBindings, INLINE_QUEUES, NOTHING_HELD } from './executor-holds.js'
 import { generationOfKey, taskKey } from './identifiers.js'
+import { sameStart } from './process-listing.js'
 import { appendedAndReduced, FAILURES_TO_STOP, generationField, LEASE_MS, LEASED, QUEUE_ACTOR, QUEUED, queueTaskWithin, STOPPED, WITHDRAWN } from './queue.js'
 import { reject, storedByKey } from './stored.js'
 import { retryAfterSecondsIn } from './task-must-wait.js'
 
+export { sameStart } from './process-listing.js'
 export { SESSION_HELD_QUEUES as HEARTBEAT_QUEUES, LEASE_FOLDS, LEASE_MS } from './queue.js'
 export { HOLDER_DEAD, HOLDER_UNPROVEN, QUEUE_HELD, RESTART_CUT, SUPERVISOR_RENEWS, WORKER_HUNG }
 
@@ -429,8 +431,6 @@ export function expireLeasesHeldBy(db: DatabaseSync, cards: CardTransitions, ts:
   return inTransaction(db, () => expired(db, cards, ts, heldBy(db, workerKinds), 'holder_stopped', silentMs))
 }
 
-export const SAME_START_MS = 2_000
-
 export interface HolderStart {
   pid: number
   started: string
@@ -457,10 +457,6 @@ function recordedStart(payload: string | null): HolderStart | null {
     return null
   const { pid, started } = JSON.parse(payload) as { pid?: unknown, started?: unknown }
   return typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 0 && typeof started === 'string' && !Number.isNaN(Date.parse(started)) ? { pid, started } : null
-}
-
-export function sameStart(recorded: string, running: string): boolean {
-  return Math.abs(Date.parse(recorded) - Date.parse(running)) < SAME_START_MS
 }
 
 function verdictOn(start: HolderStart | null, startOf: ProcessStartOf): HolderVerdict {

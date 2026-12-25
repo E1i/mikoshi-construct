@@ -1646,6 +1646,7 @@
     "scripts/tests/privacy/fixtures/unlisted-domain.md",
     "scripts/tests/privacy/package-files.test.ts",
     "scripts/tests/privacy/scan.test.ts",
+    "scripts/tests/quality/a-run-is-its-pid-and-start.test.ts",
     "scripts/tests/quality/lock.test.ts",
     "scripts/tests/quality/machine-load.test.ts",
     "scripts/tests/quality/no-real-time-waits.test.ts",

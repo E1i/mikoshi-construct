@@ -1,15 +1,18 @@
 import type { LoadReading, MachineLoad } from '../core/machine-sessions.js'
 import type { Programs } from '../ports/child-process.js'
+import type { ProcessSnapshot } from '../ports/process-table.js'
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
+import { SAME_START_MS, sameStart } from '../core/process-listing.js'
 import { processPrograms } from '../ports/child-process.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
+import { lstartOf, OsProcessTable } from '../ports/process-table.js'
 import { killedAgainLine, launchLine, repairedRun } from '../ports/tree-publish.js'
 import { pidAlive } from './pid-alive.js'
 
@@ -26,10 +29,15 @@ const PREFIX = '[quality-lock] '
 const SESSIONS_DIR = 'sessions'
 const SESSION_FILE_SUFFIX = '.json'
 const SESSION_NAME_LENGTH = 16
+const OWN_START = new Date(Date.now() - process.uptime() * 1000).toISOString()
 
 export interface Holder { pid: number, cwd: string, at: string }
 
-interface SessionRecord { tree: string, pid: number, workers?: number }
+interface SessionRecord { tree: string, pid: number, workers?: number, started?: string }
+
+interface StoredRun { file: string, run: SessionRecord }
+
+export type ProcessStarts = ReadonlyMap<number, string | null>
 
 export interface BudgetDeps {
   dir: string
@@ -41,6 +49,8 @@ export interface BudgetDeps {
   sessionLimit: number
   dedicated?: boolean
   workers?: number
+  started?: string
+  startsNow?: () => ProcessStarts | null
   isAlive: (pid: number) => boolean
 }
 
@@ -151,7 +161,7 @@ export async function withQualityLock(deps: LockDeps): Promise<number> {
   return exitCode
 }
 
-export const isAlive = pidAlive
+export { pidAlive as isAlive }
 
 function canWrite(dir: string): boolean {
   try {
@@ -217,27 +227,59 @@ function removeIfAble(file: string): void {
   catch {}
 }
 
-function liveRuns(deps: BudgetDeps): SessionRecord[] {
-  const runs: SessionRecord[] = []
-  for (const dir of deps.reads ?? [deps.dir]) {
-    const sessions = path.join(dir, SESSIONS_DIR)
-    for (const name of namesIn(sessions)) {
-      const file = path.join(sessions, name)
-      const session = readSession(file)
-      if (session === null)
-        continue
-      if (deps.isAlive(session.pid))
-        runs.push(session)
-      else
-        removeIfAble(file)
-    }
-  }
-  return runs
+function storedRuns(dirs: readonly string[]): StoredRun[] {
+  return dirs.flatMap(dir => namesIn(path.join(dir, SESSIONS_DIR)).flatMap((name) => {
+    const file = path.join(dir, SESSIONS_DIR, name)
+    const run = readSession(file)
+    return run === null ? [] : [{ file, run }]
+  }))
 }
 
-export function grantedWorkers(reads: readonly string[], isLive: (pid: number) => boolean): number {
-  const runs = reads.flatMap(dir => namesIn(path.join(dir, SESSIONS_DIR)).map(name => readSession(path.join(dir, SESSIONS_DIR, name))))
-  return runs.reduce((sum, run) => run !== null && isLive(run.pid) ? sum + (run.workers ?? 0) : sum, 0)
+export function startsIn(snapshot: ProcessSnapshot): ProcessStarts | null {
+  return snapshot.readable ? new Map(snapshot.rows.map(row => [row.pid, lstartOf(row)])) : null
+}
+
+export function writtenBeforeStart(file: string, start: string): boolean {
+  try {
+    return statSync(file).mtimeMs + SAME_START_MS <= Date.parse(start)
+  }
+  catch {
+    return false
+  }
+}
+
+function numberIsReused({ file, run }: StoredRun, starts: ProcessStarts | null): boolean {
+  const start = starts?.get(run.pid) ?? null
+  if (start === null)
+    return false
+  return run.started === undefined ? writtenBeforeStart(file, start) : !sameStart(run.started, start)
+}
+
+function startsOrNone(deps: BudgetDeps): ProcessStarts | null {
+  try {
+    return deps.startsNow?.() ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+function liveRuns(deps: BudgetDeps): SessionRecord[] {
+  const stored = storedRuns(deps.reads ?? [deps.dir]).map(entry => ({ ...entry, numberAlive: deps.isAlive(entry.run.pid) }))
+  const isOwn = (run: SessionRecord): boolean => run.pid === deps.pid && run.started === deps.started
+  const starts = stored.some(({ run, numberAlive }) => numberAlive && !isOwn(run)) ? startsOrNone(deps) : null
+  return stored.flatMap((entry) => {
+    if (entry.numberAlive && (isOwn(entry.run) || !numberIsReused(entry, starts)))
+      return [entry.run]
+    removeIfAble(entry.file)
+    return []
+  })
+}
+
+export function grantedWorkers(reads: readonly string[], recorded: ProcessStarts): number {
+  return storedRuns(reads)
+    .filter(entry => recorded.has(entry.run.pid) && !numberIsReused(entry, recorded))
+    .reduce((sum, { run }) => sum + (run.workers ?? 0), 0)
 }
 
 function largestGrantByTree(runs: readonly SessionRecord[], fair: number): Map<string, number> {
@@ -252,7 +294,7 @@ function writeRun(deps: BudgetDeps, workers?: number): void {
   mkdirSync(sessions, { recursive: true })
   const file = sessionFile(sessions, deps.tree, deps.pid)
   const staged = `${file}.tmp`
-  const record: SessionRecord = { tree: deps.tree, pid: deps.pid, ...(workers === undefined ? {} : { workers }) }
+  const record: SessionRecord = { tree: deps.tree, pid: deps.pid, ...(workers === undefined ? {} : { workers }), ...(deps.started === undefined ? {} : { started: deps.started }) }
   writeFileSync(staged, JSON.stringify(record))
   renameSync(staged, file)
 }
@@ -268,10 +310,10 @@ function grantTheMachineFixes(deps: BudgetDeps): number | undefined {
 }
 
 export function runGrant(deps: BudgetDeps, runsToLeaveRoomFor = 0): number {
+  const runs = liveRuns(deps)
   const fixed = grantTheMachineFixes(deps)
   if (fixed !== undefined)
     return fixed
-  const runs = liveRuns(deps)
   const trees = new Set(runs.map(run => run.tree))
   trees.add(deps.tree)
   const fair = workerBudget(deps.cores, trees.size + runsToLeaveRoomFor)
@@ -299,9 +341,10 @@ export function leaveSession(deps: BudgetDeps): void {
 
 function machineRun(tree: string, load: MachineLoad): BudgetDeps {
   const { busy, cores } = load.read()
-  const machine = machineSessions(isAlive)
+  const machine = machineSessions(pidAlive)
   const workers = machine.workers()
-  return { dir: queueDir(), reads: budgetDirs(), tree, pid: process.pid, cores, busy, sessionLimit: machine.limit(), dedicated: !machine.keepsSessions(), ...(workers === null ? {} : { workers }), isAlive }
+  const startsNow = (): ProcessStarts | null => startsIn(new OsProcessTable().snapshot())
+  return { dir: queueDir(), reads: budgetDirs(), tree, pid: process.pid, cores, busy, sessionLimit: machine.limit(), dedicated: !machine.keepsSessions(), ...(workers === null ? {} : { workers }), started: OWN_START, startsNow, isAlive: pidAlive }
 }
 
 export function joinReviewTree(tree: string, load: MachineLoad = MEASURED_LOAD): number {
@@ -324,11 +367,11 @@ export function heavyStep(run: () => Promise<number>, dir: string = queueDir()):
     pid: process.pid,
     cwd: process.cwd(),
     now: () => new Date(),
-    isAlive,
+    isAlive: pidAlive,
     sleep,
     say: line => process.stderr.write(`${line}\n`),
     run,
-    overload: () => machineSessions(isAlive).overload(),
+    overload: () => machineSessions(pidAlive).overload(),
   })
 }
 
