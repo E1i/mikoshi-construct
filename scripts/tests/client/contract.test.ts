@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { capabilitySandbox } from '../../../src/client-record.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
@@ -133,7 +134,7 @@ function cardResumeToday(spot: Spot): Captured {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env, spot.stub, 10_000)(CARD, spot.root, PROMPT)).toBe(true)
   return spot.seen()
 }
 

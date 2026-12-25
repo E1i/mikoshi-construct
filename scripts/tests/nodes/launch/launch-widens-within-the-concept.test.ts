@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { CARD_ADMITTED, PR_OPENED, SCOPE_WIDENED } from '../../../core/events.js'
+import { treePullRequestsOf } from '../../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { busCardText, busPrOpened, busScopeWidened, runTreePr } from '../../../nodes/launch/tree-pr-process.js'
 import { CONCEPT_WIDENING_REASON } from '../../../nodes/launch/tree-pr-widening.js'
@@ -29,7 +30,7 @@ const OTHER_JSON = 'contract/other.json'
 const REGISTRY = ['declarations/modules/node-review.json', 'scripts/contract/factory/modules.ts']
 const OWNER_MERGES_FILE = 'architecture/owner-merges.md'
 
-const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection))
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 function importing(specifier: string, version: number): string {
@@ -141,7 +142,7 @@ function launchedOn(worktree: string, made: MergeBench, changes: Record<string, 
     },
     card: busCardText(TREE_PR_BUS, made.busPath),
     opened: busPrOpened(shift),
-    widened: busScopeWidened(shift, TREE_PR_BUS),
+    widened: busScopeWidened(shift),
     waited: (_, wait) => waits.push(wait),
     stopped: untouchable,
     lastRefusal: untouchable,

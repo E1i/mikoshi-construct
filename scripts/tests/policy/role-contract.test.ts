@@ -14,6 +14,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { contourSchemaNames, readContourSchema, violations } from '../../contract/contours.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { QUESTION_KINDS } from '../../core/question.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { sessionParams } from '../../ladder/supervise.js'
@@ -192,7 +193,7 @@ async function resumedLaunchStart(): Promise<SeenStart> {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-12-24T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: 'card-session', worktree: TREE, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  const spec = await specOfThe('launch', client => expect(() => claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), client, busPath)(CARD, TREE, 'p')).toThrow(REFUSED))
+  const spec = await specOfThe('launch', client => expect(() => claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), client, busPath, {})(CARD, TREE, 'p')).toThrow(REFUSED))
   expect(spec.kind).toBe('resume')
   return { spec, ownTree: TREE }
 }
