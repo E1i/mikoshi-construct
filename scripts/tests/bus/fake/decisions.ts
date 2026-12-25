@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusOpenOwnerWait, BusWaitAsk } from '../../../core/bus-contract.js'
 import type { EventType } from '../../../core/events.js'
 import type { StoredEvent } from '../../../core/stored-event.js'
 import type { sayToOwnerChannel } from '../../../owner/channel.js'
@@ -10,9 +9,10 @@ import type { observedHeadsOnTheBus } from '../../../policy/round-limit-decision
 import type { runShard, ShardDeps, ShardRequest } from '../../../policy/shard.js'
 import type { ShardReads } from '../../../policy/shards.js'
 import type { StoreDatabase } from './queue.js'
+import type { SeededWaitAsk } from './readings.js'
 import type { BusEvent, EventRow, EventsQuery, RejectionClass } from './store.js'
 import { busOnFakeStore } from './queue.js'
-import { cardStatesIn, DECISION_RECORDED, NETWATCH_ACTOR, newOwnerWaitOn, OWNER_ACTOR, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, ownerWaitOpenedOn, roundReadsOnFakeStore, WINDOW_ACTOR } from './readings.js'
+import { cardStatesIn, DECISION_RECORDED, NETWATCH_ACTOR, newOwnerWaitOn, OWNER_ACTOR, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, ownerWaitOpenedOn, roundReadsOnFakeStore, WINDOW_ACTOR, wordedOnFake } from './readings.js'
 import { BusFakeStore, EITHER_JOURNAL, OWNER_WAITS_TABLE, REJECTED } from './store.js'
 
 export interface DecisionRequestBus {
@@ -67,14 +67,15 @@ const SHARD_ISSUED: EventType = 'shard.issued'
 const SHARD_USED: EventType = 'shard.used'
 const ENDS_OF_A_SHARD: readonly EventType[] = ['shard.revoked', 'shard.expired']
 
-export function openBusWaitOnFakeStore(rejection: RejectionClass): (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: BusWaitAsk) => string {
+export function openBusWaitOnFakeStore(rejection: RejectionClass): (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: SeededWaitAsk) => string {
   return (db, closedWaits, ts, actor, ask) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaits, ts, actor, ask)
 }
 
-export type OwnerWaitOpenerOnFakeStore = (...asked: [...Parameters<BusOpenOwnerWait>, closedWaits?: readonly string[] | null]) => string
+export type OwnerWaitOpenerOnFakeStore = (db: DatabaseSync, ts: string, actor: string, ask: SeededWaitAsk, closedWaits?: readonly string[] | null) => string
 
 export function openOwnerWaitOnFakeStore(rejection: RejectionClass): OwnerWaitOpenerOnFakeStore {
-  return (db, ts, actor, ask, closedWaits = null) => {
+  return (db, ts, actor, asked, closedWaits = null) => {
+    const ask = wordedOnFake(asked)
     const store = new BusFakeStore(db, rejection)
     const isClosed = (id: string): boolean => (closedWaits ?? []).includes(id) || store.events({ types: [OWNER_WAIT_CLOSED], legacy: EITHER_JOURNAL }).some(closed => closed.data?.id === id) || store.byKey(`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`) !== null
     const sameReason = ask.card === undefined || closedWaits === null ? [] : store.events({ types: [OWNER_WAIT_OPENED], card: ask.card }).filter(({ data }) => data?.need === ask.need && (data.command ?? null) === (ask.command ?? null) && data.text === ask.text)

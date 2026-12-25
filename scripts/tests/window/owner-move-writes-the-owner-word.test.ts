@@ -13,11 +13,12 @@ import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
 import { consumeOwnerWord, consumeOwnerWordClosing, OWNER_ITSELF, OWNER_WORD_NOT_FOUND, OWNER_WORD_TERM_MS, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { generationFieldOnFake, sessionBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { generationFieldOnFake, openOwnerWaitOnFakeStore, sessionBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
-const { ownerWaits: { closeOwnerWait, openOwnerWait } } = WINDOW_REQUEST_BUS
+const { ownerWaits: { closeOwnerWait } } = WINDOW_REQUEST_BUS
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, reduce, storedByKey, TASK_FOLDS } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
 const { generationOfKey } = LAUNCH_BUS
 const CARD = 2936

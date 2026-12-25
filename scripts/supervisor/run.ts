@@ -9,6 +9,7 @@ import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { startBoardTimer } from '../cli/board-page.js'
+import { unprovenHolderQuestion } from '../core/bus-questions.js'
 import { TICK_MS } from '../core/cadence.js'
 import { STATUS_CONTEXT, STATUS_OFF_FILE } from '../core/pr-status.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
@@ -26,14 +27,13 @@ import { stampLogOutput } from './stamp.js'
 export * from './run-process.js'
 
 type Projections = Omit<ReturnType<typeof busProjections>, 'report'>
-
 export type ComposedTick = ComposedTickOn<Projections>
 
 const RUN_BUS: RunBus<Projections> = {
   supervisor: SUPERVISOR_BUS,
   dirOf: busContract().dirOf,
   holders: LEASE_HOLDER_BUS,
-  ownerWait: (db, ts, text, command) => busContract().openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, busContract().queueActor, { need: 'command', text, command, lift: { on: ['owner-answer'] } }),
+  ownerWait: (db, ts, text, command) => busContract().openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, busContract().queueActor, { need: 'command', question: unprovenHolderQuestion(text), command, lift: { on: ['owner-answer'] } }),
   cardReads: cardReadsOfTheBus,
   endedCardBus: cardBusOfTheBus,
   compose: composeBus,

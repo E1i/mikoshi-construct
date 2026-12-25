@@ -719,7 +719,7 @@ describe('the launch node', () => {
     const asked = [questionRecord('may the card widen its touches to src/card?'), questionRecord('which lane takes the follow-up?')]
     const report = `#1225 a-card\nresult: stopped before PR\nno PR\n${asked.map(record => blockOf(JSON.stringify(record))).join('\n')}\n`
     const { made, node } = await endedWithReport(1225, report)
-    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225 }))
+    const [first, second] = asked.map(record => ({ ...record, id: expect.any(String) as unknown, card: 1225, text: `card #1225 session s-1225 asks: ${record.text}` }))
 
     expect(node.stopOverdue()).toEqual([1225])
     expect(node.stopOverdue()).toEqual([])

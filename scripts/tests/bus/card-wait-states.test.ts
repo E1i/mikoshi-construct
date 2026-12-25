@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { cardSection } from '../../contract/factory/card.js'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_STOPPED, CARD_WAITS, PR_OPENED, WAIT_LIFTERS } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -82,7 +83,7 @@ function stopped(db: DatabaseSync, card: number): number {
 }
 
 function ownerWaitOn(db: DatabaseSync, card: number): { id: string, event: number } {
-  const id = openOwnerWait(db, LATER, 'policy', { need: 'decision', text: 'which way', card })
+  const id = openOwnerWait(db, LATER, 'policy', { need: 'decision', question: stoppedCardQuestion(card, 'which way'), card })
   const event = eventOf(db, `owner.wait.opened:${id}`)
   db.prepare(`INSERT INTO ${OWNER_WAITS} (id, need, text, command, card_id, pr, state, answer, opened_at, event_id) VALUES (?, ?, ?, NULL, ?, NULL, 'open', NULL, ?, ?)`).run(id, 'decision', 'which way', card, LATER, event)
   return { id, event }

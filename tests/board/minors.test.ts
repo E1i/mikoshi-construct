@@ -5,6 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { roleStartQuestion } from '../../scripts/core/bus-questions.js'
 import { OWNER_WAIT_CLOSED } from '../../scripts/core/events.js'
 import { CLOSED_WAIT, OPEN_WAIT, Rejection } from '../../scripts/core/stored-event.js'
 import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
@@ -210,7 +211,7 @@ describe('a glance at another bus reads its newest event and its open owner wait
   it('counts open the waits the full board read lists: stored open, less the ones an event closed', () => {
     const db = openBus(':memory:')
     buses.push(db)
-    const ask = (text: string): string => BUS_CONTRACT.openOwnerWait(db, [], at(0), 'policy', { need: 'command', text, command: `pnpm ${text}` })
+    const ask = (text: string): string => BUS_CONTRACT.openOwnerWait(db, [], at(0), 'policy', { need: 'command', question: roleStartQuestion(text), command: `pnpm ${text}` })
     const waits = [ask('first'), ask('second'), ask('third')]
     const [, closedByEvent, closedInTable] = waits
     const close = (ts: string, id: string, request: number): boolean => appendEvent(db, { ts, type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${id}:${request}`, payload: { id, answer: 'done', request }, legacy: false })

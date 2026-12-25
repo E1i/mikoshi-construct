@@ -9,6 +9,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { KINDS_ONLY_THE_BUS_ASKS } from '../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { parseQuestion, QUESTION_KINDS } from '../../core/question.js'
@@ -144,9 +145,10 @@ describe('the launch node reads the question record (#3088)', () => {
 
     expect(ended.continued).toBe(0)
     expect(ended.stops).toEqual([expect.objectContaining({ code: OPEN_QUESTION, reason: QUESTION_OWNER, blocker: `${CHOICE}; ${WIDEN}`, paths: [], widen: [], window: [{ question: CHOICE, decision: 'D-441' }], questions: records })])
+    const texts = [`card #${CARD} session s-1 asks the window, under D-441: ${CHOICE}`, `card #${CARD} session s-1 asks: ${WIDEN}`]
     expect(ended.waits).toEqual([
-      expect.objectContaining({ card: CARD, need: 'decision', text: `card #${CARD} session s-1 asks the window, under D-441: ${CHOICE}`, decision: 'D-441', question: records[0] }),
-      expect.objectContaining({ card: CARD, need: 'decision', text: `card #${CARD} session s-1 asks: ${WIDEN}`, question: records[1] }),
+      expect.objectContaining({ card: CARD, need: 'decision', text: texts[0], decision: 'D-441', question: { ...records[0], text: texts[0] } }),
+      expect.objectContaining({ card: CARD, need: 'decision', text: texts[1], question: { ...records[1], text: texts[1] } }),
     ])
     expect(ended.waits[1]).not.toHaveProperty('decision')
   })
@@ -191,7 +193,7 @@ describe('the launch node reads the question record (#3088)', () => {
     expect(owners.stops).toEqual([expect.objectContaining({ reason: QUESTION_OWNER, code: OPEN_QUESTION, blocker: `${raw}; the question record is refused: question.why: missing` })])
     expect(owners.stops[0]).not.toHaveProperty('questions')
     expect(owners.waits).toEqual([expect.objectContaining({ text: `card #${CARD} session s-1 asks: ${raw}; the question record is refused: question.why: missing` })])
-    expect(owners.waits[0]).not.toHaveProperty('question')
+    expect(owners.waits[0]).toMatchObject({ question: { kind: 'owner-kept-decision', options: [{ label: 'go on' }, { label: 'do not go on' }] } })
 
     const windows = await sessionEndingOn(blockOf(JSON.stringify({ ...noReason, kind: 'agent-question' })))
     expect(windows.stops).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION })])
@@ -332,7 +334,7 @@ describe('the launch node reads the question record (#3088)', () => {
 
     for (const decider of ['owner', 'window']) {
       const listed = new RegExp(`^- the ${decider} decides: (.*)$`, 'm').exec(header)?.[1] ?? ''
-      expect(named(listed)).toEqual(Object.entries(QUESTION_KINDS).filter(([, by]) => by === decider).map(([kind]) => kind))
+      expect(named(listed)).toEqual(Object.entries(QUESTION_KINDS).filter(([kind, by]) => by === decider && !(KINDS_ONLY_THE_BUS_ASKS as readonly string[]).includes(kind)).map(([kind]) => kind))
     }
     expect(header).not.toMatch(/`(?:window-)?question:/)
   })

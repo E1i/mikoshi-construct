@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { witnessNotCheckedQuestion } from '../core/bus-questions.js'
 import { messageOf } from '../core/errors.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { killedByTheHost } from './host-fault.js'
@@ -138,8 +139,7 @@ function launcherCheck({ tree, name }: Launcher, life: TreeLife): string {
 function killedAgainOf(launcher: KilledLauncher, status: number | null, life: TreeLife): KilledAgain | null {
   if (status !== KILLED)
     return null
-  const repair = launcher.recreated ? 'the bus recreated it with the same content' : 'the bus could not recreate it'
-  return { launcher, text: `the host killed the launcher ${launcher.file} (exit ${KILLED}); ${repair}, and the repeated step ended with ${KILLED} again`, command: launcherCheck(launcher, life) }
+  return { launcher, text: `the host killed the launcher ${launcher.file} (exit ${KILLED}); ${launcher.recreated ? 'the bus recreated it with the same content' : 'the bus could not recreate it'}, and the repeated step ended with ${KILLED} again`, command: launcherCheck(launcher, life) }
 }
 
 export function killedAgainLine(killed: KilledAgain | null): string {
@@ -147,7 +147,7 @@ export function killedAgainLine(killed: KilledAgain | null): string {
 }
 
 function askOf({ text, command }: KilledAgain, card: number): LauncherAsk {
-  return { need: 'command', text, command, card, lift: { on: ['owner-answer'] } }
+  return { need: 'command', question: witnessNotCheckedQuestion(card, text), command, card, lift: { on: ['owner-answer'] } }
 }
 
 export function launcherWait(launcher: KilledLauncher, status: number | null, card: number, life: TreeLife = 'lasting'): LauncherAsk | null {

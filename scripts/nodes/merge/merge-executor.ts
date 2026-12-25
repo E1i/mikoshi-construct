@@ -14,6 +14,7 @@ import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
 import { unpatchedFileOf } from '../../core/bus-contract.js'
+import { allowLiveQuestion, ownerMergeQuestion } from '../../core/bus-questions.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
@@ -294,8 +295,7 @@ export class MergeExecutor {
   private askForAllowLive(): void {
     if (liveDecisionOf(this.parts.decisionsInForce(this.parts.clock()), MERGE_QUEUE) !== null || this.underTheOwnersWindowShard())
       return
-    const lifted: MergeOwnerAsk = { need: 'command', text: `the ${MERGE_QUEUE} queue merges with no owner decision in force naming it live`, command: allowLiveCommand(MERGE_QUEUE), lift: { on: ['owner-answer'] } }
-    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, lifted)
+    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, { need: 'command', question: allowLiveQuestion(`the ${MERGE_QUEUE} queue merges with no owner decision in force naming it live`), command: allowLiveCommand(MERGE_QUEUE), lift: { on: ['owner-answer'] } })
   }
 
   private underTheOwnersWindowShard(): boolean {
@@ -307,10 +307,10 @@ export class MergeExecutor {
       return
     const ground = recomputedTableOf(denial.rule, denial.detail)
     const decision = ground === null ? null : (this.parts.windowDecision?.(ground) ?? null)
-    const lifted: MergeOwnerAsk = decision === null || ground === null
-      ? { need: 'merge', text: denial.detail, card: lease.cardId, pr: lease.pr, lift: { on: ['pr-merged'] } }
-      : { need: 'merge', text: recomputedTableWaitText(lease.pr, ground.file, decision), card: lease.cardId, pr: lease.pr, decision, lift: { on: ['new-head', 'pr-merged'] } }
-    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, lifted)
+    const asked: Omit<MergeOwnerAsk, 'lift'> = decision === null || ground === null
+      ? { need: 'merge', question: ownerMergeQuestion(lease.cardId, lease.pr, denial.detail), card: lease.cardId, pr: lease.pr }
+      : { need: 'merge', question: ownerMergeQuestion(lease.cardId, lease.pr, recomputedTableWaitText(lease.pr, ground.file, decision), decision), card: lease.cardId, pr: lease.pr, decision }
+    this.parts.tasks.openOwnerWait(this.parts.closedWaits(), this.ts(), this.parts.bus.queueActor, { ...asked, lift: { on: decision === null ? ['pr-merged'] : ['new-head', 'pr-merged'] } })
   }
 
   private heldInsteadOfAWait(lease: Lease, denial: MergeDenial): MergeDenial {

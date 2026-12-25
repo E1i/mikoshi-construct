@@ -2,6 +2,7 @@ import type { AnswerReadings, AnswerRepository, AnswerSlices } from '../../../co
 import type { WaitLift, WaitLiftKind } from '../../../core/stored-event.js'
 import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { TreeMerge } from './tree.js'
+import { emptyRoundQuestion } from '../../../core/bus-questions.js'
 import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../../core/cards-nobody-holds.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, WITNESS_RECORDED } from '../../../core/events.js'
@@ -242,12 +243,11 @@ export class AnswerSources {
 
   private holdForTheOwner(lease: Lease, stop: AwaitedStop): void {
     const { answers } = this.parts
-    const reads = answers.cards()
-    if (reads.openDecisionWaitsOfCard(lease.cardId).length > 0)
+    if (answers.cards().openDecisionWaitsOfCard(lease.cardId).length > 0)
       return
     const text = `${emptyRoundWaitPrefix(lease.cardId)}${stop.reason} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
     const lift: WaitLift = { on: [...EMPTY_ROUND_LIFTS, ...(this.heldByADependency(lease) ? ['dependency-merged' as const] : [])], ...(lease.head === null ? {} : { head: lease.head }) }
-    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
+    const ask = { need: 'decision' as const, question: emptyRoundQuestion(lease.cardId, lease.pr, text), command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
     if (answers.liftHeldAtOpen({ ...ask, lift }) !== null)
       return
     answers.inTransaction(() => answers.openOwnerWait(this.parts.clock().toISOString(), lease.actor, { ...ask, lift }))

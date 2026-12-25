@@ -29,7 +29,13 @@
           "agent-question",
           "card-recut",
           "owner-kept-decision",
-          "owner-path"
+          "owner-path",
+          "owner-command",
+          "dead-end",
+          "release-run",
+          "bus-repair",
+          "intake-choice",
+          "window-question"
         ]
       }
     },

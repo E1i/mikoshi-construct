@@ -98,7 +98,7 @@ describe('the kinds of a question', () => {
   it('every stop kind of the policy is a question kind with the same decider', () => {
     expect(Object.keys(STOP_KINDS).length).toBeGreaterThan(0)
     expect(Object.keys(STOP_DECIDERS_UNDER_A_SHARD)).toEqual(Object.keys(STOP_KINDS))
-    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path'].map(kind => [kind, OWNER_DECIDES]))
+    const besideTheStops = Object.fromEntries(['card-recut', 'owner-kept-decision', 'owner-path', 'owner-command', 'dead-end', 'release-run', 'bus-repair', 'intake-choice', 'window-question'].map(kind => [kind, OWNER_DECIDES]))
     expect(QUESTION_KINDS).toEqual({ ...STOP_DECIDERS_UNDER_A_SHARD, ...besideTheStops })
   })
 
@@ -136,7 +136,7 @@ describe('the parsers', () => {
 describe('the reader of a session question', () => {
   it('refuses the two actions only the bus offers, beside every other fault', () => {
     const refusedActions = OPTION_ACTIONS.filter(action => 'refused' in parseSessionQuestion(acting({ action })))
-    expect(refusedActions).toEqual(['merge', 'allow-downgrade'])
+    expect(refusedActions).toEqual(['merge', 'allow-downgrade', 'allow-growth'])
     expect(parseSessionQuestion({ ...acting({ action: 'merge' }), why: '' })).toEqual({ refused: ['question.why: expected text that is not empty', 'question.options[0].action: only the bus offers this action, never a session'] })
   })
 })

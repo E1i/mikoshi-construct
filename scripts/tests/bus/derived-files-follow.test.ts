@@ -13,6 +13,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { growthQuestion } from '../../core/bus-questions.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { GENERATED_FILES, RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -236,7 +237,7 @@ function launch(name: ScenarioName, waits = true, decide: (made: MergeBench) => 
       return 'https://github.com/o/r/pull/1588\n'
     },
     allowances: busAllowances(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath, cardAllowances),
-    ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text, ...(waiting === null ? {} : { card: waiting }) }) } : {}),
+    ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', question: growthQuestion(waiting, text), ...(waiting === null ? {} : { card: waiting }) }) } : {}),
   }
   return { made, opened: treePr(ports, card, worktree, null), bodies }
 }

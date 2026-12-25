@@ -16,6 +16,7 @@ import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { BUS_DB_VARIABLE, busDirOf, defaultBusPath } from '../../core/bus-path.js'
+import { stoppedCardQuestion } from '../../core/bus-questions.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import * as holds from '../../core/card-hold.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
@@ -50,7 +51,7 @@ import * as watch from '../../window/watch.js'
 import * as heartbeat from '../../window/window-heartbeat.js'
 import * as windowPrs from '../../window/window-prs.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestActor, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestActor, requestFromWindow, requestOf, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { lastProcessBeatsOn } from './bound-supervisor.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
@@ -58,6 +59,7 @@ import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { queuePassOnTheFake } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
+import { ownerChooses } from './option-answer.js'
 
 const { STALL_MS } = watch
 const { cardHoldOn } = holds
@@ -596,8 +598,10 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()).toEqual([{ kind: 'done', request: opened, detail: 'opened Q1' }])
     reduce(made.bench.db, 'pending', busProjections())
     ownerSays(made, 'Q1: the first')
-    const first = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'the first', from: ANSWER_SOURCE })
-    expect(made.requests().run()).toMatchObject([{ kind: 'done', request: first, detail: expect.stringContaining('closed Q1 on the owner\'s word') as unknown }])
+    const worded = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'the first', from: ANSWER_SOURCE })
+    expect(made.requests().run()).toMatchObject([{ kind: 'refused', request: worded, detail: expect.stringContaining('words are not a choice') as unknown }])
+    const first = ask(made, ownerChooses(made.bench.db, channelOf(made), 'Q1', 1, made.bench.clock.now()))
+    expect(made.requests().run()).toMatchObject([{ kind: 'done', request: first, detail: expect.stringContaining('closed Q1: option 1') as unknown }])
     reduce(made.bench.db, 'pending', busProjections())
     const second = ask(made, { kind: 'owner.wait.close', id: 'Q1', answer: 'again' })
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: second, detail: 'Q1 is closed already' }])
@@ -609,6 +613,29 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: command, detail: 'owner.wait --need command names no command' }])
     const unknown = ask(made, { kind: 'owner.wait.close', id: 'Q9', answer: 'yes' })
     expect(made.requests().run()).toEqual([{ kind: 'refused', request: unknown, detail: 'Q9 is not an owner wait the bus has reduced' }])
+  })
+
+  it('an owner.wait asks with the options of its arguments, and with none it offers to go on or not', () => {
+    const made = room()
+    const argv = ['owner.wait', '--need', 'decision', '--text', 'which path?', '--card', String(CARD)]
+    ask(made, requestOf(argv)!)
+    ask(made, requestOf([...argv.slice(0, 4), 'which list?', '--option', 'the first: it stays', '--option', 'the second: note: it moves', '--recommended', '2'])!)
+    expect(made.requests().run().map(({ detail }) => detail)).toEqual(['opened Q1', 'opened Q2'])
+    expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toMatchObject([
+      { text: 'which path?', question: { kind: 'window-question', card: CARD, text: 'which path?', recommended: 1, options: [{ label: 'go on' }, { label: 'do not go on' }] } },
+      { text: 'which list?', question: { card: null, recommended: 2, options: [{ label: 'the first', effect: 'it stays' }, { label: 'the second', effect: 'note: it moves' }] } },
+    ])
+  })
+
+  it.each([
+    ['an option with no effect', ['--option', 'yes', '--option', 'no: stop'], 'reads "<label>: <effect>", not "yes"'],
+    ['one option', ['--option', 'yes: go'], 'fewer than 2 options'],
+    ['a recommendation past the options', ['--recommended', '3'], '3 is not one of the 2 options'],
+  ])('an owner.wait with %s is refused and opens nothing', (_, extra, why) => {
+    const made = room()
+    const request = ask(made, requestOf(['owner.wait', '--need', 'decision', '--text', 'which path?', ...extra])!)
+    expect(made.requests().run()).toMatchObject([{ kind: 'refused', request, detail: expect.stringContaining(why) as unknown }])
+    expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
   describe('an owner wait for a merge', () => {
@@ -1175,7 +1202,7 @@ describe('the window takes the bus contract from the composition root', () => {
     expect(written(db => port.queueTask(db, ts, task))).toEqual(byTheBus)
 
     const db = openBus(':memory:')
-    const wait = LAUNCH_BUS.ownerWait(db, ts, 'owner', { need: 'decision', text: 'which list holds?', card: CARD })
+    const wait = LAUNCH_BUS.ownerWait(db, ts, 'owner', { need: 'decision', question: stoppedCardQuestion(CARD, 'which list holds?'), card: CARD })
     expect([7, 8].map(request => port.ownerWaits.closeOwnerWait(db, ts, 'owner', wait, 'the shift list', request))).toEqual([true, false])
     expect(eventsOf(db, OWNER_WAIT_CLOSED)).toEqual([{ id: wait, answer: 'the shift list', request: 7 }])
     db.close()
