@@ -10,15 +10,15 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { events } from '../core/events-query.js'
 import * as prs from '../core/pr-readings.js'
 import { answerReadingsOf, answerRepositoryOf } from '../core/repositories/answer-repository.js'
+import { decisionReadsOf } from '../core/repositories/decision-repository.js'
 import { queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import * as tasks from '../core/tasks-query.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
-import { decisionRecordedAfter } from '../policy/decisions/index.js'
 import { cardDecisionLines, decisionsInForceAt } from '../policy/shards.js'
 import { cardTree } from '../ports/worktree-home.js'
 import { downgradeParkedSource, noCardTreeSource, stopNoLongerHoldsSource } from './derive-queues.js'
 
-const ANSWER_READS: AnswerReadPort = { ...ANSWER_BUS_PARTS, cardsOf: db => cardReadsOf(db, ANSWER_BUS_PARTS.cardJournal(db)), decisionsInForceAt, cardDecisionLines, decisionRecordedAfter }
+const ANSWER_READS: AnswerReadPort = { ...ANSWER_BUS_PARTS, cardsOf: db => cardReadsOf(db, ANSWER_BUS_PARTS.cardJournal(db)), decisionsInForceAt, cardDecisionLines, decisionRecordedAfter: (db, decisionId, eventId) => decisionReadsOf(db).recordedAfter(decisionId, eventId) }
 const answers: AnswerRoundBus['answers'] = db => answerReadingsOf(db, ANSWER_READS)
 
 export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, cardTree, answers } as const

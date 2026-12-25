@@ -12,6 +12,7 @@ import { plans } from '../../../core/plan-readings.js'
 import * as prs from '../../../core/pr-readings.js'
 import { reduce } from '../../../core/reducer.js'
 import { answerPullReadsOf } from '../../../core/repositories/answer-repository.js'
+import { decisionRepositoryOf } from '../../../core/repositories/decision-repository.js'
 import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
@@ -372,8 +373,8 @@ describe('the decision and shard readings keep their order and their drops', () 
     const db = bus()
     recordDecision(db, { ts: TS, decisionId: 9001, text: 'a decision', cards: [CARD] })
     projected(db)
-    expect(decisionRows(db, DECISION_EVENT_READS)).toHaveLength(1)
-    expect(decisionRows(db, { ...DECISION_EVENT_READS, tsOf: () => new Map() })).toEqual([])
+    expect(decisionRows(decisionRepositoryOf(db, DECISION_EVENT_READS))).toHaveLength(1)
+    expect(decisionRows(decisionRepositoryOf(db, { ...DECISION_EVENT_READS, tsOf: () => new Map() }))).toEqual([])
   })
 })
 

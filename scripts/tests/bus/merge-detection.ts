@@ -20,6 +20,7 @@ import { messageOf } from '../../core/errors.js'
 import { CARD_BLOCKS } from '../../core/inbox.js'
 import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { decisionReadsOf } from '../../core/repositories/decision-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { verdictRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../../core/repositories/queue-repository.js'
@@ -30,7 +31,6 @@ import { mergeCandidates, mergeSkips, mergeSource, raiseReadyUnmerged } from '..
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { inMergeScope, mergeScopeOf } from '../../nodes/merge/merge-worker.js'
 import { MERGE_NODE } from '../../nodes/node-rows.js'
-import { decidedOnTheCardAfter } from '../../policy/decisions/index.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
 import { bodiesOwnerAmendedFor, changesRoundsOf, mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard, activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard, withDecisionsHeldAt } from '../../policy/shards.js'
@@ -123,7 +123,7 @@ export function cardBusOnTheFake(db: DatabaseSync): CardBus {
       mergedCards: () => mergedCards(db),
       prOf: pr => pullOf(db, pr),
       pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
-      decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
+      decidedOnTheCardAfter: decisionReadsOf(db).decidedOnTheCardAfter,
     }),
   }
 }

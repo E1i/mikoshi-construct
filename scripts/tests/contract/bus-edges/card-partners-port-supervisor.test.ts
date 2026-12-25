@@ -31,7 +31,7 @@ const BARE_DB = /^\s*(?:this\.)?db\s*[,)]/
 const PORT_BOUND_AT_THE_ROOT = /export function cardBusOfTheBus\(db: BusConnection\): CardBus<OwnerWaitNeed> \{\s*const reads = busCardReads\(db\)\s*return \{\s*\.\.\.cardReadsOf<OwnerWaitNeed>\(db, reads\),\s*\.\.\.reads,/
 
 const DECISIONS_READ = 'decidedOnTheCardAfter'
-const DECISIONS_READ_BOUND_AT_THE_ROOT = /decidedOnTheCardAfter: \(eventId, cardId\) => decidedOnTheCardAfter\(db, eventId, cardId\)/g
+const DECISIONS_READ_BOUND_AT_THE_ROOT = /decidedOnTheCardAfter: decisionReadsOf\(db\)\.decidedOnTheCardAfter,/g
 
 interface PartnerCall {
   name: string

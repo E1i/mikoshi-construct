@@ -12,6 +12,7 @@ import { busDirOf } from '../core/bus-path.js'
 import { asksForHelp } from '../core/consumer-commands.js'
 import { MODE_FLAG } from '../core/owner-commands.js'
 import { shadowReading } from '../core/report.js'
+import { decisionReadsOf } from '../core/repositories/decision-repository.js'
 import { supervisorOpenersOf, withOpened } from '../core/repositories/supervisor-repository.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
@@ -21,7 +22,7 @@ import { activeWindowShards } from '../policy/shards.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { installedPackage, printBg, psList } from './bg.js'
-import { busProjections, cardTransitions, DECISION_EVENT_READS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, cardTransitions, decisionsOfTheBus, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, HOLD_FLAG, systemLaunchctl } from './launchd/install-process.js'
 import { reviewBgBusOf } from './review-bg-process.js'
 import { BoardServerKeeper, bootTime, busDecisionsText, HOURS_FLAG, leftToKeepAlive, LIVE_SWITCH, MIKO_FLAG, raiseByKeepAlive, recordOn, runMode, runStart, serverChildOf, SHADOW_SWITCH, spawnBoardServer, startCommandOf, startThroughMiko, USAGE } from './start-process.js'
@@ -32,7 +33,7 @@ const ENTRY_FLAGS: readonly string[] = [MIKO_FLAG, HOLD_FLAG, MODE_FLAG, HOURS_F
 const { openBus, defaultBusPath, reviewProcess } = SUPERVISOR_BUS
 const OPENERS = supervisorOpenersOf({ ...SUPERVISOR_BUS, shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems })
 const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(
-  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), inForceDecisions), cards: cardTransitions },
+  { busPath: defaultBusPath, decisionsInForce: () => withOpened(openBus, defaultBusPath(), db => inForceDecisions(decisionReadsOf(db))), cards: cardTransitions },
   reviewBgBusOf(OPENERS, reviewProcess, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS),
   reviewLaunch,
 )
@@ -76,7 +77,7 @@ async function main(): Promise<void> {
       uuid: randomUUID,
       record: recordOn(OPENERS.openSupervisor, busDb),
       activeWindows: now => withOpened(openBus, busDb, db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => new Date(), DECISION_EVENT_READS),
+      addDecision: decisionsAdderOpeningTheBus(busDb, () => new Date(), (file, work) => withOpened(openBus, file, db => work(decisionsOfTheBus(db)))),
       decisionsText: busDecisionsText(busDb),
     }))
     return

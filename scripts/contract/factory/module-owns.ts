@@ -121,6 +121,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'decisions': [
     `${FACTORY_ROOT}/core/inbox.ts`,
     `${FACTORY_ROOT}/core/card-decisions.ts`,
+    `${FACTORY_ROOT}/core/decision-tables.ts`,
     `${FACTORY_ROOT}/policy/live-decision.ts`,
     `${FACTORY_ROOT}/policy/decisions/**`,
     `${FACTORY_ROOT}/owner/**`,

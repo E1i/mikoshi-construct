@@ -4,8 +4,8 @@ import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { launchRepositoryOf } from '../../core/repositories/launch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { launchBusOnFakeStore, launchReadsOnFakeStore } from './bus-fake.js'
+import { decisionRecordedAfter, inForceDecisions } from './decisions-on.js'
 import { contract } from './merge-detection.js'
 
 const FAKE_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))

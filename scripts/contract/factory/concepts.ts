@@ -445,7 +445,7 @@ export const CONCEPTS: readonly Concept[] = [
       literal(text => text === 'owner-decisions.md', 'the file name owner-decisions.md'),
       called(['parseDecisions', 'decisionsFileOf']),
       readOfAFileNamed('readFileSync', /decisions/i),
-      literal(text => /\bFROM decisions\b/.test(text), 'SQL over the decisions table'),
+      exceptOwnersOwnTables(literal(text => /\bFROM decisions\b/.test(text), 'SQL over the decisions table')),
     ],
   },
   {

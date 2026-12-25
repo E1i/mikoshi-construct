@@ -1,14 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { DecisionEventReads, DecisionProjections } from './index.js'
+import type { DecisionProjections, DecisionRepository } from '../../core/decision-tables.js'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { decisionsFileOf, PREFIX, projectDecisions } from './decisions.js'
-import { busProjectsDecisions, decisionRows, expireDecisions, recordDecision, recordedNumbers, startProjectingDecisions } from './index.js'
+import { decisionRows, expireDecisions, recordDecision, recordedNumbers } from './index.js'
 import { archiveOf } from './read.js'
 import { ARCHIVE_HEADER, runDecisionsAdd } from './writer.js'
 
 export type DecisionsAdder = (args: string[]) => { code: number, lines: string[] }
 
 export type DecisionsSettler = () => void
+
+export type OnDecisionsOfABus = <Answer>(busPath: string, work: (decisions: DecisionRepository) => Answer) => Answer
 
 function readIfThere(file: string): string {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
@@ -19,38 +20,38 @@ function writeIfChanged(file: string, before: string, after: string): void {
     writeFileSync(file, after)
 }
 
-export function decisionsSettler(db: DatabaseSync, decisions: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionsSettler {
+export function decisionsSettler(decisions: DecisionRepository, file: string, now: () => Date, projections: DecisionProjections): DecisionsSettler {
   return () => {
-    if (!busProjectsDecisions(db, reads))
-      startProjectingDecisions(db, now(), reads)
-    reads.reducePending(db, projections)
-    expireDecisions(db, now(), reads)
-    reads.reducePending(db, projections)
-    const archive = archiveOf(decisions)
-    const [file, archived] = [readIfThere(decisions), readIfThere(archive)]
-    const projected = projectDecisions(decisionRows(db, reads), file, archived, ARCHIVE_HEADER)
+    if (!decisions.projectedBefore())
+      decisions.startProjecting(now().toISOString())
+    decisions.reducePending(projections)
+    expireDecisions(decisions, now())
+    decisions.reducePending(projections)
+    const archive = archiveOf(file)
+    const [held, archived] = [readIfThere(file), readIfThere(archive)]
+    const projected = projectDecisions(decisionRows(decisions), held, archived, ARCHIVE_HEADER)
     try {
       writeIfChanged(archive, archived, projected.archive)
-      writeIfChanged(decisions, file, projected.file)
+      writeIfChanged(file, held, projected.file)
     }
     catch (error) {
-      console.error(`${PREFIX}${decisions} not rebuilt: ${error instanceof Error ? error.message : String(error)}; the next tick tries again`)
+      console.error(`${PREFIX}${file} not rebuilt: ${error instanceof Error ? error.message : String(error)}; the next tick tries again`)
     }
   }
 }
 
-export function decisionsAdder(db: DatabaseSync, decisions: string, now: () => Date, reads: DecisionEventReads): DecisionsAdder {
+export function decisionsAdder(decisions: DecisionRepository, file: string, now: () => Date): DecisionsAdder {
   return (args) => {
     const lines: string[] = []
     const code = runDecisionsAdd(args, {
-      decisions,
+      decisions: file,
       now,
       exists: existsSync,
-      read: file => readFileSync(file, 'utf8'),
-      write: (file, text) => writeFileSync(file, text),
+      read: each => readFileSync(each, 'utf8'),
+      write: (each, text) => writeFileSync(each, text),
       remove: unlinkSync,
-      record: decision => recordDecision(db, decision, reads),
-      held: () => recordedNumbers(db, reads),
+      record: decision => recordDecision(decisions, decision),
+      held: () => recordedNumbers(decisions),
       settled: () => false,
       out: line => lines.push(line),
       err: line => lines.push(line),
@@ -59,21 +60,14 @@ export function decisionsAdder(db: DatabaseSync, decisions: string, now: () => D
   }
 }
 
-export function decisionsSettlerOfBus(db: DatabaseSync, busPath: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionsSettler {
-  return decisionsSettler(db, decisionsFileOf(busPath), now, projections, reads)
-}
-
-export function decisionsAdderOfBus(db: DatabaseSync, busPath: string, now: () => Date, reads: DecisionEventReads): DecisionsAdder {
-  return decisionsAdder(db, decisionsFileOf(busPath), now, reads)
-}
-
 export interface DecisionWritesOfTheBus {
   addDecision: DecisionsAdder
   settleDecisions: DecisionsSettler
 }
 
-export function decisionWritesOfBus(db: DatabaseSync, busPath: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionWritesOfTheBus {
-  return { addDecision: decisionsAdderOfBus(db, busPath, now, reads), settleDecisions: decisionsSettlerOfBus(db, busPath, now, projections, reads) }
+export function decisionWritesOfBus(decisions: DecisionRepository, busPath: string, now: () => Date, projections: DecisionProjections): DecisionWritesOfTheBus {
+  const file = decisionsFileOf(busPath)
+  return { addDecision: decisionsAdder(decisions, file, now), settleDecisions: decisionsSettler(decisions, file, now, projections) }
 }
 
 export function projectionText(busPath: string): string {
@@ -81,17 +75,11 @@ export function projectionText(busPath: string): string {
   return existsSync(file) ? readFileSync(file, 'utf8') : ''
 }
 
-export function decisionsAdderOpeningTheBus(busPath: string, now: () => Date, reads: DecisionEventReads): DecisionsAdder {
+export function decisionsAdderOpeningTheBus(busPath: string, now: () => Date, onDecisions: OnDecisionsOfABus): DecisionsAdder {
   return (args) => {
     const file = decisionsFileOf(busPath)
     if (!existsSync(file))
       writeFileSync(file, '')
-    const db = reads.openBus(busPath)
-    try {
-      return decisionsAdder(db, file, now, reads)(args)
-    }
-    finally {
-      db.close()
-    }
+    return onDecisions(busPath, decisions => decisionsAdder(decisions, file, now)(args))
   }
 }

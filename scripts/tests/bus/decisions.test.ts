@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { REJECTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { runDecisionsAdd } from '../../policy/decisions/add.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { BusFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
+import { recordDecision } from './decisions-on.js'
 import { projectionsOnTheFake } from './merge-bench.js'
 
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)

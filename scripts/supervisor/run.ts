@@ -26,7 +26,7 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequests } from '../window/window-requests.js'
 import { alive, psList, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, recordOwnStart, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, decisionsOfTheBus, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, recordOwnStart, requiredCheckAt, sessionBeatsOfTheBus, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { REDUCER_PERIOD_MS, ReducerPass, startReducerLoop } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, bothThreads, BusTickOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, PREFIX, QUIET_REDUCED_MS, reducerLoopOn, startBoardThreadOn, startBusOn, superviseUntilEnd, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
@@ -95,7 +95,7 @@ export function composeReducerPass(db: BusConnection, busPath: string, clock: ()
   composeBus(db)
   const projections = busProjections()
   const requestBus = windowRequestBus()
-  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(db, busPath, () => new Date(), projections, DECISION_EVENT_READS), busPath, repo, env)
+  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), busPath, () => new Date(), projections), busPath, repo, env)
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),

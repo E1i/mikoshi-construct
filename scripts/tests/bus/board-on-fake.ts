@@ -11,8 +11,8 @@ import { boardRepositoryOf, openBoardRepository } from '../../core/repositories/
 import { Rejection } from '../../core/stored-event.js'
 import { plannedStalls } from '../../nodes/launch/launch-candidates.js'
 import { ownerWaitingOverlaps, questionReleasedOverlaps } from '../../nodes/launch/launch-holds.js'
-import { currentDecisions } from '../../policy/decisions/index.js'
 import { boardPageBusOnFakeStore } from './bus-fake.js'
+import { inForceDecisions } from './decisions-on.js'
 import { LAUNCH_BUS } from './merge-bench.js'
 import { contract } from './merge-detection.js'
 
@@ -31,7 +31,7 @@ export const BOARD_PAGE_BUS = boardPageBusOnFakeStore(DatabaseSync, Rejection, {
   contract,
   openReadOnly: contract.openReadOnly,
   serviceEvents: SERVICE_EVENTS,
-  currentDecisions,
+  currentDecisions: (db, reading) => reading(db, () => inForceDecisions(db)),
   version: (JSON.parse(readFileSync(BUS_SECTION, 'utf8')) as { busVersion: number }).busVersion,
 })
 

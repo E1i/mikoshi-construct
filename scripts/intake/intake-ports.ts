@@ -5,6 +5,7 @@ import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import { BUS_CONTRACT, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { cardReadsOf } from '../core/card-reads.js'
+import { decisionReadsOf } from '../core/decision-tables.js'
 import { cardIdsInEvents } from '../core/events-query.js'
 import { BusDecisions } from '../policy/decisions/index.js'
 import * as intake from './bus-intake.js'
@@ -38,5 +39,5 @@ function heldCardsOf(db: DatabaseSync): CardsOfTheBus {
 }
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): IntakeBusPorts {
-  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => heldCardsOf(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db) }
+  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => heldCardsOf(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(decisionReadsOf(db)) }
 }
