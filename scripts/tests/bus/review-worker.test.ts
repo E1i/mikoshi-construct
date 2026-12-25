@@ -416,7 +416,7 @@ describe('review worker', () => {
     expect(events(db, 'task.renewed')).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
     const { card_id: card, task_key: taskKey, lease_gen: leaseGen } = db.prepare('SELECT card_id, task_key, lease_gen FROM tasks').get() as { card_id: number, task_key: string, lease_gen: number }
-    recordHeartbeat(db, clock.now().toISOString(), { card, pr: 946, head: sha('a'), step: 'review', session: 'reviewer-1', lease: { taskKey, leaseGen } }, measureCardSession(claudeClient))
+    recordHeartbeat(db, clock.now().toISOString(), { card, pr: 946, head: sha('a'), step: 'review', session: 'reviewer-1', lease: { taskKey, leaseGen } }, measureCardSession(claudeClient, {}))
     expect((db.prepare('SELECT lease_until FROM tasks').get() as { lease_until: string }).lease_until).toBe(new Date(clock.ms + LEASE_MS).toISOString())
     finish()
     expect(await step).toMatchObject({ kind: 'recorded' })
@@ -899,7 +899,7 @@ describe('review worker', () => {
     gitHub.open({ number: 941 })
     tick()
     const held = leaseNext(db, pullRequests(db), clock.now().toISOString(), 'review', 'worker:review:holder')!
-    recordHeartbeat(db, clock.now().toISOString(), { card: held.cardId, pr: held.pr, head: held.head, step: 'review', session: 'held-session', lease: { taskKey: held.taskKey, leaseGen: held.leaseGen } }, measureCardSession(claudeClient))
+    recordHeartbeat(db, clock.now().toISOString(), { card: held.cardId, pr: held.pr, head: held.head, step: 'review', session: 'held-session', lease: { taskKey: held.taskKey, leaseGen: held.leaseGen } }, measureCardSession(claudeClient, {}))
     const heldTree = path.join(dir, 'held-session')
     const leftTree = path.join(dir, 'left-session')
     const listed = new Set([heldTree, leftTree])

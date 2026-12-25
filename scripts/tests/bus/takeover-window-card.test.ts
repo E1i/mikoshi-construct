@@ -414,7 +414,7 @@ describe('the supervisor tick', () => {
       } } as unknown as BusSupervisor,
       keeper: { step: () => [] } as unknown as WorkerKeeper,
       windowEnds: ends,
-      relaunch: { busDir: '', start: () => replaced },
+      relaunch: { busDir: '', env: process.env, start: () => replaced },
       print: line => printed.push(line),
       pause: async () => {},
     })

@@ -46,7 +46,7 @@ const SYSTEM_BIN_DIRS = ['/bin', '/usr/bin']
 const NO_PREFLIGHT = (): string[] => []
 const NO_REVIEW_PREFLIGHT = reviewLaunch(NO_PREFLIGHT)
 const UNREAD_INSTANCE_FILE = 'bus-run.pid'
-const SUPERVISOR_ENTRY = path.resolve(import.meta.dirname, '..', '..', 'supervisor', 'supervisor.ts')
+const SUPERVISOR_ENTRY = path.resolve(import.meta.dirname, '..', '..', '..', entryOf(SUPERVISOR_LAUNCH)!)
 
 function linkFromSystem(bin: string, name: string): void {
   const source = SYSTEM_BIN_DIRS.map(dir => path.join(dir, name)).find(file => existsSync(file))
@@ -693,7 +693,7 @@ interface Repo {
   commit: (file: string) => string
 }
 
-const ENTRIES = ['scripts/supervisor/supervisor.ts', ...busLaunches(NO_REVIEW_PREFLIGHT).map(launch => entryOf(launch)!)]
+const ENTRIES = [SUPERVISOR_LAUNCH, ...busLaunches(NO_REVIEW_PREFLIGHT)].map(launch => entryOf(launch)!)
 
 function sharedImportsOf(entry: string): string {
   const core = path.posix.relative(path.posix.dirname(entry), 'scripts/core')

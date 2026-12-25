@@ -1,18 +1,16 @@
 import type { BusEventDraft, BusEventRow, BusLease } from '../core/bus-contract.js'
 import type { BeatRecorder, OpenSessionBeats, SessionBeatRepository } from '../core/repositories/session-beat-repository.js'
-import type { Programs } from '../ports/child-process.js'
 import type { ClientAdapter, ReportedGauges, Role, RoleStamp } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
-import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { builtEntry } from '../core/built-entry.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT } from '../core/events.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
 import { ROLE_CONTRACTS } from '../policy/role-contract.js'
-import { processPrograms } from '../ports/child-process.js'
 import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha, prOf } from '../ports/identifier-shapes.js'
@@ -129,12 +127,12 @@ function beatPayloadGauges(reading: BeatReading): Omit<BeatReading, 'model' | 's
   return { ...reading, ...reportedGauges(reading) }
 }
 
-export function measureSession(session: string): BeatReading {
-  return sessionGauges(os.homedir(), projectRoot(process.env), session)
+export function measureSession(session: string, env: NodeJS.ProcessEnv): BeatReading {
+  return sessionGauges(os.homedir(), projectRoot(env), session)
 }
 
-export function measureCardSession(client: ClientAdapter): SessionMeasure {
-  return session => beatReading(client, os.homedir(), projectRoot(process.env), session)
+export function measureCardSession(client: ClientAdapter, env: NodeJS.ProcessEnv): SessionMeasure {
+  return session => beatReading(client, os.homedir(), projectRoot(env), session)
 }
 
 export function roleStampEnv(stamp: RoleStamp): Record<string, string> {
@@ -250,15 +248,11 @@ export function runHeartbeatOn(open: OpenSessionBeats, client: ClientAdapter, en
   return 0
 }
 
-export const HEARTBEAT_ROOT = 'heartbeat-process.ts'
-
-export function heartbeatRootArgv(execArgv: readonly string[], args: readonly string[]): string[] {
-  return [...execArgv, path.join(import.meta.dirname, HEARTBEAT_ROOT), ...args]
-}
-
-export function startHeartbeatRoot(execArgv: readonly string[], args: readonly string[], env: NodeJS.ProcessEnv, programs: Programs = processPrograms): number {
-  return programs.runInTerminal(process.execPath, heartbeatRootArgv(execArgv, args), { env }).exitCode ?? 1
+async function handToHeartbeatRoot(): Promise<void> {
+  const root = builtEntry(new URL('./heartbeat-root.ts', import.meta.url), import.meta.url)
+  process.argv[1] = root.file
+  await import(root.url.href)
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = startHeartbeatRoot(process.execArgv, process.argv.slice(2), process.env)
+  void handToHeartbeatRoot()

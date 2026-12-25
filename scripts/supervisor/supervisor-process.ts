@@ -24,7 +24,7 @@ import { withOpened } from '../core/repositories/supervisor-repository.js'
 import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
 import { LIVE_FLAG } from '../ports/bus-process-flags.js'
 import { processGit } from '../ports/git.js'
-import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus } from './bg.js'
+import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, formerEntryOf, instancesOf, launchName, PREFIX, provenOnBus, runBusBg, runningInstance, servingBus, stampedOtherwise, thisBus } from './bg.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, RETIRING_WORKERS } from './generation-handover.js'
 import { SILENT_MS } from './liveness-sites.js'
@@ -62,8 +62,7 @@ export function supervisorProcessBusOf(parts: SupervisorProcessParts, review: Re
 
 export const GIT_PULL_TIMEOUT_MS = 60_000
 
-const BUILT_BUS_ENTRIES = [FACTORY_RUNTIME.busRunEntry, FACTORY_RUNTIME.busSupervisor, ...Object.values(FACTORY_WORKERS)]
-  .map(entry => `/${BUILD_DIR}/${entry.replace(/\.ts$/, BUILT_MODULE)}`)
+const BUILT_BUS_ENTRIES = [FACTORY_RUNTIME.busRunEntry, FACTORY_RUNTIME.busSupervisor].flatMap(entry => [entry, formerEntryOf(entry)]).concat(Object.values(FACTORY_WORKERS)).map(entry => `/${BUILD_DIR}/${entry.replace(/\.ts$/, BUILT_MODULE)}`)
 
 export function packageOfBusProcess(args: string): string | null {
   for (const token of args.split(/\s+/)) {
@@ -506,7 +505,7 @@ export interface SupervisingParts {
   windowSubagents?: { step: () => string[] }
   order?: { step: () => string[] }
   handover?: Pick<GenerationHandover, 'step'>
-  relaunch: Readonly<{ busDir: string, start?: NonNullable<AgentHand['start']>, generation?: Pick<BusCode, 'head'> | null }>
+  relaunch: Readonly<{ busDir: string, env: NodeJS.ProcessEnv, start?: NonNullable<AgentHand['start']>, generation?: Pick<BusCode, 'head'> | null }>
   print: (line: string) => void
   pause: () => Promise<unknown>
 }
@@ -520,7 +519,7 @@ export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, '
   for (;;) {
     const lines = await parts.supervisor.step()
     const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(bus.openWorkers))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }), outsideOwnGroup()))
+    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(bus.openWorkers))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup()))
     const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
     for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
       parts.print(line)
@@ -548,8 +547,8 @@ export function switchCommand(busDir: string, worker: string, on: boolean): BgRe
 
 export const keeperHeldOn = (supervisor: Pick<SupervisorRepository, 'queueHeldByGeneration'>, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => supervisor.queueHeldByGeneration(kind, handedGeneration(generation)(), tableIdentity(table)))
 
-export function pinnedBusDir(): string {
-  return busDirOf(pinBus(process.env, os.homedir(), process.cwd()))
+export function pinnedBusDir(env: NodeJS.ProcessEnv): string {
+  return busDirOf(pinBus(env, os.homedir(), process.cwd()))
 }
 
 export interface AgentHand {
@@ -588,18 +587,19 @@ function freeLeasesOnBus(bus: Pick<SupervisorProcessBus, 'busPath' | 'openWorker
   return withOpened(bus.openWorkers, bus.busPath(), workers => freeLeasesOf(workers, bus.cards(), new Date().toISOString(), stopped))
 }
 
-export async function startBusOn(bus: SupervisorProcessBus, busDir: string = pinnedBusDir(), everyProcess?: () => (RunningProcess & Partial<GroupedProcess>)[], code: Pick<BusCode, 'head'> = installedGeneration() ?? gitCode(process.cwd()), start: AgentHand['start'] = builtStartsOn(bus, checkoutBuildOf()).node, table: ProcessTable = startTable()): Promise<BgResult> {
-  const listed = everyProcess ?? identifiedOnBus(bus.openWorkers, bus.busPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers))
+export async function startBusOn(bus: SupervisorProcessBus, busDir: string, everyProcess: (() => (RunningProcess & Partial<GroupedProcess>)[]) | undefined, code: Pick<BusCode, 'head'> | undefined, start: AgentHand['start'], table: ProcessTable | undefined, env: NodeJS.ProcessEnv): Promise<BgResult> {
+  const startedTable = table ?? startTable()
+  const listed = servingBus(everyProcess ?? identifiedOnBus(bus.openWorkers, bus.busPath, readAsNoneRunning(startedTable), [SUPERVISOR_LAUNCH, ...busLaunches(bus.review)].map(each => each.markers)), thisBus(env))
   const processes: ProcessList = () => withOpened(bus.openSupervisor, bus.busPath(), supervisor => withoutRetiringOn(supervisor, listed)())
-  const blind = unreadReason(table)
+  const blind = unreadReason(startedTable)
   const judged = [...await restartSilentSupervisorOnBus(bus.openBeats, bus.busPath(), busDir, listed), ...unreadLines(PREFIX, blind)]
   const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, bus.review, bus.decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
-    env: generationEnv(code),
+    env: generationEnv(code ?? installedGeneration() ?? gitCode(process.cwd()), env),
     processes,
     ownPackage: ownPackage(),
     stop: running => stopInstance(running, processes),
     freeLeases: stopped => freeLeasesOnBus(bus, stopped),
-    start,
+    start: start ?? builtStartsOn(bus, checkoutBuildOf()).node,
   })
-  return { ...started, stdout: [...foreignBusLines(readableRows(table)(), ownPackage()), ...judged, ...started.stdout] }
+  return { ...started, stdout: [...foreignBusLines(readableRows(startedTable)(), ownPackage()), ...judged, ...started.stdout] }
 }
