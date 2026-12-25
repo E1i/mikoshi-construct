@@ -1,4 +1,5 @@
 import type { HoldReads } from '../../core/card-hold.js'
+import type { QuestionOption } from '../../core/question.js'
 import type { WaitLiftParts } from '../../supervisor/wait-lifts.js'
 import type { RequestKind, RequestTools } from '../../window/window-requests.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,9 +13,9 @@ import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { registerCardFunctions } from '../../core/card-functions.js'
-import { isWidenAnswer, pathsStillOutsideOn } from '../../core/card-hold.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { pathsStillOutsideOn } from '../../core/card-hold.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -29,7 +30,9 @@ import { dispatchRequest, REQUEST_EXECUTORS, requestFileOf } from '../../window/
 import { REQUEST_KINDS, requestOf } from '../../window/window-requests.js'
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { ownerChooses } from '../bus/option-answer.js'
 import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { questionRecord } from '../nodes/question-report.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -56,7 +59,7 @@ const ASKED = 7
 const SEEDED = { kind: 'seeded' }
 const NO_CLOSED_WAITS: readonly string[] = []
 
-type HoldEvent = ReturnType<HoldReads['events']>[number]
+const WIDEN_OR_CUT: QuestionOption[] = [{ label: 'widen', effect: 'the touches grow by the paths', action: 'widen' }, { label: 'cut', effect: 'the edit moves to another card' }]
 
 const openBusWait = openBusWaitOnFakeStore(Rejection)
 
@@ -107,8 +110,18 @@ function stoppedOnTheOwner(w: World): void {
   append(w, CARD_STOPPED, { reason: QUESTION_OWNER, code: OUTSIDE_TOUCHES, paths: [WIDENED], detail: `may card #${CARD} edit ${WIDENED}?` }, 'owner-answers')
 }
 
+function widenAsked(w: World, file: string): string {
+  const wait = openOwnerWait(w.db, at(1), 'worker:answer:node-1', { need: 'decision', question: questionRecord(`may card #${CARD} edit ${file}?`, { kind: 'owner-path', card: CARD, paths: [file], options: WIDEN_OR_CUT }), card: CARD, request: 1 })
+  reduce(w.db, 'pending', busProjections())
+  return wait
+}
+
 function asked(w: World, argv: string[]): { type: string, detail: string } {
-  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, at(2), 'window-1', requestOf(argv)!)
+  return requested(w, requestOf(argv)!)
+}
+
+function requested(w: World, request: Record<string, unknown>): { type: string, detail: string } {
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, at(2), 'window-1', request)
   const tools = { closeDropped: () => [] } as unknown as RequestTools
   new WindowRequests(w.db, () => new Date(at(3)), tools, WINDOW_REQUEST_BUS, w.channel, () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', busProjections())
@@ -127,13 +140,10 @@ describe('a widen answer applies itself', () => {
   it('writes the amend with the owner\'s words, closes the wait and lifts the stop', () => {
     const w = world()
     stoppedOnTheOwner(w)
-    const wait = openOwnerWait(w.db, at(1), 'worker:answer:node-1', { need: 'decision', text: `may card #${CARD} edit ${WIDENED}?`, card: CARD, request: 1 })
-    reduce(w.db, 'pending', busProjections())
+    const wait = widenAsked(w, WIDENED)
     expect(stateOf(w)).toBe('stopped')
-    const words = `widen ${WIDENED}, it is the card's own tail`
-    sayToOwnerChannel(w.channel, `${wait}: ${words}`, new Date(at(1)))
 
-    const outcome = asked(w, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE])
+    const outcome = requested(w, ownerChooses(w.db, w.channel, wait, 1, new Date(at(1)), 'it is the card\'s own tail'))
 
     expect(outcome).toMatchObject({ type: REQUEST_DONE, detail: expect.stringContaining(`widened the touches of card #${CARD} by ${WIDENED}`) })
     expect(latestBody(w)).toMatchObject({ source: 'amend', text: expect.stringContaining(WIDENED) })
@@ -144,26 +154,33 @@ describe('a widen answer applies itself', () => {
 
   it('a widen the amend cannot write leaves the wait open and the owner word unused', () => {
     const w = world()
-    const wait = openOwnerWait(w.db, at(1), 'worker:answer:node-1', { need: 'decision', text: 'may it widen?', card: CARD, request: 1 })
-    reduce(w.db, 'pending', busProjections())
-    const said = sayToOwnerChannel(w.channel, `${wait}: widen, as you see fit`, new Date(at(1)))
+    const wait = widenAsked(w, '../outside.ts')
 
-    expect(asked(w, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE])).toMatchObject({ type: REQUEST_REFUSED, detail: expect.stringContaining(`${wait} stays open: the widen names no path`) })
+    expect(requested(w, ownerChooses(w.db, w.channel, wait, 1, new Date(at(1)), 'as you see fit'))).toMatchObject({ type: REQUEST_REFUSED, detail: expect.stringContaining(`${wait} stays open: the widen of ../outside.ts is not written`) })
     expect(cardBusOnTheFake(w.db).ownerWaitOf(wait)).toMatchObject({ state: 'open' })
-    expect([existsSync(said), existsSync(`${said}${USED_WORD}`)]).toEqual([true, false])
+    expect(readdirSync(w.channel)).toEqual([expect.not.stringContaining(USED_WORD)])
     w.db.close()
   })
 
-  it('a wait closed with a widen is no answer to the stop while its paths stay outside the touches; another answer is', () => {
-    const closes = (answer: string): HoldReads => ({
-      events: (query?: { ids?: readonly number[] }) => (query?.ids ?? []).map((id: number) => ({ id, data: { answer } }) as unknown as HoldEvent),
+  it.each([
+    ['a chosen widen', 1, [WIDENED]],
+    ['another option', 2, []],
+    ['no recorded option', null, [WIDENED]],
+  ] as const)('a wait closed with %s leaves outside the touches %#', (_, option, outside) => {
+    const question = questionRecord('may it widen?', { id: 'asked', kind: 'owner-path', paths: [WIDENED], options: WIDEN_OR_CUT })
+    const said = option === null ? { text: `widen ${WIDENED}` } : { answer: { contract: 1, question: 'asked', option, by: 'owner', comment: `widen ${WIDENED}, go on without it` } }
+    const journal = [
+      { id: 6, type: OWNER_WAIT_OPENED, dedupe_key: `${OWNER_WAIT_OPENED}:Q1`, data: { id: 'Q1', question } },
+      { id: 8, type: WINDOW_REQUEST, dedupe_key: 'request', data: { kind: 'owner.answer', id: 'Q1', ...said } },
+      { id: 9, type: OWNER_WAIT_CLOSED, dedupe_key: 'closed', data: { id: 'Q1', answer: `widen ${WIDENED}`, request: 8 } },
+    ]
+    const closed = {
+      events: ({ types, ids, keys }: { types?: readonly string[], ids?: readonly number[], keys?: readonly string[] }) => journal.filter(event => (types?.includes(event.type) ?? true) && (ids?.includes(event.id) ?? true) && (keys?.includes(event.dedupe_key) ?? true)),
       closedWaitsOfCard: () => [{ id: 'Q1', event_id: 9, type: OWNER_WAIT_CLOSED }],
       pathsOutsideTheBody: () => [WIDENED],
-    }) as unknown as HoldReads
-    expect(isWidenAnswer('Widen src/a.ts')).toBe(true)
-    expect(isWidenAnswer('go on')).toBe(false)
-    expect(pathsStillOutsideOn(closes(`widen ${WIDENED}`), CARD, 5, [WIDENED])).toEqual([WIDENED])
-    expect(pathsStillOutsideOn(closes('go on without it'), CARD, 5, [WIDENED])).toEqual([])
+    } as unknown as HoldReads
+
+    expect(pathsStillOutsideOn(closed, CARD, 5, [WIDENED])).toEqual(outside)
   })
 })
 

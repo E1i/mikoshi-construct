@@ -2,7 +2,6 @@ import type { OwnerAnswerRepository } from '../../core/repositories/owner-answer
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { ownerAnswerRepositoryOf } from '../../core/repositories/owner-answer-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore } from '../bus/bus-fake.js'
@@ -30,8 +29,8 @@ function opened(): { bench: MergeBench, repository: OwnerAnswerRepository } {
   return { bench, repository: ownerAnswerRepositoryOf(bench.db, { cardBusOf: cardBusOnTheFake, prs }) }
 }
 
-function waitOn(bench: MergeBench, card: number, text: string, command?: string): string {
-  const id = openOwnerWait(bench.db, AT, 'policy', { need: command === undefined ? 'decision' : 'command', text, card, pr: PR, ...(command === undefined ? {} : { command }), lift: { on: ['owner-answer'] } })
+function waitOn(bench: MergeBench, card: number, text: string): string {
+  const id = openOwnerWait(bench.db, AT, 'policy', { need: 'decision', text, card, pr: PR, lift: { on: ['owner-answer'] } })
   reduce(bench.db, 'pending', projectionsOnTheFake())
   return id
 }
@@ -56,15 +55,6 @@ describe('the repository of the owner answers', () => {
 
     expect([repository.openWaitOf(wait), repository.openWaitOf('Q999')]).toEqual([null, null])
     expect(repository.openWaitsOfCard(CARD)).toEqual([])
-  })
-
-  it('the move a wait asks for is read from the command it was opened with', () => {
-    const { bench, repository } = opened()
-    const asked = waitOn(bench, CARD, 'the card waits for its stop', ownerMoveCommand('stop', CARD))
-    const plain = waitOn(bench, CARD, 'the question')
-
-    expect(repository.askedMoveOf(asked)).toMatchObject({ move: 'stop', request: { kind: 'owner.stop', card: CARD } })
-    expect([repository.askedMoveOf(plain), repository.askedMoveOf('Q999')]).toEqual([null, null])
   })
 
   it('the merges of a card are read through the port on the connection of the repository', () => {

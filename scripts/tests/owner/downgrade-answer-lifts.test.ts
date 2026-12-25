@@ -198,19 +198,19 @@ describe('an owner answer to a witness-downgrade wait', () => {
     const at = room()
     const [wait] = downgradeWaits(at)
 
-    for (const target of [wait!, `#${CARD}`])
-      expect(said(at, [target, words])).toEqual({ exit: 2, lines: expect.stringContaining('1. allow this weaker witness') })
+    expect(said(at, [wait!, words])).toEqual({ exit: 2, lines: expect.stringContaining('1. allow this weaker witness') })
+    expect(said(at, [`#${CARD}`, words])).toEqual({ exit: 2, lines: expect.stringContaining(`${wait} is open on the card`) })
     expect(ownerCloses(at, wait!, words)).toMatchObject({ kind: 'refused' })
 
     expect(stateOf(at, wait!)).toBe('open')
     expect(decisionWords(at)).toEqual([])
   })
 
-  it.each([['stop', 'owner.stop'], ['drop', 'owner.drop']])('%s: with a reason, said of the card, asks for that move and leaves the wait unanswered', (move, kind) => {
+  it.each([['stop', 'owner.stop'], ['drop', 'owner.drop']])('the action %s with a reason, said of the card, asks for that move and leaves the wait unanswered', (move, kind) => {
     const at = room()
     const [wait] = downgradeWaits(at)
 
-    expect(said(at, [`#${CARD}`, `${move}: the card is cut`])).toMatchObject({ exit: 0 })
+    expect(said(at, [`#${CARD}`, move, 'the card is cut'])).toMatchObject({ exit: 0 })
 
     expect(events(at.bench.db, { types: [WINDOW_REQUEST] }).map(({ data }) => data)).toEqual([expect.objectContaining({ kind, card: CARD, reason: 'the card is cut' })])
     expect(stateOf(at, wait!)).toBe('open')
@@ -223,7 +223,7 @@ describe('an owner answer to a witness-downgrade wait', () => {
     sayToOwnerChannel(at.channel, `answer #${CARD}: ${words}`, at.bench.clock.now())
     requestFromWindow(WINDOW_REQUEST_BUS, at.bench.db, at.bench.clock.now().toISOString(), 'test', { kind: 'owner.answer', card: CARD, text: words, from: ANSWER_SOURCE })
 
-    expect(requestsRun(at)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('words are not a choice') }])
+    expect(requestsRun(at)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('words move no card') }])
 
     expect([allowed(at), stateOf(at, wait!)]).toEqual([false, 'open'])
     expect(readdirSync(at.channel)).toEqual([expect.not.stringContaining(USED_WORD)])
@@ -252,7 +252,10 @@ describe('an owner answer to a witness-downgrade wait', () => {
     const at = room()
     const [first, second] = downgradeWaits(at, BOTH_ADMITTED, BOTH_ADMITTED)
 
-    expect(answer(at, `#${CARD}`, ALLOW)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('answer one by its id') })
+    const byTheCard = said(at, [`#${CARD}`, ALLOW])
+    expect(byTheCard.exit).toBe(2)
+    for (const wait of [first, second])
+      expect(byTheCard.lines).toContain(`${wait} is open on the card`)
     expect(openWaits(at)).toEqual([first, second])
 
     expect(answer(at, second!, ALLOW).kind).toBe('done')
@@ -264,14 +267,13 @@ describe('an owner answer to a witness-downgrade wait', () => {
     expect([allowed(at, WITNESS, BOTH_ADMITTED), kept(at, WITNESS, BOTH_ADMITTED)]).toEqual([false, true])
   })
 
-  it('a yes to an owner wait of the card that is not a downgrade wait is recorded as said', () => {
+  it('a number said of the card answers no owner wait that is not a downgrade wait', () => {
     const at = room()
     const wait = decisionWait(at)
 
-    expect(answer(at, `#${CARD}`, 'да').kind).toBe('done')
+    expect(said(at, [`#${CARD}`, ALLOW])).toEqual({ exit: 2, lines: expect.stringContaining(`${wait} is open on the card`) })
 
-    expect(stateOf(at, wait)).toBe('closed')
-    expect(decisionWords(at)).toEqual([`${wait}: да`])
+    expect(stateOf(at, wait)).toBe('open')
     expect(allowed(at)).toBe(false)
   })
 
@@ -296,31 +298,33 @@ describe('an owner answer to a witness-downgrade wait', () => {
     const [downgrade] = downgradeWaits(at)
     const wait = decisionWait(at)
 
-    expect(ownerCloses(at, wait, 'да').kind).toBe('done')
+    expect(answer(at, wait, '1', 'да').kind).toBe('done')
 
     expect(stateOf(at, downgrade!)).toBe('open')
     expect(deadEnds(at)).toBe(1)
-    expect(decisionWords(at)).toEqual([`${wait}: да`])
+    expect(decisionWords(at)).toEqual([])
     expect(allowed(at)).toBe(false)
   })
 })
 
 describe('an owner answer to a downgrade wait stored before the questions', () => {
-  const ANSWERS = ['да', 'нет', '1', 'launch it again', `take W1 of #${CARD}`, downgradeAction(CARD, WITNESS, ADMITTED)]
+  const COMMENTS = ['да', 'нет', 'launch it again', `take W1 of #${CARD}`, downgradeAction(CARD, WITNESS, ADMITTED)]
 
-  it.each(ANSWERS)('the answer (%s) closes it, allows nothing and says that intake asks again', (words) => {
-    for (const answered of [answer, ownerCloses]) {
-      const at = room()
-      admittedCard(at)
-      const wait = waitWithoutAQuestion(at)
+  it.each(COMMENTS)('words (%s) leave it open, and beside option 1 they close it and allow nothing', (words) => {
+    const at = room()
+    admittedCard(at)
+    const wait = waitWithoutAQuestion(at)
 
-      const outcome = answered(at, wait, words)
+    expect(said(at, [wait, words])).toEqual({ exit: 2, lines: expect.stringContaining('1. leave it to the window') })
+    expect(ownerCloses(at, wait, words).kind).toBe('refused')
+    expect(stateOf(at, wait)).toBe('open')
 
-      expect(outcome.kind, outcome.detail).toBe('done')
-      expect(outcome.detail).toContain('allows nothing: the next intake --admit or --amend asks again, with options')
-      expect(stateOf(at, wait)).toBe('closed')
-      expect([allowed(at), kept(at), decisionWords(at)]).toEqual([false, false, []])
-    }
+    const outcome = answer(at, wait, '1', words)
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(deadEnds(at)).toBe(1)
+    expect([allowed(at), kept(at), decisionWords(at)]).toEqual([false, false, []])
   })
 
   it('one that asked two witnesses is one wait, and its answer allows neither', () => {
@@ -328,7 +332,7 @@ describe('an owner answer to a downgrade wait stored before the questions', () =
     const wait = waitWithoutAQuestion(at, BOTH_ADMITTED, BOTH_ADMITTED)
 
     expect(openWaits(at)).toEqual([wait])
-    expect(answer(at, `#${CARD}`, 'yes').kind).toBe('done')
+    expect(answer(at, `#${CARD}`, '1', 'yes').kind).toBe('done')
 
     expect([allowed(at, WITNESS, BOTH_ADMITTED), allowed(at, OTHER_WITNESS, BOTH_ADMITTED)]).toEqual([false, false])
   })

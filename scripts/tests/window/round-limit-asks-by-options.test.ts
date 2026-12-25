@@ -198,19 +198,23 @@ describe('the round limit is answered by an option', () => {
     expect(chosenOption(ASKED, byTheWindow)).toEqual({ refused: ['answer.by: the owner decides round-limit, not the window'] })
     requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window', { kind: 'owner.answer', id: wait, answer: byTheWindow, from: ANSWER_SOURCE })
     expect(busRuns(room)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('the owner decides round-limit, not the window') })
-    expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', 'merge'], bench.db, bench.clock.now(), 'window', () => {})).toBe(0)
-    expect(busRuns(room)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('on round-limit, which stays the owner\'s under any shard') })
+    for (const [answer, why] of [['1', 'the owner decides round-limit, not the window'], ['merge', 'words are not a choice']] as const) {
+      expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--answer', answer], bench.db, bench.clock.now(), 'window', () => {})).toBe(0)
+      expect(busRuns(room)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(why) })
+    }
 
     expect([decisionsOn(room), stateOf(room, wait), eventsOf(bench.db, SHARD_DECIDED)]).toEqual([[], 'open', []])
   })
 
-  it('words said to the card print the options and move nothing', () => {
+  it('words said to the card name its open wait and move nothing', () => {
     const room = asked()
+    const { bench, channel, wait } = room
+    const lines: string[] = []
 
-    const outcome = answered(room, [`#${CARD}`, 'merge'])
+    expect(runOwnerAnswer([`#${CARD}`, 'merge'], bench.db, channel, bench.clock.now(), line => lines.push(line), WINDOW_REQUEST_BUS)).toBe(2)
 
-    expect(outcome).toMatchObject({ kind: 'refused', detail: expect.stringContaining('words are not a choice') })
-    expect(outcome.detail).toContain('3. cut the rest into a new card')
+    expect(lines.join('\n')).toContain('words move nothing')
+    expect(lines.join('\n')).toContain(`${wait} is open on the card`)
     expect([decisionsOn(room), stateOf(room, room.wait)]).toEqual([[], 'open'])
   })
 

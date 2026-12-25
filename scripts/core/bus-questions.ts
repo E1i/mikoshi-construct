@@ -34,7 +34,7 @@ const SECOND = 2
 const OPTION_SEPARATOR = ': '
 const RATCHET_ROW = /\b(?:boundary|debt|gate|lines|lines-scope|overlaps):[^\s,;()]*[\w*]/g
 
-const WINDOW_TAKES: QuestionOption = { label: 'leave it to the window', effect: 'the wait closes and a board alarm hands it to the window', action: 'window-takes' }
+export const WINDOW_TAKES: QuestionOption = { label: 'leave it to the window', effect: 'the wait closes and a board alarm hands it to the window', action: 'window-takes' }
 const NEW_ROUND: QuestionOption = { label: 'a new answer round', effect: 'the card gets an answer round on its pull request, with your comment as a decision', action: 'answer' }
 const LAUNCH_AGAIN: QuestionOption = { label: 'launch it again', effect: 'the card has no pull request, so it goes back to the launch queue, with your comment as a decision', action: 'launch' }
 

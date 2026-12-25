@@ -1179,45 +1179,41 @@ nothing is written.
 
 ## pnpm owner:answer
 
-The owner's answer to one open wait. A wait that asks a question takes the number of one of its options: `pnpm owner:answer Q<N> <option> [comment]`.
+The owner's answer to one open wait. A wait takes the number of one of its options: `pnpm owner:answer Q<N> <option> [comment]`.
 The bus makes the move of that option, a chosen `widen` adds the paths of the question, and the comment is kept with the answer and moves nothing. Words in place of the number, or a number that is not there, are refused with the question, its options and the recommended one.
-Any other wait takes words: `pnpm owner:answer <Q<N>|#<card>> "<words>"`. The command says the answer into the owner channel, as [`construct say`](#construct-say) does,
-writes one `window.request` of kind `owner.answer` naming the wait or the card, and prints the request number. bus:run answers that request on its next tick
+A wait stored without a question offers two options: 1 closes it and raises a board alarm that hands it to the window, 2 keeps it open. Neither allows, merges, widens or launches anything.
+The command says the answer into the owner channel, as [`construct say`](#construct-say) does, writes one `window.request`, and prints its number. bus:run answers that request on its next tick
 with `window.request.done` or `window.request.refused` and the reason, read with `pnpm board` or the bus log.
-Words close the wait, and a `decision` or `command` wait on a card is also bound to the card as a decision.
 
 - A pull request past its review rounds asks a question that names the pull request and its head:
   - accept writes `allow-merge PR #<N> at <head>` bound to the card and queues the merge task;
   - one more round writes `continue-fixes PR #<N> at <head>` bound to the card;
   - cut the rest into a new card, offered where the findings allow a cut, and close it hand the move to the window.
 - When the head has moved since the question, the answer is refused with the new head named, and no decision is written.
-- A round-limit wait stored without a question is refused with the two `pnpm decisions:add` commands, one that
-  allows the merge and one that continues the fixes.
-- A card with several open waits is refused with their ids; answer one by its id.
-- A card with no open wait, within its limit, moves nothing. The refusal names why (the card ended,
-  the bus already moves it, it stands stopped, or nothing of it runs) and the move that would act on
-  it.
 - A request without the matching owner word in the channel is refused and moves nothing.
 
-Two words said to a card move it instead of answering a wait. `stop: <reason>` writes `owner.stop`, which
-ends the live session of the card and keeps its tree. `drop: <reason>` writes `owner.drop`, which drops the
-card for good, with or without an admitted body: it leaves the lanes, the backlog and the board, stays in
-the history, and its number is never given out again. A drop is refused for a card that has ended and for a
-card with a live session, which is stopped first.
+`pnpm owner:answer '#<card>' <action> [comment]` moves a card. The action is one exact word: `launch` queues its launch,
+`takeover` hands it to the window, `stop` ends its live session and keeps its tree, and `drop`, which needs a comment
+as its reason, drops the card for good: it leaves the lanes, the backlog and the board, stays in the history, and its
+number is never given out again. A drop is refused for a card that has ended and for a card with a live session,
+which is stopped first. A sentence in place of the action is refused with the list of actions and the open waits of the card.
+
+`pnpm owner:answer decide ['#<card>'] "<words>"` records the owner's decision, bound to the card when one is named, and moves nothing.
 
 ```bash
 pnpm owner:answer Q336 1 "the config belongs to this card"
-pnpm owner:answer '#1743' "keep the stop word in the CLI"
-pnpm owner:answer '#1743' "drop: no longer needed"
+pnpm owner:answer '#1743' drop "no longer needed"
+pnpm owner:answer decide '#1743' "keep the stop word in the CLI"
 ```
 
 | Option | Default | What it does |
 |---|---|---|
-| `<Q<N>\|#<card>>` | — | The wait, or the card whose one open wait is answered. |
-| `<option> [comment]` or `<words>` | — | The number of an option and a comment, for a wait that asks a question; the owner's words, for any other wait. |
+| `Q<N> <option> [comment]` | — | The wait, the number of one of its options and a comment. |
+| `#<card> <action> [comment]` | — | The card, one of `launch`, `takeover`, `stop`, `drop`, and a comment. |
+| `decide [#<card>] <words>` | — | The owner's decision in words. |
 
-Exit `0` when the word and the request are written; `2` when the target or the words are missing, or the option is not one of the question, and
-nothing is written.
+Exit `0` when the word and the request are written; `2` when an argument is missing, the wait is not open, or the option or the action
+is not one of those listed, and nothing is written.
 
 ## construct-answer
 
@@ -1229,8 +1225,8 @@ with the same codes as [`pnpm owner:answer`](#pnpm-owneranswer). The published `
 answer command and writes nothing into a bus.
 
 ```bash
-construct-answer Q336 "close it with D-524"
-construct-answer '#1743' "go on with the fixes"
+construct-answer Q336 1 "as D-524 says"
+construct-answer '#1743' launch
 ```
 
 ## Exit codes
