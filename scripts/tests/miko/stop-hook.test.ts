@@ -13,7 +13,8 @@ import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE,
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT, tabWindowOf } from '../../window/tab.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, TAB_CONTINUE } from '../../window/turn-watch.js'
-import { recordWindowHeartbeat, windowSessionOf } from '../../window/window-heartbeat.js'
+import { windowSessionOf } from '../../window/window-heartbeat.js'
+import { recordWindowHeartbeat } from '../bus/bound-window.js'
 import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
