@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isTest, selectRun } from '../../ci/layers.js'
 import { cruise } from '../../ci/select.js'
-import { catalogDocumentReads, catalogModules, catalogTests, writeCatalog } from '../../cli/check-catalog.js'
+import { catalogDocumentReads, catalogModules, catalogTests } from '../../cli/check-catalog.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
@@ -21,6 +21,7 @@ import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
+import { catalogIn } from '../ci/catalog-in.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const OWNER = 'scripts/core/generated-files.ts'
@@ -104,7 +105,7 @@ const catalog = ((): (() => Catalog) => {
       const text = (test: string): string => readFileSync(path.join(REPO_ROOT, test), 'utf8')
       const tests = catalogTests({ graph, testText: text, cards: [], briefs: [], journal: '' })
       const db = new DatabaseSync(':memory:')
-      writeCatalog(db, { tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
+      catalogIn(db).write({ tests, mutations: [], modules: catalogModules(graph), documentReads: catalogDocumentReads(graph, text) })
       built = { db, graph, text }
     }
     return built

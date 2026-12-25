@@ -1,5 +1,6 @@
 import type { BusCardTransitions, BusLease } from '../../core/bus-contract.js'
 import type { HoldReads } from '../../core/card-hold.js'
+import type { CheckCatalogReads } from '../../core/repositories/check-catalog-repository.js'
 import type { MergeRepository } from '../../core/repositories/merge-repository.js'
 import type { CardContractReads } from '../../intake/card-contract.js'
 import type { GitHub } from '../../ports/github.js'
@@ -13,7 +14,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
+import { changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { cardHoldOn } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { messageOf } from '../../core/errors.js'
@@ -22,6 +23,7 @@ import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.
 import { ofPr } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { checkCatalogReadsOf } from '../../core/repositories/check-catalog-repository.js'
 import { mergeRepositoryOf } from '../../core/repositories/merge-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
@@ -92,6 +94,7 @@ export function mergeRepositoriesOf(db: MergeBusConnection, { cards, run, silent
 
 export class MergeNode extends Node<MergeStep> {
   private readonly merges: MergeRepository
+  private readonly catalog: CheckCatalogReads
   private readonly executor: MergeExecutor
   private readonly gitHub: GitHub
   private readonly rebuildCatalog: CatalogRebuild | undefined
@@ -108,6 +111,7 @@ export class MergeNode extends Node<MergeStep> {
     this.versionHeads = parts.versionSmoke === undefined ? undefined : new VersionHeadWatch(parts.versionSmoke, parts.gitHub, () => parts.clock().getTime())
     const repositories = mergeRepositoriesOf(parts.db, { cards: { ...this.suppliedCards, busOf: cardBusOfTheBus }, run: parts.run, silentMs: parts.silentMs })
     this.merges = repositories.merges
+    this.catalog = checkCatalogReadsOf(parts.db)
     this.executor = new MergeExecutor({ ...repositories, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
     this.declare(MERGE_NODE, mergeScopeOf)
   }
@@ -116,7 +120,7 @@ export class MergeNode extends Node<MergeStep> {
     if (firstLiveVerdict(MERGE_BUS, this.db) === null)
       throw new MERGE_BUS.NodeRefused(noLiveVerdictLine(MERGE_BUS))
     this.log('the merge node merges the turn of each group, on a check before merge against actual main')
-    if (catalogIsEmpty(this.db))
+    if (this.catalog.isEmpty())
       this.rebuildAt(MAIN_TIP)
   }
 
@@ -178,7 +182,7 @@ export class MergeNode extends Node<MergeStep> {
       return
     try {
       const meter = new Meter(this.gitHub, () => this.parts.clock().getTime())
-      if (catalogIsEmpty(this.db) || changesTheCatalog(changedPaths(meter, lease.pr!)))
+      if (this.catalog.isEmpty() || changesTheCatalog(changedPaths(meter, lease.pr!)))
         this.rebuildAt(commit)
     }
     catch (error) {

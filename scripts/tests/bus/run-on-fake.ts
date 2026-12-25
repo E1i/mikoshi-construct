@@ -40,7 +40,7 @@ export const RUN_BUS_ON_THE_FAKE = runBusOnFakeStore(DatabaseSync, Rejection, ST
   client: () => claudeClient,
   deriveQueues: (db, ts) => derivedQueues(queuePassOnTheFake(db), ts),
   deadEndParts: db => ({
-    selecting: (card, ts) => selectingNodes(db, ts, [], card),
+    selecting: (card, ts) => selectingNodes([], ts, card),
     events: deadEndEventsOnFakeStore(Rejection, db, {
       cardsOf: cardBusOnTheFake,
       holdsOf: cardBusOnTheFake,

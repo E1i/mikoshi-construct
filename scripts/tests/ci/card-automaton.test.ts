@@ -1,5 +1,5 @@
-import type { CardAutomaton, CardCondition, ConditionSelection, NodeCandidates } from '../../ci/card-automaton.js'
-import type { QueuePass } from '../../core/repositories/queue-repository.js'
+import type { CardAutomaton, CardCondition, ConditionSelection } from '../../ci/card-automaton.js'
+import type { NodeCandidates, QueuePass } from '../../core/repositories/queue-repository.js'
 import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,6 +11,7 @@ import * as cards from '../../core/card-automaton.js'
 import { reviewsTheCardDecisionReopens } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
 import * as prs from '../../core/pr-readings.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { causeGoneSource, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
 import { unendedStarts } from '../../supervisor/expected-time.js'
@@ -226,7 +227,7 @@ function everyConditionPlaced(): PlacedCondition[] {
 
 function selectionsOn(placed: readonly PlacedCondition[], candidates: readonly NodeCandidates[], heldByALiveTask: boolean): ConditionSelection[] {
   return placed.map(({ condition, bench, card }) => {
-    const selecting = selectingNodes(bench.db, bench.clock.now().toISOString(), candidates, card)
+    const selecting = selectingNodes(nodeCandidatesOn(bench.db, candidates), bench.clock.now().toISOString(), card)
     return { ...condition, nodes: [...new Set([...selecting, ...(heldByALiveTask ? liveTaskQueues(bench, card) : [])])] }
   })
 }

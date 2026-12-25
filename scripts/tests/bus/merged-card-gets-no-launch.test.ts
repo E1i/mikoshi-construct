@@ -1,5 +1,5 @@
-import type { NodeCandidates } from '../../ci/card-automaton.js'
 import type { BusQueueSource } from '../../core/bus-contract.js'
+import type { NodeCandidates } from '../../core/repositories/queue-repository.js'
 import type { GhCall, GhCaller, PullRequestState } from '../../ports/gh.js'
 import type { DeadEndParts } from '../../supervisor/dead-ends.js'
 import type { RequestTools } from '../../window/window-requests.js'
@@ -19,6 +19,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CAR
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
@@ -59,7 +60,7 @@ const CANDIDATES: readonly NodeCandidates[] = [
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
   return {
-    selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card),
+    selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card),
     events: deadEndEventsOnFakeStore(Rejection, db, {
       cardsOf: cardBusOnTheFake,
       holdsOf: cardBusOnTheFake,

@@ -113,7 +113,7 @@ async function gateWith(contractBump: () => ProgramResult, overrides: Partial<Pr
     },
     log: line => lines.push(line),
     root: path.join(REPO_ROOT, 'no-such-tree'),
-    bus: { open: noBus, appendEvent: noBus },
+    catalogs: { write: noBus },
     busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
     map: { files: {}, folders: {} },
     ...overrides,
@@ -188,7 +188,7 @@ describe('the pre-push runs contract:bump after lint and before the tests', () =
     writeFileSync(path.join(bin, 'pnpm'), `#!/bin/sh\necho "$@"\nexit ${UNCHECKED_EXIT}\n`)
     chmodSync(path.join(bin, 'pnpm'), 0o755)
     vi.stubEnv('PATH', `${bin}${path.delimiter}${process.env.PATH}`)
-    const run = processParts(async step => step(), { open: noBus, openReadOnly: noBus, appendEvent: noBus, events: noBus }).contractBump?.()
+    const run = processParts(async step => step(), { read: noBus, write: noBus }).contractBump?.()
 
     expect(run?.output.trim()).toBe('--silent contract:bump --recorded-base')
     expect(run?.exitCode).toBe(UNCHECKED_EXIT)

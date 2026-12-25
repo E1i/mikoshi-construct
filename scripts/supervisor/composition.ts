@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
-import type { CardAutomaton, CardCondition, CardsSelected, NodeCandidates } from '../ci/card-automaton.js'
+import type { CardAutomaton, CardCondition } from '../ci/card-automaton.js'
 import type { BoundReadOnlyBus, OwnerWaitNeed } from '../core/bus-readings.js'
 import type { Understood } from '../core/bus-version.js'
 import type { CardPrReadings } from '../core/card-automaton.js'
@@ -18,7 +18,7 @@ import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue
 import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
 import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
-import type { QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
+import type { CardsSelected, NodeCandidates, QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { WaitPort, WaitRepository } from '../core/repositories/wait-repository.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
@@ -83,7 +83,7 @@ import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCan
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
-import { candidateRepositoryOf, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
+import { candidateRepositoryOf, nodeCandidatesOn, queuePassOf, queueRepositoryOf } from '../core/repositories/queue-repository.js'
 import { sessionBeatRepositoryOf, sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { waitRepositoryOf } from '../core/repositories/wait-repository.js'
 import { rolesProjection } from '../core/roles.js'
@@ -650,7 +650,7 @@ export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 export function deadEndParts(db: DatabaseSync, candidates: readonly NodeCandidates[] = nodeCandidates()): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(db, ts, candidates, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, candidates), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 export function queuePass(): QueuePass {

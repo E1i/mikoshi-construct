@@ -5,7 +5,6 @@ import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
-import type { CheckCatalog } from '../ci/card-runs.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
@@ -33,7 +32,7 @@ import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
-import { catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
+import { checkCatalogOf } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { CARD_STOPPED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
@@ -42,6 +41,7 @@ import { readLayerMap } from '../core/layer-map.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
 import { cardBodyReadsOf, cardWitnessReadsOf } from '../core/repositories/card-body-repository.js'
+import { checkCatalogReadsOf } from '../core/repositories/check-catalog-repository.js'
 import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
@@ -173,7 +173,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
   const bodies = cardBodyReadsOf(db)
   const witnesses = cardWitnessReadsOf(db, bus.chain)
   const backfill = recordedWitnessFieldsBackfill(witnesses)
-  const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
+  const catalog = checkCatalogOf(checkCatalogReadsOf(db))
   const map = readLayerMap()
   const chainReads = cardChainReadsOf(db, bus.chain)
   return new Map(facts.cards.map((card): [number, CardDetail] => {

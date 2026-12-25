@@ -1,6 +1,5 @@
-import type { CardsSelected } from '../ci/card-automaton.js'
 import type { QueueSource } from '../core/queue.js'
-import type { QueueRules } from '../core/repositories/queue-repository.js'
+import type { CardsSelected, QueueRules } from '../core/repositories/queue-repository.js'
 import { candidateRepositoryOf } from '../core/repositories/queue-repository.js'
 import { closeCandidates } from './derive-queues.js'
 

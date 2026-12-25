@@ -13,14 +13,16 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { branchCardRuns, cardRunsOf, runsSourceOfBranch, sessionCardRunsOf } from '../../ci/card-runs.js'
 import { CHANGESET_READERS, selectRun, sessionRun } from '../../ci/layers.js'
 import { sessionSelection, withCardRuns } from '../../ci/prepush.js'
-import { writeCatalog } from '../../cli/check-catalog.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { catalogIn } from './catalog-in.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const CATALOGS = checkCatalogsOf(BUS_CONTRACT)
 
 const CORE = 'scripts/core/db.ts'
 const CORE_TEST = 'scripts/tests/core/db.test.ts'
@@ -103,7 +105,7 @@ function busPath(): string {
 }
 
 function catalogued(db: DatabaseSync): DatabaseSync {
-  writeCatalog(db, {
+  catalogIn(db).write({
     tests: [...CATALOG.testLayers].map(([test, layers]) => ({ test, layer: layers.join(','), kind: 'unit', what: '', witness: '' })),
     mutations: [],
     modules: [...CATALOG.moduleLayers].map(([module, layers]) => ({ module, layers: [...layers] })),
@@ -226,15 +228,15 @@ it('the card of a branch is read from the bus, and a missing card, bus or databa
   catalogued(db)
   admit(db, ['core'], [CORE])
 
-  expect(runsSourceOfBranch(db, BRANCH)).toEqual({ touches: [CORE], runs: [], masks: ['core'] })
-  expect(runsSourceOfBranch(db, 'feat/no-card')).toBeNull()
+  expect(runsSourceOfBranch(catalogIn(db), BRANCH)).toEqual({ touches: [CORE], runs: [], masks: ['core'] })
+  expect(runsSourceOfBranch(catalogIn(db), 'feat/no-card')).toBeNull()
   db.close()
 
-  expect(branchCardRuns(BRANCH, BUS_CONTRACT, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
-  expect(branchCardRuns('feat/no-card', BUS_CONTRACT, file)).toEqual({ kind: 'no-card' })
-  expect(branchCardRuns(BRANCH, BUS_CONTRACT, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, CATALOGS, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
+  expect(branchCardRuns('feat/no-card', CATALOGS, file)).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, CATALOGS, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
 
   const garbage = path.join(path.dirname(file), 'garbage.db')
   writeFileSync(garbage, 'not a database at all, and long enough to be read as one')
-  expect(branchCardRuns(BRANCH, BUS_CONTRACT, garbage).kind).toBe('unreadable')
+  expect(branchCardRuns(BRANCH, CATALOGS, garbage).kind).toBe('unreadable')
 })

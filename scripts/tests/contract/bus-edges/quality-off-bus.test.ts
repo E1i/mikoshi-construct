@@ -17,24 +17,27 @@ const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\
 const JS_SUFFIX = /\.js$/
 const BINDINGS: Readonly<Record<string, readonly RegExp[]>> = {
   'scripts/ci/prepush-entry.ts': [
-    /UNMIGRATED_BUS: QualityBus = \{ \.\.\.BUS_CONTRACT, open: file => openDatabase\(file, /,
-    /fillCatalog\(UNMIGRATED_BUS, \{ busHistory, ghostLinesText \}\)/,
-    /checkMatrix\(args, BUS_CONTRACT\)/,
-    /processParts\(heavyStep, UNMIGRATED_BUS\)/,
+    /UNMIGRATED_CATALOGS = checkCatalogsOf\(\{ \.\.\.BUS_CONTRACT, open: file => openDatabase\(file, /,
+    /fillCatalog\(UNMIGRATED_CATALOGS, \{ busHistory, ghostLinesText \}\)/,
+    /checkMatrix\(args, checkCatalogsOf\(BUS_CONTRACT\)\)/,
+    /processParts\(heavyStep, UNMIGRATED_CATALOGS\)/,
   ],
   'scripts/nodes/answer/answer-root.ts': [
-    /greenGateOfCard\(card\.worktree, cardId, ANSWER_BUS, busPath\)/,
-    /busCheckCatalog\(ANSWER_BUS, busPath\)/,
+    /catalogs = checkCatalogsOf\(ANSWER_BUS\)/,
+    /greenGateOfCard\(card\.worktree, cardId, catalogs, busPath\)/,
+    /busCheckCatalog\(catalogs, busPath\)/,
   ],
   'scripts/nodes/launch/launch-root.ts': [
-    /greenGate: \(card, start\) => greenGateOfCard\(card\.worktree, start\.cardId, LAUNCH_BUS, run\.busPath\)/,
+    /greenGate: \(card, start\) => greenGateOfCard\(card\.worktree, start\.cardId, checkCatalogsOf\(LAUNCH_BUS\), run\.busPath\)/,
   ],
   'scripts/nodes/launch/tree-pr-cli.ts': [
-    /greenGateOfCard\(worktree, cardId, QUALITY_BUS, REAL_BUS\.busPath\)/,
-    /busCheckCatalog\(QUALITY_BUS, REAL_BUS\.busPath\)/,
+    /CATALOGS = checkCatalogsOf\(LAUNCH_BUS\)/,
+    /greenGateOfCard\(worktree, cardId, CATALOGS, REAL_BUS\.busPath\)/,
+    /busCheckCatalog\(CATALOGS, REAL_BUS\.busPath\)/,
   ],
   'scripts/nodes/review/depth-sources.ts': [
-    /busCheckCatalog\(\{ openReadOnly: /,
+    /catalogs = checkCatalogsOf\(bus\)/,
+    /busCheckCatalog\(catalogs\)/,
   ],
 }
 

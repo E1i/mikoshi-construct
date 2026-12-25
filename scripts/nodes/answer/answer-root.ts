@@ -21,6 +21,7 @@ import { POLICY_DENIED } from '../../core/events.js'
 import { headOf } from '../../core/pr-readings.js'
 import { answerRoundsOf } from '../../core/repositories/answer-repository.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
+import { checkCatalogsOf } from '../../core/repositories/check-catalog-repository.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
@@ -177,13 +178,14 @@ async function main(): Promise<number> {
   const cardText = cardBodiesAt(busPath)
   const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText, process.env)
   const cwds = clientCwdsOf(client.processes)
+  const catalogs = checkCatalogsOf(ANSWER_BUS)
   return runAnswerWorker(process.argv.slice(2), {
     busPath,
     answerer: claudeAnswerer(ANSWERS_DIR, {
       ...tools,
       cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
-      greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, ANSWER_BUS, busPath),
-      catalog: () => busCheckCatalog(ANSWER_BUS, busPath),
+      greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, catalogs, busPath),
+      catalog: () => busCheckCatalog(catalogs, busPath),
     }),
     pushPolicy: tools.pushPolicy,
     liveSession: card => liveSessionIn(card, cwds),

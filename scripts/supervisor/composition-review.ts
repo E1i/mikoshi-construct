@@ -1,7 +1,6 @@
-import type { CardsSelected } from '../ci/card-automaton.js'
 import type { CardDecisionSources } from '../core/card-decisions.js'
 import type { QueueSource } from '../core/queue.js'
-import type { QueuePort, ReviewRules } from '../core/repositories/queue-repository.js'
+import type { CardsSelected, QueuePort, ReviewRules } from '../core/repositories/queue-repository.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SessionMeasure } from './heartbeat.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
