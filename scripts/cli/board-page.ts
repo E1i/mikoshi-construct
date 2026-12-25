@@ -5,6 +5,7 @@ import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
+import type { RoundReads } from '../core/repositories/round-repository.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
@@ -43,6 +44,7 @@ import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
 import { cardBodyReadsOf, cardWitnessReadsOf } from '../core/repositories/card-body-repository.js'
 import { checkCatalogReadsOf } from '../core/repositories/check-catalog-repository.js'
 import { cardChainReadsOf } from '../core/repositories/pull-request-observation-repository.js'
+import { roundReadsOf } from '../core/repositories/round-repository.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
@@ -199,12 +201,12 @@ function cardLineOf(limits: EddiesLimits, task: string, facts: Pick<BusFacts, 'c
   return line === null ? limits : { contextLimit: line, warnRatio: 1 }
 }
 
-function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService, cardLine: string | null, samples: () => readonly RoundSample[], transcripts: TranscriptReader): SessionView {
+function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, rounds: Pick<RoundReads, 'sessionOfCard'>, service: BusService, cardLine: string | null, samples: () => readonly RoundSample[], transcripts: TranscriptReader): SessionView {
   const card = Number(CARD_TASK.exec(service.task)?.[1])
   const slices: EventSlices = (type, fields, from, last) => bus.slices(db, { card, from }, type, fields, last ? 'last' : 'all')
   if (SESSIONLESS_ROLES.has(service.role))
     return nodeViewOf(slices, service.role)
-  const session = cardSessionOf(bus.rounds, db, card)
+  const session = cardSessionOf(rounds, card)
   const lease = bus.slices(db, { card }, TASK_LEASED, ['queue'], 'last')[0]
   const kind = ROUND_QUEUES[service.role]
   const expected = kind === undefined ? null : expectedMinutes(samples(), kind, shapeOf(cardLine))
@@ -215,10 +217,11 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService,
 }
 
 function sessionViewsOf(bus: BoardPageBus, db: DatabaseSync, facts: Pick<BusFacts, 'services' | 'cards'>, transcripts: TranscriptReader = clientTranscriptReader): Map<string, SessionView> {
+  const rounds = roundReadsOf(db, bus.rounds)
   let samples: readonly RoundSample[] | null = null
-  const measured = (): readonly RoundSample[] => samples ??= roundSamples(bus.rounds, db)
+  const measured = (): readonly RoundSample[] => samples ??= roundSamples(rounds)
   const lineOf = (task: string): string | null => facts.cards.find(card => `#${card.id}` === task)?.line ?? null
-  return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(bus, db, service, lineOf(service.task), measured, transcripts)]))
+  return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(bus, db, rounds, service, lineOf(service.task), measured, transcripts)]))
 }
 
 function contextBar(service: BusService, gauges: Gauges, limits: EddiesLimits, facts: Pick<BusFacts, 'cards'>): string {

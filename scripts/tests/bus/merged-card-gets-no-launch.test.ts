@@ -20,12 +20,13 @@ import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js'
 import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { launchSource } from '../../nodes/launch/launch-candidates.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import * as gh from '../../ports/gh.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
@@ -60,8 +61,10 @@ const CANDIDATES: readonly NodeCandidates[] = [
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
   return {
+    decisionCommandOf: cardDecisionCommand,
     selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card),
     events: deadEndEventsOnFakeStore(Rejection, db, {
+      roundsOf: roundRepositoryOf,
       cardsOf: cardBusOnTheFake,
       holdsOf: cardBusOnTheFake,
       mergedCards,
@@ -213,7 +216,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
 
     expect(mergesOfTheCard(db)).toEqual([{ pr: PR, card_id: CARD }])
     expect(cardsWithAState(db).get(CARD)).toBe('merged')
-    expect(new DeadEnds(db, () => LATER, deadEndParts(db)).step()).toEqual([])
+    expect(new DeadEnds(() => LATER, deadEndParts(db)).step()).toEqual([])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${BOARD_ALARM}'`).get()).toEqual({ n: 0 })
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get()).toEqual({ n: 0 })
   })

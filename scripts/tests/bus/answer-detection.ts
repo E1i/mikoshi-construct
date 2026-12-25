@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AnswerReadPort, AnswerRounds, AnswerRules } from '../../core/repositories/answer-repository.js'
+import type { StalledRoundPort } from '../../core/repositories/round-repository.js'
 import type { AnswerBus, HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
-import type { StalledBus } from '../../supervisor/stalled-sessions.js'
 import type { ExecutorPartsOnTheBus } from './fake/answer.js'
 import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
@@ -23,7 +23,7 @@ export type { HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 const EXECUTOR_BUS = answerExecutorBusOnFakeStore(Rejection, MERGE_EXECUTOR_BUS, db => cardReadsOf(db, journalOf(db)))
 const ANSWER_READS: AnswerReadPort = { ...EXECUTOR_BUS, decisionsInForceAt, cardDecisionLines, decisionRecordedAfter }
 
-export const ANSWER_BUS: AnswerBus & StalledBus = { ...EXECUTOR_BUS, answers: db => answerReadingsOf(db, ANSWER_READS) }
+export const ANSWER_BUS: AnswerBus & StalledRoundPort = { ...EXECUTOR_BUS, answers: db => answerReadingsOf(db, ANSWER_READS) }
 
 export function answerPartsOf(rules: AnswerRules = RULES): AnswerParts {
   return answerPartsOnFakeStore(Rejection, { reads: ANSWER_READS, repositoryOf: answerRepositoryOf, cardsOf: cardBusOnTheFake, rules, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })

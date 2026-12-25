@@ -20,6 +20,7 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
@@ -926,8 +927,8 @@ describe('the reducer of the owner_waits projection', () => {
       openOwnerWait(db, ts, 'policy', healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),
-      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end')),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end', cardDecisionCommand(2451))),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end', cardDecisionCommand(2452))),
     ]
     reduce(db, 'pending', busProjections())
 
