@@ -1,13 +1,13 @@
 import type { WitnessExpectation, WitnessField } from '../../src/card/witness-fields.js'
 import type { CardBodyRepository, CardWitnessReads } from '../core/repositories/card-body-repository.js'
-import type { CardWitnesses } from '../policy/policy.js'
+import type { CardWitnesses } from '../policy/witness-denial.js'
 import type { CardFields } from './card-contract.js'
 import { RUNS_PREFIX, runsOf, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { parseWitnessList, runsFieldLine, witnessesOf, witnessFieldRefusals, witnessFieldsOf } from '../../src/card/witness-fields.js'
 import { withoutWitnessKind } from '../../src/commands/intake/draft.js'
 import { WITNESS_FIELDS_BACKFILLED } from '../core/events.js'
-import { cardWitnessesOf } from '../policy/policy.js'
+import { cardWitnessesOf } from '../policy/witness-denial.js'
 
 const BACKFILL_ACTOR = 'worker:witness-backfill:by-hand'
 const NAMED_TEST = /^(.*\bvitest\b.*) -t '([^']+)'$/

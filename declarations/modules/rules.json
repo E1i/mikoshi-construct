@@ -15,6 +15,7 @@
     "scripts/policy/shredder/",
     "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts",
+    "scripts/policy/witness-denial.ts",
     "scripts/morse/",
     "scripts/core/push-policy.ts",
     "scripts/cli/shard-root.ts"

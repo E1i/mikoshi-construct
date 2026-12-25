@@ -8,10 +8,11 @@ const REPO_RUN_TIMEOUT = 180_000
 const ADMIT = 'src/commands/intake/admit.ts'
 const WITNESS_FIELDS = 'src/card/witness-fields.ts'
 const POLICY = 'scripts/policy/policy.ts'
+const WITNESS_DENIAL = 'scripts/policy/witness-denial.ts'
 const READERS_OF_THE_WITNESSES = [
   'scripts/intake/card-contract.ts',
   'scripts/intake/witness-fields-backfill.ts',
-  POLICY,
+  WITNESS_DENIAL,
   'scripts/policy/round-limit-decision.ts',
   'scripts/supervisor/composition-witness.ts',
 ]
@@ -29,7 +30,7 @@ describe('the reading of a card\'s witnesses lives in src/card/witness-fields.ts
     const report = repositoryReport()
     const imports = report.graph.imports
 
-    expect(imports.filter(({ from, to }) => from === POLICY && to === ADMIT)).toEqual([])
+    expect(imports.filter(({ from, to }) => [POLICY, WITNESS_DENIAL].includes(from) && to === ADMIT)).toEqual([])
     for (const reader of READERS_OF_THE_WITNESSES)
       expect(imports.some(({ from, to }) => from === reader && to === WITNESS_FIELDS), reader).toBe(true)
     expect(report.statistics.violatingImports).toBeLessThanOrEqual(VIOLATING_IMPORTS_AT_MOST)

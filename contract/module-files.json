@@ -1586,6 +1586,7 @@
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
     "scripts/tests/policy/placement-concepts.test.ts",
     "scripts/tests/policy/placement-growth.test.ts",
+    "scripts/tests/policy/policy-split.test.ts",
     "scripts/tests/policy/role-contract.test.ts",
     "scripts/tests/policy/rules-hold-no-connection.test.ts",
     "scripts/tests/policy/session-question.test.ts",
@@ -3445,7 +3446,8 @@
     "scripts/policy/shredder/reader.ts",
     "scripts/policy/shredder/vocabulary.ts",
     "scripts/policy/version-branch.ts",
-    "scripts/policy/widening.ts"
+    "scripts/policy/widening.ts",
+    "scripts/policy/witness-denial.ts"
   ],
   "session": [
     "scripts/cli/slot.ts",
