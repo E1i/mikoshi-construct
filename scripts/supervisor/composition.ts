@@ -61,7 +61,7 @@ import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, foldCar
 import { cardDecisionReads, reviewedUnderTheCardDecision } from '../core/card-decisions.js'
 import { registerCardFunctions } from '../core/card-functions.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { foldsOver, waitRowsOf } from '../core/card-wait-rows.js'
+import { foldsOver, followedBy, waitRowsOf } from '../core/card-wait-rows.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
@@ -402,23 +402,6 @@ function cardWaitParts(): OnAConnection<CardWaitParts> {
 }
 
 const PR_FIELDS = { isFullSha, prOf }
-
-function sequenced(first: Fold, second: Fold): Fold {
-  return (db, event) => {
-    first(db, event)
-    second(db, event)
-  }
-}
-
-function followedBy(first: Readonly<Record<string, Fold>>, second: Readonly<Record<string, Fold>>): Record<string, Fold> {
-  return {
-    ...first,
-    ...Object.fromEntries(Object.entries(second).map(([type, fold]) => {
-      const before = first[type]
-      return [type, before === undefined ? fold : sequenced(before, fold)]
-    })),
-  }
-}
 
 type CardLink = (db: DatabaseSync, cardId: number, pr: number, refusal: string | null, eventId: number) => void
 
