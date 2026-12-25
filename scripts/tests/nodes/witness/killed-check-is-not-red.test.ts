@@ -13,7 +13,7 @@ import { CARD_ADMITTED, CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, WITNESS_REC
 import { mergedCards, all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
-import { GREEN, RED, UNCHECKED } from '../../../policy/policy.js'
+import { GREEN, RED, UNCHECKED } from '../../../policy/witness-denial.js'
 import { runOnTreeAsync } from '../../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'

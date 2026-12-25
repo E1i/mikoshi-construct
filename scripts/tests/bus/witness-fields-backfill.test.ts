@@ -11,7 +11,7 @@ import { CARD_ADMITTED, REJECTED, WITNESS_FIELDS_BACKFILLED } from '../../core/e
 import { cardBodyRepositoryOf } from '../../core/repositories/card-body-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { backfillWitnessFields, recordedWitnessFieldsBackfill, witnessFieldsBackfillOf, witnessFieldsOfCard } from '../../intake/witness-fields-backfill.js'
-import { cardWitnessesOf } from '../../policy/policy.js'
+import { cardWitnessesOf } from '../../policy/witness-denial.js'
 import { BusFakeStore, busOnFakeStore } from './bus-fake.js'
 import { projectionsOnTheFake } from './merge-bench.js'
 

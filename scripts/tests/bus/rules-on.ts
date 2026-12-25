@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardEventPort, RoundReview, RoundRulePort, ShardPort, WindowShardPort, WitnessRecordPort } from '../../core/repositories/rule-repository.js'
 import { cardEventRulesOf, decisionsInForceOn, roundRulesOf, shardRulesOf, windowShardRulesOf, witnessRecordRulesOf } from '../../core/repositories/rule-repository.js'
-import * as policy from '../../policy/policy.js'
 import * as rounds from '../../policy/round-limit-decision.js'
 import * as shards from '../../policy/shards.js'
+import * as witnesses from '../../policy/witness-denial.js'
 
 type InForce = ReturnType<typeof shards.decisionsInForceAt>
 
@@ -39,20 +39,20 @@ export function unspentShard(db: DatabaseSync, port: ShardPort, cardId: number, 
   return shards.unspentShard(shardRulesOf(db, port), cardId, pr, decisions)
 }
 
-export function witnessSubjectOf(db: DatabaseSync, port: CardEventPort, cardId: number): policy.WitnessSubject | null {
-  return policy.witnessSubjectOf(cardEventRulesOf(db, port), cardId)
+export function witnessSubjectOf(db: DatabaseSync, port: CardEventPort, cardId: number): witnesses.WitnessSubject | null {
+  return witnesses.witnessSubjectOf(cardEventRulesOf(db, port), cardId)
 }
 
-export function witnessRecordOf(db: DatabaseSync, port: CardEventPort, cardId: number, head: string, base: string | null, cardBody: string): policy.WitnessRecord | null {
-  return policy.witnessRecordOf(cardEventRulesOf(db, port), cardId, head, base, cardBody)
+export function witnessRecordOf(db: DatabaseSync, port: CardEventPort, cardId: number, head: string, base: string | null, cardBody: string): witnesses.WitnessRecord | null {
+  return witnesses.witnessRecordOf(cardEventRulesOf(db, port), cardId, head, base, cardBody)
 }
 
-export function witnessDenial(db: DatabaseSync, port: CardEventPort, cardId: number, head: string | null, base: string | null): policy.WitnessDenial | null {
-  return policy.witnessDenial(cardEventRulesOf(db, port), cardId, head, base)
+export function witnessDenial(db: DatabaseSync, port: CardEventPort, cardId: number, head: string | null, base: string | null): witnesses.WitnessDenial | null {
+  return witnesses.witnessDenial(cardEventRulesOf(db, port), cardId, head, base)
 }
 
-export function closeWitnessDenial(db: DatabaseSync, port: WitnessRecordPort, cardId: number, pr: number | null, head: string | null): policy.WitnessDenial | null {
-  return policy.closeWitnessDenial(witnessRecordRulesOf(db, port), cardId, pr, head)
+export function closeWitnessDenial(db: DatabaseSync, port: WitnessRecordPort, cardId: number, pr: number | null, head: string | null): witnesses.WitnessDenial | null {
+  return witnesses.closeWitnessDenial(witnessRecordRulesOf(db, port), cardId, pr, head)
 }
 
 export function cleanUpdatesOf(db: DatabaseSync, port: RoundRulePort, pr: number): ReturnType<typeof rounds.cleanUpdatesOf> {

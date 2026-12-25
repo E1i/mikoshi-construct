@@ -19,7 +19,7 @@ import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/wi
 import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
-import { cardWitnessesOf } from '../scripts/policy/policy.js'
+import { cardWitnessesOf } from '../scripts/policy/witness-denial.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
 import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
