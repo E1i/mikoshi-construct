@@ -11,9 +11,10 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_
 import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
 import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { nodeCandidatesOn } from '../../core/repositories/queue-repository.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { ANSWER_QUEUE_SOURCE } from '../bus/answer-detection.js'
 import { busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
@@ -44,6 +45,7 @@ const CANDIDATES: readonly NodeCandidates[] = [
 
 function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   return deadEndEventsOnFakeStore(Rejection, db, {
+    roundsOf: roundRepositoryOf,
     cardsOf: cardBusOnTheFake,
     holdsOf: cardBusOnTheFake,
     mergedCards,
@@ -54,7 +56,7 @@ function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 function deadEndParts(db: DatabaseSync): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
+  return { decisionCommandOf: cardDecisionCommand, selecting: (card, ts) => selectingNodes(nodeCandidatesOn(db, CANDIDATES), ts, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 const LAST_EVENT_AT = '2026-11-26T08:00:00.000Z'
@@ -93,27 +95,27 @@ function count(db: DatabaseSync, type: string): number {
 }
 
 function blindDetector(db: DatabaseSync, at: Date): DeadEnds {
-  return new DeadEnds(db, () => at, { ...deadEndParts(db), events: { ...deadEndEvents(db), cardsOfUnclosedOwnerWaits: () => [] } })
+  return new DeadEnds(() => at, { ...deadEndParts(db), events: { ...deadEndEvents(db), cardsOfUnclosedOwnerWaits: () => [] } })
 }
 
 describe('deadEnds reads the same lift conditions as the sweep', () => {
   it('a card waiting on an unmerged dependency or a hold-until is no dead end, and a re-raised dead end the route table sends to the answer node asks the owner nothing', () => {
     const waiting = bus()
     stoppedCard(waiting, [DEPENDENCY])
-    expect(new DeadEnds(waiting, () => PAST_THE_ROUND, deadEndParts(waiting)).step()).toEqual([])
+    expect(new DeadEnds(() => PAST_THE_ROUND, deadEndParts(waiting)).step()).toEqual([])
     expect(count(waiting, BOARD_ALARM)).toBe(0)
 
     const held = bus()
     stoppedCard(held, [])
     put(held, CARD_HELD, CARD, { reason: 'hold until #2290 merges', request: 1 })
-    expect(new DeadEnds(held, () => PAST_THE_ROUND, deadEndParts(held)).step()).toEqual([])
+    expect(new DeadEnds(() => PAST_THE_ROUND, deadEndParts(held)).step()).toEqual([])
 
     for (const [hold, raises] of [[true, 0], [false, 1]] as const) {
       const started = bus()
       put(started, CARD_ADMITTED, CARD, { card: `#${CARD}`, lane: 'lane-1', text: `card: #${CARD}`, depends: [] }, LAST_EVENT_AT, STARTED)
       if (hold)
         put(started, CARD_HELD, CARD, { reason: 'hold until #2290 merges', request: 1 }, LAST_EVENT_AT, STARTED)
-      new DeadEnds(started, () => PAST_THE_ROUND, deadEndParts(started)).step()
+      new DeadEnds(() => PAST_THE_ROUND, deadEndParts(started)).step()
       expect([`${STARTED} held ${hold}`, count(started, BOARD_ALARM)]).toEqual([`${STARTED} held ${hold}`, raises])
     }
 

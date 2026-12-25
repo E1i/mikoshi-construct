@@ -11,6 +11,7 @@ import { pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OPEN_QUESTION, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
+import { roundRepositoryOf } from '../../core/repositories/round-repository.js'
 import { isWaitLift, Rejection } from '../../core/stored-event.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
@@ -21,7 +22,7 @@ import { IDLE_SLOT } from '../../nodes/launch/lane-assign.js'
 import { FOREIGN_DIVERGENCE } from '../../nodes/review/divergence-alarm.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
+import { cardDecisionCommand, decisionsInForceAt } from '../../policy/shards.js'
 import { ALARMS_CLEARED_BY_THEIR_WRITER, DEPENDENCY_DROPPED_ALARM, IDLE_SLOT_ALARM } from '../../supervisor/alarm-clears.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
@@ -35,7 +36,7 @@ import { candidatesOnTheFake } from '../bus/merge-detection.js'
 const { appendEvent, liftHeldAtOpen, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
-const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const DEAD_END_PRODUCT = { roundsOf: roundRepositoryOf, cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const WALL_CLOCK = { now: () => new Date() } as Clock
 const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
@@ -199,7 +200,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     deadEndCard(db)
 
     expect(liftHeldAtOpen(db, { pr: PR, lift: faultedAnswerLift(HEAD) })).toBe('passed-on-head')
-    expect(new DeadEnds(db, () => NOW, { selecting: () => [], events: deadEndEventsOnFakeStore(Rejection, db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
+    expect(new DeadEnds(() => NOW, { decisionCommandOf: cardDecisionCommand, selecting: () => [], events: deadEndEventsOnFakeStore(Rejection, db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${BOARD_ALARM}'`).get()).toEqual({ n: 1 })
     expect(deadEndWaits(db)).toEqual([])
     put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged: true } })

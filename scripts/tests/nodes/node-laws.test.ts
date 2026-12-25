@@ -37,6 +37,7 @@ import { MachineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
+import { stalledRoundsOf } from '../../core/repositories/round-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
@@ -794,7 +795,7 @@ function deadSilentSessionIsRequeued(): void {
     const unreadable: OverTime = { check: () => {
       throw new Error('the round times are unreadable under load')
     } }
-    const sweep = new StalledSessions(db, () => new Date(leasedAt + STALLED_AFTER_MS + 2 * MINUTE), { cards: cardTransitions(), trees: new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'the witness reads no card tree' } }), lifeOf: () => 'dead', stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: unreadable })
+    const sweep = new StalledSessions(() => new Date(leasedAt + STALLED_AFTER_MS + 2 * MINUTE), { rounds: stalledRoundsOf(db, cardTransitions()), trees: new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'the witness reads no card tree' } }), lifeOf: () => 'dead', stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: unreadable })
     const lines = sweep.step()
     if (!lines.some(line => line.endsWith('retried on the next sweep')))
       throw new Error(`a failed reading of the round times was not left to the next sweep: ${lines.join('; ')}`)

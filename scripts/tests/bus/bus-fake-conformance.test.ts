@@ -55,6 +55,7 @@ import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
+import { roundReadsOf } from '../../core/repositories/round-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
@@ -2750,7 +2751,7 @@ describe('the wiring the tests of root names group 11 build on the fake answers 
       review: reviewCandidatesOnTheFake,
       merge: mergeCandidatesOnTheFake,
       close: closeCandidatesOnTheFake,
-      unendedStarts: db => unendedStarts(holderReads, db),
+      unendedStarts: db => unendedStarts(roundReadsOf(db, holderReads)),
     })(FAKE_SOURCES)
     composeBus(bench.db)
     const ts = bench.clock.now().toISOString()

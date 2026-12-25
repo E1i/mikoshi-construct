@@ -6,6 +6,7 @@ import type { CardBusEvent, OwnerWaitRow } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { headOf } from '../../../core/pr-readings.js'
 import type { AnswerCandidateBus, AnswerPort, AnswerReadPort, answerRepositoryOf } from '../../../core/repositories/answer-repository.js'
+import type { StalledRoundPort } from '../../../core/repositories/round-repository.js'
 import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { AnswerBus, AnswererBus, HoldingCardTransitions } from '../../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../../nodes/answer/answer-candidates.js'
@@ -14,7 +15,6 @@ import type { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerRun, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../../nodes/answer/answer-worker.js'
 import type { AnswerReadsOf } from '../../../owner/answer-process.js'
 import type { LauncherWaits } from '../../../ports/bin-launcher.js'
-import type { StalledBus } from '../../../supervisor/stalled-sessions.js'
 import type { Lease, LeaseOrder, Queue } from './names.js'
 import type { FakeNodeWiring } from './node-base.js'
 import type { StoreDatabase } from './queue.js'
@@ -115,7 +115,7 @@ export function answerPartsOnFakeStore(rejection: RejectionClass, { reads, repos
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/
 const TREE_CARRIER_QUEUE: Queue = 'answer'
 
-export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): Omit<AnswerBus, 'answers'> & StalledBus {
+export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): Omit<AnswerBus, 'answers'> & StalledRoundPort {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const tasks = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
   const lastOfCard = (db: DatabaseSync, type: EventType, card: number, admits: (data: EventData) => boolean = () => true): EventRow | undefined =>
@@ -134,8 +134,8 @@ export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract
     restartCut: RESTART_CUT,
     leased: LEASED,
     heartbeats: { events: (db, query) => storeOf(db).events(query) },
-    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }) as ReturnType<StalledBus['tasksOfQueue']>,
-    read: slicesOnFakeStore(rejection) as unknown as StalledBus['read'],
+    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }) as ReturnType<StalledRoundPort['tasksOfQueue']>,
+    read: slicesOnFakeStore(rejection) as unknown as StalledRoundPort['read'],
     inTransaction: (db, work) => storeOf(db).within(work),
     openOwnerWait: (db, closedWaits, ts, actor, ask) => ownerWaitOpenedOn(storeOf(db), closedWaits, ts, actor, ask),
     slicesOf: slicesOnFakeStore(rejection) as unknown as AnswerBus['slicesOf'],

@@ -22,7 +22,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
 import { beatsOfLeaseOn } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, heartbeatBusOnFakeStore, keyOf } from '../bus/bus-fake.js'
-import { cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
+import { cardTransitionsOnTheFake as cardTransitions, stalledRoundsOnTheFake } from '../bus/merge-bench.js'
 import { reviewReadingsOnTheFake, reviewStartOnTheFake } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -73,8 +73,9 @@ function busWithReview(): { db: DatabaseSync, lease: Lease } {
 function sweep(db: DatabaseSync, life: SessionLife): string[] {
   const clock = (): Date => new Date(at(SWEEP_MINUTES))
   const actionIn = (tree: string, session: string): string | null => tree === REPO && session === REVIEWER ? ACTION : null
-  const overTime = new RoundOverTime(cardTransitions().bus, db, clock, actionInCardTree(cardTransitions().bus, db, clock, actionIn, REPO))
-  return new StalledSessions(db, clock, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
+  const rounds = stalledRoundsOnTheFake(db)
+  const overTime = new RoundOverTime(rounds, clock, actionInCardTree(rounds, clock, actionIn, REPO))
+  return new StalledSessions(clock, { rounds, trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
 }
 
 function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
@@ -196,7 +197,7 @@ interface Watch {
 function watching(db: DatabaseSync, pulseAt: (minutes: number) => string | null): Watch {
   let minutesNow = 0
   const stopped: string[] = []
-  const watch = new StalledSessions(db, () => stallAt(minutesNow), { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => pulseAt(minutesNow) })
+  const watch = new StalledSessions(() => stallAt(minutesNow), { rounds: stalledRoundsOnTheFake(db), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => pulseAt(minutesNow) })
   return {
     stopped,
     sweepAt: (minutes) => {
