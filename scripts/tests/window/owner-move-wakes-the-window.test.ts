@@ -7,10 +7,9 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_CLOSED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -90,7 +89,7 @@ function tools(at: Room): RequestTools {
 }
 
 function watching(at: Room, quiet: boolean): watch.WatchDeps {
-  return watchDepsOnFakeStore(WATCH_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => quiet, env: process.env })(at.root, at.bench.busPath, claudeClient)
+  return watchDepsOnFakeStore(WATCH_BUS, { watch, store, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => quiet, env: process.env })(at.root, at.bench.busPath, claudeClient)
 }
 
 function cursorOf(at: Room): number {

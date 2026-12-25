@@ -1,4 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
+import type { WindowWatchRepository } from '../core/repositories/window-watch-repository.js'
 import type { BusEvent, CardActivity, StuckPr, Wake, WatchDeps, WatchSignal } from './watch.js'
 import type { SessionOwner } from './window-heartbeat.js'
 import { mkdirSync, realpathSync } from 'node:fs'
@@ -7,12 +7,12 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { cardHoldOn, holdLayersOn } from '../core/card-hold.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { BUS_PULSE, CARD_STARTED, POLICY_DENIED, PR_OBSERVED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED } from '../core/events.js'
+import { BUS_PULSE, POLICY_DENIED, PR_OBSERVED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { machineDir, machineQuiet } from '../core/machine-sessions.js'
-import { ofCard as prsOfCard } from '../core/pr-readings.js'
+import { WatchCursorRefusal } from '../core/repositories/watch-cursor-repository.js'
 import { windowPresenceAt } from '../core/repositories/window-presence-repository.js'
+import { windowWatchRepositoryOf } from '../core/repositories/window-watch-repository.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { sessionBeatsOfTheBus, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
@@ -26,12 +26,13 @@ import { windowBeat, windowOf } from './window-heartbeat.js'
 import { startedByTheWindow, windowOpenPrs } from './window-prs.js'
 import { requestActor } from './window-requests.js'
 
+type OpenedBus = ReturnType<typeof WINDOW_SESSION_BUS.openBus>
 type EventRow = ReturnType<typeof WINDOW_SESSION_BUS.events>[number]
 
 const untimed = (row: EventRow): BusEvent => ({ id: row.id, type: row.type, cardId: row.card_id, pr: row.pr, head: row.head, payload: row.payload })
 const eventOfRow = (row: EventRow): BusEvent => ({ ...untimed(row), ts: row.ts })
 
-function readBus<T>(bus: string, read: (db: DatabaseSync) => T): T {
+function readBus<T>(bus: string, read: (db: OpenedBus) => T): T {
   const db = WINDOW_SESSION_BUS.openBus(bus)
   try {
     return read(db)
@@ -39,6 +40,10 @@ function readBus<T>(bus: string, read: (db: DatabaseSync) => T): T {
   finally {
     db.close()
   }
+}
+
+function readWatch<T>(bus: string, read: (watch: WindowWatchRepository, db: OpenedBus) => T): T {
+  return readBus(bus, db => read(windowWatchRepositoryOf(db, WINDOW_SESSION_BUS), db))
 }
 
 function lastBusId(bus: string): number {
@@ -57,7 +62,7 @@ function lastPerPrUpTo(bus: string, type: string, id: number): BusEvent[] {
 }
 
 function windowPrs(bus: string): ReadonlySet<number> {
-  return readBus(bus, db => new Set(windowOpenPrs(WINDOW_SESSION_BUS.latest, db).map(open => open.pr)))
+  return readWatch(bus, watch => new Set(windowOpenPrs(watch).map(open => open.pr)))
 }
 
 function ownRequest(bus: string, actor: string, request: number): boolean {
@@ -83,32 +88,27 @@ function signalsReader(bus: string): (now: number) => WatchSignal[] {
   }
 }
 
-function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean {
-  if (cardHoldOn(holdsReadBy(WINDOW_SESSION_BUS.busCardReads, db), cardId) === null)
+function heldWithItsPullRequestClosed(watch: WindowWatchRepository, cardId: number): boolean {
+  if (cardHoldOn(holdsReadBy(watch), cardId) === null)
     return false
-  const states = prsOfCard(db, cardId).map(row => row.state)
+  const states = watch.pullRequestStatesOf(cardId)
   return states.includes(CLOSED_PR) && !states.includes(OPEN_PR)
 }
 
-function lastActivityOfCardsInFlight(db: DatabaseSync): EventRow[] {
-  const inFlight = cardReadsOf(db, WINDOW_SESSION_BUS.busCardReads(db)).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
-  return inFlight.size === 0 ? [] : WINDOW_SESSION_BUS.lastPer(db, WINDOW_SESSION_BUS.BY_CARD, { since: Math.min(...inFlight.values()) - 1, withCard: true, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).filter(row => inFlight.has(row.card_id!))
-}
-
 function stalls(bus: string, now: number): CardActivity[] {
-  return readBus(bus, (db) => {
+  return readWatch(bus, (watch, db) => {
     const pulse = WINDOW_SESSION_BUS.latest(db, { types: [BUS_PULSE], legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL })
-    const cards = lastActivityOfCardsInFlight(db).map(row => ({ cardId: row.card_id!, lastEventId: row.id, lastType: row.type, lastTs: row.ts! }))
-    return stalledOf(cards, pulse?.ts ?? undefined, now).filter(card => !heldWithItsPullRequestClosed(db, card.cardId))
+    const cards = watch.lastActivityOfCardsIn(IN_FLIGHT_CARDS).map(row => ({ cardId: row.card_id!, lastEventId: row.id, lastType: row.type, lastTs: row.ts }))
+    return stalledOf(cards, pulse?.ts ?? undefined, now).filter(card => !heldWithItsPullRequestClosed(watch, card.cardId))
   })
 }
 
 function stuckPrs(bus: string): StuckPr[] {
-  return readBus(bus, db => stuckOf(windowOpenPrs(WINDOW_SESSION_BUS.latest, db)))
+  return readWatch(bus, watch => stuckOf(windowOpenPrs(watch)))
 }
 
 function windowHolds(bus: string, card: number): boolean {
-  return readBus(bus, db => startedByTheWindow(WINDOW_SESSION_BUS.latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(WINDOW_SESSION_BUS.busCardReads, db), card).takeover !== null)
+  return readWatch(bus, watch => startedByTheWindow(watch.startOf(card)) || holdLayersOn(holdsReadBy(watch), card).takeover !== null)
 }
 
 function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {
@@ -169,7 +169,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
       await (args.once ? runOnce(handoff, deps, args.card) : watchForever(deps))
   }
   catch (error) {
-    if (!(error instanceof WatchRefusal))
+    if (!(error instanceof WatchRefusal || error instanceof WatchCursorRefusal))
       throw error
     console.error(error.message)
     process.exitCode = 1

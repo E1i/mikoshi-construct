@@ -10,12 +10,12 @@ import { BUS_FILE, constructHome, isOwnerCheckout, machineBusPath, OWNER_AGENT_F
 import { PROCESS_HEARTBEAT, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { ONCE_STORE } from '../../core/repositories/watch-cursor-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { compactContextOf } from '../../window/compact-start.js'
 import { CONTINUE_PROMPT, continuePrompt, MIKO_HANDOFF_NAME, mikoHandoff, PACKAGE_COMMANDS, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoRoute } from '../../window/miko.js'
-import { ONCE_STORE } from '../../window/watch-store.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 

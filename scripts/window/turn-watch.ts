@@ -1,5 +1,4 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardEventReads, CardOfWho, CardReads } from '../core/card-reads.js'
+import type { OpenWindowTurn, WindowTurn } from '../core/repositories/window-watch-repository.js'
 import type { Programs } from '../ports/child-process.js'
 import type { WindowMode } from '../ports/session.js'
 import type { Status } from './loop.js'
@@ -9,18 +8,14 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { WINDOW_WHO } from '../../src/card/parking.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { RUNNING_CARD } from '../core/card-automaton.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
+import { ONCE_STORE, watchHeld } from '../core/repositories/watch-cursor-repository.js'
 import { processPrograms } from '../ports/child-process.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
 import { handoffStatusOf, tabWindowIn } from './tab.js'
-import { ONCE_STORE, watchHeld } from './watch-store.js'
 import { WINDOW_BEAT_MS, windowSessionOf } from './window-heartbeat.js'
 
 export const NOT_A_WINDOW = 'turn-watch: not a window session; no watch is required'
@@ -37,32 +32,9 @@ export function ownCardHasNoPr(card: number): string {
 
 export const TURN_WATCH_ROOT = fileURLToPath(new URL('./turn-watch-root.ts', import.meta.url))
 
-interface WindowBeat {
-  ts: string
-  data: Record<string, unknown> | null
-}
-
-export interface TurnWatchBus<Projection extends string> {
-  OWNER_WAITS: Projection
-  CARDS: Projection
-  openBus: (path: string) => DatabaseSync
-  busCardReads: (db: DatabaseSync) => CardEventReads
-  readCurrent: <T>(db: DatabaseSync, projections: readonly Projection[], read: () => T) => { stale: null, rows: T } | { stale: object }
-  events: (db: DatabaseSync, query: { types: readonly string[], mentions: string, valid: boolean, newestFirst: boolean }) => readonly WindowBeat[]
+export interface TurnWatchBus {
+  turnAt: OpenWindowTurn
   busWorktreeHome: (busPath: string) => string
-}
-
-function ownCardsWithoutPr(reads: CardReads): CardOfWho[] {
-  return reads.cardsOfWho(WINDOW_WHO).filter(card => card.state === RUNNING_CARD && card.pr === null)
-}
-
-export function ownCardWithoutPr<Projection extends string>(bus: TurnWatchBus<Projection>, db: DatabaseSync): number | null {
-  const reads = cardReadsOf(db, bus.busCardReads(db))
-  const reading = bus.readCurrent(db, [bus.OWNER_WAITS, bus.CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
-  if (reading.stale !== null)
-    return null
-  const waiting = new Set(reading.rows.waits.map(wait => wait.card))
-  return reading.rows.cards.find(card => !waiting.has(card.id))?.id ?? null
 }
 
 export function watchIsLive(lastBeat: string | null, now: number): boolean {
@@ -70,11 +42,6 @@ export function watchIsLive(lastBeat: string | null, now: number): boolean {
     return false
   const at = Date.parse(lastBeat)
   return Number.isFinite(at) && now - at <= WINDOW_BEAT_MS
-}
-
-export function lastWindowBeat<Projection extends string>(bus: TurnWatchBus<Projection>, db: DatabaseSync, session: string): string | null {
-  const beats = bus.events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
-  return beats.find(beat => beat.data?.session === session)?.ts ?? null
 }
 
 export interface TurnWatchDeps {
@@ -130,15 +97,15 @@ export function runTurnWatch(deps: TurnWatchDeps): number {
   return 0
 }
 
-function readBus<T>(openBus: (path: string) => DatabaseSync, bus: string, read: (db: DatabaseSync) => T | null): T | null {
+function readTurn<T>(turnAt: OpenWindowTurn, bus: string, read: (turn: WindowTurn) => T | null): T | null {
   if (!existsSync(bus))
     return null
-  const db = openBus(bus)
+  const turn = turnAt(bus)
   try {
-    return read(db)
+    return read(turn)
   }
   finally {
-    db.close()
+    turn.close()
   }
 }
 
@@ -147,7 +114,7 @@ function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
   return handoff === null ? null : path.join(path.dirname(handoff), ONCE_STORE)
 }
 
-export function realTurnWatchDeps<Projection extends string>(busPort: TurnWatchBus<Projection>, client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
+export function realTurnWatchDeps(busPort: TurnWatchBus, client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
   const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), busPort.busWorktreeHome))
   const handoff = sessionHandoffOf(env, os.homedir())
   const bus = defaultBusPath()
@@ -156,9 +123,9 @@ export function realTurnWatchDeps<Projection extends string>(busPort: TurnWatchB
     session: tab?.session ?? windowSessionOf(client, env),
     mode: tab === null ? 'loop' : 'tab',
     status: () => handoffStatusOf(handoff),
-    lastBeat: session => readBus(busPort.openBus, bus, db => lastWindowBeat(busPort, db, session)),
+    lastBeat: session => readTurn(busPort.turnAt, bus, turn => turn.lastBeat(session)),
     watchRunning: () => onceStore !== null && watchHeld(onceStore),
-    ownCard: () => readBus(busPort.openBus, bus, db => ownCardWithoutPr(busPort, db)),
+    ownCard: () => readTurn(busPort.turnAt, bus, turn => turn.ownCardWithoutPr()),
     now: () => Date.now(),
     err: line => console.error(`${PREFIX}${line}`),
   }

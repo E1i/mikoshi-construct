@@ -6,16 +6,15 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as holds from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, EVENT_PAYLOADS, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { ONCE_STORE, OnceStore } from '../../core/repositories/watch-cursor-repository.js'
+import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
 import { holdsReadBy } from '../../window/watch-holds.js'
 import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
 import * as watchStore from '../../window/watch-store.js'
-import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import * as watch from '../../window/watch.js'
 import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, selectOnce, tick, watchState } from '../../window/watch.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
@@ -29,7 +28,7 @@ import { claudeClient } from '../client/claude-client.js'
 
 const SESSION_BUS = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
 const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
-const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store: watchStore, holds, holdsReadBy, cardReadsOf, prsOfCard, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store: watchStore, holds, holdsReadBy, repositoryOf: windowWatchRepositoryOf, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const { appendEvent, openBus, recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
 const { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, EITHER_JOURNAL, events } = WINDOW_SESSION_BUS
 
