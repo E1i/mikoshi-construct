@@ -15,13 +15,14 @@ import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, COMMAND_EXECUTED, LANE_ASSIG
 import { OWNER } from '../../core/inbox.js'
 import { ownerMoveAnswerLine, ownerMoveCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
-import { dropReasonOf, runOwnerAnswer } from '../../owner/answer-process.js'
+import { dropReasonOf } from '../../owner/answer-process.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { requestOf } from '../../window/window-requests.js'
 import { BOARD_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
-import { ownerAnswerReads, requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { requestFromWindow, WindowRequests } from '../bus/window-requests-on.js'
+import { runOwnerAnswer } from '../owner/owner-answer-on.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, leaseWhileFree, recordChildEnded, recordChildStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -91,7 +92,7 @@ function answered(made: Room): RequestOutcome {
 
 function ownerSays(made: Room, card: number, words: string): string {
   const said: string[] = []
-  expect(runOwnerAnswer([`#${card}`, words], made.bench.db, channel(made), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  expect(runOwnerAnswer([`#${card}`, words], made.bench.db, channel(made), made.bench.clock.now(), line => said.push(line), WINDOW_REQUEST_BUS)).toBe(0)
   return said.join('\n')
 }
 

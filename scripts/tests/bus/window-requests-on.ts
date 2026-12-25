@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { RequestToolsPort } from '../../core/repositories/window-request-repository.js'
 import type { WindowRequestBus, WindowRequestRepository } from '../../window/requests/context.js'
-import type { OwnerAnswerReads, RequestInvocation, RequestTools } from '../../window/window-requests.js'
+import type { RequestInvocation, RequestTools } from '../../window/window-requests.js'
 import { requestToolRecordsOf } from '../../core/repositories/window-request-repository.js'
 import { decisionWritesOfBus } from '../../policy/decisions/projection.js'
 import { RequestContext as ContextOverARepository } from '../../window/requests/context.js'
@@ -33,10 +33,6 @@ export class RequestContext extends ContextOverARepository {
 
 export function pendingRequests(bus: WindowRequestBus, db: DatabaseSync): ReturnType<typeof requests.pendingRequests> {
   return requests.pendingRequests(requestRepositoryOn(db, bus))
-}
-
-export function ownerAnswerReads(bus: WindowRequestBus, db: DatabaseSync): OwnerAnswerReads {
-  return requests.ownerAnswerReads(requestRepositoryOn(db, bus))
 }
 
 export function requestFromWindow(bus: WindowRequestBus, db: DatabaseSync, ts: string, session: string, request: Record<string, unknown>): number {
