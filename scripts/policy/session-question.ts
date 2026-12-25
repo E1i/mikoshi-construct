@@ -2,9 +2,9 @@ import type { Question } from '../core/question.js'
 import type { Role } from '../ports/client/contract.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
-import { riskOf } from '../../src/card/risk.js'
 import { RATCHET_FILE } from '../core/factory-paths.js'
 import { parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../core/question.js'
+import { isTheOwners } from './question-decider.js'
 import { mayDecide } from './role-contract.js'
 
 export const WIDENED_KIND = 'outside-touches'
@@ -110,14 +110,6 @@ export function growthIn(questions: unknown): string[] {
 
 export function refusedLine({ raw, reasons }: RefusedQuestion): string {
   return `${raw}; the question record is refused: ${reasons.join('; ')}`
-}
-
-export function r1PathOf(question: Question): string | undefined {
-  return question.paths.find(file => riskOf(file).level === 'R1')
-}
-
-export function isTheOwners(question: Question): boolean {
-  return QUESTION_KINDS[question.kind] === 'owner' || r1PathOf(question) !== undefined
 }
 
 export function mayBeWidened(question: Question): boolean {
