@@ -106,8 +106,15 @@ function tools(room: Room): RequestTools {
   return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(room.bench.db, room.bench.busPath, room.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
+function said(room: Room, named: string, words: string): { code: number, lines: string } {
+  const lines: string[] = []
+  const code = runOwnerAnswer([named, ...words.split(' ')], room.bench.db, room.channel, room.bench.clock.now(), line => lines.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))
+  projected(room)
+  return { code, lines: lines.join('\n') }
+}
+
 function answer(room: Room, named: string, words: string): RequestOutcome {
-  expect(runOwnerAnswer([named, words], room.bench.db, room.channel, room.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  expect(said(room, named, words).code).toBe(0)
   const [outcome] = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), WINDOW_REQUEST_BUS, room.channel, () => null, room.repo, room.bench.gitHub.client).run()
   projected(room)
   return outcome!
@@ -161,11 +168,7 @@ function decidedBy(room: Room, words: string): void {
 
 const SAID = [CUT, ACCEPT, 'merge', 'continue: fix the second row']
 
-function nothingMoved(room: Room, wait: string, outcome: RequestOutcome): void {
-  expect(outcome, outcome.detail).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`${wait} was opened at the review round limit of PR #${PR} without a question`) })
-  for (const words of [allowMergeOfPrAtHead(PR, HEAD), `${CONTINUE_FIXES} PR #${PR} at ${HEAD}`])
-    expect(outcome.detail).toContain(`pnpm decisions:add --card '#${CARD}' "[owner] ${words}"`)
-  expect(stateOf(room, wait)).toBe('open')
+function nothingMoved(room: Room): void {
   expect(decisionsOn(room)).toEqual([])
   expect([queued(room, 'merge'), queued(room, 'answer'), roundsOpen(room), answersPlanned(room)]).toEqual([[], [], [], 0])
   expect(admittedBodies(room)).toEqual([BODY])
@@ -190,19 +193,35 @@ describe('an accepted round limit goes to the merge', () => {
 })
 
 describe('words said to a round-limit wait stored without a question decide nothing', () => {
-  it.each(SAID)('owner.answer "%s" is refused with the two commands, by the wait and by its card', (words) => {
-    for (const byTheCard of [false, true]) {
-      const { room, wait } = pastTheRoundLimit()
-      nothingMoved(room, wait, answer(room, byTheCard ? `#${CARD}` : wait, words))
-    }
-  })
-
-  it.each(SAID)('owner.wait.close "%s" is refused with the two commands', (words) => {
+  it.each(SAID)('owner:answer "%s" is refused with the options by the wait and with the actions by its card', (words) => {
     const { room, wait } = pastTheRoundLimit()
-    nothingMoved(room, wait, closedByTheWindow(room, wait, words))
+
+    expect(said(room, wait, words)).toEqual({ code: 2, lines: expect.stringContaining('1. leave it to the window') })
+    expect(said(room, `#${CARD}`, words)).toEqual({ code: 2, lines: expect.stringContaining(`${wait} is open on the card`) })
+
+    expect(stateOf(room, wait)).toBe('open')
+    nothingMoved(room)
   })
 
-  it('each command the refusal prints is a decision the bus reads at that head', () => {
+  it.each(SAID)('owner.wait.close "%s" is refused with the options', (words) => {
+    const { room, wait } = pastTheRoundLimit()
+
+    expect(closedByTheWindow(room, wait, words)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('words are not a choice') })
+
+    expect(stateOf(room, wait)).toBe('open')
+    nothingMoved(room)
+  })
+
+  it('its one closing option hands it to the window and allows neither a merge nor a round', () => {
+    const { room, wait } = pastTheRoundLimit()
+
+    expect(answer(room, wait, '1 merge it')).toMatchObject({ kind: 'done', detail: expect.stringContaining('the owner leaves it to the window') })
+
+    expect(stateOf(room, wait)).toBe('closed')
+    nothingMoved(room)
+  })
+
+  it('an allow-merge and a continue-fixes are each a decision the bus reads at that head', () => {
     const merge = pastTheRoundLimit()
     decidedBy(merge.room, allowMergeOfPrAtHead(PR, HEAD))
     expect(mergeDecidedPastRoundLimit(merge.room.bench.db, RULE_READS, merge.room.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
@@ -214,23 +233,20 @@ describe('words said to a round-limit wait stored without a question decide noth
     expect(answersPlanned(fixes.room)).toBe(1)
   })
 
-  it.each(['merge', ACCEPT, 'continue: fix the second row'])('owner.answer "%s" by the card past the round limit, with no open wait, is bound as words and opens nothing', (words) => {
+  it.each(['merge', ACCEPT, 'continue: fix the second row'])('owner:answer "%s" by the card past the round limit, with no open wait, moves nothing', (words) => {
     const room = roundsSpent()
 
-    const outcome = answer(room, `#${CARD}`, words)
+    expect(said(room, `#${CARD}`, words)).toEqual({ code: 2, lines: expect.stringContaining('words move nothing') })
 
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`card #${CARD} has no open wait; bound to card #${CARD} as a decision`) })
-    expect([queued(room, 'merge'), roundsOpen(room), decisionsOn(room)]).toEqual([[], [], [words]])
+    nothingMoved(room)
   })
 
-  it.each(['accept nothing', 'merge it', 'continue: lower it'])('owner.answer %s by the card on a witness-downgrade wait past the round limit queues no merge and no continue-fixes', (words) => {
+  it('option 1 by the card on a witness-downgrade wait past the round limit queues no merge and no continue-fixes', () => {
     const room = roundsSpent()
     const wait = downgradeWait(room)
 
-    const outcome = answer(room, `#${CARD}`, words)
+    expect(answer(room, `#${CARD}`, '1 merge it')).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: option 1`) })
 
-    expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${words}`) })
-    expect(queued(room, 'merge')).toEqual([])
-    expect(decisionsOn(room)).toEqual([])
+    nothingMoved(room)
   })
 })

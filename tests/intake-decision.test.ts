@@ -188,7 +188,7 @@ describe('a refused witness downgrade hands the owner the decision admit accepts
   it('a refused witness downgrade prints the owner answer command with the exact phrase admit accepts', () => {
     const w = world(WITH_WITNESS_FILES)
     const held = amended(w, path.join(path.dirname(w.repo), 'owner-decisions.md'))
-    const command = 'construct-answer #90 "разрешить понижение свидетелей #90 W1 W2"'
+    const command = 'construct-answer decide #90 "разрешить понижение свидетелей #90 W1 W2"'
     expect(held).toMatchObject({ status: 'ownerWait', downgrades: [FIRST, SECOND], command })
     const lines: string[] = []
     expect(printAdmit(createUi(resolveTheme({ plain: true }), line => lines.push(line)), held)).toBe(INTAKE_EXIT.waiting)

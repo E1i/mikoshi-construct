@@ -138,6 +138,7 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
 
   it('runOwnerAnswer hands an answer and a stop to the window through the request it is given', () => {
     const { db, channel } = scratch()
+    const withAnOpenWait = (bus: DatabaseSync): ReturnType<typeof readsOf> => ({ ...readsOf(bus), ownerWaitOf: id => ({ id, state: 'open', need: 'decision', card_id: null, pr: null }) })
     const before = eventCount(db)
     const handed: { session: string, request: Record<string, unknown> }[] = []
     const toWindow = (_db: DatabaseSync, _ts: string, session: string, request: Record<string, unknown>): number => {
@@ -145,10 +146,10 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
       return GIVEN_REQUEST
     }
     const out: string[] = []
-    expect(runOwnerAnswer(['Q7', 'go'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
-    expect(runOwnerAnswer(['#9', 'stop: wrong path'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
+    expect(runOwnerAnswer(['Q7', '1', 'go'], db, channel, NOW, line => out.push(line), toWindow, withAnOpenWait)).toBe(0)
+    expect(runOwnerAnswer(['#9', 'stop', 'wrong path'], db, channel, NOW, line => out.push(line), toWindow, readsOf)).toBe(0)
     expect(handed).toEqual([
-      { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', text: 'go', from: ANSWER_SOURCE } },
+      { session: ANSWER_SESSION, request: { kind: 'owner.answer', id: 'Q7', answer: { option: 1, comment: 'go' }, from: ANSWER_SOURCE } },
       { session: ANSWER_SESSION, request: { kind: 'owner.stop', card: 9, reason: 'wrong path', from: ANSWER_SOURCE } },
     ])
     expect(out.every(line => line.includes(`window.request ${GIVEN_REQUEST}`))).toBe(true)

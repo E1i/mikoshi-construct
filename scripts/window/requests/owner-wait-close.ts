@@ -1,13 +1,14 @@
+import type { Question, QuestionOption, Refused } from '../../core/question.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
-import { isDowngradeWait } from '../../core/downgrade-wait.js'
-import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
+import { windowAnswer } from '../../core/recorded-answer.js'
+import { r1PathOf } from '../../policy/question-decider.js'
 import { execute as amend } from './amend.js'
-import { askedOnTheWait, wordsRefused } from './asked-question.js'
+import { answerChecked, askedOnTheWait, wordsRefused } from './asked-question.js'
 import { backToTheQueue } from './owner-launch.js'
-import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, BOARD_ALARM, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, SHARD_DECIDED, stopKindOf } from './reach.js'
+import { activeDecisionsShard, allowMergeOfPrAtHead, BOARD_ALARM, decisionOnAWait, OPEN_WAIT, OWNER_SOURCE, QUEUE_ACTOR, SHARD_DECIDED } from './reach.js'
 import { flagsOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
-import { kindBoundToAHead, NEEDS_A_DECISION_ANSWERS, wordsRefusedAtTheLimit } from './round-limit-answer.js'
+import { NEEDS_A_DECISION_ANSWERS } from './round-limit-answer.js'
 
 interface WaitToClose {
   state: string
@@ -21,16 +22,7 @@ const PR_NO_LONGER_REWORKED: ReadonlySet<string | null> = new Set(['merged', 'cl
 const OPEN_PR = 'open'
 const DEAD_END_ALARM = 'dead_end'
 
-type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
-
-const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['accept', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
 const DECISION_NEED = 'decision'
-const LEADING_WORD = /^\P{L}*(\p{L}+)/u
-
-export function ownerActionOf(answer: string): OwnerAction {
-  const word = LEADING_WORD.exec(answer)?.[1]?.toLowerCase()
-  return word === undefined ? 'none' : ACTION_WORDS.get(word) ?? 'none'
-}
 
 export interface Binding {
   line: string
@@ -178,28 +170,12 @@ export function launchMove(context: RequestContext, at: Answered): Move {
   }
 }
 
-const NAMED_PATH = /(?:^|[\s,;:(])((?:\.?[\w@-]+\/)+[\w.*@-]+)/g
-
-function stopPathsOf(stop: string | null): string[] {
-  const paths = stop === null ? undefined : (JSON.parse(stop) as { paths?: unknown }).paths
-  return Array.isArray(paths) ? paths.filter((each): each is string => typeof each === 'string') : []
-}
-
 interface Widening {
   paths: readonly string[]
   words: string
 }
 
-function wideningInWords(context: RequestContext, { cardId, answer }: Answered): Widening {
-  const asked = stopPathsOf(context.openOwnerStop(cardId)?.payload ?? null)
-  const said = new Set(answer.split(/[\s,;:()"'`«»]+/).flatMap(word => [word, word.replace(/[.!?]+$/, '')]))
-  const named = [...new Set([...[...answer.matchAll(NAMED_PATH)].map(match => match[1]!), ...asked.filter(each => said.has(each))])]
-  return { paths: named.length > 0 ? named : asked, words: answer }
-}
-
 function widened(context: RequestContext, at: Answered, { paths, words }: Widening): Executed {
-  if (paths.length === 0)
-    return { done: false, why: `the widen names no path, and card #${at.cardId} has no stop naming one` }
   const amended = amend(context, at.request, { card: at.cardId, touches: paths.map(each => `+${each}`).join(','), owner_words: words, auto_confirm: true })
   return amended.done ? amended : { done: false, why: `the widen of ${paths.join(', ')} is not written: ${amended.why}` }
 }
@@ -212,25 +188,6 @@ export function widenOnOwnerWord(context: RequestContext, at: Answered, word: { 
   const shut = closedByTheAmend || context.port.inTransaction(context.db, () => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
   const closing = closedByTheAmend ? `the amend's admission closes ${at.id}` : shut ? `closed ${at.id}` : `${at.id} was closed already`
   return { done: true, why: `widened the touches of card #${at.cardId} by ${widening.paths.join(', ')} with the owner's words on ${word.file}: ${amended.why}; ${closing}` }
-}
-
-function moveOf(context: RequestContext, at: Answered): Move | Binding {
-  switch (ownerActionOf(at.answer)) {
-    case 'merge':
-      return mergeMove(context, at)
-    case 'review':
-      return reviewMove(context, at)
-    case 'launch':
-      return launchMove(context, at)
-    case 'answer':
-      return { within: () => '', after: () => answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer) }
-    default:
-      return noActionMove(context, at, '')
-  }
-}
-
-function cardlessMove(context: RequestContext, unmoved: Omit<UnmovedAnswer, 'cardId'>): Move {
-  return { within: () => raiseDeadEnd(context, { ...unmoved, cardId: null }, 'the wait names no card'), after: NOTHING_AFTER }
 }
 
 export function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
@@ -246,72 +203,60 @@ export function closedWith(context: RequestContext, request: number, id: string,
   }
 }
 
-export function onlyDowngradeWaitOf(context: RequestContext, cardId: number | null): string | null {
-  const [wait, ...others] = cardId === null ? [] : context.cards.openWaitsOfCard(cardId)
-  return wait !== undefined && others.length === 0 && isDowngradeWait(wait.id) ? wait.id : null
+interface WindowChoice {
+  question: Question
+  option: QuestionOption
+  said: string
 }
 
-export function closedAllowingNothing(context: RequestContext, request: number, id: string, answer: string, left: (why: string) => Executed): Executed {
-  const outcome = closedWith(context, request, id, answer, { within: NOTHING_AFTER, after: NOTHING_AFTER })
-  return outcome.closed ? { done: true, why: `closed ${id}: ${answer}; ${id} was opened without a question, so its answer allows nothing: the next intake --admit or --amend asks again, with options` } : left(outcome.refusal)
-}
-
-function closeWaitOnOwnerWord(context: RequestContext, request: number, id: string, wait: WaitToClose, stop: number | null): Executed {
-  if (wait.state !== OPEN_WAIT)
-    return { done: false, why: `${id} is closed already` }
+function windowChoiceOf(context: RequestContext, id: string, words: string): WindowChoice | Refused {
   const question = askedOnTheWait(context, id)
-  const refused = question === null ? wordsRefusedAtTheLimit(context, { ...wait, id }) : wordsRefused(id, question).refused.join('; ')
-  if (refused !== null)
-    return { done: false, why: refused }
-  const word = consumeOwnerWordClosing(context.ownerChannel, id, context.clock())
-  if (word === null)
-    return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
-  const answer = word.words
-  const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  if (isDowngradeWait(id))
-    return closedAllowingNothing(context, request, id, answer, left)
-  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, answer }
-  if (at !== null && ownerActionOf(answer) === 'widen')
-    return widenOnOwnerWord(context, at, word, wideningInWords(context, at))
-  const move = at === null ? cardlessMove(context, { id, request, pr: wait.pr, answer }) : moveOf(context, at)
-  if (!('within' in move))
-    return left(`${id} stays open: ${move.line}`)
-  const outcome = closedWith(context, request, id, answer, move)
-  if (!outcome.closed)
-    return left(outcome.refusal)
-  const stillOpen = context.openOwnerStop(wait.card_id)
-  const closed = stop === null || stillOpen?.id === stop ? `closed ${id} on the owner's word ${word.file}: ${answer}` : `closed ${id} and lifted the card #${wait.card_id} stop ${stop} on the owner's word ${word.file}: ${answer}`
-  return { done: true, why: [closed, outcome.within, move.after()].filter(line => line !== '').join('; ') }
+  const written = 'refused' in question ? null : windowAnswer(question, words)
+  const checked = written === null ? wordsRefused(id, question) : answerChecked(id, question, written)
+  if ('refused' in checked)
+    return checked
+  const { option, record } = checked
+  const kept = r1PathOf(checked.question)
+  if (kept !== undefined)
+    return { refused: [`${id} is not answered: the owner decides on ${kept}, a path of risk R1, not the window; nothing moves`] }
+  return { question: checked.question, option, said: `option ${record.option}, ${option.label}${record.comment === null ? '' : ` — ${record.comment}`}` }
+}
+
+function leftToTheWindow({ question, option }: WindowChoice): string {
+  if (option.action === 'widen')
+    return `; the window writes the amend that adds ${question.paths.join(', ')}`
+  return option.action === undefined || option.action === 'window-takes' ? '' : `; the answer makes no move: ${option.action} is the window's to make`
 }
 
 export const execute: RequestExecutor = (context, request, payload) => {
   const { db } = context
-  const id = text(payload.id)
-  const answer = text(payload.answer)
-  const from = text(payload.from)
-  if (id === null || (answer === null && from === null))
-    return { done: false, why: 'owner.wait.close needs an id Q<N> and an answer, or --from the owner channel' }
-  if (from !== null && from !== ANSWER_SOURCE)
-    return { done: false, why: `owner.wait.close --from ${from} is not ${ANSWER_SOURCE}; only the owner's word that ${OWNER_SAY_COMMAND} put into the owner channel closes a wait as the owner's answer` }
+  const [id, words, from] = [text(payload.id), text(payload.answer), text(payload.from)]
+  if (id === null || (words === null && from === null))
+    return { done: false, why: `owner.wait.close needs an id Q<N> and the number of an option; ${OWNER_ANSWER_USAGE}` }
   const wait: WaitToClose | null = context.cards.ownerWaitOf(id)
   if (wait === null)
     return { done: false, why: `${id} is not an owner wait the bus has reduced` }
+  if (wait.state !== OPEN_WAIT)
+    return { done: false, why: `${id} is closed already` }
+  if (words === null || from !== null)
+    return { done: false, why: [...wordsRefused(id, askedOnTheWait(context, id)).refused, `owner.wait.close takes no word of the owner; ${OWNER_ANSWER_USAGE}`].join('; ') }
   const stop = context.openOwnerStop(wait.card_id)
-  if (from !== null || answer === null)
-    return closeWaitOnOwnerWord(context, request, id, wait, stop?.id ?? null)
   const shard = stop === undefined ? null : activeDecisionsShard(db, context.port, context.clock())
-  const question = stop === undefined ? '' : String((JSON.parse(stop.payload) as Record<string, unknown>).detail ?? '')
-  const reserved = shard === null ? null : kindBoundToAHead(context, id) ?? (deciderUnderAShard(question) === OWNER_DECIDES ? stopKindOf(question) : null)
-  if (reserved !== null)
-    return { done: false, why: `${id} answers the card #${wait.card_id} stop ${stop!.id} on ${reserved}, which stays the owner's under any shard` }
+  if (stop === undefined || shard === null)
+    return { done: false, why: `${id} stays open: ${OWNER_WORD_NEEDED}; ${OWNER_ANSWER_USAGE}` }
+  const choice = windowChoiceOf(context, id, words)
+  if ('refused' in choice)
+    return { done: false, why: choice.refused.join('; ') }
+  if (choice.option.action === 'keep-open')
+    return { done: true, why: `${id} stays open on the window's ${choice.said}` }
   const ts = context.now()
-  const closed = shard !== null && wait.state === OPEN_WAIT && context.port.inTransaction(db, () => {
-    if (!context.port.ownerWaits.closeOwnerWait(db, ts, QUEUE_ACTOR, id, answer, request))
+  const closed = context.port.inTransaction(db, () => {
+    if (!context.port.ownerWaits.closeOwnerWait(db, ts, QUEUE_ACTOR, id, choice.said, request))
       return false
-    context.port.appendEvent(db, { ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop!.id}:${request}`, payload: { shard: shard.id, stop: stop!.id, wait: id, question, answer, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
+    context.port.appendEvent(db, { ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop.id}:${request}`, payload: { shard: shard.id, stop: stop.id, wait: id, question: choice.question.text, answer: choice.said, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
     return true
   })
   if (!closed)
-    return { done: false, why: shard === null && wait.state === OPEN_WAIT ? `${id} stays open: ${OWNER_WORD_NEEDED}; ${OWNER_ANSWER_USAGE}` : `${id} is closed already` }
-  return { done: true, why: `closed ${id} and lifted the card #${wait.card_id} stop ${stop!.id} as a decision under shard ${shard.id}: ${answer}` }
+    return { done: false, why: `${id} is closed already` }
+  return { done: true, why: `closed ${id} and lifted the card #${wait.card_id} stop ${stop.id} as a decision under shard ${shard.id}: ${choice.said}${leftToTheWindow(choice)}` }
 }

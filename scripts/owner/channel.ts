@@ -107,10 +107,6 @@ function renamed(from: string, to: string): boolean {
   }
 }
 
-export interface ClosingWord extends ConsumedWord {
-  words: string
-}
-
 function unusedWordsOf(channel: string): string[] {
   return existsSync(channel) ? readdirSync(channel).filter(name => name.endsWith(UNUSED_WORD)).sort().map(name => path.join(channel, name)) : []
 }
@@ -122,28 +118,6 @@ function consumed(file: string): ConsumedWord {
 export function consumeOwnerWord(channel: string, command: string, now: Date): ConsumedWord | null {
   const file = unusedWordsOf(channel).find(candidate => inTerm(saidIn(candidate), now)?.lines.some(line => line.trim() === command) === true && renamed(candidate, `${candidate}${USED_WORD}`))
   return file === undefined ? null : consumed(file)
-}
-
-function escaped(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function wordsClosing(said: Said | null, id: string): string | null {
-  if (said === null)
-    return null
-  const naming = new RegExp(`^(?:close:\\s*)?${escaped(id)}(?=[:\\s]|$):?\\s*`)
-  const words = said.lines.join('\n').trim()
-  const prefix = naming.exec(words)
-  return prefix === null ? null : words.slice(prefix[0].length).trim()
-}
-
-export function consumeOwnerWordClosing(channel: string, id: string, now: Date): ClosingWord | null {
-  for (const file of unusedWordsOf(channel)) {
-    const words = wordsClosing(inTerm(saidIn(file), now), id)
-    if (words !== null && renamed(file, `${file}${USED_WORD}`))
-      return { ...consumed(file), words: words === '' ? id : words }
-  }
-  return null
 }
 
 const OWNER_MARK = /^\[owner\]\s*/
@@ -164,8 +138,4 @@ export function sameDecisionWords(one: string, other: string): boolean {
 
 export function ownerMoveUnsaid(command: string): string {
   return `${OWNER_WORD_NOT_FOUND}: an owner move runs only on the owner's word, the line "${command}" said into the owner channel`
-}
-
-export function ownerWordAwaited(id: string): string {
-  return `${id} waits for the owner's word naming ${id}: the owner lifts it by saying "${id}: <the answer>" into the owner channel within ${OWNER_WORD_TERM_MS / 3_600_000} h of the close`
 }

@@ -1,14 +1,10 @@
-import type { CardBusEvent, CardBusEventsQuery } from '../../core/card-reads.js'
 import type { Answer, Question, QuestionOption, Refused } from '../../core/question.js'
+import type { AnswerJournal } from '../../core/recorded-answer.js'
 import type { RequestContext } from './context.js'
-import { downgradeAskedOn } from '../../core/downgrade-wait.js'
-import { ANSWER_CONTRACT, chosenOption, OWNER_WAIT_OPENED, ownerOptionForm, parseAnswer, parseQuestion } from './reach.js'
+import { questionOfWait } from '../../core/recorded-answer.js'
+import { ANSWER_CONTRACT, chosenOption, ownerOptionForm, parseAnswer } from './reach.js'
 
 const OPTION_NUMBER = /^\d+$/
-
-export interface QuestionReads {
-  events: (query: CardBusEventsQuery) => readonly CardBusEvent[]
-}
 
 export interface ChosenAnswer {
   record: Answer
@@ -21,14 +17,7 @@ export interface OptionSaid {
   record: Answer
 }
 
-export function questionOfWait({ events }: QuestionReads, id: string): Question | Refused | null {
-  const [opened] = events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`] })
-  const asked = opened?.data?.question ?? downgradeAskedOn(events, id)?.question ?? null
-  const parsed = asked === null ? null : parseQuestion(asked)
-  return parsed !== null && 'record' in parsed ? parsed.record : parsed
-}
-
-export function askedOnTheWait({ port, db }: RequestContext, id: string): Question | Refused | null {
+export function askedOnTheWait({ port, db }: RequestContext, id: string): Question | Refused {
   return questionOfWait({ events: query => port.events(db, query) }, id)
 }
 
@@ -64,10 +53,8 @@ export function answerLine(id: string, { contract, question, option, by, comment
   return `answer ${id}: ${JSON.stringify({ contract, question, option, by, comment })}`
 }
 
-export function optionSaid(reads: QuestionReads, id: string, option: string, comment: string): OptionSaid | Refused | null {
+export function optionSaid(reads: AnswerJournal, id: string, option: string, comment: string): OptionSaid | Refused {
   const question = questionOfWait(reads, id)
-  if (question === null)
-    return null
   if ('refused' in question || !OPTION_NUMBER.test(option))
     return wordsRefused(id, question)
   const answer = answerChecked(id, question, { contract: ANSWER_CONTRACT, question: question.id, option: Number(option), by: 'owner', comment: comment === '' ? null : comment })

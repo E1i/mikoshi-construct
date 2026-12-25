@@ -1,3 +1,4 @@
+import type { Answer } from '../../core/question.js'
 import type { Invoker } from '../../owner/channel.js'
 import type { RequestOutcome } from '../../window/window-requests.js'
 import type { MergeBench } from '../bus/merge-bench.js'
@@ -11,10 +12,12 @@ import { CARD_ADMITTED, COMMAND_EXECUTED, EVENT_PAYLOADS, REQUEST_DONE, REQUEST_
 import { ANSWER_SOURCE, OWNER } from '../../core/inbox.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
-import { consumeOwnerWord, consumeOwnerWordClosing, OWNER_ITSELF, OWNER_WORD_NOT_FOUND, OWNER_WORD_TERM_MS, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
+import { consumeOwnerWord, OWNER_ITSELF, OWNER_WORD_NOT_FOUND, OWNER_WORD_TERM_MS, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
+import { answerLine } from '../../window/requests/asked-question.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { generationFieldOnFake, openOwnerWaitOnFakeStore, sessionBusOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
+import { ownerChooses } from '../bus/option-answer.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { ownerWaits: { closeOwnerWait } } = WINDOW_REQUEST_BUS
@@ -94,11 +97,21 @@ function waitFor(made: Room, text = 'which path?', card = WAIT_CARD): string {
   return wait
 }
 
-function close(made: Room, wait: string, answer?: string): { kind: string, detail: string } {
+function requestOn(made: Room, wait: string): Record<string, unknown> {
+  const said = ownerChooses(made.bench.db, path.join(made.root, 'another-channel'), wait, 1, made.bench.clock.now())
+  rmSync(path.join(made.root, 'another-channel'), { recursive: true })
+  return said
+}
+
+function wordOn(made: Room, wait: string, at = made.bench.clock.now()): string {
+  return sayToOwnerChannel(channel(made), answerLine(wait, requestOn(made, wait).answer as Answer), at)
+}
+
+function close(made: Room, wait: string, request = requestOn(made, wait)): { kind: string, detail: string } {
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, ...(answer === undefined ? [] : ['--answer', answer]), '--from', ANSWER_SOURCE], made.bench.db, made.bench.clock.now(), 'test', () => {})).toBe(0)
+  requestFromWindow(WINDOW_REQUEST_BUS, made.bench.db, now(made), 'test', request)
   const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel(made)).run()
   return outcome!
 }
@@ -144,19 +157,19 @@ describe('a word of the owner is bound to one wait, used once, within its term',
   it('an old word does not close a new wait with the same text', () => {
     const open = emptyRoom()
     const earlier = waitFor(open)
-    const forTheEarlier = sayToOwnerChannel(channel(open), `${earlier}: ${ANSWER}`, open.bench.clock.now())
+    const forTheEarlier = wordOn(open, earlier)
     const bare = sayToOwnerChannel(channel(open), ANSWER, open.bench.clock.now())
     open.bench.clock.advance(OWNER_WORD_TERM_MS + 1)
     const later = waitFor(open, 'which path?', ANOTHER_CARD)
-    const stale = sayToOwnerChannel(channel(open), `${later}: ${ANSWER}`, new Date(open.bench.clock.now().getTime() - OWNER_WORD_TERM_MS - 1))
+    const stale = wordOn(open, later, new Date(open.bench.clock.now().getTime() - OWNER_WORD_TERM_MS - 1))
 
-    expect(close(open, later, ANSWER).kind).toBe('refused')
+    expect(close(open, later).kind).toBe('refused')
     expect(stateOf(open, later)).toBe('open')
     expect(close(open, earlier).kind).toBe('refused')
     expect(stateOf(open, earlier)).toBe('open')
     expect([forTheEarlier, bare, stale].every(existsSync)).toBe(true)
 
-    const fresh = sayToOwnerChannel(channel(open), `${later}: ${ANSWER}`, open.bench.clock.now())
+    const fresh = wordOn(open, later)
     expect(close(open, later).kind).toBe('done')
     expect(stateOf(open, later)).toBe('closed')
     expect(existsSync(`${fresh}${USED_WORD}`)).toBe(true)
@@ -166,12 +179,11 @@ describe('a word of the owner is bound to one wait, used once, within its term',
     const open = emptyRoom()
     const one = waitFor(open)
     const other = waitFor(open, 'which other path?')
-    const word = sayToOwnerChannel(channel(open), `${other}: ${ANSWER}`, open.bench.clock.now())
+    const word = wordOn(open, other)
 
-    expect(close(open, one, `${other}: ${ANSWER}`).kind).toBe('refused')
+    expect(close(open, one).kind).toBe('refused')
     expect(stateOf(open, one)).toBe('open')
     expect(existsSync(word)).toBe(true)
-    expect(consumeOwnerWordClosing(channel(open), `${one}0`, open.bench.clock.now())).toBeNull()
   })
 
   it('an answer by id leaves a wait the bus holds closed untouched, and keeps the word', () => {
@@ -190,9 +202,10 @@ describe('a word of the owner is bound to one wait, used once, within its term',
   it('a used word does not fire twice', () => {
     const open = emptyRoom()
     const wait = waitFor(open)
-    sayToOwnerChannel(channel(open), `${wait}: ${ANSWER}`, open.bench.clock.now())
+    const line = answerLine(wait, requestOn(open, wait).answer as Answer)
+    wordOn(open, wait)
     expect(close(open, wait).kind).toBe('done')
-    expect(consumeOwnerWordClosing(channel(open), wait, open.bench.clock.now())).toBeNull()
+    expect(consumeOwnerWord(channel(open), line, open.bench.clock.now())).toBeNull()
 
     const move = 'requeue launch:1876'
     sayToOwnerChannel(channel(open), move, open.bench.clock.now())

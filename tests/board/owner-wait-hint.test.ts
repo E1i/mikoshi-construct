@@ -36,7 +36,7 @@ function cardReadsOnTheFake(db: DatabaseSync): CardReads<OwnerWait['need']> {
 }
 
 function answers(id: string): string {
-  return `construct-answer ${id} "…"`
+  return `construct-answer ${id} <option> [comment]`
 }
 
 function merges(pr: number): string {

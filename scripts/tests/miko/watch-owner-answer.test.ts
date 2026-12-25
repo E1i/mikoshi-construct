@@ -79,8 +79,8 @@ function tools(at: Room): RequestTools {
   return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
-function ownerAnswers(at: Room, named: string, words: string): void {
-  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+function ownerAnswers(at: Room, wait: string, option: string): void {
+  expect(runOwnerAnswer([wait, option], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
   const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', projectionsOnTheFake())
@@ -114,7 +114,7 @@ describe('miko:watch wakes the window when the owner answers a wait it handed ov
     reduce(at.bench.db, 'pending', projectionsOnTheFake())
     const from = cursorOf(at)
 
-    ownerAnswers(at, wait, 'take the second path')
+    ownerAnswers(at, wait, '1')
 
     expect(watchOnce(at, from)).toMatch(ANSWER_LINE)
     expect(watchOnce(at, from, CARD)).toMatch(ANSWER_LINE)

@@ -23,6 +23,7 @@ import { requestFromWindow, requestOf, WindowRequests } from '../../window/windo
 import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { ownerChooses } from './option-answer.js'
 
 const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
@@ -143,7 +144,7 @@ function amended(w: AmendWorld, touches: string): { type: string, detail: string
 }
 
 describe('no silent waits: window requests, the owner channel, the answer node and the merge policy', () => {
-  it('owner say close by question id closes the wait without the verbatim text', () => {
+  it('the owner option by question id closes the wait, and a word or a close with no option does not', () => {
     const made = mergeBench()
     benches.push(made)
     const channel = path.join(temporary('no-silent-waits-channel-'), 'answers')
@@ -152,15 +153,18 @@ describe('no silent waits: window requests, the owner channel, the answer node a
 
     const missing = request(made, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], channel)
     expect(missing.kind).toBe('refused')
-    expect(missing.detail).toContain(`${wait} waits for the owner's word naming ${wait}`)
-    expect(missing.detail).toContain(`"${wait}: <the answer>"`)
+    expect(missing.detail).toContain('words are not a choice')
+    expect(missing.detail).toContain('which path?')
 
     const word = sayToOwnerChannel(channel, `${wait}: take the second path, worded my own way`, made.clock.now())
-    const closed = request(made, ['owner.wait.close', '--id', wait, '--answer', 'a paraphrase the channel never held', '--from', ANSWER_SOURCE], channel)
+    expect(request(made, ['owner.wait.close', '--id', wait, '--answer', '1', '--from', ANSWER_SOURCE], channel).kind).toBe('refused')
+    expect(existsSync(`${word}${USED_WORD}`)).toBe(false)
 
-    expect(closed).toMatchObject({ kind: 'done' })
-    expect(closed.detail).toContain('take the second path, worded my own way')
-    expect(existsSync(`${word}${USED_WORD}`)).toBe(true)
+    requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', ownerChooses(made.db, channel, wait, 1, made.clock.now()))
+    const [closed] = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS, channel).run()
+
+    expect(closed).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: option 1`) })
+    expect(existsSync(`${word}${USED_WORD}`)).toBe(false)
     reduce(made.db, 'pending', projectionsOnTheFake())
     expect((made.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait) as { state: string }).state).toBe('closed')
   })

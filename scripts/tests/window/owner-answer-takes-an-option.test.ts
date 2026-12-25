@@ -364,15 +364,15 @@ describe('words are no answer to a question', () => {
     expect([stateOf(at, WAIT), queuedOn(at), unusedWords(at)]).toEqual(['open', before, 2])
   })
 
-  it('a wait with no question still takes words, a number among them', () => {
-    for (const words of ['keep it as it is', '1']) {
-      const at = roomWithAPr()
-      asks(at, undefined)
+  it('a wait with no question takes a number too, and no words', () => {
+    const at = roomWithAPr()
+    asks(at, undefined)
 
-      expect(chosen(at, words)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${WAIT}: ${words}`) })
+    expect(said(at, 'keep it as it is')).toEqual({ code: 2, lines: expect.arrayContaining([expect.stringContaining('words are not a choice'), expect.stringContaining('1. leave it to the window')]) })
+    expect(stateOf(at, WAIT)).toBe('open')
 
-      expect(decisionsOf(at)).toEqual([expect.stringContaining(words)])
-    }
+    expect(chosen(at, '1', 'keep it as it is')).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${WAIT}: option 1`) })
+    expect([stateOf(at, WAIT), decisionsOf(at)]).toEqual(['closed', []])
   })
 
   it('a question the bus cannot read is refused with its faults, by the command and by the request', () => {
@@ -394,7 +394,10 @@ describe('words are no answer to a question', () => {
     asks(at, questionWith(undefined))
     expect(chosen(at, '1').kind).toBe('done')
 
-    expect(chosen(at, '1')).toMatchObject({ kind: 'refused', detail: `${WAIT} is no open owner wait; nothing moves` })
+    expect(said(at, '1')).toEqual({ code: 2, lines: [`[owner:answer] ${WAIT} is no open owner wait; nothing written`] })
+    const [first] = events(at.db, { types: [WINDOW_REQUEST] })
+    requestFromWindow(WINDOW_REQUEST_BUS, at.db, at.clock().toISOString(), 'again', first!.data!)
+    expect(busRuns(at)).toMatchObject({ kind: 'refused', detail: `${WAIT} is no open owner wait; nothing moves` })
   })
 
   it('a merge wait that asks a question takes an option', () => {

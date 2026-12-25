@@ -1,4 +1,4 @@
-import { answerBinCommand, commandFor, commandLine, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
+import { answerBinCommand, cardTargetOf, commandFor, commandLine, MIKO_START, OWNER_ANSWER_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
 
 export type OwnerCommandArgument = string | number
 
@@ -49,6 +49,10 @@ export const PNPM_FORM_LABEL = 'pnpm form'
 export const OWNER_MOVES = ['stop', 'launch', 'takeover', 'requeue', 'drop'] as const
 
 export type OwnerMove = typeof OWNER_MOVES[number]
+
+export const CARD_ACTIONS = ['launch', 'takeover', 'stop', 'drop'] as const satisfies readonly OwnerMove[]
+
+export type CardAction = typeof CARD_ACTIONS[number]
 
 export const OWNER_MOVE_REQUESTS = ['owner.stop', 'owner.launch', 'owner.takeover', 'owner.requeue', 'owner.drop'] as const satisfies readonly `owner.${OwnerMove}`[]
 
@@ -101,7 +105,6 @@ export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly str
   return { kind: request, card, ...(reason === null ? {} : { reason }) }
 }
 
-const ANSWERED_BY_ID = /^(?:Q\d+|W\d+(?:\.\d+)?)$/
 const WINDOW_COMMANDS = [INTAKE_COMMAND, BUS_REQUEST_COMMAND].map(head => `${head} `)
 
 export interface OwnerWaitFacts {
@@ -136,44 +139,21 @@ export function askedOwnerMoveOf(command: string | null): AskedOwnerMove | null 
   return typeof target === 'string' || typeof target === 'number' ? { move: ownerMoveOf(kind), target, request } : null
 }
 
-const MOVE_CONFIRMED = ':'
-
-function moveConfirmation(move: OwnerMove): string {
-  return `${move}${MOVE_CONFIRMED}`
+export function cardActionOf(word: unknown): CardAction | null {
+  return CARD_ACTIONS.find(action => action === word) ?? null
 }
 
-export function ownerMoveAnswerLine(move: OwnerMove, card: number): string {
-  return answerBinCommand(`#${card}`, `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
-}
-
-export function ownerMoveReasonOf(move: OwnerMove, words: string): string | null {
-  const confirmation = moveConfirmation(move)
-  if (!words.toLowerCase().startsWith(confirmation))
-    return null
-  const reason = words.slice(confirmation.length).trim()
-  return reason === '' ? words : reason
-}
-
-function answeredTargetOf(wait: OwnerWaitFacts): string {
-  return ANSWERED_BY_ID.test(wait.id) || wait.card === null ? wait.id : `#${wait.card}`
+export function ownerMoveAnswerLine(action: CardAction, card: OwnerCommandArgument): string {
+  const target = `${cardTargetOf(Number(card))} ${action}`
+  return action === 'drop' ? answerBinCommand(target, OWNER_WORDS_PLACEHOLDER) : commandLine(OWNER_ANSWER_START, [target])
 }
 
 export function ownerMergeLine(pr: number): string {
   return `merge PR #${pr} (owner)`
 }
 
-export function mergeWaitRefusal(waitId: string, pr: number): string {
-  return `${waitId} closes when PR #${pr} merges, not on an answer; the owner runs: ${ownerMergeLine(pr)}; nothing moves`
-}
-
 export function ownerAnswerCommand(wait: OwnerWaitFacts): string {
-  if (wait.need === 'merge' && wait.pr !== null)
-    return ownerMergeLine(wait.pr)
-  return answerBinCommand(answeredTargetOf(wait), OWNER_WORDS_PLACEHOLDER)
-}
-
-function ownerMoveAnswerCommand(wait: OwnerWaitFacts, move: OwnerMove): string {
-  return answerBinCommand(answeredTargetOf(wait), `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
+  return wait.need === 'merge' && wait.pr !== null ? ownerMergeLine(wait.pr) : ownerOptionForm(wait.id)
 }
 
 export const START_BIN = commandFor('factory', 'installed')
@@ -203,8 +183,13 @@ function standingCommandOf(asked: string | null): string | null {
 }
 
 export function ownerWaitCommand(wait: OwnerWaitFacts, asked: string | null): string {
+  const answer = ownerAnswerCommand(wait)
+  const thenAnswered = ` && ${answer}`
+  if (asked?.endsWith(thenAnswered) === true)
+    return asked
   const move = askedOwnerMoveOf(asked)
-  if (move !== null)
-    return ownerMoveAnswerCommand(wait, move.move)
-  return standingCommandOf(asked) ?? ownerAnswerCommand(wait)
+  if (move === null)
+    return standingCommandOf(asked) ?? answer
+  const action = cardActionOf(move.move)
+  return action === null ? answer : `${ownerMoveAnswerLine(action, move.target)}${thenAnswered}`
 }
