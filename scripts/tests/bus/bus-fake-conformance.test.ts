@@ -54,6 +54,7 @@ import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
@@ -1719,7 +1720,7 @@ describe('the node, review, answerer and report parts of the fake answer as the 
           return handle(lease)
         }
       }
-      return new Turned('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'turns', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() }).declaring()
+      return new Turned('review', { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock: clock.now, session: 'turns', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() }).declaring()
     },
   }
   const FAKE_TURNS_SUPPLY = { ...FAKE_SUPPLY, timers: globalThis, busVersion: versionModule.BUS_VERSION, refuses: fakeModule.refusesForeignCardOnFakeStore((db, cardId) => admittedCardVersion(FAKE_CONTRACT, db, cardId)) }

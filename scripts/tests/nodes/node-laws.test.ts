@@ -36,26 +36,23 @@ import { OWNER } from '../../core/inbox.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { AnswerNode } from '../../nodes/answer/answer-root.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-root.js'
-import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '../../nodes/launch/launch-root.js'
+import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { restartRepositoriesOf, RestartWorker } from '../../nodes/restart/restart-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { dryRun, ReviewNode } from '../../nodes/review/review-root.js'
+import { dryRun } from '../../nodes/review/review-root.js'
 import { ReviewTrees } from '../../nodes/review/review-trees.js'
 import { claudeReviewer } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
-import { UpdateNode, updateRepositoriesOf } from '../../nodes/update/update-root.js'
+import { updateRepositoriesOf } from '../../nodes/update/update-root.js'
 import { UNFIT } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-root.js'
 import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
@@ -86,6 +83,7 @@ import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
+import { AnswerNode, CloseNode, LaunchNode, MergeNode, ReviewNode, UpdateNode, WitnessNode } from './nodes-over-their-bus.js'
 import { questionBlock, widening, writtenQuestion } from './question-report.js'
 
 const { appendEvent, completeTask, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, recordWorkerStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -134,8 +132,8 @@ class LiveSession extends Node<NodeStep> {
   readonly taken: string[] = []
   private readonly rounds: (() => void)[] = []
 
-  constructor(kind: NodeKind, db: DatabaseSync, clock: () => Date) {
-    super(kind, { silentMs: SILENT_MS, db, clock, session: 'old', mode: 'live', env: { [slotsVariable(kind)]: '1' }, self: { pid: SESSION_PID, started: clock().toISOString() }, supply: nodeSupply() })
+  constructor(kind: NodeKind, private readonly db: DatabaseSync, clock: () => Date) {
+    super(kind, { silentMs: SILENT_MS, repository: nodeRepositoryOf(db), clock, session: 'old', mode: 'live', env: { [slotsVariable(kind)]: '1' }, self: { pid: SESSION_PID, started: clock().toISOString() }, supply: nodeSupply() })
   }
 
   override async run(ctx: NodeContext): Promise<void> {
@@ -1248,15 +1246,15 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
 }
 
 class MergeNodeUnderWitness extends MergeNode {
-  detectUnderWitness(): void {
-    this.detectOn(latestStoredEvent(this.db))
+  detectUnderWitness(db: DatabaseSync): void {
+    this.detectOn(latestStoredEvent(db))
   }
 }
 
 function benchUnderTheMergeNode(): MergeBench {
   return mergeBench(undefined, (made) => {
     detectReview(made)
-    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness()
+    new MergeNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'detect', run: null, mode: 'live', env: {} }).detectUnderWitness(made.db)
   })
 }
 

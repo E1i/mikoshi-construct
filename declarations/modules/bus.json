@@ -10,6 +10,7 @@
     "scripts/core/handover.ts",
     "scripts/core/executor-holds.ts",
     "scripts/core/node.ts",
+    "scripts/core/node-readings.ts",
     "scripts/core/stored.ts",
     "scripts/core/bus-readings.ts",
     "scripts/core/projection-types.ts",

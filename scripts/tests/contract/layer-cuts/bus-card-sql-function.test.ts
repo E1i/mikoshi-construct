@@ -11,6 +11,7 @@ import { appendEvent, BUS_DB_VARIABLE, openBus, openWordedWait as openBusWait } 
 import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events.js'
 import { CARD_BLOCKS } from '../../../core/inbox.js'
 import { reduce } from '../../../core/reducer.js'
+import { nodeRepositoryOf } from '../../../core/repositories/node-repository.js'
 import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } from '../../../supervisor/composition.js'
@@ -64,7 +65,7 @@ describe('the bus opens the database and the card owner registers its own SQL fu
     const db = openBus(busFile())
     opened.push(db)
     const run: AnswerRun = { liveSession: () => null, busPath: ':memory:', answerer: async () => Promise.reject(new Error('no answer runs here')), ownerMerges: () => '', cardText: () => null, session: 'worker-1', pause: async () => {}, isolation: () => ({ level: 'partial', mechanism: 'claude-code-sandbox', gaps: [] }) }
-    answerNodeOf(run, db, 'shadow')
+    answerNodeOf(run, db, 'shadow', nodeRepositoryOf(db))
     expect(JSON.parse(String(blocksOf(db, CARD_LINE)))).toEqual([2114, 2115])
   })
 

@@ -21,6 +21,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/handover.ts`,
     `${FACTORY_ROOT}/core/executor-holds.ts`,
     `${FACTORY_ROOT}/core/node.ts`,
+    `${FACTORY_ROOT}/core/node-readings.ts`,
     `${FACTORY_ROOT}/core/stored.ts`,
     `${FACTORY_ROOT}/core/bus-readings.ts`,
     `${FACTORY_ROOT}/core/projection-types.ts`,

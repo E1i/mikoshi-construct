@@ -86,9 +86,80 @@ export function refusesForeignCardOnFakeStore(admittedVersionOf: (db: DatabaseSy
   }
 }
 
-export interface FakeNodeParts {
-  rejection: RejectionClass
-  db: DatabaseSync
+export interface FakeNodeRepository {
+  busVersion: (current: number) => number
+  append: (event: BusEvent) => boolean
+  inTransaction: (work: () => void) => void
+  lastEventId: () => number
+  matchingEvents: (pattern: readonly string[], after: number, through: number) => StoredEvent[]
+  openCursor: (kind: FakeNodeKind) => number
+  cursorAt: (kind: FakeNodeKind) => number | null
+  moveCursor: (kind: FakeNodeKind, eventId: number) => void
+  stillStands: (task: QueuedTask, actor: string, through: number) => boolean
+  queueTask: (ts: string, task: QueuedTask) => boolean
+  recordStart: (ts: string, identity: WorkerStart) => boolean
+  beat: (ts: string, process: string, capacity: { queue: string, slots: number }) => void
+  refusedForAHeldQueue: (ts: string, kind: FakeNodeKind, starter: WorkerStart, identityOf: LiveIdentity) => string | null
+  refusedCard: (supply: NodeSupplyOnFakeStore, lease: Lease, understands: UnderstoodVersions) => string | null
+  isRetiring: (actor: string) => boolean
+  releaseUnstarted: (ts: string, actor: string) => void
+  leasedBy: (actor: string) => string[]
+  slotsHeldInHandover: (kind: FakeNodeKind, slots: number, starter: WorkerStart, identityOf: LiveIdentity) => number
+  expireLeases: (supply: NodeSupplyOnFakeStore, ts: string, silentMs: number) => void
+  drainOpen: (ts: string, kind: FakeNodeKind, codeSha: string | null) => boolean
+  leaseNext: (supply: NodeSupplyOnFakeStore, ts: string, kind: FakeNodeKind, actor: string, order: LeaseOrder | undefined) => Lease | null
+  renew: (ts: string, lease: Lease) => void
+  wait: (supply: NodeSupplyOnFakeStore, ts: string, lease: Lease, wait: { reason: string, until: string }) => void
+  withdraw: (supply: NodeSupplyOnFakeStore, ts: string, lease: Lease, reason: string, silentMs: number, context: BusEvent[]) => void
+}
+
+function cursorOnTheFake(db: DatabaseSync, kind: FakeNodeKind): number | null {
+  const row = db.prepare(`SELECT event_id FROM ${NODE_CURSORS} WHERE kind = ?`).get(kind) as { event_id: number } | undefined
+  return row?.event_id ?? null
+}
+
+function nodeRepositoryOnFakeStore(store: BusFakeStore, tasks: TaskQueueFake): FakeNodeRepository {
+  const { db } = store
+  return {
+    busVersion: (current) => {
+      if ((db.prepare(BUS_VERSION_RECORD).get() as { application_id: number }).application_id === NO_APPLICATION_ID)
+        stampBusVersion(db, current)
+      return busVersionOf(db)
+    },
+    append: event => store.append(event),
+    inTransaction: work => void store.within(work),
+    lastEventId: () => store.lastEventId(),
+    matchingEvents: (pattern, after, through) => store.events({ since: after, before: through + 1, legacy: EITHER_JOURNAL }).filter(event => matchesPattern(pattern, event.type)).map(storedOf),
+    openCursor: (kind) => {
+      db.prepare(`INSERT INTO ${NODE_CURSORS} (kind, event_id) VALUES (?, ?) ON CONFLICT (kind) DO NOTHING`).run(kind, store.lastEventId())
+      return cursorOnTheFake(db, kind)!
+    },
+    cursorAt: kind => cursorOnTheFake(db, kind),
+    moveCursor: (kind, eventId) => void db.prepare(`UPDATE ${NODE_CURSORS} SET event_id = ? WHERE kind = ?`).run(eventId, kind),
+    stillStands: (task, actor, through) => {
+      const taken = db.prepare('SELECT 1 FROM tasks WHERE task_key = ? AND event_id > ?').get(keyOf(task), through) !== undefined
+      const concerns = (event: EventRow): boolean => event.card_id === task.cardId || (task.pr !== undefined && event.pr === task.pr)
+      return !taken && !store.events({ since: through, legacy: EITHER_JOURNAL }).some(event => event.actor !== actor && concerns(event))
+    },
+    queueTask: (ts, task) => tasks.queueTaskWithin(ts, task),
+    recordStart: (ts, identity) => tasks.recordWorkerIdentity(ts, identity),
+    beat: (ts, process, capacity) => void store.recordBeat({ process, type: PROCESS_HEARTBEAT, ts, payload: { process, ...capacity } }),
+    refusedForAHeldQueue: (ts, kind, starter, identityOf) => tasks.refusedForAHeldQueue(ts, kind, starter, identityOf),
+    refusedCard: (supply, lease, understands) => supply.refuses?.(db, lease, understands) ?? null,
+    isRetiring: actor => tasks.workerRetiring(actor),
+    releaseUnstarted: (ts, actor) => void tasks.releaseUnstarted(tasks.eventsIn(), ts, actor),
+    leasedBy: actor => tasks.holders().filter(each => each.holder === actor).map(each => each.taskKey),
+    slotsHeldInHandover: (kind, slots, starter, identityOf) => tasks.slotsHeldInHandover(kind, slots, starter, identityOf),
+    expireLeases: (supply, ts, silentMs) => void tasks.expireLeases(supply.cards, ts, silentMs),
+    drainOpen: (ts, kind, codeSha) => tasks.drainOpen(ts, kind, codeSha),
+    leaseNext: (supply, ts, kind, actor, order) => tasks.leaseHandedOver(supply.pullRequests(db), tasks.eventsIn(), ts, kind, actor, order, aliveBy(supply.identityOf)),
+    renew: (ts, lease) => tasks.renewLease(ts, lease),
+    wait: (supply, ts, lease, wait) => void tasks.waitTask(supply.cards, ts, lease, wait),
+    withdraw: (supply, ts, lease, reason, silentMs, context) => void tasks.failTask(supply.cards, ts, lease, { reason, withdraw: true }, silentMs, context),
+  }
+}
+
+export interface FakeNodeOwnParts {
   clock: () => Date
   session: string
   mode: DetectionMode
@@ -96,6 +167,15 @@ export interface FakeNodeParts {
   silentMs: number
   supply: NodeSupplyOnFakeStore
   self?: HolderStart
+}
+
+export interface FakeNodeParts extends FakeNodeOwnParts {
+  rejection: RejectionClass
+  db: DatabaseSync
+}
+
+export interface FakeNodeRepositoryParts extends FakeNodeOwnParts {
+  repository: FakeNodeRepository
 }
 
 export interface FakeNodeTurns {
@@ -168,12 +248,9 @@ export interface FakeNodeState {
   startedAt: string | null
 }
 
-export abstract class NodeOnFakeStore {
+export abstract class NodeOnFakeRepository {
   readonly actor: string
   readonly slots: number
-  protected readonly db: DatabaseSync
-  protected readonly tasks: TaskQueueFake
-  private readonly store: BusFakeStore
   private subscription: FakeNodeSubscription | null = null
   private declaration: FakeNodeDeclaration | null = null
   private lastStep: NodeStep | null = null
@@ -182,11 +259,8 @@ export abstract class NodeOnFakeStore {
   private codeSha: string | null = null
   private ticksUntilDerive = 0
 
-  constructor(private readonly kind: FakeNodeKind, private readonly parts: FakeNodeParts) {
+  constructor(private readonly kind: FakeNodeKind, private readonly parts: FakeNodeRepositoryParts) {
     this.actor = `worker:${kind}:${parts.session}`
-    this.db = parts.db
-    this.store = new BusFakeStore(parts.db, parts.rejection)
-    this.tasks = new TaskQueueFake(this.store, {})
     this.slots = parts.supply.slotsOf(kind, parts.env)
   }
 
@@ -199,7 +273,7 @@ export abstract class NodeOnFakeStore {
   }
 
   getState(): FakeNodeState {
-    const leased = this.tasks.holders().filter(each => each.holder === this.actor).map(each => each.taskKey)
+    const leased = this.parts.repository.leasedBy(this.actor)
     return { kind: this.kind, actor: this.actor, mode: this.parts.mode, slots: this.slots, cursor: this.cursor(), leased, lastStep: this.lastStep, startedAt: this.startedAt }
   }
 
@@ -219,7 +293,7 @@ export abstract class NodeOnFakeStore {
   }
 
   emit(event: BusEvent): void {
-    this.store.append({ ...event, actor: event.actor ?? this.actor, ts: event.ts ?? this.ts() })
+    this.parts.repository.append({ ...event, actor: event.actor ?? this.actor, ts: event.ts ?? this.ts() })
   }
 
   async run({ pause, signal, eventsMark, codeSha }: FakeNodeTurns): Promise<void> {
@@ -300,7 +374,7 @@ export abstract class NodeOnFakeStore {
   }
 
   protected waitOn(lease: Lease, reason: string, until: string): WaitingNodeStep & { kind: 'waiting', taskKey: string } {
-    this.tasks.waitTask(this.parts.supply.cards, this.ts(), lease, { reason, until })
+    this.parts.repository.wait(this.parts.supply, this.ts(), lease, { reason, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason, until }
   }
 
@@ -317,9 +391,7 @@ export abstract class NodeOnFakeStore {
     const { busVersion } = this.parts.supply
     if (this.declaration === null || busVersion === undefined)
       return
-    if ((this.db.prepare(BUS_VERSION_RECORD).get() as { application_id: number }).application_id === NO_APPLICATION_ID)
-      stampBusVersion(this.db, busVersion)
-    const refusal = foreignVersionLine(this.declaration.understands, 'bus', busVersionOf(this.db), 'the bus')
+    const refusal = foreignVersionLine(this.declaration.understands, 'bus', this.parts.repository.busVersion(busVersion), 'the bus')
     if (refusal !== null)
       throw new FakeForeignVersion(refusal)
   }
@@ -330,7 +402,7 @@ export abstract class NodeOnFakeStore {
   }
 
   private refuseAHeldQueue(): void {
-    const held = this.tasks.refusedForAHeldQueue(this.ts(), this.kind, this.identity(), this.parts.supply.identityOf)
+    const held = this.parts.repository.refusedForAHeldQueue(this.ts(), this.kind, this.identity(), this.parts.supply.identityOf)
     if (held !== null)
       throw new FakeQueueHeld(held)
   }
@@ -338,9 +410,9 @@ export abstract class NodeOnFakeStore {
   private retiring(): boolean {
     let retiring = false
     this.retriedWhenLocked('retirement read', () => {
-      retiring = this.tasks.workerRetiring(this.actor)
+      retiring = this.parts.repository.isRetiring(this.actor)
       if (retiring)
-        this.tasks.releaseUnstarted(this.tasks.eventsIn(), this.ts(), this.actor)
+        this.parts.repository.releaseUnstarted(this.ts(), this.actor)
     })
     if (retiring)
       this.log(`${this.actor} is retiring: it takes no new lease, finishes the rounds it holds on the code it started with, and exits`)
@@ -348,11 +420,11 @@ export abstract class NodeOnFakeStore {
   }
 
   private refusedForeignCard(lease: Lease): boolean {
-    const refusal = this.declaration === null ? null : this.parts.supply.refuses?.(this.db, lease, this.declaration.understands) ?? null
+    const refusal = this.declaration === null ? null : this.parts.repository.refusedCard(this.parts.supply, lease, this.declaration.understands)
     if (refusal === null)
       return false
     const stopped = { ts: this.ts(), type: CARD_STOPPED, actor: this.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_STOPPED}:${FAKE_FOREIGN_CARD}:${lease.taskKey}`, payload: { reason: 'fault', detail: refusal }, legacy: false }
-    this.tasks.failTask(this.parts.supply.cards, this.ts(), lease, { reason: refusal, withdraw: true }, this.parts.silentMs, [stopped])
+    this.parts.repository.withdraw(this.parts.supply, this.ts(), lease, refusal, this.parts.silentMs, [stopped])
     return true
   }
 
@@ -371,18 +443,17 @@ export abstract class NodeOnFakeStore {
 
   private recordStart(): void {
     if (!this.started)
-      this.started = this.retriedWhenLocked('start record', () => void this.tasks.recordWorkerIdentity(this.ts(), this.identity()))
+      this.started = this.retriedWhenLocked('start record', () => void this.parts.repository.recordStart(this.ts(), this.identity()))
   }
 
   private start(): void {
     this.startedAt = this.ts()
     this.recordStart()
-    this.db.prepare(`INSERT INTO ${NODE_CURSORS} (kind, event_id) VALUES (?, ?) ON CONFLICT (kind) DO NOTHING`).run(this.kind, this.store.lastEventId())
+    this.parts.repository.openCursor(this.kind)
   }
 
   private cursor(): number | null {
-    const row = this.db.prepare(`SELECT event_id FROM ${NODE_CURSORS} WHERE kind = ?`).get(this.kind) as { event_id: number } | undefined
-    return row?.event_id ?? null
+    return this.parts.repository.cursorAt(this.kind)
   }
 
   private deliver(): void {
@@ -390,43 +461,36 @@ export abstract class NodeOnFakeStore {
       return
     const { pattern, scopeOf } = this.subscription
     const cursor = this.cursor()
-    const through = this.store.lastEventId()
+    const through = this.parts.repository.lastEventId()
     if (through <= (cursor ?? 0))
       return
-    const delivered = this.store.events({ since: cursor ?? 0, before: through + 1, legacy: EITHER_JOURNAL }).filter(event => matchesPattern(pattern, event.type)).map(event => ({ id: event.id, scope: scopeOf(storedOf(event)) }))
+    const delivered = this.parts.repository.matchingEvents(pattern, cursor ?? 0, through).map(event => ({ id: event.id, scope: scopeOf(event) }))
     const first = new Map<string, { task: QueuedTask, eventId: number }>()
     for (const task of delivered.length === 0 ? [] : this.candidates()) {
       const named = delivered.find(({ scope }) => inDetectionScope(task, scope))
       if (named !== undefined && !first.has(keyOf(task)))
         first.set(keyOf(task), { task, eventId: named.id })
     }
-    this.store.within(() => {
+    this.parts.repository.inTransaction(() => {
       if (this.cursor() !== cursor)
         return
       for (const { task, eventId } of [...first.values()].sort((a, b) => a.eventId - b.eventId)) {
-        if (this.stillStands(task, through))
+        if (this.parts.repository.stillStands(task, this.actor, through))
           this.detected(task, 'event', eventId)
       }
-      this.db.prepare(`UPDATE ${NODE_CURSORS} SET event_id = ? WHERE kind = ?`).run(through, this.kind)
+      this.parts.repository.moveCursor(this.kind, through)
     })
   }
 
-  private stillStands(task: QueuedTask, through: number): boolean {
-    const taken = this.db.prepare('SELECT 1 FROM tasks WHERE task_key = ? AND event_id > ?').get(keyOf(task), through) !== undefined
-    const concerns = (event: EventRow): boolean => event.card_id === task.cardId || (task.pr !== undefined && event.pr === task.pr)
-    return !taken && !this.store.events({ since: through, legacy: EITHER_JOURNAL }).some(event => event.actor !== this.actor && concerns(event))
-  }
-
   private tick(): void {
-    const process = nodeProcess(this.kind)
-    const through = this.store.lastEventId()
+    const through = this.parts.repository.lastEventId()
     const cursor = this.cursor()
     const found = this.candidates()
     const derives = this.ticksUntilDerive === 0
     const derived = derives ? this.derivedCandidates(this.ts()) : null
-    this.store.within(() => {
-      const standing = this.cursor() === cursor ? found.filter(task => this.stillStands(task, through)) : []
-      this.store.recordBeat({ process, type: PROCESS_HEARTBEAT, ts: this.ts(), payload: { process, queue: this.kind, slots: this.slots } })
+    this.parts.repository.inTransaction(() => {
+      const standing = this.cursor() === cursor ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []
+      this.parts.repository.beat(this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots })
       for (const task of standing)
         this.detected(task, 'tick', through)
       if (derived !== null)
@@ -438,20 +502,20 @@ export abstract class NodeOnFakeStore {
   private compared(found: ReadonlySet<string>, derived: ReadonlySet<string>, through: number): void {
     const ts = this.ts()
     const sides = { same: [...found].filter(key => derived.has(key)).sort(), only_node: [...found].filter(key => !derived.has(key)).sort(), only_derive: [...derived].filter(key => !found.has(key)).sort() }
-    this.store.append({ ts, type: NODE_EQUIVALENCE, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${NODE_EQUIVALENCE}:${this.kind}:${this.actor}:${through}:${ts}`, payload: { ...sides, event_id: through }, legacy: false })
+    this.parts.repository.append({ ts, type: NODE_EQUIVALENCE, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${NODE_EQUIVALENCE}:${this.kind}:${this.actor}:${through}:${ts}`, payload: { ...sides, event_id: through }, legacy: false })
   }
 
   private detected(task: QueuedTask, via: 'event' | 'tick', eventId: number): void {
     const key = keyOf(task)
     const live = this.parts.mode === 'live'
-    const outcome = live ? { outcome: this.tasks.queueTaskWithin(this.ts(), task) ? 'queued' : 'already' } : {}
-    this.store.append({ ts: this.ts(), type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : `:${via}`}`, payload: { key, via, event_id: eventId, ...outcome }, legacy: false })
+    const outcome = live ? { outcome: this.parts.repository.queueTask(this.ts(), task) ? 'queued' : 'already' } : {}
+    this.parts.repository.append({ ts: this.ts(), type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : `:${via}`}`, payload: { key, via, event_id: eventId, ...outcome }, legacy: false })
   }
 
   private fill(inFlight: Map<string, Promise<NodeStep>>): void {
     const taken: Lease[] = []
     this.retriedWhenLocked('take', () => {
-      const elsewhere = this.tasks.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.parts.supply.identityOf)
+      const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.parts.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
         if (lease === null)
@@ -466,16 +530,16 @@ export abstract class NodeOnFakeStore {
   private take(): Lease | null {
     if (!this.executes() || !this.started)
       return null
-    this.tasks.expireLeases(this.parts.supply.cards, this.ts(), this.parts.silentMs)
-    if (this.tasks.drainOpen(this.ts(), this.kind, this.codeSha))
+    this.parts.repository.expireLeases(this.parts.supply, this.ts(), this.parts.silentMs)
+    if (this.parts.repository.drainOpen(this.ts(), this.kind, this.codeSha))
       return null
-    const lease = this.tasks.leaseHandedOver(this.parts.supply.pullRequests(this.db), this.tasks.eventsIn(), this.ts(), this.kind, this.actor, this.leaseOrder(), aliveBy(this.parts.supply.identityOf))
+    const lease = this.parts.repository.leaseNext(this.parts.supply, this.ts(), this.kind, this.actor, this.leaseOrder())
     return lease !== null && this.refusedForeignCard(lease) ? null : lease
   }
 
   private renewed(lease: Lease, heartbeat: NodeJS.Timeout | undefined): void {
     try {
-      this.tasks.renewLease(this.ts(), lease)
+      this.parts.repository.renew(this.ts(), lease)
     }
     catch (error) {
       if (error instanceof FakeStaleLease)
@@ -511,6 +575,19 @@ export abstract class NodeOnFakeStore {
         throw error
       return this.waitOn(lease, error.message, new Date(this.parts.clock().getTime() + error.retryAfterSeconds * 1000).toISOString())
     }
+  }
+}
+
+export abstract class NodeOnFakeStore extends NodeOnFakeRepository {
+  protected readonly db: DatabaseSync
+  protected readonly tasks: TaskQueueFake
+
+  constructor(kind: FakeNodeKind, { rejection, db, ...parts }: FakeNodeParts) {
+    const store = new BusFakeStore(db, rejection)
+    const tasks = new TaskQueueFake(store, {})
+    super(kind, { ...parts, repository: nodeRepositoryOnFakeStore(store, tasks) })
+    this.db = db
+    this.tasks = tasks
   }
 }
 

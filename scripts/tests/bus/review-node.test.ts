@@ -63,7 +63,8 @@ const REVIEW_WIRING = {
 const RUN_WIRING = { node: REVIEW_WIRING, open: openBus, stamp: STAMP, silentMs: SILENT_MS, portAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), failed: ReviewFailed, worker: reviewWorker, shapes: { cardIdOfDescription, prBodySha } }
 const REVIEW_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/review/review-root.ts'), 'utf8')
 const ROOT_KEEPS_THE_REVIEW_MODES = [
-  'const { problems, foreign } = shadowReading(db, busProjections(), REVIEW_READS)',
+  'this.shadow = () => shadowReading(parts.db, busProjections(), REVIEW_READS)',
+  'const { problems, foreign } = this.shadow()',
   'if (problems.length > 0)\n      throw new ShadowNotClean(problems)',
   'const mode = reviewMode(argv)\n  if (mode.kind === \'refused\') {',
   'for (const line of await dryRun(run.gitHub, run.reviewer, run.plan, mode.pr, busCardBody(run.busPath), run.keepDryRun))',
