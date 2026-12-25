@@ -135,7 +135,7 @@ class NodeInMemory extends Node<NodeStep> {
 }
 
 describe('the base class over a repository with no database behind it', () => {
-  it('detects, leases and handles a task of the turn', async () => {
+  it('a node takes a turn over a repository that has no database behind it', async () => {
     const { repository, appended, beats, started } = nodeRepositoryInMemory(BUS_VERSION)
     const clock = new Clock()
     const node = new NodeInMemory(repository, clock)
