@@ -17,6 +17,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { Derived, MayRequeue, QueuedTask, QueueSource } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { ReportBus } from '../core/report.js'
+import type { PullRequestObservationPort } from '../core/repositories/pull-request-observation-repository.js'
 import type { QueueBus, QueuePass, QueuePort, QueueRules, QueuesOf } from '../core/repositories/queue-repository.js'
 import type { WaitPort, WaitRepository } from '../core/repositories/wait-repository.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
@@ -31,7 +32,7 @@ import type { DecisionEventReads, InForceDecision } from '../policy/decisions/in
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GhCaller, PullRequestState } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
-import type { PrHistory } from '../ports/netwatch.js'
+import type { NetWatchBus } from '../ports/netwatch.js'
 import type { BoardReads } from '../window/board.js'
 import type { PlanParts } from '../window/plan-folds.js'
 import type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus } from '../window/window-requests.js'
@@ -149,7 +150,6 @@ export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const
-export const NETWATCH_BUS = { open: openBus, heartbeats: SESSION_BUS, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
 export const MERGE_BUS = { ...LIVE_VERDICT_BUS, ...MERGE_NODE_BUS } as const
 export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, ...UPDATE_NODE_BUS } as const
 export const ROLE_BUS = { ...BUS_CONTRACT, processBeats, signStampsSince, windowActor: WINDOW_ACTOR, ownerAnswerLift: OWNER_ANSWER_LIFT, leaseMs: LEASE_MS, reduceRoles } as const
@@ -292,7 +292,12 @@ export function pullRequests(db: DatabaseSync): readonly PullHead[] {
   return prs.all(db)
 }
 
-export const PR_HISTORY: PrHistory = {
+export const NETWATCH_BUS: PullRequestObservationPort & NetWatchBus = {
+  ...BUS_CONTRACT,
+  inTransaction,
+  pathsOfTheLastObservation,
+  prClosed,
+  reopeningOf,
   knownOpenPrs: db => openPrsAmong(db, pullRequests(db).map(row => row.pr)),
   lastMainSha,
   lastObservation: (db, pr) => {

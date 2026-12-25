@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, writtenBeforeHistoryEnds } from '../scripts/core/events.js'
 import { ghostJournalAt } from '../scripts/core/journal.js'
+import { taskStartsAt } from '../scripts/core/repositories/task-start-repository.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import * as intake from '../scripts/intake/bus-intake.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
@@ -51,7 +52,7 @@ function world(journal: string[], admitted?: string): World {
     starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     gitCalls,
     deps: {
-      contract: TASK_START_CONTRACT,
+      starts: taskStartsAt(TASK_START_CONTRACT),
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

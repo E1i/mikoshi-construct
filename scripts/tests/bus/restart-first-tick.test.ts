@@ -20,14 +20,14 @@ import { runRestartWorker } from '../../nodes/restart/restart-root.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, NETWATCH_BUS, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { busProjections, NETWATCH_BUS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { watchedOn } from './bound-netwatch.js'
 import { recordWorkerDown } from './bound-supervisor.js'
 import { firstTickBound } from './first-tick-bound.js'
 import { Clock, FakeGitHub } from './github-fake.js'
-import { NO_PR_HISTORY } from './net-watch-bench.js'
 
 const LIVE_BUS_COPY_VARIABLE = 'CONSTRUCT_BUS_COPY'
 const GENERATED_PRS = 3000
@@ -129,7 +129,7 @@ class NetWatchWithNothingNew extends NetWatch {
 }
 
 function busTickOn(db: Bus, clock: Clock): BusTick {
-  return new BusTick(db, busProjections(), new NetWatchWithNothingNew(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now)
+  return new BusTick(db, busProjections(), new NetWatchWithNothingNew(NETWATCH_BUS, ...watchedOn({ ...NETWATCH_BUS, heartbeats: SESSION_BUS }, db), new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK), clock.now)
 }
 
 function threadWorkMs(since?: NodeJS.CpuUsage): number {

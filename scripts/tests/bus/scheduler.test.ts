@@ -1,3 +1,4 @@
+import type { OpenedSlots } from '../../cli/slot.js'
 import type { Reviewer } from '../../nodes/review/reviewer.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { IsolationReader } from '../../ports/isolation.js'
@@ -67,6 +68,11 @@ function scheduler(db: DatabaseSync, clock: Clock, session: string, slots: numbe
   return new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
 }
 
+function openSlots(busPath: string): OpenedSlots {
+  const db = LEASE_HOLDER_BUS.openBus(busPath)
+  return { scheduler: run => new SlotScheduler({ ...run, bus: LEASE_HOLDER_BUS, db, cards: cardTransitions() }), close: () => db.close() }
+}
+
 function types(db: DatabaseSync): string[] {
   return db.prepare(`SELECT type FROM events WHERE type LIKE 'task.%' ORDER BY id`).all().map(row => String(row.type))
 }
@@ -120,7 +126,7 @@ describe('heavy run scheduler', () => {
   it('bus:slot passes the command exit code through and releases the slot', async () => {
     const busPath = scratch()
     const clock = new Clock()
-    const run = { form: SLOT_FORM, bus: LEASE_HOLDER_BUS, busPath, cards: cardTransitions(), env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
+    const run = { form: SLOT_FORM, openSlots, busPath, env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
 
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(7)'], { ...run, session: 'red' })).toBe(7)
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(0)'], { ...run, session: 'green' })).toBe(0)
