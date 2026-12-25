@@ -18,11 +18,12 @@ import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { identityOf } from '../../../ports/process-table.js'
 import { BUS_RUN_LAUNCH, handedIdentity, PREFIX, startDetached } from '../../../supervisor/bg.js'
-import { childrenNotEnded, identifiedOnBus, identifiedProcesses, readableRows, recordedWorkers, runningAs, SAME_START_MS, sameStart } from '../../../supervisor/recorded-worker.js'
+import { readableRows, runningAs, SAME_START_MS, sameStart } from '../../../supervisor/recorded-worker.js'
 import { BusSupervisor, mainAdvancedSinceOn, withoutRetiringOn } from '../../../supervisor/supervisor-process.js'
 import { stopInstance, SUPERVISOR_LAUNCH } from '../../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { waitFor } from '../../wait-for.js'
+import { childrenNotEnded, identifiedOnBus, identifiedProcesses, recordedWorkers } from '../bound-supervisor.js'
 import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, slicesOnFakeStore, supervisorProcessBusOnFakeStore } from '../bus-fake.js'
 
 const { appendEvent, openBus, recordChildEnded, recordChildStarted, recordWorkerIdentity, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)

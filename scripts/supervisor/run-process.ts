@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusDerived, BusReduceCount, BusSupervisorDb } from '../core/bus-contract.js'
 import type { GitHubPost } from '../core/pr-status.js'
+import type { SessionBeatBus } from '../core/repositories/session-beat-repository.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GitHub } from '../ports/github.js'
 import type { BgResult, ProcessList } from './bg.js'
@@ -13,6 +14,7 @@ import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
+import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
@@ -61,7 +63,7 @@ export interface WindowRequestRun {
 export interface RunBus<P> {
   supervisor: BusSupervisorDb<P>
   dirOf: (busPath: string) => string
-  holders: Parameters<typeof processBeatsOn>[0]
+  holders: { heartbeats: SessionBeatBus }
   answersSignal: (pid: number) => boolean
   ownerWait: (db: DatabaseSync, ts: string, text: string, command: string) => string | null
   cardReads: (db: DatabaseSync) => RunCardReads
@@ -102,7 +104,7 @@ function holderReading(bus: Pick<RunBus<unknown>, 'holders' | 'answersSignal'>, 
   }
   catch (error) {
     const why = error instanceof Error ? error.message : String(error)
-    return processBeatsOn(bus.holders, busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why, bus.answersSignal(holder)) }
+    return processBeatsOn(sessionBeatsAt(bus.holders.heartbeats), busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why, bus.answersSignal(holder)) }
   }
   return instancesOf(listed, BUS_RUN_MARKERS, busPath).some(candidate => candidate.pid === holder) ? { kind: 'serves' } : { kind: 'gone' }
 }

@@ -12,10 +12,10 @@ import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
-import { GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn } from '../../supervisor/process-groups.js'
-import { recordWorkerDown, WorkerKeeper } from '../../supervisor/worker-keeper.js'
+import { WorkerKeeper } from '../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { GenerationHandover, recordRestarted, recordWorkerDown } from '../bus/bound-supervisor.js'
 import { busOnFakeStore, drainsOnFakeStore, fakeReviewLaunch, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, codeHandedSinceStart, openBus, queueHeldByGeneration, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)

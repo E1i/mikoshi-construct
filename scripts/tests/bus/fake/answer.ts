@@ -6,6 +6,7 @@ import type { CardBusEvent, OwnerWaitRow } from '../../../core/card-reads.js'
 import type { EventType } from '../../../core/events.js'
 import type { headOf } from '../../../core/pr-readings.js'
 import type { AnswerCandidateBus, AnswerPort, AnswerReadPort, answerRepositoryOf } from '../../../core/repositories/answer-repository.js'
+import type { SessionBeatBus } from '../../../core/repositories/session-beat-repository.js'
 import type { AnswerBus, AnswererBus, HoldingCardTransitions } from '../../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../../nodes/answer/answer-candidates.js'
 import type { AnswerExecutor, AnswerParts as AnswerExecutorParts } from '../../../nodes/answer/answer-executor.js'
@@ -13,7 +14,6 @@ import type { answerSourceOf } from '../../../nodes/answer/answer-source.js'
 import type { answerLeaseOrderAmong, AnswerNodeParts, AnswerRun, AnswerStep, answerStepLine, NotMineDenial, StaleHeadDenial } from '../../../nodes/answer/answer-worker.js'
 import type { AnswerReadsOf } from '../../../owner/answer-process.js'
 import type { LauncherWaits } from '../../../ports/bin-launcher.js'
-import type { busSessionPulseOn } from '../../../supervisor/heartbeat.js'
 import type { StalledBus } from '../../../supervisor/stalled-sessions.js'
 import type { Lease, LeaseOrder, Queue } from './names.js'
 import type { FakeNodeWiring } from './node-base.js'
@@ -163,7 +163,7 @@ export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract
   }
 }
 
-type AnswererSide = Pick<AnswererBus, 'open' | 'machineOverloadedLine' | 'childLog'> & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }
+type AnswererSide = Pick<AnswererBus, 'open' | 'machineOverloadedLine' | 'childLog'> & { heartbeats: SessionBeatBus }
 
 export function answererBusOnFakeStore<Bus extends AnswerBus>(Database: StoreDatabase, rejection: RejectionClass, bus: Bus): Omit<Bus, keyof AnswererSide> & AnswererSide {
   const { openBus, appendEvent: _appendEvent, ...tasks } = busOnFakeStore(Database, rejection)

@@ -14,8 +14,7 @@ import { machineDir, machineQuiet } from '../core/machine-sessions.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
-import { lastProcessBeatsOn } from '../supervisor/heartbeat.js'
+import { sessionBeatsOfTheBus, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { noWindowRefusal } from './tab.js'
 import { holdsReadBy } from './watch-holds.js'
 import { ownerAnswersOfWaits } from './watch-owner-answer.js'
@@ -78,7 +77,7 @@ function signalsReader(bus: string): (now: number) => WatchSignal[] {
   let read: { at: number, beat: string | undefined, board: string | undefined } | undefined
   return (now) => {
     if (read === undefined || Math.abs(now - read.at) >= DOWNS_READ_MS)
-      read = { at: now, ...readBus(bus, db => ({ beat: lastWorkerBeat(lastProcessBeatsOn(WINDOW_SESSION_BUS, db)), board: WINDOW_SESSION_BUS.lastBoardBeat(db) })) }
+      read = { at: now, ...readBus(bus, db => ({ beat: lastWorkerBeat(sessionBeatsOfTheBus(db).lastProcessBeats()), board: WINDOW_SESSION_BUS.lastBoardBeat(db) })) }
     return [...downsOf(read.beat, now), ...boardStaleOf(WINDOW_SESSION_BUS, read.board, read.at)]
   }
 }
