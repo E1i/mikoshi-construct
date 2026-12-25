@@ -8,7 +8,7 @@ import { cardHoldOn, liftableHoldsOn, releaseHoldAndQueueAgainOn, withdrawLaunch
 import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
+import { launchGenerationOf } from '../../nodes/launch/card-lives.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { holdFor } from '../../window/requests/hold.js'

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { specifiersIn } from '../../contract/module-graph/imports.js'
 import { sourceFiles } from '../../contract/module-graph/ownership.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { spawnClient } from '../../nodes/answer/duties/client.js'
 import { spawnDetached } from '../../nodes/launch/launch-starter.js'
@@ -345,7 +346,7 @@ describe('the launch node', () => {
     appendEvent(db, { ts: '2026-12-25T09:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `card.started:launch:${CARD}:1`, payload: { session: 'card-session', worktree: root, branch: 'feat/x' }, legacy: false })
     db.close()
     writeFileSync(path.join(root, 'construct.json'), JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: ['pnpm lint'] } }))
-    return claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, CLIENT, 5_000, programs)(CARD, root, 'merge a fresh origin/main')
+    return claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env, CLIENT, 5_000, programs)(CARD, root, 'merge a fresh origin/main')
   }
 
   it('the child of the tree pull request runs in the terminal without an input, under its time limit', () => {

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { capabilitySandbox } from '../../../src/client-record.js'
 import { exitCodePath } from '../../core/places.js'
+import { treePullRequestsOf } from '../../core/repositories/tree-pull-request-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
@@ -208,7 +209,7 @@ async function resume(spot: Spot): Promise<Spawned> {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
-  expect(claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath)(CARD, spot.root, PROMPT)).toBe(true)
+  expect(claudeResume(treePullRequestsOf(treePrBusOnFakeStore(DatabaseSync, Rejection)), claudeClient, busPath, process.env)(CARD, spot.root, PROMPT)).toBe(true)
   return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT], stdin: '' }
 }
 

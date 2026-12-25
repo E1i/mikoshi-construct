@@ -54,7 +54,7 @@ const EVENT_CONSUMERS = [
   'scripts/nodes/answer/answer-source.ts',
   'scripts/nodes/answer/answer-worker.ts',
   'scripts/nodes/answer/duties/publishing.ts',
-  'scripts/nodes/launch/launch-candidates.ts',
+  'scripts/nodes/launch/card-lives.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/nodes/merge/merge-worker.ts',
   'scripts/nodes/review/review-worker.ts',

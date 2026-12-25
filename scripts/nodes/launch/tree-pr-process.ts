@@ -1,7 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusCatalog } from '../../ci/card-runs.js'
-import type { BusContract, BusEventsWhere } from '../../core/bus-contract.js'
-import type { CardEventReads } from '../../core/card-reads.js'
+import type { CardStartRow, TreePullRequestRepository, TreePullRequests } from '../../core/repositories/tree-pull-request-repository.js'
 import type { Programs } from '../../ports/child-process.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { LaunchWaitAsk } from './launch-executor.js'
@@ -15,14 +13,10 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { growthQuestion } from '../../core/bus-questions.js'
-import { busCardDecisions } from '../../core/card-decisions.js'
-import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
-import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
+import { CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
-import { answerCardReadsOf } from '../../core/repositories/answer-repository.js'
-import { cardContract } from '../../intake/card-contract.js'
 import { policyOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { processPrograms } from '../../ports/child-process.js'
@@ -38,20 +32,12 @@ export const PREFIX = '[shift:tree-pr] '
 export const RETURNED_TO_SESSION = 'tree-pr-return'
 export const RETURN_CEILING_MINUTES = 60
 
-export interface TreePrBus extends Omit<BusContract, 'events'> {
-  open: (busPath: string) => DatabaseSync
-  events: (db: DatabaseSync, query?: Omit<BusEventsWhere, 'legacy'> & { legacy?: boolean }) => ReturnType<BusContract['events']>
-  cardReads: (db: DatabaseSync) => CardEventReads
+export function busAllowances(bus: TreePullRequests, busPath: string): (cardId: number) => string[] {
+  return cardId => bus.read(busPath, [], repository => repository.allowancesOf(cardId))
 }
 
-export type TreePrReads = Pick<TreePrBus, 'openReadOnly'>
-
-export function busAllowances(bus: TreePrReads, busPath: string, allowancesOf: (db: DatabaseSync) => (cardId: number) => string[]): (cardId: number) => string[] {
-  return busCardDecisions(bus.openReadOnly, busPath, (db, cardId) => allowancesOf(db)(cardId))
-}
-
-export function busClosedWaitTexts(bus: Pick<TreePrBus, 'openReadOnly' | 'cardReads'>, busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(bus.openReadOnly, busPath, (db, cardId) => cardReadsOf(db, bus.cardReads(db)).closedWaitTextsOf(cardId))
+export function busClosedWaitTexts(bus: TreePullRequests, busPath: string): (cardId: number) => string[] {
+  return cardId => bus.read(busPath, [], repository => repository.closedWaitTextsOf(cardId))
 }
 
 export interface TreePrWait {
@@ -78,7 +64,7 @@ export interface TreePrCliPorts extends TreePrPorts {
 }
 
 export interface PrOpenedBus {
-  bus: Pick<TreePrBus, 'open' | 'appendEvent' | 'events' | 'latest'>
+  bus: TreePullRequests
   busPath: string
   pid: number
   now: () => Date
@@ -93,36 +79,19 @@ interface ShiftEvent {
   payload: Record<string, unknown>
 }
 
-interface LatestStart {
-  id: number
-  dedupe_key: string
-}
-
-function latestStartOrNull(bus: Pick<TreePrBus, 'latest'>, db: DatabaseSync, cardId: number): LatestStart | null {
-  return bus.latest(db, { card: cardId, types: [CARD_STARTED] })
-}
-
-function latestStartOf(bus: Pick<TreePrBus, 'latest'>, db: DatabaseSync, cardId: number): LatestStart {
-  const start = latestStartOrNull(bus, db, cardId)
+function startToStop(repository: TreePullRequestRepository, cardId: number): CardStartRow {
+  const start = repository.latestStartOf(cardId)
   if (start === null)
     throw new Error(`card #${cardId} has no ${CARD_STARTED} to stop`)
   return start
 }
 
-function refusalCodesSince(bus: Pick<TreePrBus, 'events'>, db: DatabaseSync, cardId: number, start: LatestStart): string[] {
-  return bus.events(db, { card: cardId, since: start.id, types: [CARD_WAITING, CARD_STOPPED], newestFirst: true }).flatMap(row => typeof row.data?.code === 'string' ? [row.data.code] : [])
-}
-
-function appendShiftEvent(shift: PrOpenedBus, what: string, event: (db: DatabaseSync) => ShiftEvent): void {
+function appendShiftEvent(shift: PrOpenedBus, what: string, event: (repository: TreePullRequestRepository) => ShiftEvent): void {
   try {
-    const db = shift.bus.open(shift.busPath)
-    try {
+    shift.bus.write(shift.busPath, (repository) => {
       const ts = shift.now().toISOString()
-      shift.bus.appendEvent(db, { ts, actor: `worker:shift:${shift.pid}`, head: null, legacy: false, ...event(db) })
-    }
-    finally {
-      db.close()
-    }
+      repository.append({ ts, actor: `worker:shift:${shift.pid}`, head: null, legacy: false, ...event(repository) })
+    })
   }
   catch (error) {
     shift.err(`${PREFIX}${what} not written to ${shift.busPath}: ${error instanceof Error ? error.message : String(error)}`)
@@ -137,127 +106,85 @@ export function busTouchesFollowed(shift: PrOpenedBus): NonNullable<TreePrCliPor
   return (cardId, pr, paths) => appendShiftEvent(shift, `${TOUCHES_FOLLOWED} of PR #${pr}`, () => ({ type: TOUCHES_FOLLOWED, cardId, pr, dedupeKey: `${TOUCHES_FOLLOWED}:${cardId}:${pr}`, payload: { paths: [...paths], reason: followedLine(paths) } }))
 }
 
-export function busScopeWidened(shift: PrOpenedBus, bus: Pick<TreePrBus, 'cardReads'>): NonNullable<TreePrCliPorts['widened']> {
-  return (cardId, pr, paths) => appendShiftEvent(shift, `${SCOPE_WIDENED} of PR #${pr}`, (db) => {
-    const admitted = cardContract(db, cardReadsOf(db, bus.cardReads(db)), cardId)
+export function busScopeWidened(shift: PrOpenedBus): NonNullable<TreePrCliPorts['widened']> {
+  return (cardId, pr, paths) => appendShiftEvent(shift, `${SCOPE_WIDENED} of PR #${pr}`, (repository) => {
+    const admitted = repository.admittedCardOf(cardId)
     if (admitted === null)
       throw new Error(`card #${cardId} has no admission to widen`)
-    return { type: SCOPE_WIDENED, cardId, pr, dedupeKey: `${SCOPE_WIDENED}:concept:${cardId}:${pr}:${admitted.admissionEventId}:${textSha([...paths].sort().join('\n'))}`, payload: { paths: [...paths], admission: admitted.admissionEventId, detail: CONCEPT_WIDENING_REASON } }
+    return { type: SCOPE_WIDENED, cardId, pr, dedupeKey: `${SCOPE_WIDENED}:concept:${cardId}:${pr}:${admitted.admission}:${textSha([...paths].sort().join('\n'))}`, payload: { paths: [...paths], admission: admitted.admission, detail: CONCEPT_WIDENING_REASON } }
   })
 }
 
 export function busCardStopped(shift: PrOpenedBus): TreePrCliPorts['stopped'] {
-  return (cardId, why, code) => appendShiftEvent(shift, `${CARD_STOPPED} of card #${cardId}`, (db) => {
-    const start = latestStartOf(shift.bus, db, cardId)
+  return (cardId, why, code) => appendShiftEvent(shift, `${CARD_STOPPED} of card #${cardId}`, (repository) => {
+    const start = startToStop(repository, cardId)
     return { type: CARD_STOPPED, cardId, pr: null, dedupeKey: `${CARD_STOPPED}:tree-pr:${start.dedupe_key}`, payload: { reason: 'fault', detail: `tree-pr: card #${cardId}: ${why}`, code } }
   })
 }
 
 export function busCardWaited(shift: PrOpenedBus): TreePrCliPorts['waited'] {
-  return (cardId, wait) => appendShiftEvent(shift, `${CARD_STOPPED} of card #${cardId}`, (db) => {
-    const start = latestStartOf(shift.bus, db, cardId)
+  return (cardId, wait) => appendShiftEvent(shift, `${CARD_STOPPED} of card #${cardId}`, (repository) => {
+    const start = startToStop(repository, cardId)
     const scope = wait.widen.length === 0 ? {} : { widen: wait.widen, touches: wait.touches }
     return { type: CARD_STOPPED, cardId, pr: null, dedupeKey: `${CARD_STOPPED}:tree-pr:${start.dedupe_key}`, payload: { reason: QUESTION_AGENT, detail: `tree-pr: card #${cardId}: ${wait.detail}`, code: wait.code, ...scope } }
   })
 }
 
 export function busCardReturned(shift: PrOpenedBus): TreePrCliPorts['returned'] {
-  return (cardId, code, why) => appendShiftEvent(shift, `${CARD_WAITING} of card #${cardId}`, (db) => {
-    const start = latestStartOf(shift.bus, db, cardId)
-    const returns = refusalCodesSince(shift.bus, db, cardId, start).length + 1
+  return (cardId, code, why) => appendShiftEvent(shift, `${CARD_WAITING} of card #${cardId}`, (repository) => {
+    const start = startToStop(repository, cardId)
+    const returns = repository.refusalCodesSince(cardId, start).length + 1
     return { type: CARD_WAITING, cardId, pr: null, dedupeKey: `${CARD_WAITING}:${RETURNED_TO_SESSION}:${start.dedupe_key}:${returns}`, payload: { reason: RETURNED_TO_SESSION, code, detail: `tree-pr: card #${cardId}: returned to its session: ${why}` } }
   })
 }
 
-export function busLastRefusal(bus: Pick<TreePrBus, 'openReadOnly' | 'events' | 'latest'>, busPath: string): TreePrCliPorts['lastRefusal'] {
-  return (cardId) => {
-    if (!existsSync(busPath))
-      return null
-    const db = bus.openReadOnly(busPath)
-    try {
-      const start = latestStartOrNull(bus, db, cardId)
-      return start === null ? null : refusalCodesSince(bus, db, cardId, start)[0] ?? null
-    }
-    finally {
-      db.close()
-    }
-  }
+export function busLastRefusal(bus: TreePullRequests, busPath: string): TreePrCliPorts['lastRefusal'] {
+  return cardId => bus.read(busPath, null, (repository) => {
+    const start = repository.latestStartOf(cardId)
+    return start === null ? null : repository.refusalCodesSince(cardId, start)[0] ?? null
+  })
 }
 
-function cardTextOf(bus: Pick<TreePrBus, 'cardReads'>, db: DatabaseSync, cardId: number): string | null {
-  return cardContract(db, cardReadsOf(db, bus.cardReads(db)), cardId)?.text ?? null
+function cardTextOf(repository: TreePullRequestRepository, cardId: number): string | null {
+  return repository.admittedCardOf(cardId)?.text ?? null
 }
 
-export function claudeResume(bus: TreePrBus, client: ClientAdapter, busPath: string, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000, programs: Programs = processPrograms): TreePrCliPorts['resume'] {
+interface ReturnedSession {
+  session: string | undefined
+  cardText: string | null
+}
+
+const NO_SESSION: ReturnedSession = { session: undefined, cardText: null }
+
+export function claudeResume(bus: TreePullRequests, client: ClientAdapter, busPath: string, env: NodeJS.ProcessEnv, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000, programs: Programs = processPrograms): TreePrCliPorts['resume'] {
   return (cardId, worktree, prompt) => {
-    if (!existsSync(busPath))
-      return false
-    const db = bus.openReadOnly(busPath)
-    let session: string | undefined
-    let cardText: string | null = null
-    try {
-      session = cardSessionOf(answerCardReadsOf(db, bus), cardId)?.session
-      cardText = cardTextOf(bus, db, cardId)
-    }
-    finally {
-      db.close()
-    }
+    const { session, cardText } = bus.read<ReturnedSession>(busPath, NO_SESSION, repository => ({ session: cardSessionOf(repository.sessionReads(), cardId)?.session, cardText: cardTextOf(repository, cardId) }))
     if (session === undefined)
       return false
     const invocation = clientInvocation(client, { kind: 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: readShiftGate(worktree).prepush, tools: cardToolsOf(`${cardId}.md`, cardText) }) })
-    const { exitCode, startError, runError } = programs.runInTerminal(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, process.env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal: 'SIGKILL' })
+    const { exitCode, startError, runError } = programs.runInTerminal(binary ?? invocation.command, invocation.args, { cwd: worktree, env: { ...withAccountToken(sessionEnv(client, env, cardId)), ...invocation.env }, input: 'dropped', timeoutMs: ceilingMs, endSignal: 'SIGKILL' })
     return startError === null && runError === null && exitCode === 0
   }
 }
 
-const CARD_TURNS = [CARD_STARTED, CARD_CONTINUED, CARD_STOPPED]
-
-export function busAtContextLine(bus: Pick<TreePrBus, 'openReadOnly' | 'latest'>, busPath: string): NonNullable<TreePrCliPorts['atContextLine']> {
-  return (cardId, worktree) => {
-    if (!existsSync(busPath))
-      return false
-    const db = bus.openReadOnly(busPath)
-    try {
-      const turn = bus.latest(db, { card: cardId, types: CARD_TURNS })
-      const session = turn?.data?.session
-      return turn !== null && turn.type !== CARD_STOPPED && typeof session === 'string' && reachedContextLine(worktree, session)
-    }
-    finally {
-      db.close()
-    }
-  }
+export function busAtContextLine(bus: TreePullRequests, busPath: string): NonNullable<TreePrCliPorts['atContextLine']> {
+  return (cardId, worktree) => bus.read(busPath, false, (repository) => {
+    const turn = repository.latestTurnOf(cardId)
+    const session = turn?.data?.session
+    return turn !== null && turn.type !== CARD_STOPPED && typeof session === 'string' && reachedContextLine(worktree, session)
+  })
 }
 
-export function busCardText(bus: Pick<TreePrBus, 'openReadOnly' | 'cardReads'>, busPath: string): TreePrCliPorts['card'] {
-  return (cardId) => {
-    if (!existsSync(busPath))
-      return null
-    const db = bus.openReadOnly(busPath)
-    try {
-      return cardTextOf(bus, db, cardId)
-    }
-    finally {
-      db.close()
-    }
-  }
+export function busCardText(bus: TreePullRequests, busPath: string): TreePrCliPorts['card'] {
+  return cardId => bus.read(busPath, null, repository => cardTextOf(repository, cardId))
 }
 
 export function shiftWaitAsk(cardId: number | null, text: string): LaunchWaitAsk {
   return { need: 'decision', question: growthQuestion(cardId, text), ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
 }
 
-export type ShiftWaitOpener = (db: DatabaseSync, ts: string, actor: string, ask: LaunchWaitAsk) => string
-
-export function busOwnerWait(shift: PrOpenedBus, ownerWait: ShiftWaitOpener): OwnerWaitOpener {
-  return (cardId, text) => {
-    const db = shift.bus.open(shift.busPath)
-    try {
-      return ownerWait(db, shift.now().toISOString(), `worker:shift:${shift.pid}`, { ...shiftWaitAsk(cardId, text), lift: { on: ['decision', 'amend'] } })
-    }
-    finally {
-      db.close()
-    }
-  }
+export function busOwnerWait(shift: PrOpenedBus): OwnerWaitOpener {
+  return (cardId, text) => shift.bus.write(shift.busPath, repository => repository.ownerWait(shift.now().toISOString(), `worker:shift:${shift.pid}`, { ...shiftWaitAsk(cardId, text), lift: { on: ['decision', 'amend'] } }))
 }
 
 function cardIdOf(word: string): number | null {
