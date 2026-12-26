@@ -61,6 +61,7 @@ export const FACTORY_DOWN_MS = 10 * 60_000
 export const FACTORY_START = 'miko start'
 export const FACTORY_DOWN = 'factory down'
 export const BOARD_STALE = 'board stale'
+export const BOARD_BUILD_LIMIT_MS = 120_000
 export const DOWNS_READ_MS = 30_000
 const NOT_A_BUS_WORKER = [CARD_PROCESS, WINDOW_PROCESS, LOOP_PROCESS]
 
@@ -80,11 +81,22 @@ export interface BoardTimer {
   BOARD_TIMER_PERIOD_MS: number
 }
 
-export function boardStaleOf({ BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS }: BoardTimer, lastBeat: string | undefined, now: number): WatchSignal[] {
-  const silentMs = lastBeat === undefined ? 0 : now - Date.parse(lastBeat)
-  if (lastBeat === undefined || silentMs <= BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS)
+export interface BoardBeat {
+  ts: string
+  building: boolean
+}
+
+export function boardStaleOf({ BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS }: BoardTimer, last: BoardBeat | undefined, now: number): WatchSignal[] {
+  if (last === undefined)
     return []
-  return [{ kind: BOARD_STALE, subject: 'board timer', facts: lastBeat, line: `${BOARD_STALE}: the board timer wrote no beat for ${Math.floor(silentMs / BOARD_TIMER_PERIOD_MS)} board ticks of ${BOARD_TIMER_PERIOD_MS / 1000} s, the last at ${lastBeat}; the board page is not being rewritten, and what it shows is as old as that beat` }]
+  const { ts: lastBeat, building } = last
+  const silentMs = now - Date.parse(lastBeat)
+  if (silentMs <= (building ? BOARD_BUILD_LIMIT_MS : BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS))
+    return []
+  const stale = { kind: BOARD_STALE, subject: 'board timer', facts: lastBeat }
+  if (building)
+    return [{ ...stale, line: `${BOARD_STALE}: the board build which began at ${lastBeat} has not ended for ${Math.floor(silentMs / 1000)} s, past the limit of ${BOARD_BUILD_LIMIT_MS / 1000} s; the board page is not being rewritten, and what it shows is older than that build` }]
+  return [{ ...stale, line: `${BOARD_STALE}: the board timer wrote no beat for ${Math.floor(silentMs / BOARD_TIMER_PERIOD_MS)} board ticks of ${BOARD_TIMER_PERIOD_MS / 1000} s, the last at ${lastBeat}; the board page is not being rewritten, and what it shows is as old as that beat` }]
 }
 
 export function parentGoneLine(parent: number): string {

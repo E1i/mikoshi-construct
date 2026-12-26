@@ -1,7 +1,7 @@
 import { OWNER_SOURCE, PREFIX } from './decisions.js'
 import { continueFixesDecisionOf, namesPrAtHead } from './read.js'
 
-export { ARCHIVE_HEADER, lockFileOf, planAdd, runDecisionsAdd, takeFileLock } from './writer.js'
+export { ARCHIVE_HEADER, planAdd, runDecisionsAdd } from './writer.js'
 
 const PR_AT_A_SHA = new RegExp(`^(?:${OWNER_SOURCE.replace(/[[\]]/g, '\\$&')} )?\\S+ PR #([1-9]\\d*) at ([0-9a-f]+)(?![0-9a-f])`, 'i')
 const ANY_FULL_HEAD = '0'.repeat(40)
