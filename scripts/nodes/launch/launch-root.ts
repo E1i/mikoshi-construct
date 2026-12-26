@@ -85,6 +85,10 @@ export class LaunchNode extends Node<LaunchStep> {
     return this.duty.stopOverdue()
   }
 
+  protected override passDuty(): void {
+    return this.duty.passDuty()
+  }
+
   expireUnstartedLeases(): string[] {
     return this.duty.expireUnstartedLeases()
   }
@@ -309,12 +313,8 @@ export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeP
 export async function runLaunchWorker(argv: string[], run: LaunchRun): Promise<number> {
   if (argv.includes(WITHDRAW_LEGACY_FLAG))
     return runWithdrawLegacy(run.busPath, () => new Date())
-  const { build, built } = launchNodeBuilder(run)
-  const pause = async (ms: number): Promise<unknown> => {
-    built()?.stopOverdue()
-    return run.pause(ms)
-  }
-  return LAUNCH_BUS.runNode(argv, 'launch', run.busPath, build, { pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  const { build } = launchNodeBuilder(run)
+  return LAUNCH_BUS.runNode(argv, 'launch', run.busPath, build, { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export const CARD_TEXT_HEADING = 'The card text this session runs on:'

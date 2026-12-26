@@ -98,7 +98,7 @@ export interface FakeNodeRepository {
   stillStands: (task: QueuedTask, actor: string, through: number) => boolean
   queueTask: (ts: string, task: QueuedTask) => boolean
   recordStart: (ts: string, identity: WorkerStart) => boolean
-  beat: (ts: string, process: string, capacity: { queue: string, slots: number }) => void
+  beat: (ts: string, process: string, capacity: { queue: string, slots: number, completed_pass: string }) => void
   refusedForAHeldQueue: (ts: string, kind: FakeNodeKind, starter: WorkerStart, identityOf: LiveIdentity) => string | null
   refusedCard: (supply: NodeSupplyOnFakeStore, lease: Lease, understands: UnderstoodVersions) => string | null
   isRetiring: (actor: string) => boolean
@@ -256,6 +256,7 @@ export abstract class NodeOnFakeRepository {
   private lastStep: NodeStep | null = null
   private startedAt: string | null = null
   private started = false
+  private completedPass = ''
   private codeSha: string | null = null
   private ticksUntilDerive = 0
 
@@ -317,16 +318,21 @@ export abstract class NodeOnFakeRepository {
       const now = this.parts.clock().getTime()
       const tickDue = lastTick === null || now - lastTick >= tickMs
       const mark = inFlight.size === 0 && this.started ? eventsMark?.() ?? null : null
+      let turned = true
       if (tickDue || mark === null || mark !== seenMark) {
         if (this.retiring())
           break
         this.recordStart()
-        this.retriedWhenLocked('deliver', () => this.deliver())
-        if (tickDue && this.retriedWhenLocked('tick', () => this.tick()))
+        const delivered = this.retriedWhenLocked('deliver', () => this.deliver())
+        const ticked = !tickDue || this.retriedWhenLocked('tick', () => this.tick())
+        if (tickDue && ticked)
           lastTick = now
-        this.fill(inFlight)
+        turned = this.fill(inFlight) && this.started && delivered && ticked
       }
-      seenMark = inFlight.size === 0 ? mark : null
+      const passed = this.retriedWhenLocked('pass duty', () => this.passDuty()) && turned
+      if (passed)
+        this.completedPass = this.ts()
+      seenMark = passed && inFlight.size === 0 ? mark : null
       if (inFlight.size === 0) {
         this.lastStep = IDLE_STEP
         await pause(checkMs)
@@ -356,6 +362,8 @@ export abstract class NodeOnFakeRepository {
   }
 
   protected before(): void {}
+
+  protected passDuty(): void {}
 
   protected derivedCandidates(_ts: string): QueuedTask[] | null {
     return null
@@ -448,6 +456,7 @@ export abstract class NodeOnFakeRepository {
 
   private start(): void {
     this.startedAt = this.ts()
+    this.completedPass = this.startedAt
     this.recordStart()
     this.parts.repository.openCursor(this.kind)
   }
@@ -490,7 +499,7 @@ export abstract class NodeOnFakeRepository {
     const derived = derives ? this.derivedCandidates(this.ts()) : null
     this.parts.repository.inTransaction(() => {
       const standing = this.cursor() === cursor ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []
-      this.parts.repository.beat(this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots })
+      this.parts.repository.beat(this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots, completed_pass: this.completedPass })
       for (const task of standing)
         this.detected(task, 'tick', through)
       if (derived !== null)
@@ -512,9 +521,9 @@ export abstract class NodeOnFakeRepository {
     this.parts.repository.append({ ts: this.ts(), type: NODE_DETECTED, actor: this.actor, cardId: task.cardId, pr: task.pr ?? null, head: task.head ?? null, dedupeKey: `${NODE_DETECTED}:${this.kind}:${key}${live ? '' : `:${via}`}`, payload: { key, via, event_id: eventId, ...outcome }, legacy: false })
   }
 
-  private fill(inFlight: Map<string, Promise<NodeStep>>): void {
+  private fill(inFlight: Map<string, Promise<NodeStep>>): boolean {
     const taken: Lease[] = []
-    this.retriedWhenLocked('take', () => {
+    const filled = this.retriedWhenLocked('take', () => {
       const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.parts.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
@@ -525,6 +534,7 @@ export abstract class NodeOnFakeRepository {
     })
     for (const lease of taken)
       inFlight.set(lease.taskKey, this.settled(lease, inFlight))
+    return filled
   }
 
   private take(): Lease | null {

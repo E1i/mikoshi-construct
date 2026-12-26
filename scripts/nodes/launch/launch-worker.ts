@@ -185,6 +185,10 @@ export class LaunchDuty {
     return ownerMovedSince(this.launches, start.card_id, 'stop', start.id)
   }
 
+  passDuty(): void {
+    this.stopOverdue()
+  }
+
   stopOverdue(): number[] {
     const stopped: number[] = []
     if (this.launchParts.mode !== 'live')

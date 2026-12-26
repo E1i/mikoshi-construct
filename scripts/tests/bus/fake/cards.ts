@@ -104,7 +104,7 @@ export function heartbeatBusOnFakeStore(Database: StoreDatabase, rejection: Reje
   return {
     BY_CARD: 'card_id',
     lastPer: (db, key, query = {}) => lastPerKeyIn(new BusFakeStore(db, rejection), key, query as EventsQuery) as ReturnType<SessionBeatBus['lastPer']>,
-    processBeats: db => db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ? ORDER BY process`).all(PROCESS_HEARTBEAT) as { process: string, ts: string }[],
+    processBeats: db => db.prepare(`SELECT process, ts, json_extract(payload, '$.completed_pass') AS completed_pass FROM ${HEARTBEATS} WHERE type = ? ORDER BY process`).all(PROCESS_HEARTBEAT) as { process: string, ts: string, completed_pass: string | null }[],
     openBus,
     appendEvent,
     inTransaction,

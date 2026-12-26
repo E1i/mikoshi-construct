@@ -2,6 +2,7 @@
   "event": "process.heartbeat",
   "constant": "PROCESS_HEARTBEAT",
   "payload": [
+    "completed_pass",
     "process",
     "queue",
     "slots",
