@@ -1535,6 +1535,7 @@
     "scripts/tests/nodes/launch/launch-widens-within-the-concept.test.ts",
     "scripts/tests/nodes/launch/launch-worker-split.test.ts",
     "scripts/tests/nodes/launch/launches-in-memory.ts",
+    "scripts/tests/nodes/launch/owner-stop-ends-a-gone-session.test.ts",
     "scripts/tests/nodes/launch/p0-starts-first.test.ts",
     "scripts/tests/nodes/launch/release-scope.test.ts",
     "scripts/tests/nodes/launch/sandbox-meets-contract.test.ts",

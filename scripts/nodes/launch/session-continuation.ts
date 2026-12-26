@@ -122,10 +122,10 @@ export class SessionContinuation {
   }
 
   continueSession(start: LatestSessionStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start), returned?: string): boolean {
-    if (waitHeldAtTheExit(this.launches, this.ts(), this.parts.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || this.launches.bodyNotFoldedYet(start.card_id) || this.usageLimitResetPending() !== null)
-      return false
     if (this.parts.ownerStopped(start))
       return this.parts.stopFor(start, OWNER_STOP_CAUSE, `${exited}; the owner stopped the card, so no session continues from it`)
+    if (waitHeldAtTheExit(this.launches, this.ts(), this.parts.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || this.launches.bodyNotFoldedYet(start.card_id) || this.usageLimitResetPending() !== null)
+      return false
     const used = this.continuationsUsed(start)
     if (used >= MAX_RESTARTS)
       return this.parts.stopFor(start, 'continuation-limit', `${exited}; ${used} of ${MAX_RESTARTS} continuations used (D-104), the card is not continued again`)
