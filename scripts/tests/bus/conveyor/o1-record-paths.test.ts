@@ -64,7 +64,6 @@ const EVENT_CONSUMERS = [
   'scripts/supervisor/stalled-sessions.ts',
   'scripts/supervisor/supervisor.ts',
   'scripts/window/board.ts',
-  'scripts/window/operator-work.ts',
   'scripts/window/requests/context.ts',
   'scripts/window/requests/reach.ts',
   'scripts/window/watch.ts',

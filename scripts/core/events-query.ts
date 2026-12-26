@@ -213,25 +213,6 @@ export function lastPer(db: DatabaseSync, key: EventKey, query: EventsQuery = {}
   return (db.prepare(sql).all(...values, ...byColumn ? [] : [key]) as unknown as RawRow[]).map(rowOf)
 }
 
-function firstWorkSinceSql(types: readonly string[]): string {
-  return `
-  SELECT later.id FROM events AS later
-  WHERE later.id > ? AND later.legacy = 0 AND (
-    later.type IN (${placeholders(types)})
-    OR (later.type = ? AND NOT EXISTS (
-      SELECT 1 FROM events AS earlier
-      WHERE earlier.type = later.type AND earlier.pr = later.pr AND earlier.head IS later.head AND earlier.id < later.id
-    ))
-  )
-  ORDER BY later.id LIMIT 1
-`
-}
-
-export function firstOfTypesOrNewHeadSince(db: DatabaseSync, since: number, types: readonly string[], observed: string): number | null {
-  const row = db.prepare(firstWorkSinceSql(types)).get(since, ...types, observed) as { id: number } | undefined
-  return row === undefined ? null : Number(row.id)
-}
-
 const EVENT_STAMPS_AMONG = 'SELECT id, ts FROM events WHERE id IN (SELECT value FROM json_each(?))'
 
 export function stampsAmong(db: DatabaseSync, ids: readonly number[]): Map<number, string | null> {

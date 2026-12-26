@@ -46,7 +46,7 @@ function sourceLines(source: AnswerSource, ciLog?: FailedJobLog | null): string[
     return redCiLines(source.failedChecks, ciLog)
   if (source.kind === 'decision')
     return [`The owner decided on this card: D-${source.decisionId}: ${source.text}`, 'Continue the card under that decision; the card body is unchanged.']
-  return [`The card stopped with a question for the agent: ${source.detail}`, 'Answer it as the Operator role would and continue the card.']
+  return [`The card stopped with a question for the agent: ${source.detail}`, 'Answer it from the card, the decisions in force and the code, and continue the card.']
 }
 
 function cardLines(cardId: number, cardText: string | null): string[] {

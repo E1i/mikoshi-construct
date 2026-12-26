@@ -973,8 +973,6 @@
           "scripts/window/handoff-check.ts",
           "scripts/window/handoff-write.ts",
           "scripts/window/loop.ts",
-          "scripts/window/operator-boundary.ts",
-          "scripts/window/operator-work.ts",
           "scripts/window/owner-command.ts",
           "scripts/window/pre-compact.ts",
           "scripts/window/pull.ts",

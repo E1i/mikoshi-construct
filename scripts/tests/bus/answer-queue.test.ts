@@ -1406,7 +1406,7 @@ describe('the card tree of every start path', () => {
     bench.close()
   })
 
-  it('changes on a card started by a shift chain start a fix round without the Operator', async () => {
+  it('changes on a card started by a shift chain start a fix round in the tree of the chain', async () => {
     const bench = answerBench()
     const tree = path.join(bench.home, 'mc-1111')
     bench.startLine({ task: '1111', shift: '/shift/2026-10-11-f', worktree: tree, branch: 'feat/card-1111' })
@@ -1440,7 +1440,7 @@ describe('the card tree of every start path', () => {
     bench.close()
   })
 
-  it('changes on a card the Operator ran without launch or a chain start a fix round with no no_card_tree', async () => {
+  it('changes on a card that ran without launch or a chain start a fix round with no no_card_tree', async () => {
     const bench = answerBench()
     bench.gitHub.open({ number: 1013, review: 'failure' })
     bench.tick()
