@@ -25,6 +25,7 @@ import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
 import { LIVE_FLAG } from '../ports/bus-process-flags.js'
 import { processGit } from '../ports/git.js'
 import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, formerEntryOf, instancesOf, launchName, PREFIX, provenOnBus, runBusBg, runningInstance, servingBus, stampedOtherwise, thisBus } from './bg.js'
+import { registeredStart } from './bus-heal.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, RETIRING_WORKERS } from './generation-handover.js'
 import { SILENT_MS } from './liveness-sites.js'
@@ -515,11 +516,11 @@ function replacedBy(head: string, started: BgResult): { lines: string[], replace
   return { replaced, lines: [...started.stdout, ...started.stderr, replaced ? `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits` : `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
 }
 
-export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'openWorkers'>, parts: SupervisingParts): Promise<void> {
+export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, 'openWorkers' | 'busPath'>, parts: SupervisingParts): Promise<void> {
   for (;;) {
     const lines = await parts.supervisor.step()
     const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(bus.openWorkers))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup()))
+    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, registeredStart(bus.busPath(), parts.relaunch.start ?? recordingStart(bus.openWorkers))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }, parts.relaunch.env), outsideOwnGroup()))
     const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
     for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
       parts.print(line)
@@ -599,7 +600,7 @@ export async function startBusOn(bus: SupervisorProcessBus, busDir: string, ever
     ownPackage: ownPackage(),
     stop: running => stopInstance(running, processes),
     freeLeases: stopped => freeLeasesOnBus(bus, stopped),
-    start: start ?? builtStartsOn(bus, checkoutBuildOf()).node,
+    start: registeredStart(bus.busPath(), start ?? builtStartsOn(bus, checkoutBuildOf()).node),
   })
   return { ...started, stdout: [...foreignBusLines(readableRows(startedTable)(), ownPackage()), ...judged, ...started.stdout] }
 }
