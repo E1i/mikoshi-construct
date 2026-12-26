@@ -14,7 +14,7 @@ import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { AMEND_SOURCE, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { events, lastEventId, watermarkRows } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { prClosed } from '../../core/observations.js'
@@ -25,6 +25,7 @@ import { openDatabase } from '../../core/sqlite.js'
 import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/card-lives.js'
 import { DECISION_IN_FORCE } from '../../ports/bus-shapes.js'
 import { prObserved } from '../../ports/netwatch.js'
+import { ownerOfPull } from '../../supervisor/composition-merge.js'
 import { busProjections, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
 import { sha } from '../bus/github-fake.js'
@@ -262,6 +263,20 @@ describe('the live bus holds work in flight', () => {
     archived(live)
 
     expect(archivedCardOf(live.db, 702)?.events.map(event => [event.type, event.card_id])).toEqual([[CARD_ADMITTED, 702], [PR_OBSERVED, 702], [PR_CLOSED, null], [CARD_CLOSED, 702]])
+  })
+
+  it('a pull request of an archived card is found with its card and its release, and an unknown one is not', () => {
+    const live = bench(2)
+    appendEvent(live.db, { ts: ENDED_AT, type: PLAN_OPENED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${PLAN_OPENED}:factory-0.53.0`, payload: { id: 'factory-0.53.0', title: 'Factory 0.53.0', goal: 'the bus reads the nights', plan_file: '/plans/0.53.0.md' }, legacy: false })
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_PLANNED, actor: 'owner', cardId: 1, pr: null, head: null, dedupeKey: `${CARD_PLANNED}:1`, payload: { card: '#1', release: 'factory-0.53.0', request: 1 }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    const owners = (): unknown[] => [100_001, 100_002, 100_003].map(pr => ownerOfPull(live.db, pr))
+    const known = [{ card: 1, release: 'factory-0.53.0' }, { card: 2, release: null }, null]
+    expect(owners()).toEqual(known)
+    archived(live)
+
+    expect(liveRowsOf(live.db, 1)).toMatchObject({ prs: 0, card_releases: 0 })
+    expect(owners()).toEqual(known)
   })
 
   it('a new event updates the board and launch candidates without reading events before the cursor', () => {

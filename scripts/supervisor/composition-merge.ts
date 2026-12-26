@@ -3,24 +3,25 @@ import type { MergeBusReads } from '../core/repositories/merge-repository.js'
 import type { CardsSelected } from '../core/repositories/queue-repository.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { MergeRun } from '../nodes/merge/merge-worker.js'
-import type { ModuleRegistry } from '../nodes/merge/mutation-survivors.js'
+import type { ModuleRegistry, OwnerOfPull } from '../nodes/merge/mutation-survivors.js'
 import type { GitHub } from '../ports/github.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { survivorsOfRun } from '../ci/mutants/survivors.js'
+import { nightOfRun, survivorsOfRun } from '../ci/mutants/survivors.js'
 import { driftOfRun } from '../ci/weights-law.js'
+import { fromArchivedCardRows } from '../core/archive.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { appendEvent, defaultBusPath } from '../core/db.js'
 import { MODULE_FILES } from '../core/declarations.js'
 import { byId, events, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
-import { BOARD_ALARM } from '../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED } from '../core/events.js'
 import { mutationRowsOf } from '../core/mutation-rows.js'
 import { Node, runNode, UNDERSTOOD_NOW } from '../core/node.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { releases } from '../core/plan-readings.js'
-import { all as pullRequests } from '../core/pr-readings.js'
+import { ofPr, all as pullRequests } from '../core/pr-readings.js'
 import { decidedPastRoundLimit, holdsTheTurn, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, openCandidates, QUESTION_OPEN, recordedOrder, WITHDRAWN } from '../core/queue.js'
 import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { mergeRepositoryOf } from '../core/repositories/merge-repository.js'
@@ -30,7 +31,7 @@ import { INTAKE_BUS } from '../intake/intake-ports.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
-import { MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
+import { finishedNights, MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, NIGHT_READ_COMMAND, nightReadDraft, unreadAlarm } from '../nodes/merge/mutation-survivors.js'
 import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { launchDirOf } from '../ports/tree-publish.js'
@@ -62,6 +63,15 @@ function modulesAt(root: string): ModuleRegistry {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as ModuleRegistry : {}
 }
 
+function ownerInRowsOf(db: Parameters<typeof ofPr>[0], pr: number): OwnerOfPull | null {
+  const card = ofPr(db, pr)?.card_id ?? null
+  return card === null ? null : { card, release: releases.ofCard(db, card) }
+}
+
+export function ownerOfPull(db: Parameters<typeof ofPr>[0], pr: number): OwnerOfPull | null {
+  return ownerInRowsOf(db, pr) ?? fromArchivedCardRows(db, archive => ownerInRowsOf(archive, pr), null)
+}
+
 export function mutationSurvivorsWatch(root: string): Required<MergeRun>['survivors'] {
   const ci = new GhCiRuns()
   const clock = (): Date => new Date()
@@ -75,7 +85,14 @@ export function mutationSurvivorsWatch(root: string): Required<MergeRun>['surviv
     modules: () => modulesAt(root),
     alarms: {
       told: () => new Set(BUS_CONTRACT.slicesOf(db).where({ actor: MUTATION_SURVIVORS_ACTOR }).slice(BOARD_ALARM, ['reason', 'ref']).filter(({ fields }) => fields.reason === MUTATIONS_UNREAD).map(({ fields }) => String(fields.ref))),
-      tell: (merged, why) => void appendEvent(db, unreadAlarm(merged, why, clock().toISOString()) as Parameters<typeof appendEvent>[1]),
+      tell: (source, why) => void appendEvent(db, unreadAlarm(source, why, clock().toISOString()) as Parameters<typeof appendEvent>[1]),
+    },
+    nights: {
+      finished: () => finishedNights(ci),
+      reportOf: run => nightOfRun((id, artifact) => ci.downloadArtifact(id, artifact), run),
+      read: () => new Set(BUS_CONTRACT.slicesOf(db).where({ actor: MUTATION_SURVIVORS_ACTOR }).slice(COMMAND_EXECUTED, ['command', 'run']).filter(({ fields }) => fields.command === NIGHT_READ_COMMAND).map(({ fields }) => Number(fields.run))),
+      markRead: (run, head) => void appendEvent(db, nightReadDraft(run, head, clock().toISOString()) as Parameters<typeof appendEvent>[1]),
+      ownerOf: pr => ownerOfPull(db, pr),
     },
     clock,
   })
