@@ -1,13 +1,15 @@
 import type { DecisionRepository, StoredDecision } from '../../core/repositories/decision-repository.js'
 import type { StoredEvent } from '../../core/stored-event.js'
+import type { DecisionsDisk } from '../../ports/decisions-disk.js'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DECISION_EXPIRED, DECISION_RECORDED } from '../../core/events.js'
 import { archiveSpentDecisions, BusDecisions, DECISION_FOLDS } from '../../policy/decisions/index.js'
 import { decisionsAdder, decisionsSettler } from '../../policy/decisions/projection.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
+import { decisionsDisk } from '../../ports/decisions-disk.js'
 
 const DECISIONS = path.join(import.meta.dirname, '../../policy/decisions')
 const NAMES_THE_DATABASE = /\bnode:sqlite\b|\bDatabaseSync\b/
@@ -105,10 +107,10 @@ describe('the decisions are given a repository', () => {
   it('a decision is recorded and expires through a repository that has no database behind it', () => {
     const { decisions, events } = decisionsInMemory()
     const file = decisionsFileInAScratch()
-    const settleAt = (now: Date): void => decisionsSettler(decisions, file, () => now, noProjections())()
+    const settleAt = (now: Date): void => decisionsSettler(decisions, decisionsDisk, file, () => now, noProjections())()
     settleAt(NOW)
 
-    const added = decisionsAdder(decisions, file, () => NOW)(['--until', UNTIL, '[owner] the first path'])
+    const added = decisionsAdder(decisions, decisionsDisk, file, () => NOW)(['--until', UNTIL, '[owner] the first path'])
     expect(added.code, added.lines.join('\n')).toBe(0)
     settleAt(NOW)
     expect(new BusDecisions(decisions).inForce()).toEqual([expect.objectContaining({ decisionId: 1, cards: [], written: true })])
@@ -118,6 +120,41 @@ describe('the decisions are given a repository', () => {
     expect(new BusDecisions(decisions).inForce()).toEqual([])
     expect(readFileSync(file, 'utf8')).not.toContain('the first path')
     expect(events.map(({ type, actor }) => [type, actor])).toEqual([[DECISION_RECORDED, 'owner'], [DECISION_EXPIRED, NETWATCH]])
+  })
+
+  it('the file is written only when its text changed, and a failed write is named and tried again on the next tick', () => {
+    const { decisions } = decisionsInMemory()
+    decisions.record({ ts: NOW.toISOString(), decisionId: 1, text: 'the first path', cards: [] })
+    const file = '/d/owner-decisions.md'
+    const files = new Map<string, string>()
+    const attempts: string[] = []
+    let full = true
+    const disk: DecisionsDisk = {
+      exists: each => files.has(each),
+      read: each => files.get(each)!,
+      write: (each, text) => {
+        attempts.push(each)
+        if (full)
+          throw new Error('ENOSPC')
+        files.set(each, text)
+      },
+      remove: each => void files.delete(each),
+      lock: () => () => {},
+    }
+    const named = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const settle = decisionsSettler(decisions, disk, file, () => NOW, noProjections())
+    settle()
+    const lines = named.mock.calls.flat()
+    named.mockRestore()
+    expect(lines).toEqual([`[decisions] ${file} not rebuilt: ENOSPC; the next tick tries again`])
+    expect(files.size).toBe(0)
+
+    full = false
+    settle()
+    expect(files.get(file)).toContain('the first path')
+    const written = attempts.length
+    settle()
+    expect(attempts).toHaveLength(written)
   })
 
   it('a decision bound to a card is archived once that card ends', () => {

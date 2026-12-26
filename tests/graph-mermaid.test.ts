@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { graphOfModel, mermaidFromGraph, PICTURE_STATES } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
@@ -49,7 +50,7 @@ function treeWith(model: RepositoryModel): string {
 }
 
 function graphOf(model: RepositoryModel, root: string) {
-  return graphOfModel(model, deriveModelState(model, root))
+  return graphOfModel(model, deriveModelState(model, repositoryFilesAt(root)))
 }
 
 const PINNED_MERMAID = readFileSync(path.resolve(import.meta.dirname, 'fixtures/model/three-states.mmd'), 'utf8')
