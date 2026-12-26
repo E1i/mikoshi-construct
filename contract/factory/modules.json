@@ -37,6 +37,7 @@
     "scripts/owner/inbox-root.ts",
     "scripts/scratch/run-root.ts",
     "scripts/intake/witness-fields-backfill-root.ts",
+    "scripts/intake/tails-to-records-root.ts",
     "scripts/cli/board-root.ts",
     "scripts/cli/decisions-root.ts",
     "scripts/cli/import-root.ts",

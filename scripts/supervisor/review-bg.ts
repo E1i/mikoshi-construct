@@ -4,7 +4,7 @@ import { shadowReading } from '../core/report.js'
 import { supervisorOpenersOf } from '../core/repositories/supervisor-repository.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, SUPERVISOR_BUS } from './composition.js'
-import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerOn } from './review-bg-process.js'
+import { busShadowProblemsOn, reviewBgBusOf, startReviewWorkerByHandOn } from './review-bg-process.js'
 
 const OPENERS = supervisorOpenersOf({ ...SUPERVISOR_BUS, shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems })
 export const REVIEW_BG_BUS: ReviewBgBus = reviewBgBusOf(OPENERS, SUPERVISOR_BUS.reviewProcess, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS)
@@ -14,5 +14,5 @@ export function busShadowProblems(busPath: string): string[] {
 }
 
 export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
-  return startReviewWorkerOn(REVIEW_BG_BUS, launch, busDir, env, processes)
+  return startReviewWorkerByHandOn(REVIEW_BG_BUS, launch, busDir, env, processes)
 }

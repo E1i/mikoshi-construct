@@ -1,9 +1,11 @@
 import type { OpenSupervisor, SupervisorOpeners } from '../core/repositories/supervisor-repository.js'
-import type { BgResult, DetachedLaunch, ProcessList } from './bg.js'
+import type { BgResult, DetachedLaunch, ProcessList, StartOptions } from './bg.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import { BUS_FILE } from '../core/bus-path.js'
 import { withOpened } from '../core/repositories/supervisor-repository.js'
 import { thisBus } from './bg.js'
+import { registeredStart } from './bus-heal.js'
 import { recordedWorker, recordingStart } from './recorded-worker.js'
 
 export interface ReviewBgBus extends SupervisorOpeners {
@@ -25,13 +27,18 @@ export function busShadowProblemsOn(open: OpenSupervisor, busPath: string): stri
   })
 }
 
-export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList): BgResult {
+export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: Omit<StartOptions, 'record'> = {}): BgResult {
   const held = launch.instanceFile === bus.instanceFile
     ? recordedWorker(bus.openBeats, { file: path.join(busDir, bus.instanceFile), node: bus.reviewProcess, markers: bus.markers, bus: thisBus(env) }, processes)
     : undefined
   if (held !== undefined)
     return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }
-  return recordingStart(bus.openWorkers)(launch, busDir, env, processes)
+  return recordingStart(bus.openWorkers, options)(launch, busDir, env, processes)
+}
+
+export function startReviewWorkerByHandOn(bus: Omit<ReviewBgBus, 'openSupervisor'>, launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEnv, processes: ProcessList, options: Omit<StartOptions, 'record'> = {}): BgResult {
+  const busPath = thisBus(env) ?? path.join(path.dirname(busDir), BUS_FILE)
+  return registeredStart(busPath, (...asked) => startReviewWorkerOn(bus, ...asked, options))(launch, busDir, env, processes)
 }
 
 export function reviewBgBusOf(openers: SupervisorOpeners, reviewProcess: string, instanceFile: string, markers: readonly string[]): ReviewBgBus {
