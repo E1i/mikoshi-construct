@@ -4,6 +4,7 @@ import type { OwnerWait } from '../../src/commands/board/index.js'
 import type { CardStage } from '../../src/commands/board/live-view.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
+import type { ModuleDeclaration } from '../core/declarations.js'
 import type { RoundReads } from '../core/repositories/round-repository.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessTable } from '../intake/witness-fields-backfill.js'
@@ -31,6 +32,7 @@ import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
 import { checkCatalogOf } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
+import { readDeclarations } from '../core/declarations.js'
 import { CARD_STOPPED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusLineOf } from '../core/handoff-status.js'
@@ -48,8 +50,9 @@ import { planMarkdown } from '../window/plan-export.js'
 import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
 import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitHtml } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
+import { cardContour } from './board-page/card-contour.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
-import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_SCROLL, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
+import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_FIND, BACKLOG_SAME, BACKLOG_SCROLL, BACKLOG_TABLE, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, processNames, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { PAGE_SCRIPTS } from './board-page/page-scripts.js'
@@ -123,6 +126,7 @@ export interface BoardPage {
   windowGauges: Gauges | null
   limits: EddiesLimits
   details: Map<number, CardDetail>
+  modules?: readonly ModuleDeclaration[]
   decisions: BoardDecisions
   handoff: Handoff
   repository: string | null
@@ -355,11 +359,32 @@ function flowSlot(page: BoardPage): string {
   ].join('\n')
 }
 
-function cardRowOf(facts: BusFacts, standing: CardStanding): (card: BusCard) => string {
+function headingOf(column: string): string {
+  return column === '' ? '<th scope="col"></th>' : `<th scope="col" data-col="${column}"><button type="button" class="sort" data-sort="${column}">${column}</button></th>`
+}
+
+function markedCell(column: string, value: string, cell: string): string {
+  return `<td data-col="${column}" data-value="${escaped(value)}"${cell.slice('<td'.length)}`
+}
+
+function contourCell(card: BusCard, { details, modules = [] }: BoardPage): string {
+  const contract = details.get(card.id)?.contract
+  const { contour, others } = cardContour(contract?.touches ?? [], contract?.creates ?? [], modules)
+  const [title, more] = others.length === 0 ? ['', ''] : [` title="${escaped(others.join(', '))}"`, ` <span class="more">+${others.length}</span>`]
+  return markedCell('contour', contour, `<td${title}><button type="button" class="contour" data-keep="${escaped(contour)}" aria-pressed="false">${escaped(contour)}</button>${more}</td>`)
+}
+
+function fieldCell(column: string, field: string): string {
+  return markedCell(column, field, column === 'depends' ? cappedReferences(escaped(field)) : `<td${column === 'slug' ? ' class="slug"' : ''}>${escaped(field)}</td>`)
+}
+
+function cardRowOf(page: BoardPage, standing: CardStanding): (card: BusCard) => string {
+  const { facts } = page
   return (card) => {
-    const cells = cardFields(card).map((field, at) => at === COLUMNS.indexOf('depends') - 1 ? cappedReferences(escaped(field)) : `<td${at === 0 ? ' class="slug"' : ''}>${escaped(field)}</td>`).join('')
+    const id = markedCell('card', `#${card.id}`, `<td class="id">${escaped(markedName(`#${card.id}`, card))}</td>`)
+    const cells = cardFields(card).map((field, at) => [COLUMNS[at + 1]!, field] as const).map(([column, field]) => column === 'contour' ? contourCell(card, page) : fieldCell(column, field)).join('')
     const [stage, why] = [escaped(card.stage), standingLine(card, facts, standing, PLAIN_LORE)]
-    return `<tr data-card="${card.id}" data-stage="${stage}"${inLiveView(card, standing) ? ' data-live' : ''}${opener(cardDialog(card.id))}><td class="id">${escaped(markedName(`#${card.id}`, card))}</td>${cells}${cappedCell(`<span class="st" data-stage="${stage}">${stage}</span>${why === null ? '' : `<span class="why">${escaped(why)}</span>`}`)}<td>${OPEN_HINT}</td></tr>`
+    return `<tr data-card="${card.id}" data-stage="${stage}"${inLiveView(card, standing) ? ' data-live' : ''}${opener(cardDialog(card.id))}>${id}${cells}${markedCell('state', card.stage, cappedCell(`<span class="st" data-stage="${stage}">${stage}</span>${why === null ? '' : `<span class="why">${escaped(why)}</span>`}`))}<td>${OPEN_HINT}</td></tr>`
   }
 }
 
@@ -388,7 +413,7 @@ function backlogSlot(facts: BusFacts): string {
   return [
     `<style>${filters.map(filterRule).join('\n')}</style>`,
     `<div class="panel-head"><h2 id="h-backlog">${PLAIN_LORE.boardTabBacklog}</h2><span class="meta">${counted(cards.length, 'card')} · ordered by state, slices under their task</span></div>`,
-    `<nav class="filters" aria-label="Filter by stage">${chip(ALL_FILTER)}${filters.map(chip).join('')}</nav>`,
+    `<div class="narrow"><input type="search" class="find" id="${BACKLOG_FIND}" placeholder="${PLAIN_LORE.boardTable.find}" aria-label="${PLAIN_LORE.boardTable.find}" autocomplete="off" spellcheck="false"><nav class="filters" aria-label="Filter by stage">${chip(ALL_FILTER)}${filters.map(chip).join('')}</nav></div>`,
   ].join('\n')
 }
 
@@ -396,11 +421,12 @@ function taskBody(group: ReturnType<typeof taskGroups>[number], cardRow: (card: 
   return `<tbody class="task-group" data-task="${group.task}" data-collapsed><tr class="task"${group.waits.length === 0 ? '' : ' data-waits'}><th colspan="11" scope="rowgroup"><button type="button" class="task-fold" data-fold="${group.task}" aria-expanded="false">${escaped(taskGroupLine(group))}</button></th></tr>${group.slices.map(cardRow).join('')}</tbody>`
 }
 
-function rowsSlot(facts: BusFacts, held: ReadonlyMap<number, string> = new Map()): string {
+function rowsSlot(page: BoardPage): string {
+  const { facts, held = new Map() } = page
   const cards = backlogCards(facts.cards, facts.at, true)
-  const cardRow = cardRowOf(facts, standingOf(facts, held))
+  const cardRow = cardRowOf(page, standingOf(facts, held))
   return [
-    `<thead><tr>${COLUMNS.map(column => `<th scope="col">${column}</th>`).join('')}</tr></thead>`,
+    `<thead><tr>${COLUMNS.map(headingOf).join('')}</tr></thead>`,
     ...taskGroups(cards, facts.cards, facts.waits).map(group => taskBody(group, cardRow)),
     ...wholeCardsBody(cards.filter(card => card.parent === undefined), cardRow),
   ].join('\n')
@@ -419,7 +445,7 @@ function backlogPanel(filters: readonly string[], slots: BoardSlots): string {
     `<div id="${SLOT_PREFIX}backlog">${slots.backlog}</div>`,
     `<div class="scroll" id="${BACKLOG_SCROLL}"><table id="${SLOT_PREFIX}rows">`,
     slots.rows,
-    '</table></div></section>',
+    `</table></div><div class="same" id="${BACKLOG_SAME}" role="group" aria-label="${PLAIN_LORE.boardTable.same}" hidden></div></section>`,
   ].join('\n')
 }
 
@@ -446,7 +472,7 @@ function statusSlot(facts: BusFacts): string {
 }
 
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, process: processNames(LORE), round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, tables: { backlog: BACKLOG_TABLE }, process: processNames(LORE), round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
 const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${PAGE_SCRIPTS}\n${TERMINAL_SCRIPT}\n${BUS_PICKER_SCRIPT}\n${POPOVER_PLACEMENT_SCRIPT}\n`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
@@ -502,7 +528,7 @@ export function boardData(page: BoardPage): BoardData {
       queue: queueSlot(page),
       flow: flowSlot(page),
       backlog: backlogSlot(page.facts),
-      rows: rowsSlot(page.facts, page.held),
+      rows: rowsSlot(page),
       status: statusSlot(page.facts),
       subtitle: subtitleSlot(page.version, page.buses),
     },
@@ -582,6 +608,7 @@ function boardPageOf(board: BoardPageRepository, busPath: string, now: Date, han
       }),
     ],
     details: cardDetails(board, facts, kept),
+    modules: readDeclarations(process.cwd()).modules,
     config: machineConfig(undefined, busLimitChanges((from, type, fields) => board.slices({ from }, type, fields, 'all'))),
     sessions: sessionViewsOf(board, facts),
     decisions: board.decisions(),
