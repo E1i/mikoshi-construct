@@ -3,7 +3,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
+import { CLOSED_CARD, DROPPED_CARD } from '../../core/card-automaton.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
@@ -23,6 +24,7 @@ const DECISION = 49
 const LANES = 3
 const MACHINE_CORES = 16
 const ENDS = [CARD_DROPPED, CARD_CLOSED] as const
+const ENDED_STATE = { [CARD_DROPPED]: DROPPED_CARD, [CARD_CLOSED]: CLOSED_CARD }
 
 let bench: MergeBench
 let written = 0
@@ -50,6 +52,10 @@ function record(type: string, card: number, payload: Record<string, unknown> = {
 function admit(card: number, source?: string): void {
   const text = `card: ${cardLine(card)}\nbranch: feat/part-${card}\ntouches: scripts/${card}.ts\ncontinue: stop\nwho: shift\n\nDo the card.\n`
   record(CARD_ADMITTED, card, { card: cardLine(card), lane: null, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}-${written}`, text, textSha: textSha(text), ...(source === undefined ? {} : { source }) })
+}
+
+function witnessGreenOnMain(card: number): void {
+  record(WITNESS_RECORDED, card, { verdict: 'green' })
 }
 
 function stop(card: number, reason: string): void {
@@ -98,6 +104,7 @@ describe('an ended card gets no session from any node', () => {
   for (const end of ENDS) {
     it(`a question the session asked is not answered after ${end}`, () => {
       stoppedOnAQuestion(CARD, QUESTION_AGENT)
+      witnessGreenOnMain(CARD)
       expect(answered()).toEqual([CARD])
 
       record(end, CARD)
@@ -133,6 +140,24 @@ describe('an ended card gets no session from any node', () => {
     expect(answered()).toEqual([CARD])
   })
 
+  it('a session that stops after the drop does not bring the review back, and a new admission does', () => {
+    admit(CARD)
+    record(CARD_STARTED, CARD)
+    bench.gitHub.open({ number: PR, head: sha('1'), body: cardLine(CARD) })
+    bench.tick()
+    expect(reviewed()).toEqual([CARD])
+
+    record(CARD_DROPPED, CARD)
+    stop(CARD, QUESTION_AGENT)
+    expect(reviewed()).toEqual([])
+
+    admit(CARD, 'amend')
+    expect(reviewed()).toEqual([])
+
+    admit(CARD)
+    expect(reviewed()).toEqual([CARD])
+  })
+
   it('no node selects an ended card as a candidate', () => {
     for (const [index, end] of ENDS.entries()) {
       const [launch, answer, review, pr] = [CARD + index * 10 + 1, CARD + index * 10 + 2, CARD + index * 10 + 3, PR + index]
@@ -142,12 +167,14 @@ describe('an ended card gets no session from any node', () => {
       bench.gitHub.open({ number: pr, head: sha(String(index + 1)), body: cardLine(review) })
       bench.tick()
       admit(launch)
+      for (const card of [launch, answer, review])
+        witnessGreenOnMain(card)
       expect({ launch: launched().includes(launch), answer: answered().includes(answer), review: reviewed().includes(review) }).toEqual({ launch: true, answer: true, review: true })
 
       for (const card of [launch, answer, review])
         record(end, card)
 
-      expect([launch, answer, review].map(stateOf)).not.toContain('queued')
+      expect([launch, answer, review].map(stateOf)).toEqual([ENDED_STATE[end], ENDED_STATE[end], ENDED_STATE[end]])
       expect({ launch: launched().includes(launch), answer: answered().includes(answer), review: reviewed().includes(review) }).toEqual({ launch: false, answer: false, review: false })
     }
   })

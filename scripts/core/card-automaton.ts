@@ -261,6 +261,11 @@ export function endsSinceTheLastRevive<T extends CardEvent>(ends: readonly T[], 
   return ends.filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id))
 }
 
+export function endedSinceAdmitted(ends: readonly CardEvent[], admissions: readonly CardEvent[]): boolean {
+  const admittedAnew = admissions.filter(admitted => admitted.data?.source !== AMEND_SOURCE)
+  return ends.some(end => !admittedAnew.some(admitted => admitted.id > end.id))
+}
+
 function lastReviveOf(bus: BusContract, db: DatabaseSync, cardId: number): number {
   return bus.events(db, { types: [CARD_ADMITTED], card: cardId, newestFirst: true }).find(admitted => admitted.data?.source === REVIVE_SOURCE)?.id ?? NEVER_REVIVED
 }

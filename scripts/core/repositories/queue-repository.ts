@@ -3,6 +3,9 @@ import type { BusBoundDecision, BusCandidate, BusCandidatePr, BusCandidateRules,
 import type { HoldBus } from '../card-hold.js'
 import type { CardBus, CardReads } from '../card-reads.js'
 import type { LiftedWaitAsk } from './wait-repository.js'
+import { EITHER_JOURNAL } from '../bus-contract.js'
+import { CLOSED_CARD, DROPPED_CARD, endedSinceAdmitted } from '../card-automaton.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED } from '../events.js'
 
 export type QuestionAnswered = (stop: string) => string
 
@@ -129,6 +132,7 @@ export interface CandidateRepository extends ReviewReadings {
   prs: () => readonly BusCandidatePr[]
   reviewedUnderTheCardDecision: (ts: string) => (row: { card_id: number, pr: number | null }) => boolean
   skipsReview: (row: BusCandidate) => boolean
+  cardEnded: (cardId: number) => boolean
   mergeCandidateRows: (prs: readonly BusCandidatePr[]) => BusCandidate[]
   closeCandidateRows: (prs: readonly BusCandidatePr[]) => BusCandidate[]
   openCandidates: (ts: string, queue: BusQueueName, rows: BusCandidate[]) => BusQueuedTask[]
@@ -196,6 +200,13 @@ function reviewReadingsOf(db: DatabaseSync, bus: QueueBus): ReviewReadings {
   }
 }
 
+const ENDED_STATES: ReadonlySet<string | null | undefined> = new Set([CLOSED_CARD, DROPPED_CARD])
+
+function cardEnded(db: DatabaseSync, bus: QueueBus, card: number): boolean {
+  return ENDED_STATES.has(bus.cards(db).cardsAmong([card]).get(card)?.state)
+    || endedSinceAdmitted(bus.events(db, { types: [CARD_CLOSED, CARD_DROPPED], card, legacy: EITHER_JOURNAL }), bus.events(db, { types: [CARD_ADMITTED], card }))
+}
+
 export function candidateRepositoryOf(db: DatabaseSync, rules: ReviewRules): CandidateRepository {
   const bus = rules.queues
   return {
@@ -203,6 +214,7 @@ export function candidateRepositoryOf(db: DatabaseSync, rules: ReviewRules): Can
     prs: () => rules.prs(db),
     reviewedUnderTheCardDecision: ts => rules.reviewedUnderTheCardDecision(db, ts),
     skipsReview: row => rules.fastLane?.(db, row) ?? false,
+    cardEnded: cardId => cardEnded(db, bus, cardId),
     mergeCandidateRows: prs => bus.mergeCandidateRows(db, prs, rules.mergedCards(db)),
     closeCandidateRows: prs => bus.closeCandidateRows(db, prs),
     openCandidates: (ts, queue, rows) => bus.openCandidates(db, ts, queue, rows, rules),
