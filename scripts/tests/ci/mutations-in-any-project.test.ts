@@ -18,7 +18,6 @@ const FILE = 'lib/price.ts'
 const TEST = 'lib/price.spec.ts'
 const VIEW = 'lib/view.tsx'
 const TOOLS = ['typescript', 'vitest']
-const LOADER_OF_THE_SOURCES = 'tsx'
 
 const PROJECT: Readonly<Record<string, string>> = {
   'package.json': '{ "type": "module" }',
@@ -43,7 +42,7 @@ function projectWith(files: Readonly<Record<string, string>>, tools: readonly st
     writeFileSync(path.join(root, file), text)
   }
   mkdirSync(path.join(root, 'node_modules'))
-  for (const tool of [...tools, LOADER_OF_THE_SOURCES])
+  for (const tool of tools)
     symlinkSync(realpathSync(path.join(REPOSITORY, 'node_modules', tool)), path.join(root, 'node_modules', tool))
   return { root, project: projectAt(root, () => Object.keys(files).map(file => `${file}\0`).join('')) }
 }
