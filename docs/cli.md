@@ -60,6 +60,8 @@ it changed other files, and nothing at all where it changed none.
 | `--review <provider>` | `none` | `claude` adds the label-triggered review workflow. It needs a `CODE_REVIEW_API_KEY` secret. |
 | `--review-model <model>` | `claude-sonnet-5` | The model that review workflow runs. |
 | `--lanes <count>` | `3` | How many parallel lanes the bus runs, a whole number from 1 up, recorded as `lanes` in `construct.json`. |
+| `--mutations <ci\|off>` | `ci` in a new project | `ci` adds the workflow that runs the mutations, `off` leaves it out. Never asked. See [Mutations in the CI](#mutations-in-the-ci). |
+| `--mutation-minutes <n>` | `15` | How many minutes the mutations of one pull request may take, a whole number from 1 up. |
 | `--yes`, `-y` | `false` | Ask nothing. Take the defaults and skip the confirmation. |
 | `--dry-run` | `false` | Print the plan and write nothing. |
 
@@ -140,8 +142,8 @@ already on disk. The same changed count decides whether the run names a next ste
 lines cannot disagree.
 
 A second `init` asks nothing `construct.json` already answers. The preset, the agent target, the
-project name, the code-review provider and the number of parallel lanes are all recorded there, so a
-re-run reads them and names them in the configuration block instead of putting the same five
+project name, the code-review provider, the number of parallel lanes and the mutations are all recorded
+there, so a re-run reads them and names them in the configuration block instead of putting the same
 questions again. A flag still
 overrides any of them, and the change is reported like any other change to a recorded value. The one
 question that survives is the confirmation before writing — it authorises this run, which no record
@@ -189,6 +191,30 @@ npx mikoshi-construct init --yes --preset node-backend --review claude --review-
 Adds `.github/workflows/claude-review.yml`, which runs when you put the `claude-review` label on a
 pull request. Add a `CODE_REVIEW_API_KEY` secret to the repository or the workflow will not start.
 
+### Mutations in the CI
+
+```bash
+npx mikoshi-construct init --yes --preset node-backend --mutation-minutes 30
+```
+
+The first `init` writes `.github/workflows/mutations.yml`, named `Mutations`, and asks nothing about it.
+The workflow runs [`construct-mutations`](#construct-mutations) through `npx`, at the version of the
+package that wrote the file:
+
+- `mutations` runs on every pull request, on the lines it changes, for the recorded number of minutes.
+- `night` runs on a schedule on the default branch and finishes what the pull requests left unchecked.
+  Started by hand on the default branch, it also takes a range of merged pull requests, such as `12-40`.
+
+The workflow only reads the repository and needs no secret of yours. No other job needs it, so no merge
+waits for it.
+
+`--mutations off` records `off` and writes no workflow. Where `construct.json` already exists, `init`
+keeps what it says, and a record without `mutations` stays off until you give `--mutations ci`.
+
+A `.github/workflows/mutations.yml` that already exists is left alone and reported with `=`. So after you
+change the minutes, run `construct sync --apply`: it brings the file the construct wrote up to the record
+and to the installed version. After you switch to `off`, delete the file yourself.
+
 ### What init records in construct.json
 
 `construct.json` is the record of the run that wrote it. `manifestVersion` is an integer naming the
@@ -209,6 +235,7 @@ it is read and never written back.
 | `policy` | The workspace import policy as structure, not as rendered source: one entry per package directory naming what it may import. What a run renders into `eslint.config.mjs` follows this, never the other way round. |
 | `discovery` | Where each marker lives, and who wrote it. |
 | `lanes` | How many parallel lanes the bus runs. A record without it reads as `3`. |
+| `mutations` | Whether the CI runs the mutations and for how long: `{ "run": "ci", "minutes": 15 }`. `run` is `ci` or `off`; `minutes` is the time of one pull request, a whole number from 1 up. A record without it, or with another value in either field, reads as `off`. `sync` offers the workflow only where `run` is `ci`. |
 | `serve` | How the repository brings its server up: `command`, `url` and `readyTimeoutMs`. `init` writes the preset's default: `pnpm dev` on `http://localhost:3000/` for `node-backend` and `monorepo`, on `http://localhost:5173/` for `node-frontend`, each with a timeout of `30000`. `node-library` has no server and writes none. A later `init` keeps a declared `serve`; one with an empty command, a URL that does not parse or a timeout that is not a positive whole number is dropped on read. |
 | `visual` | The visual adapter: which changes of this repository change only how it looks. `name` is its name, `styles` the globs of its style files, `markup` the globs of its template markup, and `logic` the regular expressions that mark an expression, a condition or a handler in a changed line of that markup. The repository declares it by hand; `init` writes none, and a later `init` keeps it. One with no name, no path, markup without a `logic` pattern or a pattern that does not compile is dropped on read. With no adapter no change is visual-only. See [A visual-only card](#a-visual-only-card). |
 

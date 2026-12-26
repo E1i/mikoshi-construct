@@ -521,7 +521,7 @@ describe('construct init on an existing monorepo', () => {
     const result = await runInit(ui, { dir, preset: 'monorepo', yes: true, dryRun: false })
     expect(result.status).toBe('done')
     const created = result.written.filter(file => !before.has(file))
-    expect(created.every(file => file.startsWith('.claude/') || file.startsWith('architecture/') || file.startsWith('scripts/construct/') || file === 'construct.json')).toBe(true)
+    expect(created.every(file => file.startsWith('.claude/') || file.startsWith('architecture/') || file.startsWith('scripts/construct/') || file === 'construct.json' || file === '.github/workflows/mutations.yml')).toBe(true)
     expect(created).not.toContain('scripts/tests/lint/syntax-policy.test.ts')
     const rewritten = result.written.filter(file => before.has(file))
     expect(rewritten.sort()).toEqual(['.gitignore', 'AGENTS.md', 'CLAUDE.md', 'package.json', 'packages/shared/package.json'])

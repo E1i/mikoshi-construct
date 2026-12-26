@@ -17,6 +17,10 @@
   },
   "contracts": null,
   "lanes": 7,
+  "mutations": {
+    "run": "ci",
+    "minutes": 15
+  },
   "sharedAppendFiles": [
     "templates/attach/earlier-carriers.json",
     "contract/surface.json",
