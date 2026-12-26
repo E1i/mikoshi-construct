@@ -59,7 +59,7 @@ const EVERY_BLOCK: BusFacts = {
   slots: [{ queue: 'review', used: 1, total: 3 }, { queue: 'answer', used: 0, total: null }],
   cards: CARDS,
   services: [
-    { role: 'window', task: 'operator', tree: null, step: 'awake', session: 's1', gauges: { context: 120_000, spent: 3, model: 'claude-opus-5-5' }, subagents: [{ name: 'implementer', context: 40_000, spent: 1, at: AT }] },
+    { role: 'window', task: 'miko', tree: null, step: 'awake', session: 's1', gauges: { context: 120_000, spent: 3, model: 'claude-opus-5-5' }, subagents: [{ name: 'implementer', context: 40_000, spent: 1, at: AT }] },
     { role: 'review', task: '#12', tree: 'trees/12', step: 'reading', gauges: { context: null, spent: null, model: null } },
   ],
   matrices: [{ pr: 501, head: 'abc1234', full: '■ 3 □ 1 · 2', killed: 3, survived: 1, notRun: 2 }],

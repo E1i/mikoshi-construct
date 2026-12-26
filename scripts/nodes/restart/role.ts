@@ -58,16 +58,15 @@ export function observeRoleStop(roles: RoleRepository, ts: string, actor: string
   return roles.inTransaction(() => roles.record({ ts, type: ROLE_STOPPED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_STOPPED}:${stop.role}:${ts}`, payload: { ...stop }, legacy: false }))
 }
 
-const ROLE_STARTS: Record<Role, string | null> = { miko: MIKO_START, operator: null }
+const ROLE_STARTS: Record<Role, string> = { miko: MIKO_START }
 
 const CHECKOUT_ROLE_STARTS: readonly string[] = [pnpmCommand('miko')]
 
-function ownerDetail(row: RoleRow, start: string | null): string {
-  const stopped = `${row.role} stopped at its ${row.reason} threshold on ${row.handoff}; the bus raises no role`
-  return start === null ? `${stopped}, and ${row.role} has no launcher since the shift runner was removed` : `${stopped}: start it in a terminal with ${start}`
+function ownerDetail(row: RoleRow, start: string): string {
+  return `${row.role} stopped at its ${row.reason} threshold on ${row.handoff}; the bus raises no role: start it in a terminal with ${start}`
 }
 
-const START_COMMANDS = [...Object.values(ROLE_STARTS).filter((start): start is string => start !== null), ...CHECKOUT_ROLE_STARTS]
+const START_COMMANDS = [...Object.values(ROLE_STARTS), ...CHECKOUT_ROLE_STARTS]
 
 interface AnsweredStartWait {
   id: string
@@ -100,14 +99,12 @@ function closeStartWaitsAWindowBeatAnswered(roles: RoleRepository, ts: string, a
 export function roleToOwner(roles: RoleRepository, ts: string, actor: string, thresholds: readonly string[]): RoleToOwner | null {
   return roles.inTransaction(() => {
     closeStartWaitsAWindowBeatAnswered(roles, ts, actor)
-    const stopped = roles.stoppedAtAThreshold(thresholds)
-    const live = stopped.some(each => ROLE_STARTS[each.role] !== null) && roles.windowLive(Date.parse(ts), lastWindowEnd(roles))
-    const row = stopped.find(each => !live || ROLE_STARTS[each.role] === null)
-    if (row === undefined)
+    const row = roles.stoppedAtAThreshold(thresholds)[0]
+    if (row === undefined || roles.windowLive(Date.parse(ts), lastWindowEnd(roles)))
       return null
     const start = ROLE_STARTS[row.role]
     const detail = ownerDetail(row, start)
-    const wait = start === null ? null : roles.openOwnerAnswerWait(ts, actor, { need: 'command', question: roleStartQuestion(detail), command: start })
+    const wait = roles.openOwnerAnswerWait(ts, actor, { need: 'command', question: roleStartQuestion(detail), command: start })
     roles.record({ ts, type: ROLE_TO_OWNER, actor, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_TO_OWNER}:${row.role}:${row.event_id}`, payload: { role: row.role, handoff: row.handoff, detail, wait } satisfies EventPayload<typeof ROLE_TO_OWNER>, legacy: false })
     return { role: row.role, handoff: row.handoff, detail, wait }
   })
