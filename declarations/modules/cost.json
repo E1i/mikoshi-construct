@@ -9,5 +9,8 @@
     "contract/contours/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "src/commands/cost/index.ts"
+  ]
 }
