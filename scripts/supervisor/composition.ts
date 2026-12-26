@@ -67,7 +67,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { foldsOver, followedBy, waitRowsOf } from '../core/card-wait-rows.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
+import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, headPassed, inTransaction, lastBoardBeat, liftHeldAtOpen, mergeOfPr, openBoardBeatWriter, openBus as openBusFile, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
 import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, BY_CARD, BY_PR, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, eventsSince, lastEventId, lastMainSha, lastPer, lastPrLifecycleEvent, lastStatusSetOnHead, lastTsPerActor, latest, latestPrInTheBus, latestTs, mergeRecordOf, ofCard, ofPr, openPrsAmong, processBeats, REVIEWS_OF_A_PR, reviewsOfPr, shardUsedByRun, signStampsSince, unanswered, unendedWindowShardRows, unspentShardRows } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
@@ -80,13 +80,14 @@ import { closedKey, NETWATCH, pathsOfTheLastObservation, prClosed, previousObser
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { ownerWaitCommand, shardRenewalCommand } from '../core/owner-commands.js'
 import { ghInRepositoryOf } from '../core/places.js'
+import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { answersOfAnOldCardBody, appendedAndReduced, cardBodyShaOfCard, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, mergeCandidateRows, onTheHead as onTheReviewedHead, openCandidates, queueTask, queueTaskWithin, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { answerCardReadsOf } from '../core/repositories/answer-repository.js'
 import { cardBodiesOn, cardBodyReadsOf } from '../core/repositories/card-body-repository.js'
-import { decisionJournalOf, decisionReadsOf, decisionRepositoryOf } from '../core/repositories/decision-repository.js'
+import { decisionJournalOf, decisionRepositoryOf, endDecisionsArchivedByAnEarlierVersion } from '../core/repositories/decision-repository.js'
 import { intakeRepositoryOf } from '../core/repositories/intake-repository.js'
 import { nodeRepositoryOf } from '../core/repositories/node-repository.js'
 import { ownerAnswerRepositoryOf } from '../core/repositories/owner-answer-repository.js'
@@ -109,7 +110,7 @@ import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { launchGenerationOf } from '../nodes/launch/card-lives.js'
 import { pathsClosedToSessions } from '../nodes/launch/launch-starter.js'
-import { archiveSpentDecisions, BusDecisions, DECISION_FOLDS, recordDecision as recordDecisionIn } from '../policy/decisions/index.js'
+import { BusDecisions, DECISION_FOLDS, recordDecision as recordDecisionIn } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
 import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, cardDecisionCommand, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
@@ -155,7 +156,14 @@ export { LAUNCH_BUS, launchSessionEnv } from './composition-launch.js'
 export { mainOverlapAt, mutationSurvivorsWatch } from './composition-merge.js'
 export { cardSessionMeasure } from './composition-review.js'
 export { WITNESS_BUS, witnessChildIdentity } from './composition-witness.js'
-export type BusConnection = ReturnType<typeof openBus>
+export type BusConnection = ReturnType<typeof openBusFile>
+
+function openBus(...bus: Parameters<typeof openBusFile>): BusConnection {
+  const db = openBusFile(...bus)
+  endDecisionsArchivedByAnEarlierVersion(db, { appendEvent, netwatch: NETWATCH, inTransaction }, new Date())
+  return db
+}
+
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
 export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: BusConnection) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, reduceProjections: (db: BusConnection, scope: Parameters<typeof reduce>[1]) => reduce(db, scope, busProjections()), EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
@@ -277,7 +285,7 @@ export function cardBusOfTheBus(db: BusConnection): CardBus<OwnerWaitNeed> {
     prOf: pr => prs.ofPr(db, pr),
     pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
     blocksOfCardLine: line => blocksOfCardLine(db, CARD_BLOCKS, line),
-    decidedOnTheCardAfter: decisionReadsOf(db).decidedOnTheCardAfter,
+    decidedOnTheCardAfter: decisionsOfTheBus(db).decidedOnTheCardAfter,
   }
 }
 
@@ -370,7 +378,7 @@ export function ratchetThresholdSets(db: BusConnection): (cardId: number) => Thr
 }
 
 export function cardAllowances(db: BusConnection): (cardId: number) => string[] {
-  return cardId => cardAllowancesIn(new BusDecisions(decisionReadsOf(db)), cardId)
+  return cardId => cardAllowancesIn(new BusDecisions(decisionsOfTheBus(db)), cardId)
 }
 
 export function derivedHolds(db: BusConnection, readTree: (db: BusConnection, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(recordedTreeOf(answerCardReadsOf(bus, BUS_CONTRACT)), cardId, realCardTrees(cardTree))): DerivedHolds {
@@ -384,14 +392,16 @@ export function busCardFolds(): Record<string, Fold> {
 }
 
 const CARD_DECISION_SOURCES: CardDecisionSources = { reviewsOfAPr: REVIEWS_OF_A_PR, storedByKey, latestOnCard: latestCardDecision, reopens: A_CARD_DECISION_REOPENS }
-const [PROJECTED_DECISIONS, EXPIRED_DECISIONS, RECORDED_DECISIONS, MERGE_RECORDS, SHARD_TERM_WAITS] = [[DECISIONS_PROJECTED], [DECISION_EXPIRED], [DECISION_RECORDED], [MERGE_DONE], [OWNER_WAIT_OPENED]]
+const [PROJECTED_DECISIONS, EXPIRED_DECISIONS, IMPORTED_DECISIONS, RECORDED_DECISIONS, MERGE_RECORDS, SHARD_TERM_WAITS] = [[DECISIONS_PROJECTED], [DECISION_EXPIRED], [DECISIONS_IMPORTED], [DECISION_RECORDED], [MERGE_DONE], [OWNER_WAIT_OPENED]]
 const ENDED_CARD_STATES: readonly (string | null)[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD]
 
 export const DECISION_EVENT_READS: DecisionPort = {
   actorOf: (db, eventId) => byId(db, eventId)?.actor ?? null,
   projectedBefore: (db, eventId) => events(db, { types: PROJECTED_DECISIONS, legacy: EITHER_JOURNAL, limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
-  expiredDecisionIds: db => events(db, { types: EXPIRED_DECISIONS, legacy: EITHER_JOURNAL }).map(event => event.data?.decision_id),
-  recordedByTheOwner: db => events(db, { types: RECORDED_DECISIONS }).filter(event => event.actor === OWNER),
+  expiredDecisionIds: (db, before) => events(db, { types: EXPIRED_DECISIONS, legacy: EITHER_JOURNAL, before }).map(event => event.data?.decision_id),
+  importedDecisionIds: db => events(db, { types: IMPORTED_DECISIONS, legacy: EITHER_JOURNAL }).flatMap(event => Array.isArray(event.data?.decisions) ? event.data.decisions.map((entry: { decision_id?: unknown } | null) => entry?.decision_id) : []),
+  recordedByTheOwner: (db, query) => events(db, { ...query, types: RECORDED_DECISIONS }).filter(event => event.actor === OWNER),
+  plansInState: (db, state) => plans.inState(db, state).map(plan => plan.id),
   tsOf: (db, eventIds) => new Map(events(db, { ids: eventIds, legacy: EITHER_JOURNAL }).map(event => [event.id, event.ts])),
   cardEnded: state => ENDED_CARD_STATES.includes(state),
   waitIdsAmong: (db, ids) => [...cardReadsOfTheBus(db).waitStatesAmong(ids).keys()],
@@ -402,15 +412,15 @@ export const DECISION_EVENT_READS: DecisionPort = {
 }
 
 const decisionsInTheFolds = (db: BusConnection): DecisionRepository => decisionRepositoryOf(db, DECISION_EVENT_READS)
-export const decisionsOfTheBus = (db: BusConnection): DecisionJournal => decisionJournalOf(db, DECISION_EVENT_READS)
-
+export function decisionsOfTheBus(db: BusConnection): DecisionJournal {
+  return decisionJournalOf(db, DECISION_EVENT_READS)
+}
 export const recordDecision = (db: BusConnection, decision: OwnerDecision): void => recordDecisionIn(decisionsOfTheBus(db), decision)
 
 function cardWaitParts(): OnAConnection<CardWaitParts> {
   const folds = busCardFolds()
   return db => ({
     waits: waitRowsOf(db),
-    archiveSpentDecisions: () => archiveSpentDecisions(decisionsInTheFolds(db)),
     prRow: pr => cardBusOfTheBus(db).prOf(pr) ?? undefined,
     prsOfCard: cardId => prs.ofCard(db, cardId).map(row => row.pr),
     foldCard: event => folds[event.type]!(db, event),
@@ -499,10 +509,7 @@ export function busProjections(): Projections & { report: ReportBus } {
   const projections: Projections = {
     folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), foldsOver(CARD_WAIT_FOLDS, cardWaitParts()), MUTATION_FOLDS],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
-    settle: (db) => {
-      closeWaitsOpenedBeforeTheEndOn(ownerWaits(db))
-      archiveSpentDecisions(decisionsInTheFolds(db))
-    },
+    settle: db => closeWaitsOpenedBeforeTheEndOn(ownerWaits(db)),
   }
   return { ...projections, report: reportBusOf(projections) }
 }

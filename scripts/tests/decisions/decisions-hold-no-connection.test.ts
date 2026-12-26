@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DECISION_EXPIRED, DECISION_RECORDED } from '../../core/events.js'
-import { archiveSpentDecisions, BusDecisions, DECISION_FOLDS } from '../../policy/decisions/index.js'
+import { BusDecisions, DECISION_FOLDS, expireDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdder, decisionsSettler } from '../../policy/decisions/projection.js'
 import { answersOfTheDecisions } from '../../policy/decisions/wait-folds.js'
 import { decisionsDisk } from '../../ports/decisions-disk.js'
@@ -51,7 +51,6 @@ function decisionsInMemory(waits: readonly string[] = []): DecisionsInMemory {
   let reduced = 0
   let projected = false
   const held = (): HeldDecision[] => [...table.values()].sort((a, b) => a.decisionId - b.decisionId)
-  const inForce = (): HeldDecision[] => held().filter(row => row.state === 'in-force')
   const append = (ts: string, type: string, actor: string, dedupeKey: string, payload: Record<string, unknown>): boolean => {
     if (journal.some(event => event.dedupe_key === dedupeKey))
       return false
@@ -60,34 +59,31 @@ function decisionsInMemory(waits: readonly string[] = []): DecisionsInMemory {
   }
   const decisions: DecisionRepository = {
     netwatch: NETWATCH,
-    inForce: () => inForce().map(({ decisionId, text, cards, source, until }) => ({ decisionId, text, cards, source, until })),
-    scopedInForce: () => inForce().filter(row => row.cards.length > 0),
+    inForce: () => held().map(({ decisionId, text, cards, source, until }) => ({ decisionId, text, cards, source, until })),
     holds: decisionId => table.has(decisionId),
     recordedAfter: (decisionId, eventId) => (table.get(decisionId)?.eventId ?? 0) > eventId,
     decidedOnTheCardAfter: (eventId, cardId) => held().some(row => row.eventId > eventId && row.cards.includes(cardId)),
     rows: () => held(),
     numbers: () => held().map(row => row.decisionId),
-    supersededNumbers: () => held().flatMap(row => row.supersedes),
+    importedNumbers: () => [],
     expiredNumbers: () => [],
     ofEvent: eventId => held().filter(row => row.eventId === eventId).map(row => ({ decisionId: row.decisionId, text: row.text, scope: JSON.stringify(row.cards) })),
-    recordedByTheOwner: () => journal.filter(event => event.type === DECISION_RECORDED),
+    recordedByTheOwner: ({ before = Infinity } = {}) => journal.filter(event => event.type === DECISION_RECORDED && event.id < before),
     actorOf: eventId => journal[eventId - 1]?.actor ?? null,
     projectedBefore: () => projected,
     cardStates: cardIds => new Map(cardIds.flatMap(card => cards.has(card) ? [[card, cards.get(card)!] as const] : [])),
     cardEnded: state => state === 'merged',
+    openReleases: () => [],
+    closedReleases: () => [],
     waitIdsAmong: ids => waits.filter(wait => ids.includes(wait)),
     record: ({ ts, decisionId, text, cards, supersedes = [] }) => append(ts, DECISION_RECORDED, 'owner', `${DECISION_RECORDED}:${decisionId}`, { decision_id: decisionId, text, scope: cards, source: 'owner', supersedes }),
-    expire: (ts, decisionId, until) => append(ts, DECISION_EXPIRED, NETWATCH, `${DECISION_EXPIRED}:${decisionId}:${until}`, { decision_id: decisionId, until }),
+    expire: (ts, decisionId, reason) => append(ts, DECISION_EXPIRED, NETWATCH, `${DECISION_EXPIRED}:${decisionId}:${reason}`, { decision_id: decisionId, reason }),
     startProjecting: () => projected = true,
-    insert: ({ decisionId, text, cards, source, eventId, until }, supersedes) => void table.set(decisionId, { decisionId, text, cards: [...cards], source, eventId, until, supersedes: [...supersedes], state: 'in-force', ts: journal[eventId - 1]!.ts }),
+    insert: ({ cards, supersedes, ...entry }) => void table.set(entry.decisionId, { ...entry, cards: [...cards], supersedes: [...supersedes], ts: journal[entry.eventId - 1]!.ts }),
     putInForce: () => {
       throw new Error('nothing is imported here')
     },
-    archive: (decisionId) => {
-      const row = table.get(decisionId)
-      if (row !== undefined)
-        row.state = 'archived'
-    },
+    remove: decisionId => void table.delete(decisionId),
     reducePending: () => {
       for (const event of journal.slice(reduced))
         DECISION_FOLDS[event.type]!(decisions, event)
@@ -157,17 +153,19 @@ describe('the decisions are given a repository', () => {
     expect(attempts).toHaveLength(written)
   })
 
-  it('a decision bound to a card is archived once that card ends', () => {
+  it('a decision bound to a card is deleted once that card ends', () => {
     const { decisions, cards } = decisionsInMemory()
     decisions.record({ ts: NOW.toISOString(), decisionId: 1, text: 'about the card', cards: [CARD] })
     decisions.reducePending(noProjections())
     cards.set(CARD, 'running')
-    archiveSpentDecisions(decisions)
-    expect(decisions.numbers().length - decisions.inForce().length).toBe(0)
+    expireDecisions(decisions, NOW)
+    decisions.reducePending(noProjections())
+    expect(decisions.numbers()).toEqual([1])
 
     cards.set(CARD, 'merged')
-    archiveSpentDecisions(decisions)
-    expect(decisions.inForce()).toEqual([])
+    expireDecisions(decisions, NOW)
+    decisions.reducePending(noProjections())
+    expect(decisions.numbers()).toEqual([])
   })
 
   it('the answer of a decision names its number, its cards and the waits its words name', () => {

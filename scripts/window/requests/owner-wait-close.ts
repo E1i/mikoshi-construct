@@ -40,7 +40,7 @@ export function bindingWordsToTheCard(context: RequestContext, cardId: number, w
   const already = context.sameWordsBoundTo(words, [cardId])
   if (already !== null)
     return { line: `a decision with these words is bound to card #${cardId} already`, decision: already }
-  const written = context.writtenDecision([...flagsOf('--card', `#${cardId}`), ...context.settledFlags(), `${OWNER_SOURCE} ${words}`])
+  const written = context.writtenDecision([...flagsOf('--card', `#${cardId}`), `${OWNER_SOURCE} ${words}`])
   if (written.code !== 0)
     return { line: `the decision binding it to card #${cardId} is not written: ${written.lines.join('; ')}`, decision: null }
   return { line: `bound to card #${cardId} as a decision: ${written.lines.join('; ')}`, decision: decisionIdIn(written.lines) }

@@ -129,11 +129,11 @@ describe('decisions-add-root.ts and answer.ts take the window runner from their 
   it('the owner shell passes its runner down to the decision request', () => {
     const { db, channel } = scratch()
     const asked: (readonly string[])[] = []
-    expect(requestFromOwnerShell(['[owner] y.'], channel, db, NOW, () => {}, () => {}, (argv) => {
+    expect(requestFromOwnerShell(['--card', '#5', '[owner] y.'], channel, db, NOW, () => {}, () => {}, (argv) => {
       asked.push(argv)
       return 0
     })).toBe(0)
-    expect(asked).toEqual([['decisions:add', '--from', 'answer', '[owner] y.']])
+    expect(asked).toEqual([['decisions:add', '--from', 'answer', '--card', '#5', '[owner] y.']])
   })
 
   it('runOwnerAnswer hands an answer and a stop to the window through the request it is given', () => {

@@ -1,6 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Fold, StoredEvent } from './stored-event.js'
-import { DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
 
 export interface OwnerDecision {
   ts: string
@@ -8,6 +7,8 @@ export interface OwnerDecision {
   text: string
   cards: number[]
   supersedes?: number[]
+  release?: string | null
+  standing?: boolean
 }
 
 export interface InForceRow {
@@ -16,6 +17,7 @@ export interface InForceRow {
   cards: number[]
   source: string | undefined
   until: string | null
+  release?: string
 }
 
 export interface ScopedDecision {
@@ -35,7 +37,8 @@ export interface DecisionRow {
   text: string
   cards: number[]
   until: string | null
-  state: string
+  release: string | null
+  standing: boolean
   source: string
   supersedes: number[]
   eventId: number
@@ -50,6 +53,20 @@ export interface DecisionEntry {
   until: string | null
 }
 
+export interface RecordedEntry extends DecisionEntry {
+  supersedes: readonly number[]
+  release: string | null
+  standing: boolean
+}
+
+export type DecisionEnd = 'until' | 'release' | 'cards' | 'archived'
+
+export interface RecordedQuery {
+  since?: number
+  before?: number
+  mentions?: string
+}
+
 export type StoredDecision = Omit<DecisionRow, 'eventId'> & { ts: string }
 
 export type CardStates = ReadonlyMap<number, string | null>
@@ -62,34 +79,35 @@ export interface DecisionProjections {
 export interface DecisionReads {
   inForce: () => InForceRow[]
   recordedAfter: (decisionId: number, eventId: number) => boolean
-  decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
 }
 
 export interface DecisionJournal extends DecisionReads {
   netwatch: string
+  decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
   holds: (decisionId: number) => boolean
-  scopedInForce: () => ScopedDecision[]
   rows: () => StoredDecision[]
   numbers: () => number[]
-  supersededNumbers: () => number[]
-  expiredNumbers: () => number[]
+  importedNumbers: () => number[]
+  expiredNumbers: (before?: number) => number[]
   ofEvent: (eventId: number) => DecisionOfAnEvent[]
-  recordedByTheOwner: () => StoredEvent[]
+  recordedByTheOwner: (query?: RecordedQuery) => StoredEvent[]
   actorOf: (eventId: number) => string | null
   projectedBefore: (eventId?: number) => boolean
   cardStates: (cardIds: readonly number[]) => CardStates
   cardEnded: (state: string | null) => boolean
+  openReleases: () => string[]
+  closedReleases: () => string[]
   waitIdsAmong: (ids: readonly string[]) => string[]
   record: (decision: OwnerDecision) => boolean
-  expire: (ts: string, decisionId: number, until: string) => boolean
+  expire: (ts: string, decisionId: number, reason: DecisionEnd) => boolean
   startProjecting: (ts: string) => boolean
   reducePending: (projections: DecisionProjections) => void
 }
 
 export interface DecisionRepository extends DecisionJournal {
-  insert: (entry: DecisionEntry, supersedes: readonly number[]) => void
+  insert: (entry: RecordedEntry) => void
   putInForce: (entry: DecisionEntry) => void
-  archive: (decisionId: number) => void
+  remove: (decisionId: number) => void
 }
 
 interface DecisionTableRow {
@@ -97,30 +115,32 @@ interface DecisionTableRow {
   text: string
   scope: string | null
   until: string | null
-  state: string
+  release: string | null
+  standing: number | null
   source: string
   supersedes: string | null
   event_id: number
 }
 
-const IN_FORCE = `SELECT * FROM decisions WHERE state = '${DECISION_IN_FORCE}' ORDER BY decision_id`
-const SCOPED_IN_FORCE = `
-  SELECT decision_id, text, scope FROM decisions
-  WHERE state = '${DECISION_IN_FORCE}' AND json_array_length(coalesce(scope, '[]')) > 0
-`
+type InForceTableRow = Omit<DecisionTableRow, 'source' | 'release'> & { source?: string, release?: string | null }
+
+const IN_FORCE = 'SELECT * FROM decisions ORDER BY decision_id'
 const HELD = 'SELECT 1 FROM decisions WHERE decision_id = ?'
 const RECORDED_AFTER = 'SELECT 1 FROM decisions WHERE decision_id = ? AND event_id > ?'
 const A_DECISION_NAMING_THE_CARD_AFTER = 'SELECT 1 FROM decisions AS answer, json_each(answer.scope) AS named WHERE answer.event_id > ? AND named.value = ? LIMIT 1'
-const DECISION_ROWS = 'SELECT decision_id, text, scope, until, state, source, supersedes, event_id FROM decisions ORDER BY decision_id'
+const DECISION_ROWS = 'SELECT decision_id, text, scope, until, release, standing, source, supersedes, event_id FROM decisions ORDER BY decision_id'
 const NUMBERS = 'SELECT decision_id FROM decisions'
-const SUPERSEDED = `SELECT named.value AS decision_id FROM decisions, json_each(coalesce(decisions.supersedes, '[]')) AS named`
 const OF_EVENT = 'SELECT decision_id, text, scope FROM decisions WHERE event_id = ?'
-const INSERT = 'INSERT INTO decisions (decision_id, text, scope, source, event_id, until, supersedes) VALUES (?, ?, ?, ?, ?, ?, ?)'
+const INSERT = 'INSERT INTO decisions (decision_id, text, scope, source, event_id, until, supersedes, release, standing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
 const PUT_IN_FORCE = `
-  INSERT INTO decisions (decision_id, text, scope, source, event_id, until, state) VALUES (?, ?, ?, ?, ?, ?, '${DECISION_IN_FORCE}')
-  ON CONFLICT (decision_id) DO UPDATE SET text = excluded.text, scope = excluded.scope, source = excluded.source, event_id = excluded.event_id, until = excluded.until, state = excluded.state
+  INSERT INTO decisions (decision_id, text, scope, source, event_id, until) VALUES (?, ?, ?, ?, ?, ?)
+  ON CONFLICT (decision_id) DO UPDATE SET text = excluded.text, scope = excluded.scope, source = excluded.source, event_id = excluded.event_id, until = excluded.until, release = NULL, standing = NULL
 `
-const ARCHIVE = `UPDATE decisions SET state = '${DECISION_ARCHIVED}' WHERE decision_id = ?`
+const REMOVE = 'DELETE FROM decisions WHERE decision_id = ?'
+const STATE_OF_AN_EARLIER_VERSION = 'state'
+const COLUMN_OF_THIS_VERSION = 'standing'
+const COLUMNS = `SELECT name FROM pragma_table_info('decisions')`
+const ARCHIVED_BY_AN_EARLIER_VERSION = `SELECT decision_id FROM decisions WHERE ${STATE_OF_AN_EARLIER_VERSION} = 'archived' ORDER BY decision_id`
 
 function numbersIn(list: string | null | undefined): number[] {
   return JSON.parse(list ?? '[]') as number[]
@@ -132,16 +152,14 @@ function decisionIdsOf(db: DatabaseSync, sql: string): number[] {
 
 export function decisionReadsOf(db: DatabaseSync): DecisionReads {
   return {
-    inForce: () => (db.prepare(IN_FORCE).all() as unknown as (Omit<DecisionTableRow, 'source'> & { source?: string })[])
-      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until })),
+    inForce: () => (db.prepare(IN_FORCE).all() as unknown as InForceTableRow[])
+      .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), source: row.source, until: row.until, ...(typeof row.release === 'string' ? { release: row.release } : {}) })),
     recordedAfter: (decisionId, eventId) => db.prepare(RECORDED_AFTER).get(decisionId, eventId) !== undefined,
-    decidedOnTheCardAfter: (eventId, cardId) => db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined,
   }
 }
 
-export function scopedDecisionsInForce(db: DatabaseSync): ScopedDecision[] {
-  return (db.prepare(SCOPED_IN_FORCE).all() as { decision_id: number, text: string, scope: string }[])
-    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope) }))
+export function holdsDecisionOnTheCardAfter(db: DatabaseSync, eventId: number, cardId: number): boolean {
+  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined
 }
 
 export function holdsDecision(db: DatabaseSync, decisionId: number): boolean {
@@ -150,15 +168,11 @@ export function holdsDecision(db: DatabaseSync, decisionId: number): boolean {
 
 export function allDecisions(db: DatabaseSync): DecisionRow[] {
   return (db.prepare(DECISION_ROWS).all() as unknown as DecisionTableRow[])
-    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), until: row.until, state: row.state, source: row.source, supersedes: numbersIn(row.supersedes), eventId: Number(row.event_id) }))
+    .map(row => ({ decisionId: Number(row.decision_id), text: row.text, cards: numbersIn(row.scope), until: row.until, release: row.release, standing: row.standing === 1, source: row.source, supersedes: numbersIn(row.supersedes), eventId: Number(row.event_id) }))
 }
 
 export function decisionNumbers(db: DatabaseSync): number[] {
   return decisionIdsOf(db, NUMBERS)
-}
-
-export function supersededDecisionNumbers(db: DatabaseSync): number[] {
-  return decisionIdsOf(db, SUPERSEDED)
 }
 
 export function decisionsOfEvent(db: DatabaseSync, eventId: number): DecisionOfAnEvent[] {
@@ -166,14 +180,20 @@ export function decisionsOfEvent(db: DatabaseSync, eventId: number): DecisionOfA
     .map(row => ({ decisionId: Number(row.decision_id), text: row.text, scope: row.scope ?? '[]' }))
 }
 
-export function insertDecision(db: DatabaseSync, { decisionId, text, cards, source, eventId, until }: DecisionEntry, supersedes: readonly number[]): void {
-  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes))
+export function insertDecision(db: DatabaseSync, { decisionId, text, cards, source, eventId, until, supersedes, release, standing }: RecordedEntry): void {
+  db.prepare(INSERT).run(decisionId, text, JSON.stringify(cards), source, eventId, until, JSON.stringify(supersedes), release, standing ? 1 : null)
 }
 
 export function putDecisionInForce(db: DatabaseSync, { decisionId, text, cards, source, eventId, until }: DecisionEntry): void {
   db.prepare(PUT_IN_FORCE).run(decisionId, text, JSON.stringify(cards), source, eventId, until)
 }
 
-export function archiveDecision(db: DatabaseSync, decisionId: number): void {
-  db.prepare(ARCHIVE).run(decisionId)
+export function removeDecision(db: DatabaseSync, decisionId: number): void {
+  db.prepare(REMOVE).run(decisionId)
+}
+
+export function decisionsArchivedByAnEarlierVersion(db: DatabaseSync): number[] {
+  const columns = (db.prepare(COLUMNS).all() as { name: string }[]).map(column => column.name)
+  const upgraded = [STATE_OF_AN_EARLIER_VERSION, COLUMN_OF_THIS_VERSION].every(column => columns.includes(column))
+  return upgraded ? decisionIdsOf(db, ARCHIVED_BY_AN_EARLIER_VERSION) : []
 }

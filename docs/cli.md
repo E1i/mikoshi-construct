@@ -1225,22 +1225,27 @@ as its reason, drops the card for good: it leaves the lanes, the backlog and the
 number is never given out again. A drop is refused for a card that has ended and for a card with a live session,
 which is stopped first. A sentence in place of the action is refused with the list of actions and the open waits of the card.
 
-`pnpm owner:answer decide ['#<card>'] "<words>"` records the owner's decision, bound to the card when one is named, and moves nothing.
+`pnpm owner:answer decide '#<card>' "<words>"` records the owner's decision bound to the card and moves nothing; the decision ends with the card.
+`pnpm owner:answer decide --standing "<words>"` records a standing rule, which lives until another decision supersedes it.
+Words with neither a card nor `--standing` nor a term at their end (`· until <YYYY-MM-DDTHH:MMZ>`) are refused, and the refusal prints the ready command.
+An answer to a wait that names no card closes the wait and records no decision; the outcome prints the command that keeps the words as a standing rule.
 
 ```bash
 pnpm owner:answer Q336 1 "the config belongs to this card"
 pnpm owner:answer '#1743' drop "no longer needed"
 pnpm owner:answer decide '#1743' "keep the stop word in the CLI"
+pnpm owner:answer decide --standing "allow-live merge"
 ```
 
 | Option | Default | What it does |
 |---|---|---|
 | `Q<N> <option> [comment]` | — | The wait, the number of one of its options and a comment. |
 | `#<card> <action> [comment]` | — | The card, one of `launch`, `takeover`, `stop`, `drop`, and a comment. |
-| `decide [#<card>] <words>` | — | The owner's decision in words. |
+| `decide #<card> <words>` | — | The owner's decision in words, for as long as the card lives. |
+| `decide --standing <words>` | — | A standing rule of the owner, bound to no card. |
 
-Exit `0` when the word and the request are written; `2` when an argument is missing, the wait is not open, or the option or the action
-is not one of those listed, and nothing is written.
+Exit `0` when the word and the request are written; `2` when an argument is missing, the wait is not open, the option or the action
+is not one of those listed, or a decision has no end and no `--standing`, and nothing is written.
 
 ## construct-answer
 

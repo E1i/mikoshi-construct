@@ -8,11 +8,10 @@ import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../owner/say.js
 import { withOwnerShellBus } from '../owner/shell-bus.js'
 import { roundLimitHeadRefusal } from '../policy/decisions/add.js'
 import { OWNER_SOURCE, PREFIX } from '../policy/decisions/decisions.js'
-import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, FILE_FLAG, parseArgs, SETTLED_FLAG, sourceRefusal, SUPERSEDES_FLAG, UNTIL_FLAG } from '../policy/decisions/writer.js'
+import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, endlessRefusal, FILE_FLAG, parseArgs, RELEASE_FLAG, sourceRefusal, STANDING_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../policy/decisions/writer.js'
 import { OWNER_SHELL_PORTS, runRequest, SESSION_VARIABLE } from '../window/window-door.js'
 
-export const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
-const FLAGS_THE_BUS_KEEPS = [FILE_FLAG, SETTLED_FLAG]
+export const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${RELEASE_FLAG} <plan id>] [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] [${STANDING_FLAG}] "[owner] <decision>"`
 
 const OWNER_SHELL_SESSION = 'owner-shell'
 const CREATES_FLAG = '--creates'
@@ -78,7 +77,7 @@ export function requestDecision(args: readonly string[], requests: WindowRequest
 
 function ownerShellDecisionOf(args: readonly string[]): ReturnType<typeof parseArgs> {
   const { rest } = splitCreates(args)
-  return FLAGS_THE_BUS_KEEPS.some(flag => rest.includes(flag)) ? null : parseArgs(rest)
+  return rest.includes(FILE_FLAG) ? null : parseArgs(rest)
 }
 
 function decisionBeforeTheBus(args: readonly string[], invoker: Invoker, out: (line: string) => void, err: (line: string) => void): number | null {
@@ -99,9 +98,9 @@ export function requestFromOwnerShell(args: string[], channel: string, requests:
     err(`${PREFIX}${OWNER_SHELL_USAGE}`)
     return 2
   }
-  const source = sourceRefusal(parsed.text)
-  if (source !== null) {
-    err(source)
+  const refusal = sourceRefusal(parsed.text) ?? endlessRefusal(args, parsed)
+  if (refusal !== null) {
+    err(refusal)
     return 1
   }
   const headRefusal = headRefusalIn([parsed.text], requests)

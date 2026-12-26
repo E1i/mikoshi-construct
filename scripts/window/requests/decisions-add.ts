@@ -1,4 +1,5 @@
 import type { RequestExecutor } from './context.js'
+import { STANDING_FLAG } from '../../core/consumer-commands.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
 import { ANSWER_SOURCE, cardIdOf, consumeOwnerWord, OWNER_SOURCE, OWNER_WORD_NOT_FOUND } from './reach.js'
 import { flagsOf, HEAD_WORD, text, unreleasedWord } from './request.js'
@@ -22,7 +23,7 @@ export const execute: RequestExecutor = (context, _request, payload) => {
   const already = context.sameWordsBoundTo(words, (Array.isArray(payload.cards) ? payload.cards : []).map(card => cardIdOf(card)).filter((card): card is number => card !== null))
   if (already !== null)
     return { done: true, why: `D-${already} already holds these words of the owner for the same cards, so no second decision is written and no second answer is queued; owner word ${word.file} used` }
-  const written = context.writtenDecision([...flagsOf('--supersedes', payload.supersedes), ...flagsOf('--card', payload.cards), ...flagsOf('--until', payload.until), ...context.settledFlags(), filled])
+  const written = context.writtenDecision([...flagsOf('--supersedes', payload.supersedes), ...flagsOf('--card', payload.cards), ...flagsOf('--release', payload.release), ...flagsOf('--until', payload.until), ...(payload.standing === true ? [STANDING_FLAG] : []), filled])
   const done = written.code === 0
   const fate = done ? 'used' : word.release() ? 'left unused' : unreleasedWord(word.file)
   return { done, why: [...written.lines, `owner word ${word.file} ${fate}`].join('; ') }

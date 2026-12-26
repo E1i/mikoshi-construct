@@ -20,7 +20,7 @@ import { CARD_VERIFIED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { cardStartedLines } from '../../core/tasks.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
-import { archiveOf, decisionsNumbered } from '../../policy/decisions/read.js'
+import { inForceNumbered } from '../../policy/decisions/read.js'
 import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { readGhJson } from '../../ports/gh.js'
 
@@ -365,12 +365,11 @@ function sharingRefusal(deps: TaskCloseDeps, reference: string, cards: number[])
     return `--shared-by '${reference}' is not an owner decision D-<N>; nothing written`
   if (deps.decisionsFile === undefined)
     return `--shared-by ${reference} is checked against the owner decisions, and no decisions file is given; nothing written`
-  const files = [deps.decisionsFile, archiveOf(deps.decisionsFile)]
-  const found = decisionsNumbered(deps.decisionsFile, deps.read, Number(reference.slice(2)))
+  const decision = inForceNumbered(deps.decisionsFile, deps.read, Number(reference.slice(2)), deps.now())
   const named = cards.map(card => `#${card}`).join(' and ')
-  if (found.length === 0)
-    return `--shared-by ${reference}: no decision ${reference} in ${files.join(' or ')}; nothing written`
-  if (!found.some(decision => cards.every(card => cardsNamedBy(decision).has(card))))
+  if (decision === undefined)
+    return `--shared-by ${reference}: no decision ${reference} in force in ${deps.decisionsFile}; nothing written`
+  if (!cards.every(card => cardsNamedBy(decision).has(card)))
     return `--shared-by ${reference} does not name ${named}, so it does not share the pull request between them; nothing written`
   return null
 }

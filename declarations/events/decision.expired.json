@@ -3,6 +3,6 @@
   "constant": "DECISION_EXPIRED",
   "payload": [
     "decision_id",
-    "until"
+    "reason"
   ]
 }

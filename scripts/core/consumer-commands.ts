@@ -4,6 +4,14 @@ export const DECISION_PLACEHOLDER = '<decision>'
 
 export const GENERAL_DECISION_TARGET = 'decide'
 
+export const STANDING_FLAG = '--standing'
+
+const LIVE_INSIDE_DOUBLE_QUOTES = /["\\$`]/g
+
+export function quotedWords(words: string): string {
+  return `"${words.replace(LIVE_INSIDE_DOUBLE_QUOTES, '\\$&')}"`
+}
+
 export type CommandPlace = 'installed' | 'checkout'
 
 export interface ConsumerCommand {
@@ -81,7 +89,7 @@ export function cardTargetOf(card: number): string {
 
 export function consumerDecisionCommand(words: string, cards: readonly number[] = []): string {
   if (cards.length === 0)
-    return `${commandFor('answer-decide', 'installed')} "${words}"`
+    return commandLine(commandFor('answer-decide', 'installed'), [STANDING_FLAG, quotedWords(words)])
   return cards.map(card => answerBinCommand(`${GENERAL_DECISION_TARGET} ${cardTargetOf(card)}`, words)).join(COMMAND_JOIN)
 }
 
