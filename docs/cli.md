@@ -2123,8 +2123,8 @@ a live board already answers to your token on the port recorded in
 version stays, and its board is opened; an older one is stopped, its terminals end with it, and this version
 starts in its place on its own port. A server too old to name its version cannot be stopped this way: the new
 one takes its place in the port file, and the old one runs until you stop it. The server runs until you stop
-it with Ctrl-C or until a newer version takes over, which ends it with exit 0. The factory's keep-alive runs the same command as a
-daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
+it with Ctrl-C or until a newer version takes over, which ends it with exit 0. The factory's keep-alive runs the same server from the installed
+package, with the way to the bus that a drop needs (`dist/scripts/cli/board-server-root.js`), as a daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
 exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
 
 The server refuses with `403` any request that carries a window or card session's marks (the headers
@@ -2145,6 +2145,14 @@ is answered `501` and the page names the install line. On macOS and Linux it is 
 your profile files; unless `NO_COLOR` is set, it gets `CLICOLOR=1` and `COLORTERM=truecolor`, each only where you
 have not set it. The terminal wears the colours of the board and the Martian Mono font, which the server itself
 serves; when the font does not load, the terminal opens in the monospace font of the board.
+
+The dialog of a card that has not ended carries a drop control with a required reason, shown only on a live page
+that holds the token. It names the open cards that depend on this one; they do not stop the drop. The control
+posts to `POST /drop`, behind the same checks as `POST /shell`, which writes the same word and request as
+`construct-answer '#<card>' drop "<reason>"` to the bus the page shows and waits up to 15 seconds for the bus.
+The dialog then shows the answer: dropped, not answered yet, or refused with the reason. Only the board the
+factory keeps up can drop a card: a server you start with `construct board` answers `501`, writes nothing, and
+the dialog says so.
 
 With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
 tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,

@@ -16,6 +16,7 @@ const TREE_PR = 'scripts/nodes/launch/tree-pr-process.ts'
 const ANSWER = 'scripts/owner/answer-process.ts'
 const TREE_PR_ENTRY = 'scripts/nodes/launch/tree-pr-cli.ts'
 const ANSWER_ENTRY = 'scripts/owner/answer.ts'
+const BOARD_SERVER_ROOT = 'scripts/cli/board-server-root.ts'
 const OFF_THE_BUS = [NODE_ROWS, FACTORY_NODES, TREE_PR, ANSWER]
 const NODE_ROOTS = ['answer', 'close', 'launch', 'merge', 'review', 'update', 'witness'].map(node => `scripts/nodes/${node}/${node}-root.ts`)
 const CLI_OR_NODE_ROOT = /^scripts\/(?:cli|nodes\/[^/]+)\/[^/]+-root\.ts$/
@@ -83,7 +84,7 @@ describe('the node rows, the tree-pr process and the owner answer process stand 
     const importersOf = (file: string): string[] => edges.filter(({ from, to }) => to === file && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
     expect(importersOf(NODE_ROWS)).toEqual([FACTORY_NODES, ...NODE_ROOTS].sort())
     expect(importersOf(TREE_PR)).toEqual([TREE_PR_ENTRY])
-    expect(importersOf(ANSWER)).toEqual([ANSWER_ENTRY])
+    expect(importersOf(ANSWER)).toEqual([BOARD_SERVER_ROOT, ANSWER_ENTRY])
   }, MEASURE_TIMEOUT)
 
   it('the reader names the chain to a bus-owned file and to each kind of root', () => {

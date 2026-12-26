@@ -59,7 +59,7 @@ import { PAGE_SCRIPTS } from './board-page/page-scripts.js'
 import { POPOVER_PLACEMENT_SCRIPT } from './board-page/popover-placement.js'
 import { questionLines } from './board-page/question-options.js'
 import { queueTreeHtml } from './board-page/queue-tree.js'
-import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
+import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, openDependents, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, MINUTE_MS, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, positive, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
 import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
@@ -731,8 +731,8 @@ export function boardProjection(board: BoardPageRepository, busPath: string, tic
         const plan = cursor.plan(now.getTime())
         if (plan.kind !== 'none') {
           const page = boardPageOf(board, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
-          const made = new Map<number, string>()
-          const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
+          const [made, dependents] = [new Map<number, string>(), openDependents(page.facts.cards)]
+          const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()], dependents), made)))
           const data = boardData(page)
           const hashes = sections.write(new Map(Object.entries(data.slots)))
           if (plan.kind === 'full' && whole.moved(JSON.stringify({ sections: Object.keys(hashes), marks, filters: data.filters, alarms: data.alarms })))
@@ -740,7 +740,7 @@ export function boardProjection(board: BoardPageRepository, busPath: string, tic
           const next = renderShell(page.version, tickMs)
           if (shell.moved(next))
             writeBoardPage(file, next, files)
-          cards.keep(page.details, made)
+          cards.keep(page.details, made, dependents)
           stamp = { tickMs, pulse: data.pulse, waits: data.waits, filters: data.filters, alarms: data.alarms, hashes, dialogs: marks }
         }
         cursor.built(plan, now.getTime())

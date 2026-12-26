@@ -15,8 +15,7 @@ export interface OwnerShellBus<Answers, Requests> {
   requests: Requests
 }
 
-export function withOwnerShellBus<Answers, Requests>({ answersOf, requestsOf }: OwnerShellPorts<Answers, Requests>, run: (bus: OwnerShellBus<Answers, Requests>, channel: string) => number): number {
-  const busPath = defaultBusPath()
+export function withOwnerShellBus<Answers, Requests>({ answersOf, requestsOf }: OwnerShellPorts<Answers, Requests>, run: (bus: OwnerShellBus<Answers, Requests>, channel: string) => number, busPath: string = defaultBusPath()): number {
   const db = BUS_CONTRACT.open(busPath)
   try {
     return run({ answers: answersOf(db), requests: requestsOf(db) }, ownerChannelOfBus(os.homedir(), busPath))
