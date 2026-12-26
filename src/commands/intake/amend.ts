@@ -22,7 +22,7 @@ export interface AmendFlags {
   touches?: string
   creates?: string
   note?: string
-  witness?: string
+  witness?: string | readonly string[]
   who?: string
   addWitnesses?: readonly string[]
   removeWitnesses?: readonly string[]
@@ -283,6 +283,10 @@ function withRecomputedRisk(lines: string[]): string[] {
 
 type Edit = (lines: string[]) => string[] | string
 
+function witnessChangesOf({ witness }: AmendFlags): readonly string[] {
+  return typeof witness === 'string' ? [witness] : witness ?? []
+}
+
 function fieldEditsOf(flags: AmendFlags): Edit[] {
   const edits: Edit[] = []
   if (flags.touches !== undefined)
@@ -291,8 +295,8 @@ function fieldEditsOf(flags: AmendFlags): Edit[] {
     edits.push(lines => withList(lines, CREATES_HEADER, flags.creates!, 'creates', false))
   if (flags.who !== undefined)
     edits.push(lines => withWho(lines, flags.who!))
-  if (flags.witness !== undefined)
-    edits.push(lines => withWitness(lines, flags.witness!))
+  for (const change of witnessChangesOf(flags))
+    edits.push(lines => withWitness(lines, change))
   for (const witness of flags.addWitnesses ?? [])
     edits.push(lines => withAddedWitness(lines, witness))
   for (const named of flags.removeWitnesses ?? [])

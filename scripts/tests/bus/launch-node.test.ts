@@ -785,14 +785,14 @@ describe('the launch node', () => {
     return Number((made.db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'answer' AND card_id = ?`).get(cardId) as { n: number }).n)
   }
 
-  function ownerCloses(made: MergeBench, wait: string): void {
+  function ownerCloses(made: MergeBench, wait: string, option = '1'): void {
     const refuse = (): never => {
       throw new Error('not this request')
     }
     const root = mkdtempSync(path.join(tmpdir(), 'bus-launch-owner-word-'))
     try {
       const channel = path.join(root, 'owner-answers')
-      expect(runOwnerAnswer([wait, '1', 'go on without them'], made.db, channel, made.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
+      expect(runOwnerAnswer([wait, option, 'go on without them'], made.db, channel, made.clock.now(), () => {}, WINDOW_REQUEST_BUS)).toBe(0)
       expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS, channel).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
@@ -810,7 +810,7 @@ describe('the launch node', () => {
     await once(node)
     expect(starter.starts).toHaveLength(1)
 
-    ownerCloses(made, waits[0]!.id)
+    ownerCloses(made, waits[0]!.id, '2')
     made.tick()
     made.tick()
     await once(node)

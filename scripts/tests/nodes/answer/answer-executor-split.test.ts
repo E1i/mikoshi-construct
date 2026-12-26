@@ -3,10 +3,12 @@ import type { AnswerRounds } from '../../../core/repositories/answer-repository.
 import type { Lease } from '../../../nodes/answer/answer-source.js'
 import type { AnswerTwins, CarriedTreeParts } from '../../../nodes/answer/carried-tree.js'
 import type { AnswerDenial, CardPaths } from '../../../nodes/answer/duties/index.js'
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, TASK_FAILED, TOUCHES_FOLLOWED } from '../../../core/events.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, TASK_FAILED, TOUCHES_FOLLOWED, WINDOW_REQUEST } from '../../../core/events.js'
 import { QUEUED } from '../../../core/stored-event.js'
 import { answerToResumeAfterAmend, closeWaitOfAWidenStopTheAmendLifted } from '../../../nodes/answer/amended-stop.js'
 import * as executor from '../../../nodes/answer/answer-executor.js'
@@ -53,7 +55,7 @@ function roundsInMemory(touches: readonly string[]) {
     latest: ({ types }) => types?.includes(CARD_STARTED) === true ? started : null,
     sessionsOf: () => [],
     pullRequestsOf: () => [],
-    bodyOf: () => null,
+    bodyOf: vi.fn<AnswerRounds['bodyOf']>(() => null),
     cutByRestart: vi.fn<AnswerRounds['cutByRestart']>(() => false),
     completeTask: vi.fn<AnswerRounds['completeTask']>((_ts, _lease, _outcome, duty) => duty?.()),
     failTask: vi.fn<AnswerRounds['failTask']>(() => QUEUED),
@@ -161,6 +163,35 @@ describe('the carrier of the tree of a card', () => {
       expect.objectContaining({ type: TOUCHES_FOLLOWED }),
       expect.objectContaining({ type: CARD_ANSWERED, payload: expect.objectContaining({ source: REGENERATED_TWIN, from: HEAD, to: NEXT_HEAD, regenerated: [TWIN] }) }),
     ])
+  })
+
+  it('a round that regenerates a twin and moves a witness asks for the new command with its answer', () => {
+    const [old, next, title] = ['tests/old.test.ts', 'tests/new.test.ts', 'the card proves its law']
+    const worktree = mkdtempSync(path.join(tmpdir(), 'twin-moves-a-witness-'))
+    const git = (...args: string[]): string => execFileSync('git', ['-C', worktree, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+    const committed = (file: string): string => {
+      mkdirSync(path.join(worktree, 'tests'), { recursive: true })
+      writeFileSync(path.join(worktree, file), `it('${title}', () => {})\n`)
+      git('add', '-A')
+      git('commit', '-q', '-m', file)
+      return git('rev-parse', 'HEAD')
+    }
+    try {
+      git('init', '-q', '-b', 'main')
+      const [before, after] = [committed(old), committed(next)]
+      const field = { id: 'W1', run: `pnpm exec vitest run ${old}`, test: title, head: 'pass', base: 'fail', proves: 'the law' }
+      const { twins } = twinsInMemory(() => 'generated', after)
+      const { rounds, carrier } = carrierOver({ twins })
+      rounds.bodyOf.mockReturnValue(`witnesses: ${JSON.stringify([field])}\n`)
+
+      expect(carrier.refusedOrDenied({ ...LEASE, head: before }, outside(TWIN), null, { ...SESSION, worktree })).toMatchObject({ kind: 'answered', head: after })
+
+      const witness = [`W1=${JSON.stringify({ ...field, run: `pnpm exec vitest run ${next}` })}`]
+      expect(rounds.completeTask.mock.calls[0]![2]).toContainEqual(expect.objectContaining({ type: WINDOW_REQUEST, head: after, payload: { kind: 'amend', card: CARD, witness, auto_confirm: true } }))
+    }
+    finally {
+      rmSync(worktree, { recursive: true, force: true })
+    }
   })
 
   it('a regenerated twin that was not pushed is a failed round', () => {

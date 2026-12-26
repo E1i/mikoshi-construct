@@ -1,4 +1,4 @@
-import type { Question, QuestionOption, Refused } from '../../core/question.js'
+import type { OptionAction, Question, QuestionOption, Refused } from '../../core/question.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
 import { windowAnswer } from '../../core/recorded-answer.js'
@@ -172,11 +172,11 @@ export function launchMove(context: RequestContext, at: Answered): Move {
 
 interface Widening {
   paths: readonly string[]
-  words: string
+  words?: string
 }
 
 function widened(context: RequestContext, at: Answered, { paths, words }: Widening): Executed {
-  const amended = amend(context, at.request, { card: at.cardId, touches: paths.map(each => `+${each}`).join(','), owner_words: words, auto_confirm: true })
+  const amended = amend(context, at.request, { card: at.cardId, touches: paths.map(each => `+${each}`).join(','), ...(words === undefined ? {} : { owner_words: words }), auto_confirm: true })
   return amended.done ? amended : { done: false, why: `the widen of ${paths.join(', ')} is not written: ${amended.why}` }
 }
 
@@ -222,10 +222,16 @@ function windowChoiceOf(context: RequestContext, id: string, words: string): Win
   return { question: checked.question, option, said: `option ${record.option}, ${option.label}${record.comment === null ? '' : ` — ${record.comment}`}` }
 }
 
-function leftToTheWindow({ question, option }: WindowChoice): string {
-  if (option.action === 'widen')
-    return `; the window writes the amend that adds ${question.paths.join(', ')}`
-  return option.action === undefined || option.action === 'window-takes' ? '' : `; the answer makes no move: ${option.action} is the window's to make`
+const NOTHING_LEFT_TO_THE_WINDOW: ReadonlySet<OptionAction | undefined> = new Set([undefined, 'window-takes', 'widen'])
+
+function leftToTheWindow({ option }: WindowChoice): string {
+  return NOTHING_LEFT_TO_THE_WINDOW.has(option.action) ? '' : `; the answer makes no move: ${option.action} is the window's to make`
+}
+
+function widenedByTheWindow(context: RequestContext, request: number, wait: WaitToClose, id: string, { question, said }: WindowChoice): Executed {
+  return wait.card_id === null
+    ? { done: false, why: `it names no card to widen by ${question.paths.join(', ')}` }
+    : widened(context, { id, request, cardId: wait.card_id, wait, answer: said }, { paths: question.paths })
 }
 
 export const execute: RequestExecutor = (context, request, payload) => {
@@ -248,14 +254,18 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: choice.refused.join('; ') }
   if (choice.option.action === 'keep-open')
     return { done: true, why: `${id} stays open on the window's ${choice.said}` }
+  const amended = choice.option.action === 'widen' ? widenedByTheWindow(context, request, wait, id, choice) : null
+  if (amended?.done === false)
+    return { done: false, why: `${id} stays open: ${amended.why}` }
   const ts = context.now()
   const closed = context.port.inTransaction(() => {
-    if (!context.port.closeOwnerWait(ts, QUEUE_ACTOR, id, choice.said, request))
+    const closedHere = context.port.closeOwnerWait(ts, QUEUE_ACTOR, id, choice.said, request)
+    if (!closedHere && amended === null)
       return false
     context.port.appendEvent({ ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop.id}:${request}`, payload: { shard: shard.id, stop: stop.id, wait: id, question: choice.question.text, answer: choice.said, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
     return true
   })
   if (!closed)
     return { done: false, why: `${id} is closed already` }
-  return { done: true, why: `closed ${id} and lifted the card #${wait.card_id} stop ${stop.id} as a decision under shard ${shard.id}: ${choice.said}${leftToTheWindow(choice)}` }
+  return { done: true, why: `closed ${id} and lifted the card #${wait.card_id} stop ${stop.id} as a decision under shard ${shard.id}: ${choice.said}${leftToTheWindow(choice)}${amended === null ? '' : `; widened the touches by ${choice.question.paths.join(', ')}: ${amended.why}`}` }
 }

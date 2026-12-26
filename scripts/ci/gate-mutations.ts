@@ -17,13 +17,16 @@ export const SURVIVED_HEADER = 'mutations survived — no test file that imports
 
 export type ChangedCode = ReadonlyMap<string, ReadonlySet<number>>
 
-export interface MutationGateParts {
-  changed: ChangedCode
+export interface JudgeParts {
   read: (file: string) => string
-  generator: Pick<MutantGenerator, 'mutantsOf'>
   testsOf: (file: string) => readonly string[]
   weights: TestWeights
   run: (tasks: readonly MutantTask[]) => Promise<MutantResult[]>
+}
+
+export interface MutationGateParts extends JudgeParts {
+  changed: ChangedCode
+  generator: Pick<MutantGenerator, 'mutantsOf'>
 }
 
 export interface MutationReading {
@@ -33,15 +36,36 @@ export interface MutationReading {
   lines: string[]
 }
 
-interface Candidate { file: string, mutant: Mutant, tests: readonly string[] }
-interface Judged { candidate: Candidate, result: MutantResult }
+export interface FoundMutant { file: string, mutant: Mutant, nights: number }
+interface Candidate extends FoundMutant { tests: readonly string[] }
+export interface Judged { candidate: Candidate, result: MutantResult }
 
 const MUTATED_CODE = new RegExp(`^(?:${FACTORY_ROOT}|src)/.+\\.[cm]?[jt]s$`)
 const DECLARATIONS_ONLY = /\.d\.[cm]?ts$/
-const CODE_RANK = 0
-const REGEX_RANK = 1
 const SHOWN_CHARACTERS = 80
 const REGEX_LOSSES: Readonly<Record<string, string>> = { [DROP_BRANCH]: 'the branches', [DROP_OPTIONAL_GROUP]: 'the optional groups' }
+
+export const OPERATOR_GROUPS: readonly (readonly string[])[] = [
+  [
+    'code:condition-true',
+    'code:condition-false',
+    'code:===',
+    'code:!==',
+    'code:<',
+    'code:<=',
+    'code:>',
+    'code:>=',
+    'code:&&',
+    'code:||',
+    'code:??',
+    'code:drop-not',
+    'code:drop-statement',
+    'code:drop-call',
+    'code:swap-call',
+  ],
+  ['code:+', 'code:-', 'code:number', 'code:boolean'],
+  [DROP_BRANCH, DROP_OPTIONAL_GROUP],
+]
 
 export function isMutated(file: string): boolean {
   return MUTATED_CODE.test(file) && !DECLARATIONS_ONLY.test(file) && !isTest(file) && !file.startsWith(`${FACTORY_FOLDERS.tests[0]}/`) && generatorOf(file) === null
@@ -49,7 +73,18 @@ export function isMutated(file: string): boolean {
 
 export function testsOfChange(graph: Graph): MutationGateParts['testsOf'] {
   const importers = reverseGraph(graph)
-  return file => [...new Set(importers.get(file))].filter(isTest).sort()
+  return (file) => {
+    const seen = new Set([file])
+    let step = [file]
+    while (step.length > 0) {
+      step = [...new Set(step.flatMap(each => importers.get(each) ?? []))].filter(each => !seen.has(each))
+      const tests = step.filter(isTest)
+      if (tests.length > 0)
+        return tests.sort()
+      step.forEach(each => seen.add(each))
+    }
+    return []
+  }
 }
 
 function clipped(text: string): string {
@@ -81,33 +116,39 @@ function survivedLines(survived: readonly Candidate[]): string[] {
   return [...gaps.values()].map(gap => `survived: ${gap[0]!.file}:${Math.min(...gap.map(({ mutant }) => mutant.line))} ${lossesOf(gap)}`)
 }
 
-function rankOf({ mutant }: Candidate): number {
-  return mutant.kind === 'code' ? CODE_RANK : REGEX_RANK
+export function rankOf(operator: string): number {
+  const place = OPERATOR_GROUPS.findIndex(group => group.includes(operator))
+  return place === -1 ? OPERATOR_GROUPS.length : place
 }
 
-function generated(parts: MutationGateParts): Candidate[] {
-  const candidates = [...parts.changed].flatMap(([file, lines]) => {
-    const tests = parts.testsOf(file)
-    return parts.generator.mutantsOf(parts.read(file), lines).map((mutant): Candidate => ({ file, mutant, tests }))
-  })
-  return candidates.sort((a, b) => rankOf(a) - rankOf(b))
+function turnOf({ mutant, nights }: FoundMutant): number {
+  return rankOf(mutant.operator) - nights / (nights + 1)
 }
 
-function taskOf(candidate: Candidate, parts: MutationGateParts): MutantTask {
+function generated({ changed, generator, read }: MutationGateParts): FoundMutant[] {
+  return [...changed].flatMap(([file, lines]) => generator.mutantsOf(read(file), lines).map((mutant): FoundMutant => ({ file, mutant, nights: 0 })))
+}
+
+function taskOf(candidate: Candidate, parts: JudgeParts): MutantTask {
   const { file, mutant, tests } = candidate
-  return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: rankOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
+  return { file, code: applied(parts.read(file), mutant), gap: gapOf(candidate), rank: turnOf(candidate), cost: tests.reduce((sum, test) => sum + weightOf(test, parts.weights), 0), screen: [], confirm: tests }
 }
 
-function reasonOf({ why }: MutantResult): string {
+export function reasonOf({ why }: MutantResult): string {
   if (why === null)
     return TIME_RAN_OUT
   return why === '' ? NO_REASON_GIVEN : why
 }
 
-export async function mutationGate(parts: MutationGateParts): Promise<MutationReading> {
-  const candidates = generated(parts)
+export async function judgeMutants(found: readonly FoundMutant[], parts: JudgeParts): Promise<Judged[]> {
+  const testsOf = new Map([...new Set(found.map(({ file }) => file))].map(file => [file, parts.testsOf(file)]))
+  const candidates = found.map((each): Candidate => ({ ...each, tests: testsOf.get(each.file)! })).sort((a, b) => turnOf(a) - turnOf(b))
   const results = await parts.run(candidates.map(candidate => taskOf(candidate, parts)))
-  const judged = candidates.map((candidate, at): Judged => ({ candidate, result: results[at]! }))
+  return candidates.map((candidate, at): Judged => ({ candidate, result: results[at]! }))
+}
+
+export async function mutationGate(parts: MutationGateParts): Promise<MutationReading> {
+  const judged = await judgeMutants(generated(parts), parts)
   const survived = judged.filter(({ result }) => result.outcome === 'survived').map(({ candidate }) => candidate)
   const unchecked = judged.filter(({ result }) => result.outcome === 'unchecked')
   const leftOf = ({ file, mutant }: Candidate): SurvivingMutant => survivorOf(file, parts.read(file), mutant)

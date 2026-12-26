@@ -76,6 +76,7 @@ export type ChildExit = (exit: number | null, signal: NodeJS.Signals | null) => 
 export interface QueuedCard {
   cardId: number
   lane: string | null
+  returned?: string
   continueIn?: HeldTree
 }
 

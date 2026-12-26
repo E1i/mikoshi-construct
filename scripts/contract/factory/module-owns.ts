@@ -543,6 +543,8 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ci/mutants/child.ts`,
     `${FACTORY_ROOT}/ci/mutants/ci-run.ts`,
     `${FACTORY_ROOT}/ci/mutants/generate.ts`,
+    `${FACTORY_ROOT}/ci/mutants/night-backlog.ts`,
+    `${FACTORY_ROOT}/ci/mutants/night-run.ts`,
     `${FACTORY_ROOT}/ci/mutants/run.ts`,
     `${FACTORY_ROOT}/ci/mutants/survivors.ts`,
     `${FACTORY_ROOT}/ci/no-match-reporter.ts`,
