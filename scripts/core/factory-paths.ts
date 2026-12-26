@@ -97,6 +97,7 @@ export const FACTORY_FOLDERS = {
 export const FACTORY_LISTS = {
   busShared: ['scripts/core/bus-contract.ts', 'scripts/core/card-automaton.ts', 'scripts/core/card-reads.ts', 'scripts/core/errors.ts', 'scripts/core/reducer.ts', 'scripts/core/stored-event.ts', 'scripts/nodes/node-rows.ts', 'scripts/ports/git.ts', 'scripts/supervisor/composition.ts', 'scripts/supervisor/stamp.ts'],
   changesetReaders: ['tests/changesets-one-line.test.ts'],
+  layers: ['atlas', 'attach', 'bus', 'bus-core', 'bus:answer', 'bus:close', 'bus:ladder', 'bus:launch', 'bus:merge', 'bus:restart', 'bus:review', 'bus:update', 'bus:witness', 'ci', 'cli', 'composition', 'contract', 'core', 'docs', 'done', 'ghosts', 'harness-command', 'intake', 'ladder', 'model', 'morse', 'nodes', 'owner', 'policy', 'ports', 'privacy', 'quality', 'release', 'release-notes', 'scratch', 'src', 'supervisor', 'window'],
 } as const satisfies Record<string, readonly string[]>
 
 export function reportPath(dir: string, number: string): string {

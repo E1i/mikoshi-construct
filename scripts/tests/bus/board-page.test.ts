@@ -383,7 +383,7 @@ describe('board.html', () => {
       ],
       verdicts: [[12, null]],
       tasks: [{ queue: 'review', card: 862, pr: 12, head: 'abcdef1234567', state: 'leased' }],
-      roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+      roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
       decisions: [[216, 'Prerelease rights stay with the shard until #863 ships.']],
       events: [
         { ts: minutesAgo(1), type: 'netwatch.tick', card: null, payload: '{}' },
