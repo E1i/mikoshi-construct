@@ -20,7 +20,7 @@ import type { holdsReadBy } from '../../../window/watch-holds.js'
 import type { ownerAnswersOfWaits } from '../../../window/watch-owner-answer.js'
 import type * as watchStore from '../../../window/watch-store.js'
 import type * as watchModule from '../../../window/watch.js'
-import type { BoardTimer, WatchDeps } from '../../../window/watch.js'
+import type { BoardBeat, BoardTimer, WatchDeps } from '../../../window/watch.js'
 import type * as windowPrs from '../../../window/window-prs.js'
 import type { OpenOwnerStop, requestActor, WindowRequestBus } from '../../../window/window-requests.js'
 import type { windowOf } from '../../../window/window.js'
@@ -177,7 +177,7 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
     open: busPath => parts.openBoard(bus, busPath),
     openBeats: (busPath) => {
       const beats = new Database(busPath)
-      return { record: ts => recordBoardBeat(beats, ts), close: () => beats.close() }
+      return { record: (ts, building) => recordBoardBeat(beats, ts, building), close: () => beats.close() }
     },
     staleTicks: FAKE_BOARD_STALE_TICKS,
     periodMs: FAKE_BOARD_PERIOD_MS,
@@ -395,7 +395,7 @@ export interface WatchBusOnFakeStore extends WindowSessionBusOnFakeStore, Pick<W
   lastEventId: (db: DatabaseSync) => number
   latest: (db: DatabaseSync, query: EventsQuery) => EventRow | null
   lastPer: (db: DatabaseSync, key: typeof FAKE_BY_PR | typeof FAKE_BY_CARD | `$.${string}`, query?: EventsQuery) => EventRow[]
-  lastBoardBeat: (db: DatabaseSync) => string | undefined
+  lastBoardBeat: (db: DatabaseSync) => BoardBeat | undefined
   processBeats: (db: DatabaseSync, prefix?: string) => { process: string, ts: string }[]
 }
 
@@ -412,7 +412,7 @@ export function watchBusOnFakeStore(Database: StoreDatabase, rejection: Rejectio
     latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
     lastPer: (db, key, query = {}) => lastPerKeyIn(storeOf(db), key, query),
     processBeats: processBeatsIn,
-    lastBoardBeat: db => beatsIn(db, PROCESS_HEARTBEAT).find(beat => beat.process === BOARD_TIMER_PROCESS)?.ts,
+    lastBoardBeat: db => beatsIn(db, PROCESS_HEARTBEAT).filter(beat => beat.process === BOARD_TIMER_PROCESS).map(({ ts, data }) => ({ ts, building: data.building === true }))[0],
     portAt: readOnlyPortOnFakeStore(exists, file => new Database(file)),
     eventsSince: (db, ts) => {
       const since = storeOf(db).events({ from: ts, legacy: EITHER_JOURNAL })
@@ -462,7 +462,7 @@ export function watchDepsOnFakeStore(bus: WatchBusOnFakeStore, parts: FakeWatchP
     const ofTypes = (types: readonly string[], range: EventsQuery): WatchedEvent[] => read(db => bus.events(db, { ...range, types, legacy: EITHER_JOURNAL }).map(watchedEvent))
     const lastPerPr = (type: EventType, id: number): WatchedEvent[] => read(db => bus.lastPer(db, bus.BY_PR, { types: [type], before: id + 1, legacy: EITHER_JOURNAL }).map(untimedEvent))
     const openPrs = (): ReturnType<typeof prs.windowOpenPrs> => read(db => prs.windowOpenPrs(watchOf(db)))
-    let beats: { at: number, worker: string | undefined, board: string | undefined } | undefined
+    let beats: { at: number, worker: string | undefined, board: BoardBeat | undefined } | undefined
     return {
       bus: busPath,
       heldQueues: bus.HEARTBEAT_QUEUES,

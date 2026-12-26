@@ -1,4 +1,5 @@
 import type { DoctorResult } from '../src/commands/doctor/index.js'
+import type { RepositoryFiles } from '../src/detect/repository-files.js'
 import type { Fact, RepositoryModel } from '../src/model/schema.js'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,9 +10,12 @@ import { FACTORY_MANIFEST } from '../scripts/policy/touch-scope.js'
 import { runDoctor } from '../src/commands/doctor/index.js'
 import { modelPicture } from '../src/commands/graph.js'
 import { runInit } from '../src/commands/init.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { buildManifest, readManifest, recordedShas, writeManifest } from '../src/manifest.js'
+import { evaluateCoverage } from '../src/model/coverage.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
+import { parseTestReport } from '../src/model/test-report.js'
 import { readModel } from '../src/model/write.js'
 import { getPreset, PRESET_IDS } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
@@ -135,7 +139,7 @@ function coverageClaim(root: string): string | undefined {
   const manifest = readManifest(root)
   if (model == null || manifest == null)
     return undefined
-  return deriveModelState(model, root, { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) }).claims[CLAIM]?.verification.state
+  return deriveModelState(model, repositoryFilesAt(root), { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) }).claims[CLAIM]?.verification.state
 }
 
 function missesHypothesis(root: string): string | undefined {
@@ -206,6 +210,47 @@ describe('harness.state reads coverage of the surface, not the outcome of the ru
   })
 })
 
+describe('coverage is judged from data, with no file on a disk', () => {
+  const COVERS: Fact = { id: 'covers', kind: 'report-covers', path: REPORT, surface: ['tests/*.test.ts'], authoredBy: 'discovery' }
+  const TEST_FILE = 'tests/a.test.ts'
+  const ROOT = { given: '/linked/repository', real: '/real/repository' }
+
+  function reportNaming(name: string): string {
+    return JSON.stringify({ startTime: 1, testResults: [{ name, status: 'passed', assertionResults: [{ ancestorTitles: [], title: 'a', status: 'passed' }] }] })
+  }
+
+  function filesInMemory(report: string | null, modified: Record<string, number>): RepositoryFiles {
+    const text = (file: string): string | null => file === REPORT ? report : null
+    return {
+      root: ROOT,
+      exists: file => file === REPORT || file === TEST_FILE,
+      text,
+      textInsideRoot: text,
+      list: () => [REPORT, TEST_FILE],
+      modifiedAt: file => modified[file] ?? null,
+    }
+  }
+
+  const SETTLED = { [REPORT]: 2, [TEST_FILE]: 1 }
+
+  it.each([['given', ROOT.given], ['real', ROOT.real]])('holds when the report names the test under the %s spelling of the root', (_spelling, base) => {
+    expect(evaluateCoverage(COVERS, filesInMemory(reportNaming(`${base}/${TEST_FILE}`), SETTLED), [])).toBe('holds')
+  })
+
+  it.each([
+    ['the report cannot be read', null, SETTLED],
+    ['the test file is gone before its time is read', reportNaming(TEST_FILE), { [REPORT]: 2 }],
+    ['the report is gone before its time is read', reportNaming(TEST_FILE), { [TEST_FILE]: 1 }],
+    ['the test file is as new as the report', reportNaming(TEST_FILE), { [REPORT]: 2, [TEST_FILE]: 2 }],
+  ])('is unevaluable when %s', (_name, report, modified) => {
+    expect(evaluateCoverage(COVERS, filesInMemory(report, modified), [])).toBe('unevaluable')
+  })
+
+  it.each(['vitest-json', 'junit-xml'] as const)('says of a %s report with no text that it cannot be read', (format) => {
+    expect(parseTestReport(format, ROOT, null)).toEqual({ unreadable: 'the report cannot be read' })
+  })
+})
+
 describe('the picture never reads a runner\'s report', () => {
   function pictureOf(root: string): string {
     const picture = modelPicture(root)
@@ -263,7 +308,7 @@ describe('file-lacks never turns a file it could not read into an observation', 
       nodes: [],
       links: [],
     }
-    return deriveModelState(model, root).hypotheses.h?.state
+    return deriveModelState(model, repositoryFilesAt(root)).hypotheses.h?.state
   }
 
   it('reads unknown on a missing file', () => {

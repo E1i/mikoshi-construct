@@ -1,3 +1,4 @@
+import type { RepositoryFiles } from '../detect/repository-files.js'
 import type { Claim, RepositoryModel } from './schema.js'
 import type { ClaimStages } from './state.js'
 import { authoredByOwner } from './ownership.js'
@@ -26,9 +27,9 @@ function evidenceThatDoesNotHold(claim: Claim, stages: ClaimStages | undefined):
   return [...new Set(declared.flatMap(stage => (stage?.state === 'unsupported' ? stage.doesNotHold : [])))]
 }
 
-export function withoutStillbornClaims(fresh: RepositoryModel, existing: RepositoryModel | null, root: string): BirthReport {
+export function withoutStillbornClaims(fresh: RepositoryModel, existing: RepositoryModel | null, files: RepositoryFiles): BirthReport {
   const alreadyRecorded = new Set((existing?.claims ?? []).map(claim => claim.id))
-  const derived = deriveModelState(fresh, root)
+  const derived = deriveModelState(fresh, files)
   const stillborn: StillbornClaim[] = []
   const dropped: Claim[] = []
 

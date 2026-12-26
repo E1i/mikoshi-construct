@@ -5,6 +5,7 @@ import { decisionReadsOf, decisionRepositoryOf } from '../../core/repositories/d
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import * as decisions from '../../policy/decisions/index.js'
 import * as projection from '../../policy/decisions/projection.js'
+import { decisionsDisk } from '../../ports/decisions-disk.js'
 
 export class BusDecisions extends decisions.BusDecisions {
   constructor(db: DatabaseSync) {
@@ -29,11 +30,11 @@ export function expireDecisions(db: DatabaseSync, now: Date, port: DecisionPort)
 }
 
 export function decisionsAdder(db: DatabaseSync, file: string, now: () => Date, port: DecisionPort): DecisionsAdder {
-  return projection.decisionsAdder(decisionRepositoryOf(db, port), file, now)
+  return projection.decisionsAdder(decisionRepositoryOf(db, port), decisionsDisk, file, now)
 }
 
 export function decisionsSettler(db: DatabaseSync, file: string, now: () => Date, projections: DecisionProjections, port: DecisionPort): DecisionsSettler {
-  return projection.decisionsSettler(decisionRepositoryOf(db, port), file, now, projections)
+  return projection.decisionsSettler(decisionRepositoryOf(db, port), decisionsDisk, file, now, projections)
 }
 
 export function decisionsAdderOfBus(db: DatabaseSync, busPath: string, now: () => Date, port: DecisionPort): DecisionsAdder {

@@ -2,6 +2,7 @@ import type { SelectedPath } from '../src/model/path.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { selectPath } from '../src/model/path.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
@@ -54,7 +55,7 @@ function read(fixture: string): string {
 
 function stopOf(source: string, tree: string): SelectedPath | null {
   const model = parseModel(source, 'F4')
-  return selectPath(model, deriveModelState(model, path.join(FIXTURES, tree)))
+  return selectPath(model, deriveModelState(model, repositoryFilesAt(path.join(FIXTURES, tree))))
 }
 
 describe('the path stops at the first stage that is not held', () => {

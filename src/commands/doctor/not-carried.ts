@@ -3,6 +3,7 @@ import type { Claim, RepositoryModel } from '../../model/schema.js'
 import type { FactEvaluation } from '../../model/state.js'
 import type { TemplateVars } from '../../presets/index.js'
 import { factsTheRepositoryEstablishes } from '../../detect/facts.js'
+import { repositoryFilesAt } from '../../detect/repository-files.js'
 import { recordedShas } from '../../manifest.js'
 import { repositoryCarriesTheSample } from '../../materialize/sample.js'
 import { deriveModelState } from '../../model/state.js'
@@ -73,6 +74,6 @@ export function claimsNotCarried(root: string, manifest: Manifest, carried: Repo
     return []
 
   const wouldBeRecorded = new Set(modelARunHereWouldWrite(root, manifest).claims.map(claim => claim.id))
-  const evaluations = deriveModelState(expected, root).facts
+  const evaluations = deriveModelState(expected, repositoryFilesAt(root)).facts
   return absent.map(claim => readingFor(claim, expected, evaluations, wouldBeRecorded.has(claim.id)))
 }
