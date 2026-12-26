@@ -489,6 +489,7 @@
       if (slot && typeof board.slots[name] === 'string')
         patch(slot, board.slots[name])
     }))
+    window.BOARD_PROCESS.mark()
     markSlots(before)
     shiftFlow(minute)
     moveFamilies(families)
@@ -565,6 +566,10 @@
     script.src = src + ((location.search || '').match(new RegExp(`[?&]${names.repoParameter}=[^&#]*`)) || [''])[0].replace(/^[?&]/, src.includes('?') ? '&' : '?')
     document.head.appendChild(script)
   }
+  const loadBoard = (src, done) => load(src, (ok) => {
+    window.BOARD_PROCESS.answered(ok)
+    done(ok)
+  })
   const applyChanges = (stamp, got, gone) => {
     const slots = {}
     Object.keys(got).forEach((name) => {
@@ -581,7 +586,7 @@
   const readableStamp = stamp => stamp !== null && typeof stamp === 'object' && typeof stamp.written === 'string' && stamp.hashes !== null && typeof stamp.hashes === 'object' && Array.isArray(stamp.filters)
   const fetchChanges = (settled) => {
     window.BOARD_STAMP = undefined
-    load(`${names.stampFile}?t=${Date.now()}`, (ok) => {
+    loadBoard(`${names.stampFile}?t=${Date.now()}`, (ok) => {
       const stamp = window.BOARD_STAMP
       if (!ok || !readableStamp(stamp)) {
         held = null
@@ -608,7 +613,7 @@
       }
       if (left === 0)
         finish()
-      changed.forEach(name => load(`${names.sectionPrefix}${name}.js?h=${stamp.hashes[name]}`, () => {
+      changed.forEach(name => loadBoard(`${names.sectionPrefix}${name}.js?h=${stamp.hashes[name]}`, () => {
         left -= 1
         if (left === 0)
           finish()
@@ -617,7 +622,7 @@
   }
   const fetchWhole = (settled) => {
     window.BOARD = undefined
-    load(`${names.dataFile}?t=${Date.now()}`, (ok) => {
+    loadBoard(`${names.dataFile}?t=${Date.now()}`, (ok) => {
       const board = window.BOARD
       if (ok && readable(board)) {
         held = board.hashes !== null && typeof board.hashes === 'object' ? Object.fromEntries(Object.entries(board.hashes).filter(([name]) => typeof board.slots[name] === 'string')) : null

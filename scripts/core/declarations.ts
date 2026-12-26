@@ -680,7 +680,11 @@ function objectOf(name: string, lines: readonly string[], tail: string): string[
 const AS_CONST = ' as const'
 const AS_LISTS = ' as const satisfies Record<string, readonly string[]>'
 
-export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entries: readonly EntryDeclaration[], rows: readonly GeneratedRow[]): string {
+function layerNamesOf({ files, folders }: AssembledLayerMap): string[] {
+  return [...new Set([...Object.values(files), ...Object.values(folders)])].sort()
+}
+
+export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entries: readonly EntryDeclaration[], rows: readonly GeneratedRow[], layerMap: AssembledLayerMap): string {
   const sorted = sortedByKey(entries, entry => entry.entry)
   const single = (group: EntryGroup): string[] => sorted.filter(entry => entry.group === group).map(entry => `${entry.entry}: ${pathValue(entry.paths[0]!, rows)}`)
   const listed = (group: EntryGroup): string[] => sorted.filter(entry => entry.group === group).map(entry => `${entry.entry}: ${listValue(entry.paths)}`)
@@ -711,7 +715,7 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
     ...objectOf('FACTORY_NAMED', single('named'), AS_CONST),
     ...objectOf('FACTORY_FORMER_FOLDERS', listed('formerFolders'), AS_LISTS),
     ...objectOf('FACTORY_FOLDERS', listed('folders'), AS_LISTS),
-    ...objectOf('FACTORY_LISTS', lists, AS_LISTS),
+    ...objectOf('FACTORY_LISTS', [...lists, `layers: ${listValue(layerNamesOf(layerMap))}`], AS_LISTS),
     ...FACTORY_PATHS_TAIL,
   ].join('\n')
 }
@@ -771,8 +775,9 @@ async function main(): Promise<void> {
   }
   writeFileSync(path.join(REPO_ROOT, MODULE_FILES), renderModuleFiles(moduleFilesOf(declarations.modules, tracked)))
   writeFileSync(path.join(REPO_ROOT, ESLINT_EDGES), renderEslintEdges(eslintEdgesOf(declarations.mayUse, tracked)))
-  writeFileSync(path.join(REPO_ROOT, FACTORY_PATHS), renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated))
-  writeFileSync(path.join(REPO_ROOT, ASSEMBLED_LAYER_MAP), renderLayerMap(layerMapOf(declarations.workers, declarations.entries, tracked)))
+  const layerMap = layerMapOf(declarations.workers, declarations.entries, tracked)
+  writeFileSync(path.join(REPO_ROOT, FACTORY_PATHS), renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated, layerMap))
+  writeFileSync(path.join(REPO_ROOT, ASSEMBLED_LAYER_MAP), renderLayerMap(layerMap))
   writeFileSync(path.join(REPO_ROOT, EVENT_CATALOG), renderEvents(declarations.events))
   writeFileSync(path.join(REPO_ROOT, READINGS_CATALOG), renderReadings(declarations.events, declarations.readings))
 }
