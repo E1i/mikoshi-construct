@@ -74,6 +74,7 @@ interface Round {
   outside?: string[]
   head?: string
   bodyNote?: string
+  cardDiff?: (head: string) => string
 }
 
 class ReviewedCard {
@@ -83,7 +84,7 @@ class ReviewedCard {
     admit(this.bench)
   }
 
-  async round({ review, outside = [], head = sha('c'), bodyNote = '' }: Round): Promise<Record<string, unknown>> {
+  async round({ review, outside = [], head = sha('c'), bodyNote = '', cardDiff = () => 'one card diff' }: Round): Promise<Record<string, unknown>> {
     const { bench } = this
     const files = [TOUCHED, ...outside]
     const plan: ReviewPlanner = (lease, earlier) => planReview(lease, earlier, {
@@ -104,7 +105,7 @@ class ReviewedCard {
       session: 'worker-1',
       tail: { file: () => null },
       recut: { recut: () => ({ kind: 'parked', pr: PR, card: CARD }) },
-      cardDiff: () => 'one card diff',
+      cardDiff,
       dripSources: { changed: () => files, files: () => files },
       reach: () => ({ added: [], files: () => [], read: () => null }),
     })
@@ -160,7 +161,7 @@ describe('the verdict an earlier verdict leaves', () => {
   it('M4 changes are carried over a reading that passes with no mark', async () => {
     const card = new ReviewedCard()
     expect(await card.round({ review: { findings: [DEFECT] } })).toMatchObject({ verdict: 'changes' })
-    expect(await card.round({ head: sha('d'), review: { verdict: 'pass', findings: [DEFECT] } })).toMatchObject({ verdict: 'changes', findings: [DEFECT] })
+    expect(await card.round({ head: sha('d'), review: { verdict: 'pass', findings: [DEFECT] } })).toMatchObject({ verdict: 'changes', findings: [DEFECT], merge_only_since: sha('c') })
   })
 
   it('M7 changes are carried over a reading that passes on a mark the bus refused', async () => {
@@ -178,14 +179,15 @@ describe('the verdict an earlier verdict leaves', () => {
     const card = new ReviewedCard()
     expect(await card.round({ review: { verdict: 'pass', findings: [ADVICE] } })).toMatchObject({ verdict: 'pass' })
     expect(await card.round({ head: sha('d'), review: { findings: [DEFECT] } })).toMatchObject({ verdict: 'changes' })
-    expect(await card.round({ head: sha('e'), review: { findings: [ADVICE] } })).toMatchObject({ verdict: 'changes', findings: [ADVICE] })
+    expect(await card.round({ head: sha('e'), review: { findings: [ADVICE] } })).toMatchObject({ verdict: 'changes', findings: [DEFECT, ADVICE] })
   })
 
   it('M11 a finding closed on earlier heads counts again on a new head', async () => {
     const card = new ReviewedCard()
-    await card.round({ review: { findings: [DEFECT] } })
-    await card.round({ head: sha('d'), review: { findings: [OTHER_DEFECT] } })
-    expect(await card.round({ head: sha('e'), review: { findings: [DEFECT] } })).toMatchObject({ verdict: 'changes', findings: [DEFECT] })
+    const cardDiff = (head: string): string => `the card diff at ${head}`
+    await card.round({ cardDiff, review: { findings: [DEFECT] } })
+    await card.round({ cardDiff, head: sha('d'), review: { findings: [OTHER_DEFECT] } })
+    expect(await card.round({ cardDiff, head: sha('e'), review: { findings: [DEFECT] } })).toMatchObject({ verdict: 'changes', findings: [DEFECT] })
   })
 })
 
