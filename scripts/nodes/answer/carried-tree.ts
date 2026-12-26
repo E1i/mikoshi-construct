@@ -16,6 +16,7 @@ import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { admittedScopeOf, carriedTreeOf } from './answer-source.js'
 import { answerCommitMessage, followedEvent, PREFIX } from './answerer.js'
+import { weightsTableAsOnMain, weightsTableLine } from './concept-scope.js'
 import { localHead, pendingPathsOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, witnessesMovedByTheRound, WitnessUnselected } from './duties/tree.js'
 
@@ -27,7 +28,7 @@ const KEPT_WITHOUT_A_KNOWN_POLICY: TreePushPolicy = 'none'
 
 export interface AnswerTwins {
   tree: (card: CardSession, cardId: number) => TwinTree
-  commit: (card: CardSession, lease: Lease) => string | null
+  commit: (card: CardSession, lease: Lease, touches: readonly string[]) => string | null
 }
 
 export interface CarriedTreeParts {
@@ -76,9 +77,11 @@ export function gitTwins(answers: AnswerCardReads & Pick<AnswerRounds, 'bodyOf'>
       reading: () => cardTreeReading(recordedTreeOf(answers), cardId, trees),
       write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),
     }),
-    commit: (card, lease) => {
+    commit: (card, lease, touches) => {
       refuseUnselectedInTree(card.worktree, answers.bodyOf(lease.cardId))
       try {
+        if (weightsTableAsOnMain(treeGit, card.worktree, touches))
+          console.log(`${PREFIX}${weightsTableLine(`card #${lease.cardId}`)}`)
         treeGit(card.worktree, ['add', '-A'])
         treeGit(card.worktree, ['commit', '-q', '-m', answerCommitMessage(lease)])
         treeGit(card.worktree, ['push', '-q', '-u', 'origin', `HEAD:refs/heads/${card.branch}`])
@@ -200,7 +203,7 @@ export class CardTreeCarrier {
       return this.outcomes.ownersStop(lease, restStopLine(refusal, derived, answer.rest), scopeEvents, undefined, this.refusedPathsToWiden(refusal))
     let head: string | null
     try {
-      head = twins.commit(card, lease)
+      head = twins.commit(card, lease, admitted.touches)
     }
     catch (error) {
       if (!(error instanceof WitnessUnselected))

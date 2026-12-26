@@ -1,6 +1,9 @@
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
 import type { PackReads } from './filler-card.js'
-import { openPackOf } from './filler-card.js'
+import { WEIGHTS_DRIFT_ACTOR } from '../../ci/weights-law.js'
+import { FILLER_ACTOR, openCardAdmittedBy } from './filler-card.js'
+
+const ADMITTED_BESIDE_THE_PLAN = [FILLER_ACTOR, WEIGHTS_DRIFT_ACTOR]
 
 export interface ScopedCard {
   cardId: number
@@ -31,11 +34,12 @@ export function scopeAround(planned: readonly number[], dependsOf: (cardId: numb
   return card => scope.has(card.cardId)
 }
 
-function withTheOpenPack(launches: PackReads, planned: readonly number[]): readonly number[] {
-  const pack = planned.length === 0 ? null : openPackOf(launches)
-  return pack === null ? planned : [...planned, pack]
+function withTheBusCards(launches: PackReads, planned: readonly number[]): readonly number[] {
+  if (planned.length === 0)
+    return planned
+  return [...planned, ...ADMITTED_BESIDE_THE_PLAN.flatMap(actor => openCardAdmittedBy(launches, actor) ?? [])]
 }
 
 export function releaseScopeOf(launches: Pick<LaunchRepository, 'cardsOfOpenReleases'> & PackReads, lives: ReadonlyMap<number, { depends: readonly number[] }>): InReleaseScope {
-  return scopeAround(withTheOpenPack(launches, launches.cardsOfOpenReleases()), cardId => lives.get(cardId)?.depends ?? [])
+  return scopeAround(withTheBusCards(launches, launches.cardsOfOpenReleases()), cardId => lives.get(cardId)?.depends ?? [])
 }
