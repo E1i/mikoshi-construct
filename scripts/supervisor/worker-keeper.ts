@@ -188,7 +188,7 @@ export async function restartSilent(name: string, wanted: readonly DetachedLaunc
   if (running !== undefined)
     await control.stop(running, launch)
   const started = control.start(launch)
-  return [`${PREFIX}${name} was judged silent; restarting it`, ...started.stdout, ...started.stderr]
+  return [`${PREFIX}restarting ${name}, as the liveness judge asked`, ...started.stdout, ...started.stderr]
 }
 
 export interface SupervisorWatch {

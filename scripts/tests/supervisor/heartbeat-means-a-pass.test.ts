@@ -47,10 +47,13 @@ class PassingNode extends NodeOnFakeStore {
 class Bench {
   nowMs = START
   expected = true
+  restartStartsANewLife = false
   readonly restarted: string[] = []
+  readonly restartedAtMs: number[] = []
   readonly db: DatabaseSync
   readonly node: PassingNode
   readonly judge: LivenessJudge
+  private life = new AbortController()
   private readonly root = mkdtempSync(path.join(tmpdir(), 'heartbeat-means-a-pass-'))
 
   constructor() {
@@ -58,6 +61,9 @@ class Bench {
     this.node = new PassingNode(this)
     this.judge = new LivenessJudge(LEASE_HOLDER_BUS, this.db, () => this.nowMs, () => name => this.expected && name === NODE, async (name) => {
       this.restarted.push(name)
+      this.restartedAtMs.push(this.nowMs)
+      if (this.restartStartsANewLife)
+        this.life.abort()
       return []
     })
   }
@@ -65,12 +71,20 @@ class Bench {
   async runFor(ms: number, pauseMs = CHECK_MS): Promise<void> {
     const end = this.nowMs + ms
     const controller = new AbortController()
+    this.life = controller
     await this.node.run({ signal: controller.signal, pause: async () => {
       await this.judge.step()
       this.nowMs += pauseMs
       if (this.nowMs > end)
         controller.abort()
     } })
+  }
+
+  async runLivesFor(ms: number): Promise<void> {
+    const end = this.nowMs + ms
+    this.restartStartsANewLife = true
+    while (this.nowMs <= end)
+      await this.runFor(end - this.nowMs)
   }
 
   async beats(atMs: number, completedPassMs?: number): Promise<void> {
@@ -152,17 +166,35 @@ describe('a node heartbeat means that its passes complete', () => {
     expect([bench.restarted, bench.alarms()]).toEqual([[], []])
   })
 
-  it('a stop that outlives its restart is restarted again after the retry time under the same alarm, and a new stop raises a new one', async () => {
+  it('a stop that outlives its restart is restarted again after the retry time under the same alarm', async () => {
     await bench.beats(1, 0)
     await bench.beats(2 * TICK_MS, 0)
     await bench.beats(2 * TICK_MS + RESTART_RETRY_MS, 0)
     expect(bench.restarted).toEqual([NODE, NODE])
     expect(bench.alarms()).toHaveLength(1)
+  })
 
-    const passed = 3 * TICK_MS + RESTART_RETRY_MS
+  it('a restarted node that still completes no pass is restarted only after the retry time and under its first alarm', async () => {
+    bench.node.passesFail = true
+    await bench.runLivesFor(6 * RESTART_RETRY_MS)
+
+    const gaps = bench.restartedAtMs.slice(1).map((at, index) => at - bench.restartedAtMs[index]!)
+    expect(gaps.length).toBeGreaterThanOrEqual(3)
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(RESTART_RETRY_MS)
+    expect(bench.alarms()).toEqual([{ reason: PASSES_STOPPED, worker: NODE, detail: expect.stringContaining(`has completed no pass since ${new Date(START).toISOString()}`) }])
+  })
+
+  it('a restarted node that completes a pass and then stops again is alarmed anew and restarted at once', async () => {
+    await bench.beats(1, 0)
+    await bench.beats(2 * TICK_MS, 0)
+    expect(bench.restarted).toEqual([NODE])
+
+    const started = 2 * TICK_MS + 1
+    const passed = started + 1
+    await bench.beats(started, started)
     await bench.beats(passed + 1, passed)
-    await bench.beats(passed + 2 * TICK_MS, passed)
-    expect(bench.restarted).toEqual([NODE, NODE, NODE])
+    await bench.beats(passed + TICK_MS + 1, passed)
+    expect(bench.restarted).toEqual([NODE, NODE])
     expect(bench.alarms()).toHaveLength(2)
   })
 })

@@ -66,20 +66,40 @@ export function recordPassesStopped(beats: Pick<BeatRecorder, 'append'>, ts: str
   return beats.append({ ts, type: BOARD_ALARM, actor: JUDGE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${PASSES_STOPPED}:${process}:${completedPass}`, payload: { reason: PASSES_STOPPED, worker: process, detail: `${process} beats (last ${lastBeat}) but has completed no pass since ${completedPass}; the supervisor restarts it` }, legacy: false })
 }
 
+interface WatchedPass {
+  completedPass: string
+  firstBeat: string
+  stoppedSince?: string
+  startsAnew?: boolean
+}
+
 export class PassWatch {
-  private readonly firstBeats = new Map<string, { completedPass: string, ts: string }>()
+  private readonly watched = new Map<string, WatchedPass>()
+
+  restarted(process: string): void {
+    const pass = this.watched.get(process)
+    if (pass?.stoppedSince !== undefined)
+      pass.startsAnew = true
+  }
+
+  awaitsAPass(process: string): boolean {
+    return this.watched.get(process)?.stoppedSince !== undefined
+  }
 
   stopped(beats: readonly ProcessBeat[], nowMs: number, expected: ExpectedRunning): StoppedPasses[] {
     return beats.flatMap(({ process, ts, completedPass }) => {
       if (completedPass === undefined)
         return []
-      const first = this.firstBeats.get(process)
-      if (first?.completedPass !== completedPass) {
-        this.firstBeats.set(process, { completedPass, ts })
+      const pass = this.watched.get(process)
+      if (pass?.completedPass !== completedPass) {
+        this.watched.set(process, { completedPass, firstBeat: ts, stoppedSince: pass?.startsAnew === true ? pass.stoppedSince : undefined })
         return []
       }
-      const beatAgainOnTheSamePass = ts > first.ts && Date.parse(ts) - Date.parse(completedPass) > TICK_MS
-      return beatAgainOnTheSamePass && expected(process) && beatsLive(ts, nowMs) ? [{ process, completedPass, lastBeat: ts }] : []
+      const beatAgainOnTheSamePass = ts > pass.firstBeat && Date.parse(ts) - Date.parse(completedPass) > TICK_MS
+      if (!beatAgainOnTheSamePass || !expected(process) || !beatsLive(ts, nowMs))
+        return []
+      pass.stoppedSince ??= completedPass
+      return [{ process, completedPass: pass.stoppedSince, lastBeat: ts }]
     })
   }
 }
@@ -110,7 +130,7 @@ export class LivenessJudge {
       const silent = judgeSilent(beats, nowMs, expected)
       const stopped = this.passes.stopped(beats, nowMs, expected)
       for (const name of this.restartedAt.keys()) {
-        if (![...silent, ...stopped].some(judgement => judgement.process === name))
+        if (!this.passes.awaitsAPass(name) && !silent.some(judgement => judgement.process === name))
           this.restartedAt.delete(name)
       }
       for (const judgement of silent) {
@@ -137,6 +157,7 @@ export class LivenessJudge {
     if (last !== undefined && nowMs - last < RESTART_RETRY_MS)
       return []
     this.restartedAt.set(name, nowMs)
+    this.passes.restarted(name)
     try {
       return await this.restart(name)
     }
