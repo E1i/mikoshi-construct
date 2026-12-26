@@ -1,3 +1,4 @@
+import type { BuiltEntry } from '../core/built-entry.js'
 import type { OpenSupervisor } from '../core/repositories/supervisor-repository.js'
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
@@ -8,6 +9,8 @@ import type { BusWorker, FactoryMode } from './workers.js'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { builtEntry } from '../core/built-entry.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
 import { withOpened } from '../core/repositories/supervisor-repository.js'
@@ -131,7 +134,13 @@ export async function holdWhileSupervised(parts: HoldParts): Promise<BgResult> {
   }
 }
 
-export const BOARD_SERVER_PROGRAM = ['/usr/bin/env', 'construct', 'board'] as const
+export type ServerProgram = readonly [program: string, ...args: string[]]
+
+export function boardServerProgram({ loader, file }: BuiltEntry): ServerProgram {
+  return [process.execPath, ...loader, file]
+}
+
+export const BOARD_SERVER_PROGRAM = boardServerProgram(builtEntry(new URL('../cli/board-server-root.ts', import.meta.url), import.meta.url))
 export const BOARD_SERVER_RAISED_MS = RAISED_WITHIN_S * 1000
 export const BOARD_SERVER_RECHECK_MS = 60_000
 

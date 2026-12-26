@@ -62,3 +62,9 @@ were not read and prints the command that writes the file.
 ## Nothing is written
 
 `--every` redraws the screen. It writes no file, into the repository or anywhere else.
+
+One route of the live board asks for a write: `POST /drop`, behind the same checks as `/shell`, hands a card
+and a reason to an injected `CardDropPort`. `cardDropsOn` in `src/commands/board/card-drop.ts` is that port over
+the bus of the repository the page shows. Only `scripts/cli/board-server-root.ts`, the root the factory's
+keep-alive starts, binds it, with `ownerDropAsked` of `scripts/owner/answer-process.ts`, the writer
+`construct-answer` uses; the server `construct board` starts has no port, answers 501 and writes nothing.

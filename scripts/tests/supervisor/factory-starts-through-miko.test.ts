@@ -8,6 +8,8 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../../src/commands/board/opener.js'
+import { factoryGraph } from '../../../tsup.config.js'
+import { builtEntry } from '../../core/built-entry.js'
 import { agentLabel, BUS_DB_VARIABLE, defaultBusPath, LAUNCH_AGENTS } from '../../core/bus-path.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
@@ -18,7 +20,7 @@ import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
 import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, boardServerProgram, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
@@ -31,6 +33,7 @@ const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rej
 
 const SCRIPTS = path.resolve(import.meta.dirname, '..', '..')
 const TESTS = path.join(SCRIPTS, 'tests')
+const SECURITY_INVARIANTS = path.join(SCRIPTS, '..', 'architecture', 'security-invariants.md')
 const START_SOURCES = ['start-root.ts', 'start.ts'].map(name => path.join(SCRIPTS, 'supervisor', name))
 const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install-process.ts')
 const OWNER_TEMPLATE = path.join(SCRIPTS, 'supervisor', 'launchd', 'dev.mikoshi.bus.plist')
@@ -382,8 +385,15 @@ function keptBoard(): { keeper: BoardServerKeeper, spawned: FakeServer[], waits:
 }
 
 describe('the keep-alive keeps the live board server up as a daemon', () => {
-  it('runs construct board with no flag and no terminal of its own, so the tokened address it prints goes nowhere', () => {
-    expect(BOARD_SERVER_PROGRAM).toEqual(['/usr/bin/env', 'construct', 'board'])
+  it('the keep-alive starts the built board-server-root of the installed package, and security-invariants names that command', () => {
+    const built = 'file:///opt/lib/mikoshi-construct/dist/scripts/supervisor/start-process.js'
+    expect(boardServerProgram(builtEntry(new URL('../cli/board-server-root.ts', built), built))).toEqual([process.execPath, '/opt/lib/mikoshi-construct/dist/scripts/cli/board-server-root.js'])
+    expect(BOARD_SERVER_PROGRAM).toEqual([process.execPath, '--import', 'tsx', path.join(SCRIPTS, 'cli', 'board-server-root.ts')])
+    expect(existsSync(BOARD_SERVER_PROGRAM.at(-1)!)).toBe(true)
+    expect(factoryGraph()).toContain('scripts/cli/board-server-root.ts')
+    const row = readFileSync(SECURITY_INVARIANTS, 'utf8').split('\n').find(line => line.includes('`BoardServerKeeper`'))
+    expect(row).toContain('`node dist/scripts/cli/board-server-root.js`')
+    expect(row).not.toContain('/usr/bin/env construct board')
     expect(BOARD_SERVER_RAISED_MS).toBe(RAISED_WITHIN_S * 1000)
   })
 
@@ -439,7 +449,7 @@ describe('the keep-alive keeps the live board server up as a daemon', () => {
       calls.push({ program, args, stdio: options.stdio, kept: options.env[KEPT_BOARD_VARIABLE], home: options.env.HOME })
       return { once: (event, listener) => listeners.set(event, listener), kill: () => {} }
     })
-    expect(calls).toEqual([{ program: '/usr/bin/env', args: ['construct', 'board'], stdio: 'ignore', kept: '1', home: '/home/owner' }])
+    expect(calls).toEqual([{ program: BOARD_SERVER_PROGRAM[0], args: BOARD_SERVER_PROGRAM.slice(1), stdio: 'ignore', kept: '1', home: '/home/owner' }])
     const exits: Array<number | null> = []
     kept.once('exit', code => exits.push(code))
     listeners.get('error')!(7)

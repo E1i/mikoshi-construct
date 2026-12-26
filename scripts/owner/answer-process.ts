@@ -100,10 +100,25 @@ function optionAnswered(said: Said, id: string, answer: OptionSaid): number {
   return 0
 }
 
+function moveRequested(written: Said['written'], action: CardAction, card: number, reason: string): number {
+  return written(ownerMoveCommand(action, card), { kind: `owner.${action}`, card, ...(reason === '' ? {} : { reason }), from: ANSWER_SOURCE })
+}
+
+function writingTo(channel: string, toWindow: WindowRequest, now: Date): Said['written'] {
+  return (line, request) => {
+    sayToOwnerChannel(channel, line, now)
+    return toWindow(now.toISOString(), ANSWER_SESSION, request)
+  }
+}
+
+export function ownerDropAsked(toWindow: WindowRequest, channel: string, now: Date, card: number, reason: string): number {
+  return moveRequested(writingTo(channel, toWindow, now), 'drop', card, reason)
+}
+
 function cardMoved(said: Said, action: CardAction, card: number, comment: string): number {
   if (action === 'drop' && comment === '')
     return refused(said, [`a drop needs its reason: ${ownerMoveAnswerLine(action, card)}; nothing written`])
-  const request = said.written(ownerMoveCommand(action, card), { kind: `owner.${action}`, card, ...(comment === '' ? {} : { reason: comment }), from: ANSWER_SOURCE })
+  const request = moveRequested(said.written, action, card, comment)
   said.out(`${PREFIX}window.request ${request} (owner.${action} ${cardTargetOf(card)}) written with the owner's word${comment === '' ? '' : ` and the reason "${comment}"`}; ${MOVE_EFFECTS[action]}`)
   return 0
 }
@@ -134,13 +149,7 @@ export function runOwnerAnswer(args: readonly string[], { answers, toWindow, opt
     out(`${PREFIX}${USAGE}`)
     return 2
   }
-  const said: Said = {
-    out,
-    written: (line, request) => {
-      sayToOwnerChannel(channel, line, now)
-      return toWindow(now.toISOString(), ANSWER_SESSION, request)
-    },
-  }
+  const said: Said = { out, written: writingTo(channel, toWindow, now) }
   const { target, word, comment } = asked
   if ('general' in target)
     return decided(said, target.card, word)

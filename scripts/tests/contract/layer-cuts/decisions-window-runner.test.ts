@@ -19,6 +19,7 @@ const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejec
 
 const ADD = 'scripts/cli/decisions-add-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'
+const BOARD_SERVER = 'scripts/cli/board-server-root.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
 const DOOR = 'scripts/window/window-door.ts'
 const INBOX = 'scripts/core/inbox.ts'
@@ -72,11 +73,11 @@ afterEach(() => {
 })
 
 describe('decisions-add-root.ts and answer.ts take the window runner from their entry block', () => {
-  it('the door is imported only by the two entry files and is their only way into the window', () => {
+  it('the door is imported only by the two entry files and the board server root, and is their only way into the window', () => {
     const { graph } = reportOnce()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
-    expect(sourceImporters).toEqual([ADD, ANSWER])
-    expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
+    expect(sourceImporters).toEqual([BOARD_SERVER, ADD, ANSWER])
+    expect(graph.imports.filter(({ from, to }) => sourceImporters.includes(from) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
   it('the door carries only the window runners, the session variable, the option an answer names and the ports of the owner shell, and answer.ts reaches the door and not the inbox', () => {
