@@ -115,6 +115,10 @@ export class LaunchNodeOnFakeStore extends NodeOnFakeStore {
     return this.duty.stopOverdue()
   }
 
+  protected override passDuty(): void {
+    this.duty.passDuty()
+  }
+
   expireUnstartedLeases(): string[] {
     return this.duty.expireUnstartedLeases()
   }

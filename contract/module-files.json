@@ -1748,6 +1748,7 @@
     "scripts/tests/supervisor/gate-run-spool.test.ts",
     "scripts/tests/supervisor/generation-handover.test.ts",
     "scripts/tests/supervisor/gh-account-flag.test.ts",
+    "scripts/tests/supervisor/heartbeat-means-a-pass.test.ts",
     "scripts/tests/supervisor/hold-until-merge-lifts.test.ts",
     "scripts/tests/supervisor/hold-until-time-lifts.test.ts",
     "scripts/tests/supervisor/host-vitals.test.ts",

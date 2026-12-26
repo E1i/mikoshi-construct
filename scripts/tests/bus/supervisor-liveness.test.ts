@@ -1487,7 +1487,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
       start: ok,
     })
     expect(stopped).toEqual([7])
-    expect(lines).toEqual([`${PREFIX}${processName(merge)} was judged silent; restarting it`, `${PREFIX}pnpm ${launchName(merge)}`])
+    expect(lines).toEqual([`${PREFIX}restarting ${processName(merge)}, as the liveness judge asked`, `${PREFIX}pnpm ${launchName(merge)}`])
     expect(await restartSilent(`${CARD_PROCESS}1160`, [merge], { processes: () => alive, stop: async () => {}, start: ok })).toEqual([])
   })
 })
