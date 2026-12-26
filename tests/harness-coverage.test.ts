@@ -10,6 +10,7 @@ import { FACTORY_MANIFEST } from '../scripts/policy/touch-scope.js'
 import { runDoctor } from '../src/commands/doctor/index.js'
 import { modelPicture } from '../src/commands/graph.js'
 import { runInit } from '../src/commands/init.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { buildManifest, readManifest, recordedShas, writeManifest } from '../src/manifest.js'
 import { evaluateCoverage } from '../src/model/coverage.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
@@ -138,7 +139,7 @@ function coverageClaim(root: string): string | undefined {
   const manifest = readManifest(root)
   if (model == null || manifest == null)
     return undefined
-  return deriveModelState(model, root, { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) }).claims[CLAIM]?.verification.state
+  return deriveModelState(model, repositoryFilesAt(root), { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) }).claims[CLAIM]?.verification.state
 }
 
 function missesHypothesis(root: string): string | undefined {
@@ -307,7 +308,7 @@ describe('file-lacks never turns a file it could not read into an observation', 
       nodes: [],
       links: [],
     }
-    return deriveModelState(model, root).hypotheses.h?.state
+    return deriveModelState(model, repositoryFilesAt(root)).hypotheses.h?.state
   }
 
   it('reads unknown on a missing file', () => {
