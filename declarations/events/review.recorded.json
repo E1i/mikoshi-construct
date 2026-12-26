@@ -14,6 +14,7 @@
     "instruction_unread",
     "isolation",
     "isolationGaps",
+    "merge_only_since",
     "model",
     "prompt_path",
     "prompt_sha",

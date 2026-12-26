@@ -353,11 +353,18 @@ export function ownerAmendedSinceThePreviousReview(reviews: readonly RoundReview
   return typeof before === 'string' && typeof now === 'string' && before !== now && ownerAmended.has(now)
 }
 
-export function roundsOf(reviews: readonly RoundReview[], ownerAmended: ReadonlySet<string>): number {
+function mergeOnlyUpdatesOf(reads: RoundRules, pr: number): CleanUpdate[] {
+  return reads.ofPr(pr, { types: [REVIEW_RECORDED] }).flatMap(({ head, data }) => {
+    const from = data?.merge_only_since
+    return head !== null && typeof from === 'string' ? [{ from, to: head }] : []
+  })
+}
+
+export function roundsOf(reviews: readonly RoundReview[], ownerAmended: ReadonlySet<string>, mergeOnlyHeads: ReadonlySet<string | null> = new Set()): number {
   const heads = new Set<string | null>()
   let rounds = 0
   for (const [at, review] of reviews.entries()) {
-    if (review.verdict !== 'changes' || heads.has(review.head))
+    if (review.verdict !== 'changes' || heads.has(review.head) || mergeOnlyHeads.has(review.head))
       continue
     heads.add(review.head)
     if (!ownerAmendedSinceThePreviousReview(reviews, at, ownerAmended))
@@ -409,7 +416,8 @@ function extensionsOf(reads: RoundRules, pr: number): number {
 export function changesRoundsOf(reads: RoundRules, pr: number, next?: RoundReview): number {
   const ownerAmended = bodiesOwnerAmendedFor(reads, pr)
   const counted = [...reads.reviewsOfPr(pr), ...(next === undefined ? [] : [next])]
-  const rounds = roundsOf(counted, ownerAmended) - extensionsOf(reads, pr)
+  const mergeOnlyHeads = new Set(mergeOnlyUpdatesOf(reads, pr).map(update => update.to))
+  const rounds = roundsOf(counted, ownerAmended, mergeOnlyHeads) - extensionsOf(reads, pr)
   return repeatStopOnHead(reads, pr, counted.at(-1)?.head ?? null) ? Math.max(rounds, reads.reviewRounds) : rounds
 }
 
@@ -442,7 +450,7 @@ function continuedPastRoundLimit(reads: RoundRules, ts: string, queue: string, p
   if (head === null)
     return false
   const decisions = decisionsInForceAt(reads.decisions, new Date(ts))
-  const cleanUpdates = cleanUpdatesOf(reads, pr)
+  const cleanUpdates = [...cleanUpdatesOf(reads, pr), ...mergeOnlyUpdatesOf(reads, pr)]
   if (queue === 'answer')
     return continueFixesDecisionOf(decisions, pr, head, cleanUpdates) !== null
   return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOnTheBus(reads, pr), cleanUpdates, changesHeads: changesHeadsOf(reads, pr) })
