@@ -42,6 +42,7 @@
     "scripts/cli/decisions-root.ts",
     "scripts/cli/import-root.ts",
     "scripts/cli/measures-root.ts",
+    "scripts/cli/mutations-root.ts",
     "scripts/cli/shard-root.ts",
     "scripts/nodes/answer/answer-root.ts",
     "scripts/nodes/close/close-root.ts",
