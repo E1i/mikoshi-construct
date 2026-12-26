@@ -82,7 +82,8 @@ function turnOver({ mutations, fold }: Bench, artifact: string): Turn {
     },
     releaseOf: () => RELEASE,
     modules: () => ({ quality: [SURVIVOR.file, UNTESTED.file] }),
-    alarms: { told: () => new Set(), tell: (_merged, why) => void alarms.push(why) },
+    alarms: { told: () => new Set(), tell: (_source, why) => void alarms.push(why) },
+    nights: { finished: () => ({ kind: 'read', value: [] }), reportOf: () => ({ kind: 'later', why: 'no night here' }), read: () => new Set(), markRead: () => {}, ownerOf: () => null },
     clock: () => new Date(TS),
   }).watch()
   fold()

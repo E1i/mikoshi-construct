@@ -243,7 +243,7 @@ describe('the functions the merge node stands on', () => {
 
   it('m19 the alarm of unread survivors is an event of the live journal', () => {
     const bus = busWithNoVerdict()
-    busContract().appendEvent(bus.db, unreadAlarm({ pr: PR, card: CARD, head: HEAD }, 'it was refused', bus.made.clock.now().toISOString()))
+    busContract().appendEvent(bus.db, unreadAlarm({ ref: `${PR}:${HEAD}`, name: `pull request #${PR} of card #${CARD}` }, 'it was refused', bus.made.clock.now().toISOString()))
 
     expect(heldBy(bus, BOARD_ALARM)).toEqual([{ actor: MUTATION_SURVIVORS_ACTOR, pr: null, head: null, legacy: 0, payload: { reason: MUTATIONS_UNREAD, ref: `${PR}:${HEAD}`, detail: `pull request #${PR} of card #${CARD}: it was refused` } }])
   })

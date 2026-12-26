@@ -1,5 +1,5 @@
 import type { SurvivingMutant, SurvivorsOfRun } from '../../../ci/mutants/survivors.js'
-import type { MergedHead, MutationsRun, MutationSurvivorsParts, SurvivorsWatch } from '../../../nodes/merge/mutation-survivors.js'
+import type { MergedHead, MutationsRun, MutationSurvivorsParts, SurvivorsOutcome, SurvivorsWatch } from '../../../nodes/merge/mutation-survivors.js'
 import type { CiWorld, RunJob } from '../../../ports/ci-reading.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -27,6 +27,7 @@ const ENDED: MutationsRun = { kind: 'ended', run: RUN }
 const readOf = (survivors: SurvivingMutant[]): SurvivorsOfRun => ({ kind: 'read', survivors, unchecked: [], unnamed: 0 })
 const READ = readOf([SURVIVOR, UNOWNED])
 const NONE_UNCHECKED = { unchecked: 0, unnamed: 0, uncheckedAdded: 0 }
+const prOf = (outcome: SurvivorsOutcome): number | null => 'pr' in outcome ? outcome.pr : null
 
 const stores: BusFakeStore[] = []
 
@@ -95,8 +96,9 @@ function bench(world: World, change: Partial<MutationSurvivorsParts> = {}): Benc
       modules: () => ({ quality: [SURVIVOR.file], ports: ['scripts/ports/gh.ts'] }),
       alarms: {
         told: () => new Set(rowsOf(BOARD_ALARM).map(({ payload }) => String((payload as { ref: string }).ref))),
-        tell: (merged, why) => void store.append(unreadAlarm(merged, why, TS)),
+        tell: (source, why) => void store.append(unreadAlarm(source, why, TS)),
       },
+      nights: { finished: () => ({ kind: 'read', value: [] }), reportOf: () => ({ kind: 'later', why: 'no night here' }), read: () => new Set(), markRead: () => {}, ownerOf: () => null },
       clock: () => new Date(TS),
       ...change,
     }),
@@ -134,7 +136,7 @@ describe('the survivors of a merged pull request', () => {
   it('the same survivor twice makes one record', () => {
     const { world, started, openRecords } = bench({ merged: [MERGED, NEXT_MERGED], runs: { [HEAD]: ENDED, [NEXT_HEAD]: ENDED }, artifacts: { [HEAD]: readOf([SURVIVOR]), [NEXT_HEAD]: readOf([{ ...SURVIVOR, line: 9 }]) } })
 
-    expect(started().watch().map(({ pr }) => pr)).toEqual([80, 70])
+    expect(started().watch().map(prOf)).toEqual([80, 70])
     expect(openRecords()).toHaveLength(1)
     world.merged = [MERGED]
     expect(started().watch()).toEqual([{ kind: 'recorded', pr: 70, survivors: 1, added: 0, ...NONE_UNCHECKED }])
@@ -191,8 +193,8 @@ describe('the survivors of a merged pull request', () => {
     const { started } = bench({ merged, runs: Object.fromEntries(merged.map(({ head }) => [head, { kind: 'going' }])), artifacts: {} })
     const watch = started()
 
-    expect(watch.watch().map(({ pr }) => pr)).toEqual([7, 6, 5, 4, 3])
-    expect(watch.watch().map(({ pr }) => pr)).toEqual([2, 1, 7, 6, 5])
+    expect(watch.watch().map(prOf)).toEqual([7, 6, 5, 4, 3])
+    expect(watch.watch().map(prOf)).toEqual([2, 1, 7, 6, 5])
   })
 })
 
