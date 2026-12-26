@@ -20,6 +20,7 @@ import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.j
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { printedTerm, windowShardEnded } from '../../policy/shards.js'
 import { LIVE_FLAG, SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { decisionsDisk } from '../../ports/decisions-disk.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore } from '../bus/bus-fake.js'
@@ -81,7 +82,7 @@ function bench(decisionsUnreadable = false): Bench {
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
+      addDecision: decisionsAdderOpeningTheBus(decisionsDisk, busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
       decisionsText: busDecisionsText(busDb),
     },
   }

@@ -1,7 +1,6 @@
 import type { OwnerDecision } from '../../core/decision-tables.js'
+import type { DecisionsDisk } from '../../ports/decisions-disk.js'
 import type { Decision } from './decisions.js'
-import { closeSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
-import process from 'node:process'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { boundText, calendarTerm, cardTail, decisionsRefusals, outOfForceLines, OWNER_SOURCE, parseDecisions, PREFIX, settleSupersedes, stampOf, untilTail, WRITER_MARKER } from './decisions.js'
 import { archiveOf } from './read.js'
@@ -20,14 +19,9 @@ const DECISION_REFERENCE = /^D-([1-9]\d*)$/
 export const CARD_REFERENCE = /^#?([1-9]\d*)$/
 const UNTIL_VALUE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z$/
 
-export interface DecisionsAddDeps {
+export interface DecisionsAddDeps extends DecisionsDisk {
   decisions: string
   now: () => Date
-  exists: (file: string) => boolean
-  read: (file: string) => string
-  write: (file: string, text: string) => void
-  remove: (file: string) => void
-  lock?: (file: string) => (() => void) | string
   record: (decision: OwnerDecision) => void
   held?: () => readonly number[]
   settled: (card: number) => boolean
@@ -133,50 +127,6 @@ export function planAdd(read: string, archive: string, { text: record, supersede
   }
 }
 
-const LOCK_ATTEMPTS = 50
-const LOCK_PAUSE_MS = 100
-
-export function lockFileOf(file: string): string {
-  return `${file}.lock`
-}
-
-function holderOf(lockFile: string): string {
-  try {
-    return readFileSync(lockFile, 'utf8').trim()
-  }
-  catch {
-    return ''
-  }
-}
-
-function pause(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-
-function lockRefusal(lockFile: string): string {
-  const holder = holderOf(lockFile)
-  const named = /^[1-9]\d*$/.test(holder) ? `process ${holder}` : 'another decisions:add'
-  return `${PREFIX}${lockFile} is held by ${named}; nothing written. Run decisions:add again; if no decisions:add is running, remove ${lockFile} first`
-}
-
-export function takeFileLock(lockFile: string, attempts = LOCK_ATTEMPTS, pauseMs = LOCK_PAUSE_MS): (() => void) | string {
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const descriptor = openSync(lockFile, 'wx')
-      writeSync(descriptor, String(process.pid))
-      closeSync(descriptor)
-      return () => rmSync(lockFile, { force: true })
-    }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
-        throw error
-      if (attempt + 1 < attempts)
-        pause(pauseMs)
-    }
-  }
-  return lockRefusal(lockFile)
-}
-
 function recordFailure(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -197,9 +147,9 @@ export function runDecisionsAdd(args: string[], deps: DecisionsAddDeps): number 
     deps.err(`${PREFIX}no decisions at ${file}`)
     return 1
   }
-  const release = (deps.lock ?? (target => takeFileLock(lockFileOf(target))))(file)
+  const release = deps.lock(file)
   if (typeof release === 'string') {
-    deps.err(release)
+    deps.err(`${PREFIX}${release}`)
     return 1
   }
   try {
