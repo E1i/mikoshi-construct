@@ -22,5 +22,23 @@
     "scripts/nodes/launch/tree-pr-widening.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/cards-nobody-holds.ts",
+    "scripts/core/merge-event.ts",
+    "scripts/core/pr-folds.ts",
+    "scripts/core/pr-live-verdict.ts",
+    "scripts/core/pr-readings.ts",
+    "scripts/core/pr-status.ts",
+    "scripts/core/pull-request-records.ts",
+    "scripts/nodes/answer/answer-source.ts",
+    "scripts/nodes/launch/tree-pr-format.ts",
+    "scripts/nodes/launch/tree-pr-widening.ts",
+    "scripts/nodes/launch/tree-pr.ts",
+    "scripts/nodes/review/dry-run-record.ts",
+    "scripts/nodes/review/pr-close.ts",
+    "scripts/nodes/review/pr-reopen.ts",
+    "scripts/nodes/review/pr-rerun.ts",
+    "scripts/nodes/review/record-verdict.ts"
+  ]
 }
