@@ -14,7 +14,7 @@ function text(name: string): string {
 
 describe('the script of the board page is split by duty', () => {
   it('every script of the board page has at most 700 lines', () => {
-    expect(SCRIPTS_OF_THE_FOLDER).toEqual(['patch.js', 'process-state.js', 'round-clock.js', 'script.js'])
+    expect(SCRIPTS_OF_THE_FOLDER).toEqual(['patch.js', 'process-state.js', 'round-clock.js', 'script.js', 'table-view.js'])
     const long = SCRIPTS_OF_THE_FOLDER.map(name => [name, text(name).trimEnd().split('\n').length] as const).filter(([, lines]) => lines > MOST_LINES)
     expect(long).toEqual([])
   })
@@ -29,6 +29,7 @@ describe('the script of the board page is split by duty', () => {
     expect(given).toBeGreaterThan(-1)
     expect(page.indexOf('const patch = window.BOARD_PATCH')).toBeGreaterThan(given)
     expect(page.indexOf(text('process-state.js'))).toBeLessThan(page.indexOf(text('script.js')))
+    expect(page.indexOf(text('table-view.js'))).toBeLessThan(page.indexOf(text('script.js')))
     expect(page.indexOf('window.BOARD_NAMES = ')).toBeLessThan(page.indexOf(text('patch.js')))
   })
 })

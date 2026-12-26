@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { predict } from '../policy/morse/predict.js'
 import { classify } from '../policy/morse/rules.js'
+import { diskPredictionJournal } from '../ports/prediction-journal.js'
 
 function flag(argv: string[], name: string): string | undefined {
   const index = argv.indexOf(name)
@@ -29,6 +30,7 @@ function runPredict(argv: string[]): void {
     head: requireFlag(argv, '--head'),
     journal: requireFlag(argv, '--journal'),
     repo: flag(argv, '--repo') ?? process.cwd(),
+    journalPort: diskPredictionJournal,
   })
   process.stdout.write(`${JSON.stringify(line)}\n`)
 }
