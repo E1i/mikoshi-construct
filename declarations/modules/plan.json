@@ -11,5 +11,15 @@
     "scripts/core/order/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/cli/card-chain.ts",
+    "scripts/core/order/overlap.ts",
+    "scripts/core/order/turn.ts",
+    "scripts/core/plan-readings.ts",
+    "scripts/core/plan-writes.ts",
+    "scripts/window/plan-export.ts",
+    "scripts/window/plan-folds.ts",
+    "src/card/slice-depends.ts"
+  ]
 }

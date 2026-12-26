@@ -19,5 +19,17 @@
     "contract/eslint-edges.json"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/built-entry.ts",
+    "scripts/core/bus-path.ts",
+    "scripts/core/declarations.ts",
+    "scripts/core/declared-events.ts",
+    "scripts/core/errors.ts",
+    "scripts/core/factory-paths.ts",
+    "scripts/core/generated-files.ts",
+    "scripts/core/handoff-dir.ts",
+    "scripts/core/known-sites.ts",
+    "scripts/core/session-marks.ts"
+  ]
 }

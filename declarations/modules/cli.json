@@ -36,5 +36,21 @@
     "src/ui/prompts.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/cli/card.ts",
+    "scripts/cli/mutate.ts",
+    "src/commands/attach/index.ts",
+    "src/commands/detach/index.ts",
+    "src/commands/doctor/index.ts",
+    "src/commands/graph.ts",
+    "src/commands/init.ts",
+    "src/commands/limit.ts",
+    "src/commands/mutate/index.ts",
+    "src/commands/soulkill.ts",
+    "src/commands/sync/index.ts",
+    "src/failure.ts",
+    "src/known-flags.ts",
+    "src/ui/prompts.ts"
+  ]
 }

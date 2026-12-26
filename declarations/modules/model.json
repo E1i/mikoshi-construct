@@ -8,5 +8,22 @@
     "construct.model.json"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "src/model/ability.ts",
+    "src/model/birth.ts",
+    "src/model/contours.ts",
+    "src/model/discovery.ts",
+    "src/model/entries/index.ts",
+    "src/model/glob.ts",
+    "src/model/graph.ts",
+    "src/model/ownership.ts",
+    "src/model/page.ts",
+    "src/model/path.ts",
+    "src/model/schema.ts",
+    "src/model/state.ts",
+    "src/model/svg.ts",
+    "src/model/test-report.ts",
+    "src/model/write.ts"
+  ]
 }
