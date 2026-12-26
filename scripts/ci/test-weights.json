@@ -908,7 +908,6 @@
   "scripts/tests/shift/continuation.test.ts": 0.2,
   "scripts/tests/shift/day-archive.test.ts": 0.1,
   "scripts/tests/shift/handoff-write.test.ts": 8.8,
-  "scripts/tests/shift/operator-boundary.test.ts": 0.1,
   "scripts/tests/shift/overlap.test.ts": 0.1,
   "scripts/tests/shift/owner-command.test.ts": 0.7,
   "scripts/tests/shift/prompt.test.ts": 0.2,

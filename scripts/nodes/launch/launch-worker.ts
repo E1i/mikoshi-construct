@@ -190,8 +190,7 @@ export class LaunchDuty {
     if (this.launchParts.mode !== 'live')
       return stopped
     this.host.releaseContinuations(this.launches.busName(), cardId => this.continuationWanted(cardId))
-    if (this.host.held() !== null)
-      return stopped
+    const startsHeld = this.host.held() !== null
     this.stops.expireUnstartedLeases()
     for (const start of runningStarts(this.launches)) {
       const card = startedCardOf(start.payload)
@@ -209,7 +208,7 @@ export class LaunchDuty {
         continue
       }
       if (this.endedWithoutPullRequest(start, card)) {
-        if (!this.launches.stoppedSince(start.card_id, start.id) && this.stopEnded(start, card))
+        if (!this.launches.stoppedSince(start.card_id, start.id) && this.stopEnded(start, card, startsHeld))
           stopped.push(start.card_id)
         continue
       }
@@ -257,13 +256,14 @@ export class LaunchDuty {
       && !anyEvent(this.launches, { card: start.card_id, since: start.id, types: [CARD_VERIFIED] })
   }
 
-  private stopEnded(start: RunningStart, card: StartedCard): boolean {
+  private stopEnded(start: RunningStart, card: StartedCard, startsHeld: boolean): boolean {
     const session: SessionStart = { cardId: start.card_id, ts: start.ts }
     const usageReset = this.continuation.usageLimitWaitOf(start)
+    const continuationHeld = startsHeld && this.continuationStarts(start)
     if (usageReset !== null)
-      return this.continuation.relaunchAfterTheReset(start, card, usageReset)
+      return !continuationHeld && this.continuation.relaunchAfterTheReset(start, card, usageReset)
     if (card.contour === 'cheap' && (this.launchParts.spendStopped?.(card) ?? false))
-      return asksNothing(this.askedIn(start, card, session)) ? this.continuation.continueAfterOverspend(start, card) : this.stopWithoutPullRequest(start, card, session, null)
+      return asksNothing(this.askedIn(start, card, session)) ? !continuationHeld && this.continuation.continueAfterOverspend(start, card) : this.stopAsking(start, card, session, startsHeld)
     const missing = card.contour === 'cheap' ? this.launchParts.collected?.(card, session) ?? null : null
     const atLine = card.contour === 'cheap' && (this.launchParts.atContextLine?.(card) ?? false)
     if (missing !== null && !atLine) {
@@ -274,22 +274,27 @@ export class LaunchDuty {
     }
     const handedOff = this.launchParts.handedOff?.(card, session) ?? false
     if ((atLine || handedOff) && !asksNothing(this.askedIn(start, card, session)))
-      return this.stopWithoutPullRequest(start, card, session, null)
+      return this.stopAsking(start, card, session, startsHeld)
     if (atLine)
-      return this.continuation.continueAtContextLine(start, card, handedOff)
+      return !continuationHeld && this.continuation.continueAtContextLine(start, card, handedOff)
     const amend = this.amendSince(start)
     if (card.contour === 'cheap' && this.launchParts.continuer !== undefined && amend !== null && (handedOff || (this.launchParts.resulted?.(card, session) ?? false)))
-      return this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} ended on body ${shortSha(amend.started)}, amended since to ${shortSha(amend.amended)}`)
+      return !continuationHeld && this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} ended on body ${shortSha(amend.started)}, amended since to ${shortSha(amend.amended)}`)
     if (card.contour === 'cheap' && this.launchParts.continuer !== undefined && handedOff)
-      return this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
+      return !continuationHeld && this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
     const refusal = gitRefusalIn(this.reportBesideTheGateReds(session))
-    if (refusal !== null && !(!asksNothing(this.askedIn(start, card, session)) && this.endedOnRedsOutside(start, card, session)))
+    const askedOnRedsOutside = refusal !== null && !asksNothing(this.askedIn(start, card, session)) && this.namesOnlyRedsOutside(start, card, session)
+    if (refusal !== null && !(askedOnRedsOutside && this.gateIsGreen(card, session)))
       return this.stopGitDenied(start, card, refusal)
     if (!(this.launchParts.resulted?.(card, session) ?? false))
       return this.stopDeadSession(start, card)
     if (card.contour === 'ladder')
       return this.waitForApproval(start, card)
-    if (this.closeProbeByReport(start, card, session) || this.publishAtEddiesWarn(start, card, session))
+    if (this.closeProbeByReport(start, card, session))
+      return false
+    if (startsHeld)
+      return !this.publishWaits(card) && this.stopAsking(start, card, session, startsHeld)
+    if (this.publishAtEddiesWarn(start, card, session))
       return false
     const published = this.publishACommit(start, card, session)
     if (published === true)
@@ -314,6 +319,10 @@ export class LaunchDuty {
     const detail = `card #${start.card_id} probe session ${card.session} ended with its report ${closing.report} and no pull request, which a probe does not open`
     this.launches.append({ ts: this.ts(), type: CARD_VERIFIED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${start.card_id}:${start.dedupe_key}`, payload: { ...closing, session: card.session, detail }, legacy: false })
     return true
+  }
+
+  private publishWaits(card: StartedCard): boolean {
+    return this.launchParts.publish !== undefined && ((this.launchParts.warned?.(card) ?? false) || (this.launchParts.committed?.(card) ?? false))
   }
 
   private publishAtEddiesWarn(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
@@ -345,7 +354,7 @@ export class LaunchDuty {
   }
 
   private withdrawFromLadder(start: RunningStart, card: StartedCard): boolean {
-    if (!this.stops.endProcess(card))
+    if (!this.stops.endProcess(start, card))
       return false
     const detail = `${WITHDRAWN_TO_CHEAP}: card #${start.card_id} was moved to cheap; its ladder session ${card.session} at step ${card.step ?? '-'} is withdrawn and the card queues again on the cheap path`
     return this.launches.inTransaction(() => {
@@ -397,11 +406,38 @@ export class LaunchDuty {
     return this.rules.timeoutUnderLoadOutside(question, paths => this.launches.pathsOutsideTheBody(start.card_id, paths.join('\n')), this.gateIn(session))
   }
 
-  private endedOnRedsOutside(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
+  private namesOnlyRedsOutside(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
     const reason = this.continuation.reportedStopReason(start)
     const { records, refused } = this.askedIn(start, card, session)
     const said = [...records.map(record => record.text), ...(reason === null ? [] : [reason])]
-    return refused.length === 0 && this.redsAreOutside(start, session, '') && said.every(each => this.redsAreOutside(start, session, each)) && (this.launchParts.greenGate?.(card, session) ?? null) !== null
+    return refused.length === 0 && this.redsAreOutside(start, session, '') && said.every(each => this.redsAreOutside(start, session, each))
+  }
+
+  private gateIsGreen(card: StartedCard, session: SessionStart): boolean {
+    return (this.launchParts.greenGate?.(card, session) ?? null) !== null
+  }
+
+  private stopAsking(start: RunningStart, card: StartedCard, session: SessionStart, startsHeld: boolean): boolean {
+    return !(startsHeld && this.questionStartsWork(start, card, session)) && this.stopWithoutPullRequest(start, card, session, null)
+  }
+
+  private continuationStarts(start: RunningStart): boolean {
+    return this.launchParts.continuer !== undefined && this.continuation.mayContinueAgain(start) && cardHoldOn(this.launches.holds(), start.card_id) === null
+  }
+
+  private questionStartsWork(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
+    if (this.namesOnlyRedsOutside(start, card, session) && this.gateIsGreen(card, session))
+      return (card.contour === 'cheap' && this.launchParts.publish !== undefined) || this.continuationStarts(start)
+    const asked = this.askedIn(start, card, session)
+    if (asksNothing(asked) || !this.continuationStarts(start))
+      return false
+    if (lacksItsPackages(card.worktree))
+      return true
+    return card.contour === 'cheap' && (onlyLackAWiden(asked) || asksNothing(leftAfterTheWidening(asked, paths => this.ruledPaths(start, card, paths))))
+  }
+
+  private ruledPaths(start: RunningStart, card: StartedCard, paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> {
+    return ruledOnTheAsked(this.launches, start.card_id, card.worktree, splitByRepository(card.worktree, this.launches.pathsOutsideTheBody(start.card_id, paths)))
   }
 
   private reportBesideTheGateReds(session: SessionStart): string | null {
@@ -412,7 +448,7 @@ export class LaunchDuty {
   private stopWithoutPullRequest(start: RunningStart, card: StartedCard, session: SessionStart, refusal: string | null): boolean {
     const asked = this.askedIn(start, card, session)
     const asks = !asksNothing(asked)
-    if ((asks || refusal === null) && this.endedOnRedsOutside(start, card, session))
+    if ((asks || refusal === null) && this.namesOnlyRedsOutside(start, card, session) && this.gateIsGreen(card, session))
       return this.retryUnderLoad(start, card, session, asked.records.map(record => record.text), this.gateIn(session))
     const returned = this.returnedToItsSession(start, card, asked)
     if (returned !== null)
@@ -433,7 +469,7 @@ export class LaunchDuty {
   }
 
   private widenOrStop(start: RunningStart, card: StartedCard, asked: AskedQuestions, refusal: string | null): boolean {
-    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => ruledOnTheAsked(this.launches, start.card_id, card.worktree, splitByRepository(card.worktree, this.launches.pathsOutsideTheBody(start.card_id, paths)))
+    const ruled = (paths: readonly string[]): ReturnType<typeof ruledOnTheAsked> => this.ruledPaths(start, card, paths)
     const { widened, outside, dropped, admission } = ruled(askedPathsOf(asked))
     const { continuer } = this.launchParts
     const left = leftAfterTheWidening(asked, ruled)

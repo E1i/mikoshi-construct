@@ -2101,14 +2101,18 @@ or card session at all. It admits a request only with `Authorization: Bearer <to
 `~/.construct-owner/board-terminal.token`, which the first start writes for you alone (mode `0600`) and
 every later start reads, setting a looser file back to `0600` (the directory `~/.construct-owner` keeps the
 mode it had); an empty token file admits nobody, and any other request is answered `401`. The page, its
-`board-*.js` files and the xterm assets are served only same-origin (`Host` exactly `127.0.0.1:<port>`) and
+`board-*.js` files and the xterm assets (the xterm script and stylesheet, its fit addon and the two Martian Mono
+fonts of the terminal) are served only same-origin (`Host` exactly `127.0.0.1:<port>`) and
 only with the token in the address or the cookie that address sets.
 
 `board.html` on disk never carries the token, so a window or card session that reads it learns nothing it
 could use. Opened from disk, its terminal shows **open the live board** in place of `«+»`, and a click on it
 names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
 default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
-is answered `501` and the page names the install line.
+is answered `501` and the page names the install line. On macOS and Linux it is a login shell (`-l`), so it reads
+your profile files; unless `NO_COLOR` is set, it gets `CLICOLOR=1` and `COLORTERM=truecolor`, each only where you
+have not set it. The terminal wears the colours of the board and the Martian Mono font, which the server itself
+serves; when the font does not load, the terminal opens in the monospace font of the board.
 
 With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
 tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,

@@ -10,6 +10,7 @@ import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
 const FOLDER = '/work/vedeti-memorial'
 const SHELL_ID = 'shell-1'
+const COLOURS = { CLICOLOR: '1', COLORTERM: 'truecolor' }
 
 class FakePty implements Pty {
   readonly written: string[] = []
@@ -101,8 +102,8 @@ function spawning(): { module: PtyModule, spawned: { file: string, args: string[
 
 describe('the OS adapter picks the owner\'s default shell', () => {
   it('takes $SHELL on darwin and linux, whatever it names, and never a hard-coded zsh', () => {
-    expect(shellFor('darwin', { SHELL: '/opt/homebrew/bin/fish' })).toEqual({ file: '/opt/homebrew/bin/fish', args: [] })
-    expect(shellFor('linux', { SHELL: '/bin/bash' })).toEqual({ file: '/bin/bash', args: [] })
+    expect(shellFor('darwin', { SHELL: '/opt/homebrew/bin/fish' })).toEqual({ file: '/opt/homebrew/bin/fish', args: ['-l'] })
+    expect(shellFor('linux', { SHELL: '/bin/bash' })).toEqual({ file: '/bin/bash', args: ['-l'] })
     expect(shellFor('darwin', {}).file).toBe('/bin/sh')
     expect(shellFor('linux', { SHELL: '' }).file).toBe('/bin/sh')
     expect(PTY_SOURCE).not.toMatch(/zsh/)
@@ -116,6 +117,44 @@ describe('the OS adapter picks the owner\'s default shell', () => {
   })
 })
 
+async function spawnedWith(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Promise<{ file: string, args: string[], env: NodeJS.ProcessEnv }> {
+  const { module, spawned } = spawning()
+  await new OwnerShells({ folder: FOLDER, platform, env }, async () => module, () => SHELL_ID).open()
+  const [{ file, args, options }] = spawned
+  return { file, args, env: options.env }
+}
+
+describe('the owner\'s shell reads the profile and prints colour', () => {
+  it('a posix shell starts as a login shell and a windows shell keeps its arguments', async () => {
+    for (const platform of ['darwin', 'linux'] as const) {
+      expect(await spawnedWith(platform, { SHELL: '/bin/zsh' })).toMatchObject({ file: '/bin/zsh', args: ['-l'] })
+      expect(await spawnedWith(platform, { SHELL: '' })).toMatchObject({ file: '/bin/sh', args: ['-l'] })
+    }
+    expect(await spawnedWith('win32', { PSModulePath: 'C:\\Modules' })).toMatchObject({ file: 'powershell.exe', args: ['-NoLogo'] })
+    expect(await spawnedWith('win32', { PSModulePath: '' })).toMatchObject({ file: 'cmd.exe', args: [] })
+  })
+
+  it('each missing colour variable is added on its own, none with NO_COLOR set, and never on windows', async () => {
+    const expected: [NodeJS.ProcessEnv, NodeJS.ProcessEnv][] = [
+      [{}, COLOURS],
+      [{ CLICOLOR: '', COLORTERM: '', NO_COLOR: '' }, { ...COLOURS, NO_COLOR: '' }],
+      [{ COLORTERM: '24bit' }, { CLICOLOR: '1', COLORTERM: '24bit' }],
+      [{ CLICOLOR: '0' }, { CLICOLOR: '0', COLORTERM: 'truecolor' }],
+      [{ NO_COLOR: '1' }, { NO_COLOR: '1' }],
+      [{ NO_COLOR: '0', CLICOLOR: '' }, { NO_COLOR: '0', CLICOLOR: '' }],
+    ]
+    for (const platform of ['darwin', 'linux'] as const) {
+      for (const [given, received] of expected) {
+        const started = Object.freeze({ ...given })
+        expect((await spawnedWith(platform, started)).env, JSON.stringify(given)).toEqual(received)
+        expect(started).toEqual(given)
+      }
+    }
+    for (const [given] of expected)
+      expect((await spawnedWith('win32', given)).env, JSON.stringify(given)).toEqual(given)
+  })
+})
+
 describe('the owner shells open a pty in the given folder', () => {
   it('spawns the adapter\'s shell in the folder Miko runs in, with the owner\'s environment', async () => {
     const env = { SHELL: '/bin/bash', HOME: '/home/owner' }
@@ -124,7 +163,7 @@ describe('the owner shells open a pty in the given folder', () => {
     expect(await shells.open()).toEqual({ status: 'opened', id: SHELL_ID })
     expect(spawned).toHaveLength(1)
     expect(spawned[0].file).toBe('/bin/bash')
-    expect(spawned[0].options).toEqual({ name: TERMINAL_NAME, ...FIRST_SIZE, cwd: FOLDER, env })
+    expect(spawned[0].options).toEqual({ name: TERMINAL_NAME, ...FIRST_SIZE, cwd: FOLDER, env: { ...env, ...COLOURS } })
     expect(shells.opened(SHELL_ID)).toBe(true)
     expect(shells.opened('another')).toBe(false)
   })
@@ -145,7 +184,7 @@ describe('the owner shells open a pty in the given folder', () => {
     const { module, spawned } = spawning()
     const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env }, async () => module, () => SHELL_ID)
     await shells.open()
-    expect(spawned[0].options.env).toEqual({ SHELL: '/bin/bash', HOME: '/home/owner' })
+    expect(spawned[0].options.env).toEqual({ SHELL: '/bin/bash', HOME: '/home/owner', ...COLOURS })
     expect(KEPT_BOARD_VARIABLE in spawned[0].options.env).toBe(false)
     expect(env[KEPT_BOARD_VARIABLE]).toBe('1')
   })

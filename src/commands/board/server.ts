@@ -19,7 +19,7 @@ export const BEARER = 'Bearer '
 export const TERMINAL_PROTOCOL = 'construct-terminal'
 export const TOKEN_PARAMETER = 'token'
 export const BOARD_FILE = 'board.html'
-export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css', fit: '/xterm/addon-fit.js' }
+export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css', fit: '/xterm/addon-fit.js', fontLatin: '/xterm/martian-mono-latin-400-normal.woff2', fontCyrillic: '/xterm/martian-mono-cyrillic-400-normal.woff2' }
 export const ALIVE_MARK = '\u0000alive'
 export const SHELL_EXIT_CODE = 4000
 export const SHELL_TAKEN_CODE = 4001
@@ -498,7 +498,8 @@ const BOARD_PAGE_FILE = /^\/(board(?:-[\w.-]+)?\.(html|js))$/
 const XTERM_PACKAGE = '@xterm/xterm'
 const FIT_PACKAGE = '@xterm/addon-fit'
 const XTERM_STYLE_FROM_SCRIPT = path.join('..', 'css', 'xterm.css')
-const SERVED_TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' }
+const SERVED_TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', woff2: 'font/woff2' }
+const FONTS_FROM_THE_BUNDLE = path.join('src', 'commands', 'board', 'fonts')
 
 export function boardDirectoryOf(busPath: string): string {
   return path.dirname(busPath)
@@ -508,6 +509,7 @@ export interface PageSources {
   boardDirectory: string
   xtermScript: string | null
   fitScript?: string | null
+  fontFolder?: string | null
 }
 
 type Resolve = (specifier: string) => string
@@ -531,15 +533,26 @@ export function fitScriptFile(resolve: Resolve = resolveHere): string | null {
   return packageScriptFile(FIT_PACKAGE, resolve)
 }
 
+export function terminalFontFolder(besideTheModule: string = path.join(import.meta.dirname, 'fonts')): string | null {
+  const underTheBundle = path.join(path.dirname(besideTheModule), FONTS_FROM_THE_BUNDLE)
+  return [besideTheModule, underTheBundle].find(folder => existsSync(folder)) ?? null
+}
+
+function fontRoutes(folder: string | null | undefined): Record<string, [string, string]> {
+  if (folder === null || folder === undefined)
+    return {}
+  return Object.fromEntries([XTERM_ROUTES.fontLatin, XTERM_ROUTES.fontCyrillic].map(route => [route, [path.join(folder, path.posix.basename(route)), 'woff2']]))
+}
+
 function servedFrom(file: string, type: string): ServedFile | null {
   return existsSync(file) ? { type: SERVED_TYPES[type]!, body: readFileSync(file) } : null
 }
 
-export function busRoutes(home: string, current: string, xtermScript: string | null = xtermScriptFile(), fitScript: string | null = fitScriptFile()): BoardRoutes {
+export function busRoutes(home: string, current: string, xtermScript: string | null = xtermScriptFile(), fitScript: string | null = fitScriptFile(), fontFolder: string | null = terminalFontFolder()): BoardRoutes {
   return {
     current,
     refused: repo => busIdRefused(home, repo),
-    pageOf: repo => boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOfId(home, repo ?? current) ?? machineBusPath(home)), xtermScript, fitScript }),
+    pageOf: repo => boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOfId(home, repo ?? current) ?? machineBusPath(home)), xtermScript, fitScript, fontFolder }),
   }
 }
 
@@ -553,7 +566,7 @@ export function currentBusId(env: NodeJS.ProcessEnv, home: string, dir: string):
 
 export function boardPageFiles(sources: PageSources): PageFiles {
   const fit = sources.fitScript === null || sources.fitScript === undefined ? {} : { [XTERM_ROUTES.fit]: [sources.fitScript, 'js'] }
-  const xterm = sources.xtermScript === null ? {} : { [XTERM_ROUTES.script]: [sources.xtermScript, 'js'], [XTERM_ROUTES.style]: [path.resolve(path.dirname(sources.xtermScript), XTERM_STYLE_FROM_SCRIPT), 'css'], ...fit }
+  const xterm = sources.xtermScript === null ? {} : { [XTERM_ROUTES.script]: [sources.xtermScript, 'js'], [XTERM_ROUTES.style]: [path.resolve(path.dirname(sources.xtermScript), XTERM_STYLE_FROM_SCRIPT), 'css'], ...fit, ...fontRoutes(sources.fontFolder) }
   return (pathname) => {
     const asset = Object.hasOwn(xterm, pathname) ? xterm[pathname]! : null
     if (asset !== null)

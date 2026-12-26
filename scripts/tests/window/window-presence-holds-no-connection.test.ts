@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claimLoop, loopInstance, loopProcess, recordLoopEnded } from '../../window/loop.js'
-import { operatorWork, roleStopObserver } from '../../window/role-bus.js'
+import { roleStopObserver } from '../../window/role-bus.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { windowBeat } from '../../window/window-heartbeat.js'
 import { runWindowSubagent } from '../../window/window-subagents.js'
@@ -118,28 +118,5 @@ describe('the presence of a window is given a repository', () => {
     windowEndObserver(bus)('close')
     roleStopObserver(bus)({ role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
     expect(lines).toEqual(['role.returned', 'role.stopped'].map(type => `${type} not written to ${BUS}: the bus cannot be read`))
-  })
-
-  it('the work of an operator is waited for until the reads answer an event after the cursor', async () => {
-    const answers = [null, null, 12]
-    const asked: number[] = []
-    let [opened, closed, pauses] = [0, 0, 0]
-    const work = operatorWork(BUS, () => {
-      opened += 1
-      return {
-        lastEventId: () => 11,
-        firstOfTypesOrNewHeadSince: (since) => {
-          asked.push(since)
-          return answers.shift() ?? null
-        },
-        close: () => {
-          closed += 1
-        },
-      }
-    }, async () => {
-      pauses += 1
-    })
-    await work.wait(work.cursor())
-    expect({ asked, pauses, opened, closed }).toEqual({ asked: [11, 11, 11], pauses: 2, opened: 4, closed: 4 })
   })
 })

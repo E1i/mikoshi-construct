@@ -77,6 +77,7 @@ const READ_BESIDE_THE_MODULE: Record<string, string> = {
   'scripts/ci/sandbox-failing.jsonl': 'scripts/ci/sandbox-failing.ts',
   'contract/contours': 'scripts/contract/contours.ts',
   'scripts/core/layer-map.json': 'scripts/core/layer-map.ts',
+  'src/commands/board/fonts': 'src/commands/board/server.ts',
 }
 
 const OPENED_BY_PATH: Record<string, string> = {

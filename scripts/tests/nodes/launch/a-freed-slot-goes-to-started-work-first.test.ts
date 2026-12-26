@@ -59,7 +59,6 @@ class Room implements CardStarter, SessionContinuer {
   readonly continued: number[] = []
   heat: 'nominal' | 'heavy' = 'nominal'
   busyCores = 0
-  processReads = 0
 
   constructor(private readonly slots: number) {
     benches.push(this.made)
@@ -68,12 +67,7 @@ class Room implements CardStarter, SessionContinuer {
     mkdirSync(path.join(root, 'machine'))
     writeFileSync(path.join(root, 'machine', MACHINE_LIMIT_FILE), JSON.stringify({ sessions: slots }))
     this.machine = new MachineSessions(path.join(root, 'machine'), (record: MachineRecord) => this.live.has(record.pid), CORES, this.made.clock.now, { read: () => ({ busy: this.busyCores, cores: CORES }) })
-    this.node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: this.made.db, starter: this, continuer: this, clock: this.made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => this.processRead(), signalGroup: () => {} }, thermal: { level: () => this.heat }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine: this.machine })
-  }
-
-  private processRead(): null {
-    this.processReads += 1
-    return null
+    this.node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: this.made.db, starter: this, continuer: this, clock: this.made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, thermal: { level: () => this.heat }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine: this.machine })
   }
 
   start(card: QueuedCard): CardStart {
@@ -290,7 +284,7 @@ describe('a freed session slot', () => {
     expect(eventsOf(room.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ detail: expect.stringContaining('the owner stopped the card') })])
   })
 
-  it('a dead waiter is not counted, and under overload a waiter keeps its place and no process is read', async () => {
+  it('a dead waiter is not counted, and under overload a waiter keeps its place and no session starts', async () => {
     const dead = new Room(1)
     dead.machine.waits({ bus: ANOTHER_BUS, role: 'answer', cardId: OTHER }, GONE_PID)
     expect(dead.machine.free()).toBe(1)
@@ -299,10 +293,10 @@ describe('a freed session slot', () => {
     const loaded = await new Room(1).withAWaitingContinuation()
     loaded.says(CARD_HELD, STARTED, { request: 1, reason: 'the owner reads it first' })
     loaded.busyCores = CORES
-    loaded.processReads = 0
     loaded.node.stopOverdue()
     expect(loaded.waiters()).toEqual([STARTED])
-    expect(loaded.processReads).toBe(0)
+    expect(loaded.started).toEqual([STARTED])
+    expect(loaded.continued).toEqual([])
 
     loaded.busyCores = 0
     loaded.node.stopOverdue()

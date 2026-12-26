@@ -198,7 +198,7 @@ describe('construct board', () => {
     const without = repository()
     const file = prsFile(withSkill, [])
     const tail = (lines: string[]): string[] => lines.filter(line => line.startsWith('nothing open') || line.startsWith('Miko chooses') || line.startsWith('This repository'))
-    expect(tail(render(withSkill, { prs: file }))).toEqual(['nothing open — no ladder runs in .construct/runs.jsonl and no open pull requests.', 'Miko chooses how each task runs: herself in the window, handed to the Operator, or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.'])
+    expect(tail(render(withSkill, { prs: file }))).toEqual(['nothing open — no ladder runs in .construct/runs.jsonl and no open pull requests.', 'Miko chooses how each task runs: herself in the window or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.'])
     expect(tail(render(without, { prs: file }))).toEqual(['nothing open — no open pull requests.', 'This repository has no /implement, so the board lists pull requests only.'])
     expect(tail(render(withSkill))[0]).toBe(`nothing open — no ladder runs in .construct/runs.jsonl; pull requests not read: ${command} | construct board --prs -`)
     expect(tail(render(without))[0]).toBe(`nothing open — pull requests not read: ${command} | construct board --prs -`)
