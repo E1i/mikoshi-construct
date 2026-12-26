@@ -1,4 +1,6 @@
 import type { LaunchRepository } from '../../core/repositories/launch-repository.js'
+import type { PackReads } from './filler-card.js'
+import { openPackOf } from './filler-card.js'
 
 export interface ScopedCard {
   cardId: number
@@ -29,6 +31,11 @@ export function scopeAround(planned: readonly number[], dependsOf: (cardId: numb
   return card => scope.has(card.cardId)
 }
 
-export function releaseScopeOf(launches: Pick<LaunchRepository, 'cardsOfOpenReleases'>, lives: ReadonlyMap<number, { depends: readonly number[] }>): InReleaseScope {
-  return scopeAround(launches.cardsOfOpenReleases(), cardId => lives.get(cardId)?.depends ?? [])
+function withTheOpenPack(launches: PackReads, planned: readonly number[]): readonly number[] {
+  const pack = planned.length === 0 ? null : openPackOf(launches)
+  return pack === null ? planned : [...planned, pack]
+}
+
+export function releaseScopeOf(launches: Pick<LaunchRepository, 'cardsOfOpenReleases'> & PackReads, lives: ReadonlyMap<number, { depends: readonly number[] }>): InReleaseScope {
+  return scopeAround(withTheOpenPack(launches, launches.cardsOfOpenReleases()), cardId => lives.get(cardId)?.depends ?? [])
 }

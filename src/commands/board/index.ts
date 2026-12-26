@@ -7,6 +7,7 @@ import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
+import type { BoardFiller } from './filler.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
@@ -28,6 +29,7 @@ import { downgradeAskedOn } from '../../card/downgrade-asked.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { drainLines, drainsAt } from './drain.js'
+import { fillerAt, fillerLines } from './filler.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { ratchetAt } from './goal.js'
 import { healAt, healLines } from './heal.js'
@@ -175,6 +177,7 @@ export interface BoardReading {
   all: boolean
   bus: BusReading | undefined
   heal?: BoardHeal | null
+  filler?: BoardFiller | null
   gateRuns?: BoardGateRuns | null
   ledgerPresent: boolean
   ledger: LedgerReading
@@ -285,6 +288,7 @@ export function readBoard(dir: string, board: BoardPort, options: BoardOptions):
     all: options.all,
     bus,
     heal: bus?.status === 'read' ? healAt(bus.file, now, board.busReads) : null,
+    filler: bus?.status === 'read' ? fillerAt(bus.file, now, board) : null,
     gateRuns: bus?.status === 'read' ? gateRunsOf(bus.gateRuns) : null,
     ledgerPresent: ledger.origin?.kind !== 'absent',
     ledger,
@@ -407,7 +411,7 @@ export function printBoard(ui: Ui, reading: BoardReading, asked?: QuestionLines)
   if (reading.header !== undefined)
     ui.line(ui.lore.boardHeader(reading.header.version, reading.header.mode))
   if (reading.bus !== undefined && !(reading.geek && reading.bus.status === 'read')) {
-    for (const line of [...busLines(ui, reading.bus, reading.all, asked), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
+    for (const line of [...busLines(ui, reading.bus, reading.all, asked), ...drainLines(ui.lore, reading.view.drains), ...healLines(ui.lore, reading.heal ?? null), ...fillerLines(ui.lore, reading.filler ?? null), ...gateRunsLines((role, task, detail) => ui.lore.boardServiceLine(role, task, undefined, detail), reading.gateRuns ?? null)])
       ui.line(line)
     if (reading.bus.status === 'read')
       return BOARD_EXIT.shown

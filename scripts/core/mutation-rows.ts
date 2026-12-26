@@ -9,6 +9,7 @@ export interface MutationRows {
   record: (id: string) => MutationRecord | null
   openRecords: () => MutationRecord[]
   uncheckedRecords: () => MutationRecord[]
+  lastRun: (id: string) => number | null
 }
 
 type MutationRow = Omit<MutationRecord, 'contract' | 'card'> & { card_id: number }
@@ -44,6 +45,7 @@ export function mutationRowsOf(db: DatabaseSync): MutationRows {
     },
     openRecords: () => inState(OPEN_MUTATION),
     uncheckedRecords: () => inState(UNCHECKED_MUTATION),
+    lastRun: id => standingOf(db, id)?.run ?? null,
   }
 }
 

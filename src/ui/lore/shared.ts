@@ -37,6 +37,7 @@ export const BOARD_TABS_LORE = {
   boardLaneLine: (lane: string | undefined, count: number) => `${lane ?? 'no lane'} (${count})`,
   boardBacklogRow: (card: string, state: string) => `  ${card} \u00B7 ${state}`,
   boardServiceLine: (role: string, task: string, tree: string | undefined, step: string) => `${role} \u00B7 ${task} \u00B7 ${tree ?? '\u2014'} \u00B7 ${step}`,
+  boardFillerLine: (pack: { card: number, module: string | null } | null, records: { open: number, openAWeekAgo: number, opened: number, closed: number }) => `filler \u00B7 ${pack === null ? 'none' : `#${pack.card} \u00B7 ${pack.module ?? 'no module'}`} \u00B7 surviving mutations open ${records.open}, a week ago ${records.openAWeekAgo} \u00B7 this week opened ${records.opened}, closed ${records.closed}`,
   boardNoServices: 'no session is running',
   boardReleaseDropped: (cards: string[]) => `dropped ${cards.length}: ${cards.join(', ')}`,
   boardFlowEmpty: (hint: string) => `nothing in the flow \u00B7 ${hint}`,
