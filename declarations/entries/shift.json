@@ -18,7 +18,6 @@
     "scripts/nodes/launch/tree-pr.ts",
     "scripts/window/day-archive.ts",
     "scripts/window/handoff-write.ts",
-    "scripts/window/operator-boundary.ts",
     "scripts/window/owner-command.ts",
     "scripts/window/role-bus.ts"
   ],

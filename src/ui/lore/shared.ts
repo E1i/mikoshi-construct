@@ -62,7 +62,7 @@ export const BOARD_TABS_LORE = {
   boardNoOpenPrs: 'no open pull requests',
   boardPrsClauseNotRead: (command: string) => `pull requests not read: ${command} | ${constructCommand('board', '--prs', '-')}`,
   boardPrsClauseUnreadable: (reason: string) => `pull requests unreadable (${reason})`,
-  boardStart: 'Miko chooses how each task runs: herself in the window, handed to the Operator, or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.',
+  boardStart: 'Miko chooses how each task runs: herself in the window or through Ghost Protocol. With autonomy and delegation on, ask in chat and the mechanism does the rest.',
   boardNoImplement: 'This repository has no /implement, so the board lists pull requests only.',
   boardHeader: (version: string, mode: string | undefined) => `construct ${version}${mode === undefined ? '' : ` \u00B7 ${mode.toUpperCase()}`}`,
   boardHint: (who: string, command: string) => `${who} runs: ${command}`,
