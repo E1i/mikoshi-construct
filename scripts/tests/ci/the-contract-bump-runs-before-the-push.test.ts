@@ -39,7 +39,7 @@ function scratch(): string {
 }
 
 function git(root: string, ...args: string[]): void {
-  processGit.read(root, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args])
+  processGit.read(root, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'maintenance.auto=false', ...args])
 }
 
 function writeSurface(root: string, change: (surface: Record<string, unknown>) => void): void {

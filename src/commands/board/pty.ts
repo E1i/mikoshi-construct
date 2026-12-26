@@ -13,11 +13,8 @@ export const FIRST_SIZE = { cols: 120, rows: 32 }
 export const RESIZE_MARK = '\u0000resize:'
 export const CLOSE_MARK = '\u0000close'
 const POSIX_FALLBACK = '/bin/sh'
-
-export function shellEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { [KEPT_BOARD_VARIABLE]: _kept, ...owner } = env
-  return owner
-}
+const LOGIN_SHELL = '-l'
+const COLOUR_VARIABLES = { CLICOLOR: '1', COLORTERM: 'truecolor' }
 const POWERSHELL = 'powershell.exe'
 const CMD = 'cmd.exe'
 const SIZE_SEPARATOR = ','
@@ -58,20 +55,49 @@ export interface ShellSocket {
   on: (event: 'message' | 'close', listener: (data?: unknown) => void) => unknown
 }
 
-type ShellAdapter = (env: NodeJS.ProcessEnv) => ShellCommand
+interface ShellAdapter {
+  command: (env: NodeJS.ProcessEnv) => ShellCommand
+  environment: (env: NodeJS.ProcessEnv) => NodeJS.ProcessEnv
+}
 
-const posixShell: ShellAdapter = env => ({ file: env.SHELL === undefined || env.SHELL === '' ? POSIX_FALLBACK : env.SHELL, args: [] })
+function isSet(value: string | undefined): value is string {
+  return value !== undefined && value !== ''
+}
 
-const windowsShell: ShellAdapter = (env) => {
-  if (env.PSModulePath !== undefined && env.PSModulePath !== '')
-    return { file: POWERSHELL, args: ['-NoLogo'] }
-  return { file: env.ComSpec ?? env.COMSPEC ?? CMD, args: [] }
+function withColours(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (isSet(env.NO_COLOR))
+    return env
+  const missing = Object.entries(COLOUR_VARIABLES).filter(([name]) => !isSet(env[name]))
+  return { ...env, ...Object.fromEntries(missing) }
+}
+
+const posixShell: ShellAdapter = {
+  command: env => ({ file: isSet(env.SHELL) ? env.SHELL : POSIX_FALLBACK, args: [LOGIN_SHELL] }),
+  environment: withColours,
+}
+
+const windowsShell: ShellAdapter = {
+  command: (env) => {
+    if (isSet(env.PSModulePath))
+      return { file: POWERSHELL, args: ['-NoLogo'] }
+    return { file: env.ComSpec ?? env.COMSPEC ?? CMD, args: [] }
+  },
+  environment: env => env,
 }
 
 const SHELL_ADAPTERS: Partial<Record<NodeJS.Platform, ShellAdapter>> = { win32: windowsShell }
 
+function adapterFor(platform: NodeJS.Platform): ShellAdapter {
+  return SHELL_ADAPTERS[platform] ?? posixShell
+}
+
 export function shellFor(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): ShellCommand {
-  return (SHELL_ADAPTERS[platform] ?? posixShell)(env)
+  return adapterFor(platform).command(env)
+}
+
+export function shellEnvironment(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [KEPT_BOARD_VARIABLE]: _kept, ...owner } = env
+  return adapterFor(platform).environment(owner)
 }
 
 export type HelperCheck = () => HelperReadiness
@@ -211,7 +237,7 @@ export class OwnerShells implements ShellPort {
     const command = shellFor(this.place.platform, this.place.env)
     const id = this.newId()
     const where = shellFolderOf(this.place, repo)
-    const opened = pty.spawn(command.file, command.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: where.folder, env: shellEnvironment(this.place.env) })
+    const opened = pty.spawn(command.file, command.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: where.folder, env: shellEnvironment(this.place.platform, this.place.env) })
     const shell: OwnerShell = { pty: opened, recent: new RecentScreen(), socket: null }
     this.shells.set(id, shell)
     opened.onData((data) => {

@@ -164,6 +164,32 @@ export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERM
 
 export const XTERM_ASSETS = XTERM_ROUTES
 
+export const TERMINAL_FONT = 'Martian Mono'
+export const CYRILLIC_RANGE = 'U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116'
+const MONO_STACK_TOKEN = '--font-mono'
+
+export const TERMINAL_THEME = {
+  background: '--void',
+  foreground: '--ok',
+  cursor: '--amber',
+  black: '--off',
+  red: '--signal',
+  green: '--ok-bright',
+  yellow: '--amber',
+  blue: '--terminal-blue',
+  magenta: '--terminal-magenta',
+  cyan: '--daemon-on',
+  white: '--text',
+  brightBlack: '--dim',
+  brightRed: '--signal',
+  brightGreen: '--ok-bright',
+  brightYellow: '--amber',
+  brightBlue: '--terminal-blue',
+  brightMagenta: '--terminal-magenta',
+  brightCyan: '--daemon-on',
+  brightWhite: '--text',
+}
+
 export const TERMINAL_SCRIPT = String.raw`;(() => {
   const names = window.BOARD_NAMES
   const terminal = { xterm: null, tabs: [], pending: new Set(), token: null }
@@ -209,6 +235,24 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     script.onerror = reject
     document.head.appendChild(script)
   })
+  const loadFonts = async (assets) => {
+    try {
+      const faces = [
+        new FontFace('${TERMINAL_FONT}', 'url(' + assets.fontLatin + ')', { weight: '400' }),
+        new FontFace('${TERMINAL_FONT}', 'url(' + assets.fontCyrillic + ')', { weight: '400', unicodeRange: '${CYRILLIC_RANGE}' }),
+      ]
+      const settled = await Promise.allSettled(faces.map(face => face.load()))
+      if (settled.every(({ status }) => status === 'fulfilled'))
+        faces.forEach(face => document.fonts.add(face))
+    }
+    catch {}
+  }
+  const appearance = () => {
+    const styles = getComputedStyle(document.documentElement)
+    const token = name => styles.getPropertyValue(name).trim()
+    const theme = Object.fromEntries(Object.entries(${JSON.stringify(TERMINAL_THEME)}).map(([slot, name]) => [slot, token(name)]))
+    return { theme, fontFamily: '"${TERMINAL_FONT}", ' + token('${MONO_STACK_TOKEN}') }
+  }
   const loadXterm = () => {
     if (terminal.xterm !== null)
       return terminal.xterm
@@ -218,7 +262,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     style.href = assets.style
     document.head.appendChild(style)
     terminal.xterm = (async () => {
-      await Promise.all([loadScript(assets.script), loadScript(assets.fit)])
+      await Promise.all([loadScript(assets.script), loadScript(assets.fit), loadFonts(assets)])
       if (!window.Terminal || !window.FitAddon || !window.FitAddon.FitAddon)
         throw new Error(assets.fit)
       return { Terminal: window.Terminal, FitAddon: window.FitAddon.FitAddon }
@@ -363,7 +407,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
       block.setAttribute('data-terminal-keys', '')
       block.addEventListener('keydown', event => event.stopPropagation())
     }
-    const shell = new xterm.Terminal({ cursorBlink: true })
+    const shell = new xterm.Terminal({ cursorBlink: true, ...appearance() })
     const fit = new xterm.FitAddon()
     shell.loadAddon(fit)
     shell.open(screen)

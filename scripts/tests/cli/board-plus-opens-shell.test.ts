@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { executableSpawnHelpers, nodePtyLoader, OwnerShells, SPAWN_HELPER } from '../../../src/commands/board/pty.js'
-import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, fitScriptFile, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
+import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, fitScriptFile, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalFontFolder, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { mikoTerminal, TERMINAL_CLOSE, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
@@ -165,8 +165,13 @@ async function liveShell(shells: OwnerShells): Promise<Screen> {
   return screen
 }
 
+function promptFromTheProfile(home: string): void {
+  writeFileSync(path.join(home, '.profile'), `PS1='${PROMPT}'\n`)
+}
+
 function shellsOver(root: string, loader: () => Promise<PtyModule | null>): OwnerShells {
-  return new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', PS1: PROMPT, TERM: 'xterm-256color' } }, loader)
+  promptFromTheProfile(root)
+  return new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', TERM: 'xterm-256color' } }, loader)
 }
 
 function datasetOf(html: string): Record<string, string> {
@@ -292,8 +297,14 @@ function plateWorld(fetchShell: () => Promise<unknown>, xtermLoads: boolean): Pl
     history: { state: null, replaceState: () => {} },
     URLSearchParams,
     fetch: fetchShell,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    FontFace: class {
+      async load(): Promise<void> {}
+    },
     WebSocket,
     document: {
+      documentElement: new Node('html'),
+      fonts: { add: () => {} },
       head: Object.assign(head, {
         appendChild: (child: Node) => {
           Node.prototype.appendChild.call(head, child)
@@ -369,8 +380,9 @@ describe('construct board with no flag serves the live board, and «+» on it op
       const { root, board, owner } = freshRoot()
       writeFileSync(path.join(board, BOARD_FILE), boardHtml(root))
       expect(servesLiveBoard(BARE, false, STALE_HOURS)).toBe(true)
-      const shell = new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', PS1: PROMPT, TERM: 'xterm-256color' } })
-      const opening = await openOwnerTerminal({}, { ownerDirectory: owner, shell, inSession: () => false, page: boardPageFiles({ boardDirectory: board, xtermScript: xtermScriptFile(), fitScript: fitScriptFile() }) })
+      promptFromTheProfile(root)
+      const shell = new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', TERM: 'xterm-256color' } })
+      const opening = await openOwnerTerminal({}, { ownerDirectory: owner, shell, inSession: () => false, page: boardPageFiles({ boardDirectory: board, xtermScript: xtermScriptFile(), fitScript: fitScriptFile(), fontFolder: terminalFontFolder() }) })
       if (opening.status !== 'started')
         throw new Error(`the live board did not start: ${opening.status}`)
       servers.push(opening.server)
