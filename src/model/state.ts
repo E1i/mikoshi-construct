@@ -2,6 +2,7 @@ import type { AbilityFinding } from './ability.js'
 import type { Fact, RepositoryModel } from './schema.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { repositoryFilesAt } from '../detect/repository-files.js'
 import { abilityOf } from './ability.js'
 import { evaluateCoverage } from './coverage.js'
 import { failedWitnesses } from './witness-failures.js'
@@ -60,7 +61,7 @@ function evaluateFile(fact: Fact, target: string): FactEvaluation {
 }
 
 function coverageOf(fact: Fact, root: string, evidence: ModelEvidence): FactEvaluation {
-  return evidence.reports === 'read' ? evaluateCoverage(fact, root, evidence.constructPaths) : 'unevaluable'
+  return evidence.reports === 'read' ? evaluateCoverage(fact, repositoryFilesAt(root), evidence.constructPaths) : 'unevaluable'
 }
 
 function evaluateFact(fact: Fact, root: string, evidence: ModelEvidence): FactEvaluation {
@@ -108,7 +109,7 @@ export function factOutcomes(facts: readonly Fact[], supportedBy: readonly strin
 
 export function deriveModelState(model: RepositoryModel, root: string, evidence: ModelEvidence = WITHHELD_EVIDENCE): EngramStateReport {
   const facts = evaluateFacts(model, root, evidence)
-  const failed = failedWitnesses(model, root, facts, evidence)
+  const failed = failedWitnesses(model, repositoryFilesAt(root), facts, evidence)
   return {
     facts,
     hypotheses: Object.fromEntries(model.hypotheses.map(hypothesis => [hypothesis.id, resolveFinding(model.facts, hypothesis.supportedBy, facts)])),
