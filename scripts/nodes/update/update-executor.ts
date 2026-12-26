@@ -1,5 +1,5 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusOwnerAsk } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusEventDraft, BusEventRow, BusEventsQuery, BusFailure, BusOwnerAsk, BusWait } from '../../core/bus-contract.js'
 import type { UpdateRepository } from '../../core/repositories/update-repository.js'
 import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { CardFields } from '../../intake/card-contract.js'
@@ -16,7 +16,7 @@ import { messageOf } from '../../core/errors.js'
 import { CI_RERUN_REQUESTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, QUESTION_OWNER, REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
 import { growthAskedBefore } from '../../policy/derived-files.js'
-import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
+import { COMPLETED_RUN, rerunFailedJobsEndpoint, RUN_NOT_ENDED, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { conflictingCardOf } from '../../ports/main-merge.js'
 import { Meter } from '../../ports/meter.js'
@@ -28,6 +28,7 @@ export const UPDATED_STATUS = 202
 export const STALE_HEAD_ON_UPDATE = 422
 export const HEAD_READS = 5
 export const RERUN_ACCEPTED = 201
+export const RUN_RECHECK_MS = 2 * 60_000
 const RERUN_CONCLUSIONS: ReadonlySet<unknown> = new Set([CANCELLED, 'failure', 'timed_out'])
 const FILES_PAGE = 100
 const REPO = 'repos/{owner}/{repo}'
@@ -89,11 +90,16 @@ export type UpdateOutcome
     | { kind: 'stopped', taskKey: string, reason: typeof QUESTION_OWNER, detail: string }
     | { kind: 'fenced', taskKey: string }
     | { kind: 'rerun', taskKey: string, requested: boolean, detail: string }
+    | { kind: 'waiting', taskKey: string, reason: typeof RUN_NOT_ENDED, until: string, detail: string }
 
 export interface RerunRequest {
   requested: boolean
   detail: string
   runs: number[]
+}
+
+interface RunsNotEnded {
+  notEnded: string
 }
 
 export interface UpdateCards {
@@ -108,6 +114,7 @@ export interface UpdateTasks {
   complete: (ts: string, lease: Lease, outcome: BusEventDraft[]) => void
   fail: (ts: string, lease: Lease, failure: BusFailure, context: BusEventDraft[]) => BusAfterFailure
   release: (ts: string, lease: Lease, reason: string, context: BusEventDraft[]) => void
+  wait: (ts: string, lease: Lease, wait: BusWait) => void
   append: (event: BusEventDraft) => boolean
   openOwnerWait: (closedWaits: readonly string[], ts: string, actor: string, ask: Omit<BusOwnerAsk, 'need'> & { need: 'decision', lift: WaitLift }) => string
   isStaleLease: (error: unknown) => boolean
@@ -379,6 +386,8 @@ export class UpdateExecutor {
     if (!this.rerunDue(lease))
       return null
     const request = this.rerunRequest(lease)
+    if ('notEnded' in request)
+      return this.waitsForTheRun(lease, request.notEnded)
     const event = this.rerunEvent(lease, request)
     if (this.conflictingAt(lease)) {
       this.parts.tasks.append(event)
@@ -388,23 +397,33 @@ export class UpdateExecutor {
     return { kind: 'rerun', taskKey: lease.taskKey, requested: request.requested, detail: request.detail }
   }
 
+  private waitsForTheRun(lease: Lease, detail: string): UpdateOutcome {
+    const until = new Date(this.parts.clock().getTime() + RUN_RECHECK_MS).toISOString()
+    this.parts.tasks.wait(this.ts(), lease, { reason: RUN_NOT_ENDED, until })
+    return { kind: 'waiting', taskKey: lease.taskKey, reason: RUN_NOT_ENDED, until, detail }
+  }
+
   private conflictingAt(lease: Lease): boolean {
     const pr = lease.pr === null ? null : this.parts.repository.prByNumber(lease.pr)
     return lease.head !== null && pr?.head === lease.head && pr.mergeable === 'dirty'
   }
 
-  private rerunRequest(lease: Lease): RerunRequest {
+  private rerunRequest(lease: Lease): RerunRequest | RunsNotEnded {
     const post = this.parts.post
     if (post === undefined)
       return { requested: false, detail: `the update node holds no POST port, so the cancelled jobs on ${lease.head} are not re-run`, runs: [] }
     let runs: number[]
+    let going: boolean
     try {
-      const listed = (this.meter().get(runsOnHeadEndpoint(lease.head!)) as { workflow_runs?: { id?: unknown, conclusion?: unknown }[] }).workflow_runs ?? []
+      const listed = (this.meter().get(runsOnHeadEndpoint(lease.head!)) as { workflow_runs?: { id?: unknown, conclusion?: unknown, status?: unknown }[] }).workflow_runs ?? []
+      going = listed.some(run => run.status !== COMPLETED_RUN)
       runs = listed.filter(run => RERUN_CONCLUSIONS.has(run.conclusion) && typeof run.id === 'number').map(run => run.id as number)
     }
     catch (error) {
       return { requested: false, detail: `the runs on ${lease.head} could not be read: ${messageOf(error)}`, runs: [] }
     }
+    if (runs.length === 0 && going)
+      return { notEnded: `a run on ${lease.head} of #${lease.pr} has not ended, so its cancelled jobs cannot be re-run yet` }
     if (runs.length === 0)
       return { requested: false, detail: `no run on ${lease.head} of #${lease.pr} ended cancelled or failed, so nothing is re-run`, runs }
     for (const run of runs) {
