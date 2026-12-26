@@ -24,7 +24,7 @@ import { changedFilesFrom } from '../../ports/diff.js'
 import { pnpmRerun, throughGitPort } from '../../ports/git.js'
 import { unselectedWitnessesOf } from '../../ports/witnesses.js'
 import { matrixCountLineOf, unselectedGap } from './tree-pr-format.js'
-import { bodyListing, compositionRecordsAtBase, CONCEPT_RULES, conceptWidening, derivedSplit, followedLine, inOrderOf, listWidenedOnPr, ownerHeardOn, PR_BASE, readOrNull, refuseUnlisted, touchesFollowed, widenedPaths, worktreeCoverage, worktreeImporters } from './tree-pr-widening.js'
+import { bodyListing, compositionRecordsAtBase, CONCEPT_RULES, conceptWidening, derivedSplit, followedLine, inOrderOf, listWidenedOnPr, MERGE_HEAD, mergeInProgress, ownerHeardOn, PR_BASE, readOrNull, refuseUnlisted, touchesFollowed, weightsTableAsOnMain, weightsTableLine, widenedPaths, worktreeCoverage, worktreeImporters } from './tree-pr-widening.js'
 
 export const REFUSAL_REASONS = {
   'stale-base': 'a',
@@ -126,7 +126,6 @@ export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog, creates: rea
   }
 }
 
-const MERGE_HEAD = 'MERGE_HEAD'
 const SHIFTED_RANGE = `${PR_BASE}...HEAD`
 const PUBLISHED_CODE = COMPANION_TABLE.find(row => row.kind === 'published code') as CompanionRow
 const CHANGESET_FILE = /^\.changeset\/(?!readme\.md$)[^/]+\.md$/i
@@ -380,16 +379,6 @@ function conflictedFiles(git: TreePrPorts['git'], worktree: string): string[] {
   return git(worktree, ['diff', '--name-only', '--diff-filter=U']).split('\n').filter(file => file !== '')
 }
 
-function mergeInProgress(git: TreePrPorts['git'], worktree: string): boolean {
-  try {
-    git(worktree, ['rev-parse', '-q', '--verify', MERGE_HEAD])
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
 function ownerGlobsOfMain(git: TreePrPorts['git'], worktree: string): string[] {
   try {
     return ownerGlobs(git(worktree, ['show', `${PR_BASE}:${OWNER_MERGES}`]))
@@ -457,9 +446,10 @@ function mergeFreshBase(git: TreePrPorts['git'], worktree: string, rebuild: Twin
   return null
 }
 
-export function commitAndPush(run: TreePrPorts['git'], worktree: string, branch: string, commitMessage: string, rebuild?: TwinRebuild, beforePush: () => void = () => {}): Pushed {
+export function commitAndPush(run: TreePrPorts['git'], worktree: string, branch: string, commitMessage: string, rebuild?: TwinRebuild, beforePush: () => void = () => {}, afterFetch: () => void = () => {}): Pushed {
   const git = throughGitPort(run)
   git(worktree, ['fetch', '-q', 'origin', 'main'])
+  afterFetch()
   if (mergeInProgress(git, worktree))
     takeOwnerPathsFromMain(git, worktree)
   const leftUnmerged = conflictedFiles(git, worktree)
@@ -504,7 +494,11 @@ export function treePr(ports: TreePrPorts, card: TreeCard, worktree: string, rep
     if (unselected !== null)
       return lacking(card.branch, [unselected])
     const onTheBranch: string[] = []
-    const pushed = commitAndPush(ports.git, worktree, card.branch, card.commitMessage, ports.rebuild, () => onTheBranch.push(...listedOnTheOpenPr(ports, worktree, card)))
+    const leaveTheTableToTheBus = (): void => {
+      if (weightsTableAsOnMain(ports.git, worktree, card.touches))
+        console.log(weightsTableLine(card.title))
+    }
+    const pushed = commitAndPush(ports.git, worktree, card.branch, card.commitMessage, ports.rebuild, () => onTheBranch.push(...listedOnTheOpenPr(ports, worktree, card)), leaveTheTableToTheBus)
     if (pushed.kind === 'clean')
       return { kind: 'clean' }
     if (pushed.kind === 'conflict')

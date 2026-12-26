@@ -2,7 +2,7 @@ import type { CardConcept, Importers, WidenedPath } from '../launch/tree-pr-wide
 import { CONCEPT_RULES, conceptWidening, NO_IMPORT_LINK, widenedPaths } from '../launch/tree-pr-widening.js'
 
 export type { CardConcept, Importers } from '../launch/tree-pr-widening.js'
-export { CONCEPT_WIDENING_REASON, conceptWidening } from '../launch/tree-pr-widening.js'
+export { CONCEPT_WIDENING_REASON, conceptWidening, weightsTableAsOnMain, weightsTableLine } from '../launch/tree-pr-widening.js'
 
 interface WidenedAndProbes {
   widened: WidenedPath[]

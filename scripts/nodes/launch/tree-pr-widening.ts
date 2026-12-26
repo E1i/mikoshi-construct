@@ -10,6 +10,7 @@ import { COVERING_REASON, layerMasksOf } from '../../../src/card/grammar.js'
 import { admittedReachOf, FOLLOWING_REASON } from '../../../src/commands/intake/check.js'
 import { cardReadingOf } from '../../ci/card-runs.js'
 import { SANDBOX_FAILING_LIST } from '../../ci/sandbox-failing.js'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { parseCompositionModel } from '../../composition/model.js'
 import { repositoryRoot } from '../../core/built-entry.js'
 import { FACTORY_ROOT } from '../../core/factory-paths.js'
@@ -28,6 +29,47 @@ export function readOrNull(file: string): string | null {
   catch {
     return null
   }
+}
+
+export const MERGE_HEAD = 'MERGE_HEAD'
+
+export function mergeInProgress(git: GitCommand, worktree: string): boolean {
+  try {
+    git(worktree, ['rev-parse', '-q', '--verify', MERGE_HEAD])
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+function mainInTheBranch(git: GitCommand, worktree: string): string | null {
+  if (mergeInProgress(git, worktree))
+    return MERGE_HEAD
+  try {
+    return git(worktree, ['merge-base', PR_BASE, 'HEAD']).trim() || null
+  }
+  catch {
+    return null
+  }
+}
+
+export function namesTheWeightsTable(touches: readonly string[]): boolean {
+  return touches.includes(WEIGHTS_PATH)
+}
+
+export function weightsTableAsOnMain(git: GitCommand, worktree: string, touches: readonly string[]): boolean {
+  const main = namesTheWeightsTable(touches) ? null : mainInTheBranch(git, worktree)
+  if (main === null || git(worktree, ['diff', '--name-only', main, '--', WEIGHTS_PATH]).trim() === '')
+    return false
+  if (git(worktree, ['ls-tree', '--name-only', main, '--', WEIGHTS_PATH]).trim() === '')
+    return false
+  git(worktree, ['checkout', main, '--', WEIGHTS_PATH])
+  return true
+}
+
+export function weightsTableLine(card: string): string {
+  return `${card}: its touches do not name ${WEIGHTS_PATH}, so the node put the file back to what main holds; only the recompute card of the bus carries the table (D-600)`
 }
 
 export interface TouchesFollowed {
@@ -88,7 +130,7 @@ function isModuleRegistry(file: string): boolean {
 }
 
 function guarded(file: string, concept: CardConcept, rules: ConceptRules): boolean {
-  return concept.ownerPath(file) || rules.neverFollows(file, concept)
+  return file === WEIGHTS_PATH || concept.ownerPath(file) || rules.neverFollows(file, concept)
 }
 
 export function conceptWidening(outside: readonly string[], concept: CardConcept, rules: ConceptRules): ConceptWidening {
@@ -210,7 +252,7 @@ export function touchesFollowed(outside: readonly string[], reach: FollowingReac
   if (outside.length === 0)
     return { followed: [], outside: [] }
   const covering = new Set(coverage.of(reach.touches))
-  const followsAsItself = (file: string): boolean => !neverFollows(file, reach) && (covering.has(file) || followsTouches(file, reach))
+  const followsAsItself = (file: string): boolean => file !== WEIGHTS_PATH && !neverFollows(file, reach) && (covering.has(file) || followsTouches(file, reach))
   const follows = (file: string): boolean => followsAsItself(twinOf(file))
   return { followed: outside.filter(follows), outside: outside.filter(file => !follows(file)) }
 }
