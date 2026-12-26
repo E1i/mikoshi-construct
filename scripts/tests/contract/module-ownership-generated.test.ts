@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MODULE_CONTRACTS, MODULE_OWNS } from '../../contract/factory/module-owns.js'
-import { DRAWN, MODULE_GRAPH, moduleOwnershipProblems, moduleOwnsOf, renderModuleOwns, writeModuleOwns } from '../../contract/factory/modules.js'
+import { DRAWN, MODULE_GRAPH, moduleGraphOf, moduleOwnershipProblems, moduleOwnsOf, renderModuleOwns, writeModuleOwns } from '../../contract/factory/modules.js'
 import { ownerOf, sourceFiles } from '../../contract/module-graph/ownership.js'
 import { ownershipOf, readDeclarations } from '../../core/declarations.js'
 import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
@@ -23,6 +23,11 @@ function declarationOf(module: string): ModuleDeclaration {
 
 function withDeclaration(changed: ModuleDeclaration): ModuleDeclaration[] {
   return [...DECLARED.filter(declared => declared.module !== changed.module), changed]
+}
+
+function withoutContract(name: string): ModuleDeclaration {
+  const { module, layer, paths, exclude, shared } = declarationOf(name)
+  return { module, layer, paths, exclude, shared }
 }
 
 describe('the module ownership of the module graph is generated from declarations/modules', () => {
@@ -64,8 +69,11 @@ describe('the module ownership of the module graph is generated from declaration
   })
 
   it('a module with no declared contract has its owns for a contract, and a tool has none', () => {
-    expect(MODULE_CONTRACTS.rules).toBeUndefined()
-    expect(MODULE_GRAPH.modules.rules!.contract).toEqual(MODULE_GRAPH.modules.rules!.owns)
+    const records = moduleOwnsOf(withDeclaration(withoutContract('rules')))
+    const { rules } = moduleGraphOf(records).modules
+
+    expect(records.contracts.rules).toBeUndefined()
+    expect(rules!.contract).toEqual(rules!.owns)
     expect(MODULE_GRAPH.modules['contract-generator']!.status).toBe('tool')
     expect(MODULE_GRAPH.modules['contract-generator']!.contract).toEqual([])
   })
@@ -100,9 +108,10 @@ describe('the module ownership of the module graph is generated from declaration
   })
 
   it('an empty contract declared where the generated file records none fails the check', () => {
+    const recordsNone = moduleOwnsOf(withDeclaration(withoutContract('rules')))
     const emptied = withDeclaration({ ...declarationOf('rules'), contract: [] })
 
-    expect(moduleOwnershipProblems(RECORDED, emptied)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the contract of rules differs from declarations/modules/rules.json; run pnpm declarations:update`])
+    expect(moduleOwnershipProblems(recordsNone, emptied)).toEqual([`${GENERATED_FILES.moduleOwns.path}: the contract of rules differs from declarations/modules/rules.json; run pnpm declarations:update`])
   })
 
   it('a module present in only one of the declarations and the hand-edited graph fails the check', () => {
