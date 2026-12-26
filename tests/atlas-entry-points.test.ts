@@ -8,9 +8,9 @@ import { componentMap } from '../src/atlas/components.js'
 import { entryMap } from '../src/atlas/entries.js'
 import { atlasScript } from '../src/atlas/map.js'
 import { repositoryFilesAt } from '../src/detect/repository-files.js'
-import { discoverMechanics } from '../src/model/discovery.js'
 import { MODEL_FILE, parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
+import { mechanicsAt } from './model-record.js'
 
 function repository(tree: Record<string, string>): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'atlas-entry-points-'))
@@ -66,7 +66,7 @@ function runs(relations: Relation[]): Relation[] {
 
 describe('construct atlas: entry points come from the repository\'s own configs', () => {
   it('package.json scripts, workflow steps and hooks of a fixture repository appear as entry nodes linked to what they run', () => {
-    const mechanics = discoverMechanics(repository(ENTRIES))
+    const mechanics = mechanicsAt(repository(ENTRIES))
     expect(entryMap(mechanics.relations).entries).toEqual([
       { id: 'e:.claude/settings.json#PreToolUse Bash', kind: 'hook', name: 'PreToolUse Bash', source: '.claude/settings.json', at: '.claude/settings.json:4', runs: ['.claude/hooks/guard.mjs'] },
       { id: 'e:.claude/settings.json#Stop', kind: 'hook', name: 'Stop', source: '.claude/settings.json', at: '.claude/settings.json:6', runs: ['.claude/hooks/journal.mjs'] },
@@ -83,18 +83,18 @@ describe('construct atlas: entry points come from the repository\'s own configs'
   })
 
   it('an entry whose command names no tracked file is not recorded, as an import of a package is not', () => {
-    const mechanics = discoverMechanics(repository(ENTRIES))
+    const mechanics = mechanicsAt(repository(ENTRIES))
     expect(runs(mechanics.relations).filter(relation => relation.specifier === 'test' || relation.status !== 'found')).toEqual([])
   })
 
   it('the runs relations survive a write and a parse of the Engram', () => {
-    const mechanics = discoverMechanics(repository(ENTRIES))
+    const mechanics = mechanicsAt(repository(ENTRIES))
     const document = JSON.stringify({ modelVersion: 6, facts: [], claims: [], hypotheses: [], mechanics })
     expect(runs(parseModel(document, MODEL_FILE).mechanics!.relations)).toEqual(runs(mechanics.relations))
   })
 
   it('a module reached only from an entry point is run by it on the page, and the code arrows do not count entries', () => {
-    const mechanics = discoverMechanics(repository(ENTRIES))
+    const mechanics = mechanicsAt(repository(ENTRIES))
     expect(componentMap(mechanics, [], 'shop').relations.map(relation => `${relation.from} → ${relation.to}`)).toEqual(['scripts/board.ts → scripts/lib.ts', 'scripts/board.ts → scripts/lib.ts'])
     const model = parseModel(JSON.stringify({ modelVersion: 6, facts: [], claims: [], hypotheses: [], mechanics }), MODEL_FILE)
     const script = atlasScript({ repo: { name: { text: 'shop', from: 'package.json' } }, model, states: deriveModelState(model, repositoryFilesAt(tmpdir())), mechanics: model.mechanics }, '')!
@@ -105,7 +105,7 @@ describe('construct atlas: entry points come from the repository\'s own configs'
   })
 
   it('only a `- ` item of a job\'s steps list is a step: a matrix include is not, and a list nested in a step keeps the step\'s run', () => {
-    const mechanics = discoverMechanics(repository({
+    const mechanics = mechanicsAt(repository({
       '.github/workflows/matrix.yml': [
         'name: matrix',
         'on: push',
@@ -143,7 +143,7 @@ describe('construct atlas: entry points come from the repository\'s own configs'
   })
 
   it('a workflow without a jobs block, a settings file without hooks and a manifest without scripts declare no entry', () => {
-    const mechanics = discoverMechanics(repository({
+    const mechanics = mechanicsAt(repository({
       'package.json': '{ "name": "bare" }\n',
       '.github/workflows/empty.yml': 'name: empty\non: push\n',
       '.claude/settings.json': '{ "permissions": {} }\n',
