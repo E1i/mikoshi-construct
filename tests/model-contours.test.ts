@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { contourOf, declaresContract, discoverContours, ROOT_CONTOUR } from '../src/model/contours.js'
-import { discoverMechanics } from '../src/model/discovery.js'
+import { mechanicsAt } from './model-record.js'
 
 type Tree = Record<string, string>
 
@@ -84,7 +84,7 @@ describe('a contour comes only from a boundary the repository declares', () => {
   })
 
   it('writes the contours into the mechanics discovery reads from a git repository, entries resolved to tracked files', () => {
-    const mechanics = discoverMechanics(repository(WORKSPACE))
+    const mechanics = mechanicsAt(repository(WORKSPACE))
     expect(mechanics.contours.map(contour => contour.id)).toEqual([ROOT_CONTOUR, 'api', 'packages/app', 'packages/core', 'schemas', 'tools'])
     expect(mechanics.contours.find(contour => contour.id === 'packages/core')?.entries).toEqual(['packages/core/src/index.ts'])
   })
