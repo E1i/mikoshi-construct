@@ -1,16 +1,21 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEvent } from '../../core/db.js'
 import type { Poll } from '../../ports/netwatch.js'
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { machineBusPath, snapshotPathOf } from '../../core/bus-path.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { appendEvent } from '../../core/db.js'
 import { LAST_STATUS_SET_ON_HEAD } from '../../core/events-query.js'
+import { CARD_ADMITTED, PR_OBSERVED, PR_STATUS_SET } from '../../core/events.js'
+import { queueTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busPrFolds, deriveQueuesOfTheBus, NETWATCH_BUS, openComposedBus, SESSION_BUS } from '../../supervisor/composition.js'
+import { busPrFolds, busProjections, deriveQueuesOfTheBus, NETWATCH_BUS, openComposedBus, SESSION_BUS } from '../../supervisor/composition.js'
 import { BusTick, INLINE_REDUCER_STEP, TICK_STEPS, tickLines, tickOrLocked } from '../../supervisor/run.js'
 import { watchedOn } from '../bus/bound-netwatch.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
@@ -29,11 +34,20 @@ vi.mock('../../policy/decisions/index.js', async (importOriginal) => {
   }
 })
 
-const SNAPSHOT = process.env.TICK_SNAPSHOT ?? snapshotPathOf(machineBusPath(os.homedir()))
+const SNAPSHOT = process.env.TICK_SNAPSHOT ?? ''
 const DERIVE_BUDGET_MS = 2_000
 const TICK_ROUNDS = 3
 const STEP_MS = 7
 const TS = '2026-11-17T00:00:00.000Z'
+const NEXT_TS = '2026-11-17T00:10:00.000Z'
+const FIRST_HEAD = 'a'.repeat(40)
+const NEXT_HEAD = 'b'.repeat(40)
+const OTHER_HEAD = 'c'.repeat(40)
+const MOVED = { card: 7, pr: 40 }
+const STANDING = { card: 8, pr: 41 }
+const CARD_WITH_NO_PR = 9
+
+type CardWithItsPr = typeof MOVED
 
 class NetWatchThatTicks extends NetWatch {
   override poll(): Poll {
@@ -78,6 +92,41 @@ function queuesOf(db: DatabaseSync, after: number): unknown {
     tasks: db.prepare('SELECT task_key, queue, state FROM tasks ORDER BY task_key').all().map(row => ({ ...row })),
     events: db.prepare('SELECT type, dedupe_key, payload FROM events WHERE id > ? ORDER BY id').all(after).map(row => ({ ...row })),
   }
+}
+
+function append(db: DatabaseSync, event: Pick<BusEvent, 'type' | 'actor' | 'dedupeKey' | 'payload'> & Partial<BusEvent>): void {
+  appendEvent(db, { ts: TS, cardId: null, pr: null, head: null, legacy: false, ...event })
+}
+
+function admitted(db: DatabaseSync, card: number): void {
+  const text = `card: #${card} card-${card} [implement/runner/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${card}\ntouches: src/${card}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+  append(db, { type: CARD_ADMITTED, actor: 'worker:intake:test', cardId: card, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { text, textSha: textSha(text) } })
+}
+
+function greenOn(db: DatabaseSync, { card, pr }: CardWithItsPr, head: string): void {
+  append(db, { type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head, dedupeKey: `pr:${pr}:${head}`, payload: { base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false } })
+}
+
+function statusSetOn(db: DatabaseSync, { pr }: CardWithItsPr, head: string, step: string): void {
+  append(db, { type: PR_STATUS_SET, actor: 'worker:status:bus', pr, head, dedupeKey: `${PR_STATUS_SET}:${pr}:${head}:${step}`, payload: { event_id: 1, step, state: 'pending', status: 201 } })
+}
+
+function queuesOfTwoTicks(db: DatabaseSync): { derived: unknown[], queues: unknown } {
+  for (const card of [MOVED.card, STANDING.card, CARD_WITH_NO_PR])
+    admitted(db, card)
+  greenOn(db, MOVED, FIRST_HEAD)
+  greenOn(db, STANDING, OTHER_HEAD)
+  for (const step of ['opened', 'review'])
+    statusSetOn(db, MOVED, FIRST_HEAD, step)
+  statusSetOn(db, STANDING, OTHER_HEAD, 'opened')
+  queueTask(db, TS, { queue: 'review', cardId: MOVED.card, pr: MOVED.pr, head: FIRST_HEAD })
+  queueTask(db, TS, { queue: 'review', cardId: STANDING.card, pr: STANDING.pr, head: OTHER_HEAD })
+  reduce(db, 'pending', busProjections())
+  const first = deriveQueuesOfTheBus(db, TS)
+  greenOn(db, MOVED, NEXT_HEAD)
+  statusSetOn(db, MOVED, NEXT_HEAD, 'opened')
+  reduce(db, 'pending', busProjections())
+  return { derived: [first, deriveQueuesOfTheBus(db, NEXT_TS)], queues: queuesOf(db, 0) }
 }
 
 function cpuMsOf(usage: NodeJS.CpuUsage): number {
@@ -140,6 +189,19 @@ describe('the slow steps of the tick', () => {
     const plan = bus().prepare(`EXPLAIN QUERY PLAN ${LAST_STATUS_SET_ON_HEAD}`).all(52, 'b'.repeat(40)).map(row => String(row.detail)).join('\n')
     expect(plan).toContain('events_by_pr_head (pr=? AND head=? AND type=?)')
     expect(plan).not.toContain('events_by_type')
+  })
+
+  it('deriveQueues gives the same queues with the index of pr and head and without it', () => {
+    const indexed = bus()
+    const unindexed = bus()
+    unindexed.exec('DROP INDEX events_by_pr_head')
+    const seen = queuesOfTwoTicks(indexed)
+    expect(queuesOfTwoTicks(unindexed)).toEqual(seen)
+    expect(indexed.prepare('SELECT queue, card_id, head, state FROM tasks ORDER BY queue, card_id').all().map(row => ({ ...row }))).toEqual([
+      { queue: 'launch', card_id: CARD_WITH_NO_PR, head: null, state: 'queued' },
+      { queue: 'review', card_id: MOVED.card, head: FIRST_HEAD, state: 'superseded' },
+      { queue: 'review', card_id: STANDING.card, head: OTHER_HEAD, state: 'queued' },
+    ])
   })
 
   it('deriveQueues reads the decisions in force once per tick', () => {
