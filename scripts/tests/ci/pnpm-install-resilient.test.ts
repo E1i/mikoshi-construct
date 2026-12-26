@@ -7,13 +7,14 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const INSTALL = 'pnpm install --frozen-lockfile'
 const INSTALL_FAILED = 'steps.install.outcome != \'success\''
 const ATTEMPT_MINUTES = 2
-const JOBS_THAT_INSTALL = ['browser', 'changes', 'checks', 'contract-bump', 'docs', 'lint', 'mutations', 'package', 'required', 'sandbox-list', 'typecheck', 'vitest']
+const JOBS_THAT_INSTALL = ['browser', 'changes', 'checks', 'contract-bump', 'docs', 'lint', 'mutations', 'night', 'package', 'required', 'sandbox-list', 'typecheck', 'vitest']
 
 interface Step { 'id'?: string, 'if'?: string, 'uses'?: string, 'run'?: string, 'timeout-minutes'?: number, 'continue-on-error'?: boolean }
 interface Job { 'timeout-minutes': number, 'steps': Step[] }
 
-const text = readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')
-const jobs = (parse(text) as { jobs: Record<string, Job> }).jobs
+const texts = ['ci.yml', 'mutations-night.yml'].map(name => readFileSync(path.join(REPO_ROOT, '.github/workflows', name), 'utf8'))
+const text = texts.join('\n')
+const jobs = Object.assign({}, ...texts.map(each => (parse(each) as { jobs: Record<string, Job> }).jobs)) as Record<string, Job>
 const installing = Object.entries(jobs).filter(([, job]) => job.steps.some(step => step.run === INSTALL))
 
 function installBlock(job: Job): Step[] {
@@ -22,7 +23,7 @@ function installBlock(job: Job): Step[] {
 }
 
 describe('a hung or failed pnpm install on the runner retries instead of turning the gate red', () => {
-  it('every frozen-lockfile install in ci.yml belongs to a job read here', () => {
+  it('every frozen-lockfile install in ci.yml and mutations-night.yml belongs to a job read here', () => {
     const written = text.split('\n').filter(line => line.includes(`run: ${INSTALL}`)).length
     const parsed = installing.reduce((sum, [, job]) => sum + job.steps.filter(step => step.run === INSTALL).length, 0)
     expect(installing.map(([name]) => name).sort()).toEqual(JOBS_THAT_INSTALL)

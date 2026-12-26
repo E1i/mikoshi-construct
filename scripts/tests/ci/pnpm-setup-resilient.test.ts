@@ -17,8 +17,9 @@ const JOBS_THE_WORST_CASE_CHAIN_OUTLASTS = ['acceptance', 'changes', 'contract-b
 interface Step { 'id'?: string, 'if'?: string, 'uses'?: string, 'timeout-minutes'?: number, 'continue-on-error'?: boolean, 'with'?: Record<string, unknown> }
 interface Job { 'timeout-minutes': number, 'steps': Step[] }
 
-const text = readFileSync(path.join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')
-const jobs = (parse(text) as { jobs: Record<string, Job> }).jobs
+const texts = ['ci.yml', 'mutations-night.yml'].map(name => readFileSync(path.join(REPO_ROOT, '.github/workflows', name), 'utf8'))
+const text = texts.join('\n')
+const jobs = Object.assign({}, ...texts.map(each => (parse(each) as { jobs: Record<string, Job> }).jobs)) as Record<string, Job>
 const settingUp = Object.entries(jobs).filter(([, job]) => job.steps.some(step => step.uses === PNPM_SETUP))
 
 function setupBlock(job: Job): Step[] {
@@ -27,7 +28,7 @@ function setupBlock(job: Job): Step[] {
 }
 
 describe('a slow or failed pnpm self-install on the runner retries instead of turning the gate red', () => {
-  it('every pnpm/action-setup in ci.yml belongs to a job read here', () => {
+  it('every pnpm/action-setup in ci.yml and mutations-night.yml belongs to a job read here', () => {
     const written = text.split('\n').filter(line => line.includes(`uses: ${PNPM_SETUP}`)).length
     const parsed = settingUp.reduce((sum, [, job]) => sum + job.steps.filter(step => step.uses === PNPM_SETUP).length, 0)
     expect(settingUp.length).toBeGreaterThan(10)

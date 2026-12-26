@@ -111,6 +111,30 @@ describe('the two adapters of the CI reading', () => {
     expect(new GhCiRuns(ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: others }), stderr: '' }).port).pullRequestRunOn(HEAD)).toEqual(inMemory.pullRequestRunOn('other'))
   })
 
+  it('the stored artifacts are read page by page, newest first, without the expired ones, and read the same over both', () => {
+    const run = { id: 42, head_sha: HEAD, head_branch: 'main', repository_id: 1, head_repository_id: 1 }
+    const answered = { id: 1, expired: false, created_at: 'a', workflow_run: run }
+    const first = Array.from({ length: 100 }, () => ({ ...answered, expired: true }))
+    const second = [answered, { ...answered, id: 3, workflow_run: { ...run, head_repository_id: 2 } }, { ...answered, id: 2, workflow_run: { ...run, head_branch: 'feat/x' } }, { ...answered, id: 4, workflow_run: null }]
+    const { port, calls } = ghAnswering({ status: 0, stdout: JSON.stringify({ artifacts: first }), stderr: '' }, { status: 0, stdout: JSON.stringify({ artifacts: second }), stderr: '' })
+    const artifact = { id: 1, run: 42, head: HEAD, createdAt: 'a', fromMain: true }
+    const inMemory = new InMemoryCi({ stored: { night: [artifact, { ...artifact, id: 3, fromMain: false }, { ...artifact, id: 2, fromMain: false }] } })
+
+    expect(new GhCiRuns(port).artifactsStored('night')).toEqual(inMemory.artifactsStored('night'))
+    expect(calls).toEqual([1, 2].map(page => ['api', `repos/{owner}/{repo}/actions/artifacts?name=night&per_page=100&page=${page}`]))
+    expect(new GhCiRuns(ghAnswering({ status: 1, stdout: '', stderr: 'boom' }).port).artifactsStored('night')).toMatchObject({ kind: 'failed' })
+  })
+
+  it('the closed pull requests are read up to the page that ends with the last one asked for', () => {
+    const answered = (number: number): object => ({ number, updated_at: 'u', merged_at: number % 2 === 0 ? 'm' : null, merge_commit_sha: HEAD, head: { sha: HEAD } })
+    const page = (from: number): GhSpawned => ({ status: 0, stdout: JSON.stringify(Array.from({ length: 100 }, (_, at) => answered(from - at))), stderr: '' })
+    const { port, calls } = ghAnswering(page(400), page(300), page(200))
+    const read = new GhCiRuns(port).closedPulls('created', ({ number }) => number <= 250)
+
+    expect(read.kind === 'read' && [read.value.length, read.value[0], read.value[1]]).toEqual([200, { number: 400, head: HEAD, merge: HEAD, updatedAt: 'u' }, { number: 399, head: HEAD, merge: null, updatedAt: 'u' }])
+    expect(calls).toEqual([1, 2].map(at => ['api', `repos/{owner}/{repo}/pulls?state=closed&base=main&sort=created&direction=desc&per_page=100&page=${at}`]))
+  })
+
   it('a download that failed says by which cause', () => {
     const { port } = ghAnswering({ status: 1, stdout: '', stderr: 'no artifact matches any of the names' })
 
