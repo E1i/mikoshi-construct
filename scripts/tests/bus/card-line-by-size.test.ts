@@ -245,7 +245,7 @@ describe('the board reads each card under its own line', () => {
     const file = path.join(root, 'bus.db')
     writeBus(file, {
       cards: [{ id: 1801, state: 'running', lane: 'lane-1', line: cardLine(1801, 'L'), since: '2026-11-07T07:00:00.000Z' }, { id: 1802, state: 'running', lane: 'lane-2', line: cardLine(1802, 'M'), since: '2026-11-07T07:00:00.000Z' }, { id: 1803, state: 'running', lane: 'lane-3', line: '#1803 no size', since: '2026-11-07T07:00:00.000Z' }],
-      roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+      roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
       events: [{ ts: '2026-11-07T07:59:00.000Z', type: 'netwatch.tick', card: null, payload: '{}' }, ...events.map(({ card, context }) => ({ ts: '2026-11-07T07:57:00.000Z', type: SESSION_HEARTBEAT, card, payload: JSON.stringify({ step: 'launch', session: `s-${card}`, context, model: MODEL }) }))],
     })
     const db = new DatabaseSync(file)

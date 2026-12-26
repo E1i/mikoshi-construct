@@ -4,6 +4,7 @@ import type { ChainState } from '../core/chain.js'
 import type { EventType, PayloadKey, WaitKind, WaitLifter } from '../core/events.js'
 import type { PrRow } from '../core/pr-readings.js'
 import type { BoardProjections, OverheadReads, WindowBoardRepository } from '../core/repositories/window-board-repository.js'
+import type { Role } from '../core/roles.js'
 import type { WindowShard } from '../policy/shards.js'
 import type { Judged } from '../supervisor/heartbeat.js'
 import type { CardOverheadRow, LedgerRead, OverheadReading } from './card-overhead.js'
@@ -556,8 +557,16 @@ function componentHealth(bus: BoardReads, signs: ReadonlyMap<string, string>, no
   return { name: watched.name, health: 'unknown', lastSign, why: `pid ${watched.pid}, no fresh event and no live lease` }
 }
 
-function roleHealth(bus: BoardReads, now: Date, role: string, name: string): ComponentHealth {
-  const reading = bus.roles().find(row => row.role === role)
+const WINDOW_ACTOR = 'worker:window:'
+
+const WINDOW_ROLE: Role = 'miko'
+
+function windowHealth(bus: BoardReads, signs: ReadonlyMap<string, string>, now: Date): ComponentHealth {
+  const name = 'Miko'
+  const lastSign = lastSignOf(signs, WINDOW_ACTOR)
+  if (ageMs(now, lastSign) <= FRESH_MS)
+    return { name, health: 'alive', lastSign, why: 'a fresh event of the window' }
+  const reading = bus.roles().find(row => row.role === WINDOW_ROLE)
   if (reading === undefined)
     return { name, health: 'unknown', lastSign: null, why: 'no role record in bus.db' }
   if (reading.lease_until !== null && reading.lease_until > now.toISOString())
@@ -711,18 +720,15 @@ export function readBoard(sources: BoardSources): Board {
   const { bus, now } = sources
   const chains = undroppedChains(bus, allChains(bus))
   const signs = bus.lastTsPerActor()
-  const health = [
-    ...sources.watched.map(watched => componentHealth(bus, signs, now, watched)),
-    roleHealth(bus, now, 'operator', 'Operator'),
-    roleHealth(bus, now, 'miko', 'Miko'),
-  ]
+  const window = windowHealth(bus, signs, now)
+  const health = [...sources.watched.map(watched => componentHealth(bus, signs, now, watched)), window]
   const down = new Set(health.filter(component => component.health === 'down').map(component => component.name))
   const queue = projectedQueue(bus, now)
   return {
     at: now.toISOString(),
     goal: bus.goalAt(now),
     ...queue,
-    window: health.find(component => component.name === 'Operator')!,
+    window,
     shard: activeShard(bus, now),
     shardDecisions: shardDecisions(bus),
     execution: executionBlock(bus, now, chains, down),

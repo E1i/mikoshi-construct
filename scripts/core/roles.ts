@@ -8,7 +8,8 @@ import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, ROLE_LEASED, ROLE_RAISE_FAILED, R
 import { payloadOf, reject } from './stored-event.js'
 import { windowLive } from './window-live.js'
 
-export const ROLES = ['operator', 'miko'] as const
+export const ROLES = ['miko'] as const
+const RETIRED_ROLES: readonly unknown[] = ['operator']
 export const RAISED_STATUS = 'CONTINUE'
 export const RAISED_VARIABLE = 'CONSTRUCT_BUS_RAISED'
 export const WINDOW_ENDS = ['eddies', 'miko:exit', 'close'] as const
@@ -220,14 +221,21 @@ function foldReturned(db: DatabaseSync, event: StoredEvent): void {
   db.prepare('UPDATE roles SET state = ?, lease_until = NULL, pid = NULL, raises = 0, failures = 0, event_id = ? WHERE role = ?').run(STOPPED, event.id, role)
 }
 
+function skippingRetiredRoles(fold: Fold): Fold {
+  return (db, event) => {
+    if (!RETIRED_ROLES.includes(payloadOf(event).role))
+      fold(db, event)
+  }
+}
+
 function roleFolds(leaseMs: number): Record<string, Fold> {
   return {
-    [ROLE_STOPPED]: foldStopped,
-    [ROLE_LEASED]: (db, event) => foldLeased(db, event, leaseMs),
-    [ROLE_RAISED]: foldRaised,
-    [ROLE_RAISE_FAILED]: foldRaiseFailed,
-    [ROLE_TO_OWNER]: foldToOwner,
-    [ROLE_RETURNED]: foldReturned,
+    [ROLE_STOPPED]: skippingRetiredRoles(foldStopped),
+    [ROLE_LEASED]: skippingRetiredRoles((db, event) => foldLeased(db, event, leaseMs)),
+    [ROLE_RAISED]: skippingRetiredRoles(foldRaised),
+    [ROLE_RAISE_FAILED]: skippingRetiredRoles(foldRaiseFailed),
+    [ROLE_TO_OWNER]: skippingRetiredRoles(foldToOwner),
+    [ROLE_RETURNED]: skippingRetiredRoles(foldReturned),
   }
 }
 

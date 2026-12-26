@@ -43,7 +43,7 @@ export function restartCases(): void {
         { kind: 'locked' },
         { kind: 'dead_chains', chains: [{ dir: '/shift/1', cardId: 7, state: 'stopped' }, { dir: '/shift/2', cardId: 8, state: 'fault' }] },
         { kind: 'returned', role: 'miko', handoff: '/handoff/miko.md', lastSign: NOW },
-        { kind: 'to_owner', role: 'operator', handoff: '/handoff/operator.md', detail: 'stopped at a threshold', wait: null },
+        { kind: 'to_owner', role: 'miko', handoff: '/handoff/miko.md', detail: 'stopped at a threshold', wait: null },
         { kind: 'to_owner', role: 'miko', handoff: '/handoff/miko.md', detail: 'stopped at a threshold', wait: 'Q1' },
         ...[true, false].map(cardStopped => ({ kind: 'handed' as const, taskKey: 'restart:7', dir: '/shift/1', cardId: 7, cardStopped })),
         { kind: 'waiting', taskKey: 'restart:7', dir: '/shift/1', why: 'not_at_boundary' },
