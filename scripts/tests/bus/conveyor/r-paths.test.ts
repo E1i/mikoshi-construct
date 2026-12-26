@@ -29,6 +29,7 @@ const slicesOf = slicesOnFakeStore(Rejection)
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
 const ENTRIES = path.join(DECLARATIONS, 'entries')
+const LAYER_NAMES = '  layers: ['
 const DERIVED = [FACTORY_PATHS, ASSEMBLED_LAYER_MAP, MODULE_FILES]
 
 const roots: string[] = []
@@ -82,9 +83,10 @@ function rebuild(cards: readonly Card[]): Registries {
   const declarations = readDeclarations(checkout(cards))
   const tracked = trackedWith(cards)
   expect(validateDeclarations(declarations, tracked)).toEqual([])
+  const layerMap = layerMapOf(declarations.workers, declarations.entries, tracked)
   return {
-    factoryPaths: renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated),
-    layerMap: renderLayerMap(layerMapOf(declarations.workers, declarations.entries, tracked)),
+    factoryPaths: renderFactoryPaths(declarations.workers, declarations.entries, declarations.generated, layerMap),
+    layerMap: renderLayerMap(layerMap),
     moduleFiles: renderModuleFiles(moduleFilesOf(declarations.modules, tracked)),
   }
 }
@@ -92,6 +94,14 @@ function rebuild(cards: readonly Card[]): Registries {
 function onMain(): Registries {
   const read = (file: string): string => readFileSync(path.join(REPO_ROOT, file), 'utf8')
   return { factoryPaths: read(FACTORY_PATHS), layerMap: read(ASSEMBLED_LAYER_MAP), moduleFiles: read(MODULE_FILES) }
+}
+
+function layerNamesLine(factoryPaths: string): string {
+  return factoryPaths.split('\n').find(line => line.startsWith(LAYER_NAMES))!
+}
+
+function withoutLayerNames(factoryPaths: string): string {
+  return factoryPaths.replace(layerNamesLine(factoryPaths), LAYER_NAMES)
 }
 
 function changedPaths(card: Card): string[] {
@@ -146,8 +156,11 @@ describe('conveyor R-paths: factory-paths, the layer lists and layer-map are ass
   it('assembles the same output whatever order the entries arrive in', () => {
     const { workers, entries, generated } = readDeclarations()
     const tracked = repositoryFiles()
-    expect(renderFactoryPaths([...workers].reverse(), [...entries].reverse(), generated)).toBe(renderFactoryPaths(workers, entries, generated))
-    expect(renderLayerMap(layerMapOf([...workers].reverse(), [...entries].reverse(), [...tracked].reverse()))).toBe(renderLayerMap(layerMapOf(workers, entries, tracked)))
+    const layerMap = layerMapOf(workers, entries, tracked)
+    const reversed = layerMapOf([...workers].reverse(), [...entries].reverse(), [...tracked].reverse())
+    const unsorted = { files: Object.fromEntries(Object.entries(layerMap.files).reverse()), folders: Object.fromEntries(Object.entries(layerMap.folders).reverse()) }
+    expect(renderFactoryPaths([...workers].reverse(), [...entries].reverse(), generated, unsorted)).toBe(renderFactoryPaths(workers, entries, generated, layerMap))
+    expect(renderLayerMap(reversed)).toBe(renderLayerMap(layerMap))
   })
 
   it('refuses an entry placed twice, a layer on a path the worker files place, a layer on an entry of a list group, and an entry or worker path that is not tracked', () => {
@@ -216,7 +229,8 @@ describe('conveyor R-paths: the witnesses', () => {
 
     const merged = rebuild([alpha, beta])
     expect(rebuild([beta, alpha])).toEqual(merged)
-    expect(merged.factoryPaths).toBe(onMain().factoryPaths)
+    expect(withoutLayerNames(merged.factoryPaths)).toBe(withoutLayerNames(onMain().factoryPaths))
+    expect(layerNamesLine(merged.factoryPaths)).toMatch(/'bus:alpha'.*'bus:beta'/)
     expect(merged.moduleFiles).not.toBe(rebuild([alpha]).moduleFiles)
     expect((JSON.parse(merged.moduleFiles) as Record<string, string[]>).ladder).toEqual(expect.arrayContaining(['scripts/ladder/alpha-starter.ts', 'scripts/ladder/beta-starter.ts']))
     const layers = JSON.parse(merged.layerMap) as { files: Record<string, string> }
