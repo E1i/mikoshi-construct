@@ -19,6 +19,7 @@ import { checkCatalogsOf } from '../../core/repositories/check-catalog-repositor
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
+import { diskPredictionJournal } from '../../ports/prediction-journal.js'
 import { CONCEPT_WIDENING_REASON } from '../launch/tree-pr-widening.js'
 import { gitVisualSources, planReview } from './review-depth.js'
 
@@ -223,7 +224,7 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
     base: head => run(repo, ['merge-base', MAIN, head]).trim(),
     changed: gitChangedFiles(repo, run),
     predict: (task, base, head) => {
-      const { line, files } = predict({ task, base, head, journal, repo })
+      const { line, files } = predict({ task, base, head, journal, repo, journalPort: diskPredictionJournal })
       return { prediction: line, files: files.map(file => file.path), added: files.filter(file => file.status === 'A').map(file => file.path) }
     },
     scope: cardId => cardScope(bodyOf, widenedOf, cardId, catalog),
