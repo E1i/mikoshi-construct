@@ -82,6 +82,7 @@ function bench(nights: Record<number, NightOfRun>): Bench {
       fold()
     },
     started: (change = {}, ofNights = {}) => new MutationSurvivorsWatch({
+      on: () => true,
       merged: () => [],
       runOn: () => ({ kind: 'no-job' }),
       artifactOf: () => ({ kind: 'later', why: 'no head here' }),

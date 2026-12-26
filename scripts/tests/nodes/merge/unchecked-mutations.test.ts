@@ -72,6 +72,7 @@ function turnOver({ mutations, fold }: Bench, artifact: string): Turn {
   const alarms: string[] = []
   let transactions = 0
   const outcomes = new MutationSurvivorsWatch({
+    on: () => true,
     merged: () => [MERGED],
     runOn: () => ({ kind: 'ended', run: RUN }),
     artifactOf: downloaded(artifact),

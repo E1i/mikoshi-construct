@@ -1,6 +1,6 @@
 import type { SurvivingMutant, SurvivorsOfRun } from '../../../ci/mutants/survivors.js'
 import type { MergedHead, MutationsRun, MutationSurvivorsParts, SurvivorsOutcome, SurvivorsWatch } from '../../../nodes/merge/mutation-survivors.js'
-import type { CiWorld, RunJob } from '../../../ports/ci-reading.js'
+import type { CiRead, CiWorld, PullRequestWorkflow, ReleaseRun, RunJob } from '../../../ports/ci-reading.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MUTATIONS_JOB } from '../../../ci/mutants/survivors.js'
@@ -10,7 +10,7 @@ import { MUTATION_FOLDS, mutationRowsOf } from '../../../core/mutation-rows.js'
 import { mutationRepositoryOf } from '../../../core/repositories/mutation-repository.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { HEADS_ASKED_IN_A_TURN, moduleOfFile, MUTATION_SURVIVORS_ACTOR, MUTATIONS_UNREAD, mutationsRunOn, MutationSurvivorsWatch, survivorsLine, unreadAlarm } from '../../../nodes/merge/mutation-survivors.js'
-import { InMemoryCi } from '../../../ports/ci-reading.js'
+import { CI_WORKFLOW, InMemoryCi, MUTATIONS_WORKFLOW } from '../../../ports/ci-reading.js'
 import { BusFakeStore } from '../../bus/bus-fake.js'
 
 const TS = '2026-12-24T10:00:00.000Z'
@@ -18,6 +18,7 @@ const LATER_TS = '2026-12-24T11:00:00.000Z'
 const HEAD = 'a'.repeat(40)
 const NEXT_HEAD = 'b'.repeat(40)
 const RUN = 42
+const CI_RUN = 41
 const MERGED: MergedHead = { pr: 70, card: 7, head: HEAD }
 const NEXT_MERGED: MergedHead = { pr: 80, card: 8, head: NEXT_HEAD }
 const SURVIVOR: SurvivingMutant = { file: 'scripts/ci/a.ts', line: 3, operator: 'code:===', source: 'if (a === b)', replacement: 'if (a !== b)' }
@@ -78,6 +79,7 @@ function bench(world: World, change: Partial<MutationSurvivorsParts> = {}): Benc
       fold()
     },
     started: () => new MutationSurvivorsWatch({
+      on: () => true,
       merged: () => world.merged,
       runOn: (head) => {
         asked.push(head)
@@ -196,10 +198,30 @@ describe('the survivors of a merged pull request', () => {
     expect(watch.watch().map(prOf)).toEqual([7, 6, 5, 4, 3])
     expect(watch.watch().map(prOf)).toEqual([2, 1, 7, 6, 5])
   })
+
+  it('mutations that are off ask GitHub nothing', () => {
+    let on = false
+    let nightsListed = 0
+    const finished = (): CiRead<number[]> => {
+      nightsListed += 1
+      return { kind: 'read', value: [] }
+    }
+    const nights: MutationSurvivorsParts['nights'] = { finished, reportOf: () => ({ kind: 'later', why: 'no night here' }), read: () => new Set(), markRead: () => {}, ownerOf: () => null }
+    const { started, asked } = bench(mergedWithArtifact(), { on: () => on, nights })
+    const watch = started()
+
+    expect(watch.watch()).toEqual([])
+    expect([asked, nightsListed]).toEqual([[], 0])
+    on = true
+    expect(watch.watch()).toMatchObject([{ kind: 'recorded', pr: 70 }])
+    expect([asked, nightsListed]).toEqual([[HEAD], 1])
+  })
 })
 
 describe('the mutations job of a run', () => {
-  const run = (status: string): CiWorld['pullRequestRuns'] => ({ [HEAD]: { databaseId: RUN, status, conclusion: null } })
+  const runOf = (databaseId: number, status: string): Record<string, ReleaseRun> => ({ [HEAD]: { databaseId, status, conclusion: null } })
+  const run = (status: string): CiWorld['pullRequestRuns'] => ({ [CI_WORKFLOW]: runOf(RUN, status) })
+  const both = (ci: string, mutations: string): CiWorld['pullRequestRuns'] => ({ [CI_WORKFLOW]: runOf(CI_RUN, ci), [MUTATIONS_WORKFLOW]: runOf(RUN, mutations) })
   const job = (conclusion: string, name = MUTATIONS_JOB): RunJob => ({ name, conclusion, startedAt: '', completedAt: '' })
   const readOn = (world: CiWorld): MutationsRun => mutationsRunOn(new InMemoryCi(world), HEAD)
 
@@ -219,12 +241,35 @@ describe('the mutations job of a run', () => {
     expect(readOn({ pullRequestRuns: run('completed'), jobs: { [RUN]: [job('skipped')] } })).toEqual({ kind: 'no-job' })
   })
 
+  it('a run of CI without the job leads to the run of the workflow Mutations', () => {
+    const lint = [job('success', 'lint')]
+
+    expect(readOn({ pullRequestRuns: { [MUTATIONS_WORKFLOW]: runOf(RUN, 'completed') }, jobs: { [RUN]: [job('failure')] } })).toEqual(ENDED)
+    for (const status of ['completed', 'in_progress'])
+      expect(readOn({ pullRequestRuns: both(status, 'completed'), jobs: { [CI_RUN]: lint, [RUN]: [job('success')] } })).toEqual(ENDED)
+    expect(readOn({ pullRequestRuns: both('completed', 'in_progress'), jobs: { [CI_RUN]: lint, [RUN]: [job('')] } })).toEqual({ kind: 'going' })
+    expect(readOn({ pullRequestRuns: both('completed', 'queued'), jobs: { [CI_RUN]: lint } })).toEqual({ kind: 'going' })
+    expect(readOn({ pullRequestRuns: both('completed', 'completed'), jobs: { [CI_RUN]: lint, [RUN]: [job('skipped')] } })).toEqual({ kind: 'no-job' })
+    expect(readOn({ pullRequestRuns: both('completed', 'completed'), jobs: { [CI_RUN]: lint, [RUN]: lint } })).toEqual({ kind: 'no-job' })
+    expect(readOn({ pullRequestRuns: both('in_progress', 'completed'), jobs: { [CI_RUN]: lint, [RUN]: lint } })).toEqual({ kind: 'going' })
+  })
+
+  it('a job that CI lists, a skipped one too, does not lead to the workflow Mutations', () => {
+    const jobs = (conclusion: string): CiWorld['jobs'] => ({ [CI_RUN]: [job(conclusion)], [RUN]: [job('success')] })
+
+    expect(readOn({ pullRequestRuns: both('completed', 'completed'), jobs: jobs('skipped') })).toEqual({ kind: 'no-job' })
+    expect(readOn({ pullRequestRuns: both('in_progress', 'completed'), jobs: jobs('') })).toEqual({ kind: 'going' })
+    expect(readOn({ pullRequestRuns: both('completed', 'completed'), jobs: jobs('success') })).toEqual({ kind: 'ended', run: CI_RUN })
+  })
+
   it('is asked again later when the run or its jobs could not be read', () => {
     const failed = { kind: 'failed', reason: 'gh timed out', cause: 'timeout' } as const
     const jobsOfRun = (): typeof failed => failed
 
     expect(mutationsRunOn({ pullRequestRunOn: () => failed, jobsOfRun }, HEAD)).toEqual({ kind: 'later', why: 'gh timed out' })
     expect(mutationsRunOn({ pullRequestRunOn: () => ({ kind: 'read', value: { databaseId: RUN, status: 'completed', conclusion: 'success' } }), jobsOfRun }, HEAD)).toEqual({ kind: 'later', why: 'gh timed out' })
+    const onlyCiIsRead = (_head: string, workflow: PullRequestWorkflow): CiRead<ReleaseRun | null> => workflow === CI_WORKFLOW ? { kind: 'read', value: null } : failed
+    expect(mutationsRunOn({ pullRequestRunOn: onlyCiIsRead, jobsOfRun }, HEAD)).toEqual({ kind: 'later', why: 'gh timed out' })
   })
 })
 

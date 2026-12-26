@@ -1,9 +1,10 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { ATTACH_RECORD_FILE, MANIFEST_FILE } from '../../../src/manifest.js'
 import { BuildCursor } from '../../cli/board-page/sections.js'
 import { busJson, cursorReadsOf, printBoard } from '../../cli/board-root.js'
 import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCardOf, archivedCards, archivedEventsOf, archivedInState, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
@@ -25,8 +26,9 @@ import { mutationRepositoryOf } from '../../core/repositories/mutation-repositor
 import { openDatabase } from '../../core/sqlite.js'
 import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/card-lives.js'
 import { DECISION_IN_FORCE } from '../../ports/bus-shapes.js'
+import { GhCiRuns } from '../../ports/ci-reading.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { ownerOfPull } from '../../supervisor/composition-merge.js'
+import { mutationSurvivorsWatch, ownerOfPull } from '../../supervisor/composition-merge.js'
 import { busProjections, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
 import { sha } from '../bus/github-fake.js'
@@ -278,6 +280,40 @@ describe('the live bus holds work in flight', () => {
 
     expect(liveRowsOf(live.db, 1)).toMatchObject({ prs: 0, card_releases: 0 })
     expect(owners()).toEqual(known)
+  })
+
+  it('the composed watch of the mutations asks GitHub only where a record of the repository says ci', () => {
+    const live = bench(1)
+    const nights = vi.spyOn(GhCiRuns.prototype, 'artifactsStored').mockReturnValue({ kind: 'read', value: [] })
+    const runs = vi.spyOn(GhCiRuns.prototype, 'pullRequestRunOn').mockReturnValue({ kind: 'read', value: null })
+    const recorded = (run: string): string => JSON.stringify({ mutations: { run, minutes: 15 } })
+    const asks = (records: Record<string, string>): boolean[] => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mutations-key-'))
+      roots.push(root)
+      mkdirSync(path.join(root, '.construct'))
+      for (const [file, text] of Object.entries(records))
+        writeFileSync(path.join(root, file), text)
+      nights.mockClear()
+      runs.mockClear()
+      mutationSurvivorsWatch(root)(live.db).watch()
+      return [runs, nights].map(spy => spy.mock.calls.length > 0)
+    }
+    const all = [true, true]
+    const nothing = [false, false]
+
+    try {
+      expect(asks({ [MANIFEST_FILE]: recorded('ci') })).toEqual(all)
+      expect(asks({ [ATTACH_RECORD_FILE]: recorded('ci') })).toEqual(all)
+      expect(asks({ [MANIFEST_FILE]: '{}', [ATTACH_RECORD_FILE]: recorded('ci') })).toEqual(all)
+      expect(asks({ [MANIFEST_FILE]: recorded('off'), [ATTACH_RECORD_FILE]: recorded('ci') })).toEqual(nothing)
+      expect(asks({ [ATTACH_RECORD_FILE]: recorded('off') })).toEqual(nothing)
+      expect(asks({ [MANIFEST_FILE]: '{' })).toEqual(nothing)
+      expect(asks({})).toEqual(nothing)
+    }
+    finally {
+      nights.mockRestore()
+      runs.mockRestore()
+    }
   })
 
   it('a new event updates the board and launch candidates without reading events before the cursor', () => {
