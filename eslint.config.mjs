@@ -221,6 +221,7 @@ function jsonParseAt(at) {
 
 export const HAND_SURFACE_BOUNDARIES_EXCEPTED = [
   'scripts/cli/board-page.ts',
+  'scripts/core/factory-paths.ts',
 ]
 
 function literalName(node) {

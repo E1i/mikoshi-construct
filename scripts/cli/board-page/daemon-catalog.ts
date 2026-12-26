@@ -1,3 +1,4 @@
+import type { Lore } from '../../../src/ui/lore/index.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -19,17 +20,27 @@ const DESCRIPTION_KEY = 'description'
 
 export const WINDOW_SETTINGS_FILES = [PROJECT_SETTINGS_FILE, SETTINGS_FILE] as const
 
-export interface DaemonEntry {
+interface DaemonFace {
   daemon: string
-  skill: string
   sketch: string | null
   description: string | null
+}
+
+export interface SkillDaemon extends DaemonFace {
+  kind: 'skill'
+  skill: string
   mutations: string[]
   commands: string[]
 }
 
-export interface Daemon extends DaemonEntry {
-  loaded: boolean
+export interface ProcessDaemon extends DaemonFace {
+  kind: 'process'
+}
+
+export type DaemonEntry = SkillDaemon | ProcessDaemon
+
+export type Daemon = DaemonEntry & {
+  state: Parameters<Lore['boardDaemonState']>[0]
   installed: boolean
 }
 
@@ -66,12 +77,12 @@ export function manifestFields(text: string): Map<string, string> {
   return new Map(frontmatterFields(text))
 }
 
-export function daemonOf(directory: string, text: string, home: string = homedir()): DaemonEntry | null {
+export function daemonOf(directory: string, text: string, home: string = homedir()): SkillDaemon | null {
   const fields = manifestFields(text)
   const daemon = fields.get(DAEMON_KEY)
   if (daemon === undefined || daemon === '')
     return null
-  return { daemon, skill: fields.get(NAME_KEY) || directory, sketch: fields.get(SKETCH_KEY) || null, description: fields.get(DESCRIPTION_KEY) || null, mutations: [], commands: declaredCommands(text, home) }
+  return { kind: 'skill', daemon, skill: fields.get(NAME_KEY) || directory, sketch: fields.get(SKETCH_KEY) || null, description: fields.get(DESCRIPTION_KEY) || null, mutations: [], commands: declaredCommands(text, home) }
 }
 
 function settingsLists(text: string | null): { allow: unknown[], excluded: unknown[] } {
@@ -102,7 +113,7 @@ export function adapterMutations(root: string, files: CatalogFiles = DISK_CATALO
   return present.sort().map(name => `${MUTATION_PREFIX}${name}`)
 }
 
-export function daemonCatalog(root: string, files: CatalogFiles = DISK_CATALOG, home: string = homedir()): DaemonEntry[] {
+export function daemonCatalog(root: string, files: CatalogFiles = DISK_CATALOG, home: string = homedir()): SkillDaemon[] {
   const skills = path.join(root, SKILLS_DIR)
   const mutations = adapterMutations(root, files)
   return files.list(skills).sort().flatMap((directory) => {
@@ -115,10 +126,9 @@ export function daemonCatalog(root: string, files: CatalogFiles = DISK_CATALOG, 
 }
 
 export const BOARD_SERVER_DAEMON = 'BOARD_SERVER'
-export const BOARD_SERVER_SKILL = 'board'
 
-export function boardServerDaemon(description: string): DaemonEntry {
-  return { daemon: BOARD_SERVER_DAEMON, skill: BOARD_SERVER_SKILL, sketch: null, description, mutations: [], commands: [] }
+export function boardServerDaemon(description: string): ProcessDaemon {
+  return { kind: 'process', daemon: BOARD_SERVER_DAEMON, sketch: null, description }
 }
 
 export function withBuiltIn(catalog: readonly DaemonEntry[], builtIn: readonly DaemonEntry[]): DaemonEntry[] {
@@ -128,5 +138,10 @@ export function withBuiltIn(catalog: readonly DaemonEntry[], builtIn: readonly D
 
 export function installedDaemons(catalog: readonly DaemonEntry[], loadedSkills: readonly string[], grants: WindowGrants): Daemon[] {
   const loaded = new Set(loadedSkills)
-  return catalog.map(entry => ({ ...entry, loaded: loaded.has(entry.skill), installed: grantsEvery(grants, entry.commands) }))
+  return catalog.map((entry) => {
+    if (entry.kind === 'process')
+      return { ...entry, state: 'unread', installed: true }
+    const installed = grantsEvery(grants, entry.commands)
+    return { ...entry, state: installed && loaded.has(entry.skill) ? 'loaded' : 'sleep', installed }
+  })
 }
