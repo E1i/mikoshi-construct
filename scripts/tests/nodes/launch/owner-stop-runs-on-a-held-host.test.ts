@@ -8,7 +8,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, LADDER_APPROVAL, OPEN_QUESTION, QUESTION_OWNER } from '../../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, LADDER_APPROVAL, OPEN_QUESTION, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../../core/owner-commands.js'
 import { Rejection } from '../../../core/stored-event.js'
@@ -35,7 +35,7 @@ const MINUTE = 60_000
 const DECISION_TEXT = 'May the card go on?'
 const HOLDS: HostState[] = [{ busy: OVERLOAD }, { thermal: 'heavy' }]
 
-interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone', contour?: 'cheap' | 'ladder', handedOff?: boolean, resulted?: boolean, missing?: string | null, asks?: string }
+interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone', contour?: 'cheap' | 'ladder', handedOff?: boolean, resulted?: boolean, missing?: string | null, committed?: boolean, warned?: boolean, asks?: string }
 
 class Host {
   readonly bench: MergeBench = mergeBench()
@@ -50,7 +50,7 @@ class Host {
   private late = 0
   private readonly node: LaunchNodeOnFakeStore
 
-  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live', contour = 'cheap', handedOff = true, resulted = true, missing = null, asks }: HostState) {
+  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live', contour = 'cheap', handedOff = true, resulted = true, missing = null, committed = true, warned = false, asks }: HostState) {
     this.busy = busy
     this.thermal = thermal
     this.live = process === 'live'
@@ -86,7 +86,8 @@ class Host {
       handedOff: () => handedOff,
       resulted: () => resulted,
       reportOf: () => asks ?? null,
-      committed: () => true,
+      committed: () => committed,
+      warned: () => warned,
       publish: () => {
         this.published.push(CARD)
       },
@@ -252,6 +253,31 @@ describe('a held host holds new starts only', () => {
     }
   })
 
+  it('a session that ended with a result, no commit and no handoff is stopped once while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false, committed: false })
+
+      expect(host.pass()).toEqual([CARD])
+      expect(host.pass()).toEqual([])
+
+      const detail = expect.stringContaining(`session-end: card #${CARD} session ${SESSION} ended with no pull request`)
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail })])
+      expect([host.published, host.continued]).toEqual([[], []])
+    }
+  })
+
+  it('an owner question with no commit and no handoff opens its wait while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false, committed: false, asks: questionBlock(DECISION_TEXT, { kind: 'owner-command' }) })
+
+      expect(host.pass()).toEqual([CARD])
+
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ code: OPEN_QUESTION, reason: QUESTION_OWNER, blocker: DECISION_TEXT })])
+      expect(host.events(OWNER_WAIT_OPENED)).toHaveLength(1)
+      expect([host.published, host.continued]).toEqual([[], []])
+    }
+  })
+
   it('a question that goes back to its session is kept until the hold ends', () => {
     for (const held of HOLDS) {
       const host = hostWith({ ...held, process: 'gone', asks: questionBlock(DECISION_TEXT, { kind: 'outside-touches', paths: ['src/other.ts'], options: [{ label: 'yes', effect: 'goes on' }, { label: 'no', effect: 'is cut' }] }) })
@@ -266,17 +292,19 @@ describe('a held host holds new starts only', () => {
     }
   })
 
-  it('a session whose commit is not published yet is published only after the hold ends', () => {
+  it('a session whose work is not published yet is published only after the hold ends', () => {
     for (const held of HOLDS) {
-      const host = hostWith({ ...held, process: 'gone', handedOff: false })
+      for (const unpublished of [{ committed: true }, { committed: false, warned: true }]) {
+        const host = hostWith({ ...held, ...unpublished, process: 'gone', handedOff: false })
 
-      expect(host.pass()).toEqual([])
-      expect(host.published).toEqual([])
-      expect(host.events(CARD_STOPPED)).toEqual([])
+        expect(host.pass()).toEqual([])
+        expect(host.published).toEqual([])
+        expect(host.events(CARD_STOPPED)).toEqual([])
 
-      host.holdEnds().pass()
+        host.holdEnds().pass()
 
-      expect(host.published).toEqual([CARD])
+        expect(host.published).toEqual([CARD])
+      }
     }
   })
 

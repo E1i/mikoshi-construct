@@ -292,7 +292,11 @@ export class LaunchDuty {
       return this.stopDeadSession(start, card)
     if (card.contour === 'ladder')
       return this.waitForApproval(start, card)
-    if (this.closeProbeByReport(start, card, session) || startsHeld || this.publishAtEddiesWarn(start, card, session))
+    if (this.closeProbeByReport(start, card, session))
+      return false
+    if (startsHeld)
+      return !this.publishWaits(card) && this.stopAsking(start, card, session, startsHeld)
+    if (this.publishAtEddiesWarn(start, card, session))
       return false
     const published = this.publishACommit(start, card, session)
     if (published === true)
@@ -317,6 +321,10 @@ export class LaunchDuty {
     const detail = `card #${start.card_id} probe session ${card.session} ended with its report ${closing.report} and no pull request, which a probe does not open`
     this.launches.append({ ts: this.ts(), type: CARD_VERIFIED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${start.card_id}:${start.dedupe_key}`, payload: { ...closing, session: card.session, detail }, legacy: false })
     return true
+  }
+
+  private publishWaits(card: StartedCard): boolean {
+    return this.launchParts.publish !== undefined && ((this.launchParts.warned?.(card) ?? false) || (this.launchParts.committed?.(card) ?? false))
   }
 
   private publishAtEddiesWarn(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
@@ -418,11 +426,11 @@ export class LaunchDuty {
   private questionStartsWork(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
     if (this.namesOnlyRedsOutside(start, card, session))
       return true
-    if (this.launchParts.continuer === undefined || !this.continuation.mayContinueAgain(start))
+    const asked = this.askedIn(start, card, session)
+    if (asksNothing(asked) || this.launchParts.continuer === undefined || !this.continuation.mayContinueAgain(start))
       return false
     if (lacksItsPackages(card.worktree))
       return true
-    const asked = this.askedIn(start, card, session)
     return card.contour === 'cheap' && (onlyLackAWiden(asked) || asksNothing(leftAfterTheWidening(asked, paths => this.ruledPaths(start, card, paths))))
   }
 
