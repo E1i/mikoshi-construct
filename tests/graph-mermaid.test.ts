@@ -7,7 +7,7 @@ import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { graphOfModel, mermaidFromGraph, PICTURE_STATES } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
-import { writeModel } from '../src/model/write.js'
+import { putModel } from './model-record.js'
 
 const THREE_STATES: RepositoryModel = {
   modelVersion: MODEL_VERSION,
@@ -45,7 +45,7 @@ const THREE_STATES: RepositoryModel = {
 function treeWith(model: RepositoryModel): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'construct-mermaid-'))
   writeFileSync(path.join(dir, 'there.md'), 'no needle here\n')
-  writeModel(dir, model)
+  putModel(dir, model)
   return dir
 }
 

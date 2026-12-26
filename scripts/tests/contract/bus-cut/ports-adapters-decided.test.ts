@@ -60,7 +60,7 @@ describe('ports holds the adapters it merged in', () => {
 
     expect(MODULE_GRAPH.modules['ports-adapters']).toBeUndefined()
     expect(ports?.status).toBe('decided')
-    expect(ports?.may_use).toEqual(['layout', 'command-registry', 'ui'])
+    expect(ports?.may_use).toEqual(['layout', 'command-registry'])
     expect(ports?.owns).toContain(CONTOUR_READER)
     expect([...ADAPTERS, CONTOUR_READER].filter(file => !ports?.contract.includes(file))).toEqual([])
     expect(ports?.owns.filter(glob => glob.startsWith('!scripts/ports/')).map(glob => glob.slice(1)).sort()).toEqual([...DECLARED_IN_BUS, ...DECLARED_IN_NODE_ANSWER, ...DECLARED_IN_QUALITY, ...DECLARED_IN_PROJECT, ...DECLARED_IN_SESSION, ...COMPOSITION_ROOTS_IN_PORTS].sort())

@@ -7,7 +7,7 @@ import { projectKnowledge } from '../src/commands/doctor/index.js'
 import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState, WITHHELD_EVIDENCE } from '../src/model/state.js'
-import { readModel } from '../src/model/write.js'
+import { modelAt } from './model-record.js'
 
 const P2A = path.resolve(import.meta.dirname, 'fixtures/engram/p2a-openappa')
 const READ: ModelEvidence = { reports: 'read', constructPaths: [] }
@@ -112,7 +112,7 @@ describe('a covering test that ran and failed is no witness', () => {
 describe('on P2a (OpenAPPA @ b6e7e98) a gate that passes vacuously is not confirmed', () => {
   for (const evidence of [WITHHELD_EVIDENCE, READ]) {
     it(`leaves appa describe --check and appa replay unconfirmed with reports ${evidence.reports}`, () => {
-      const model = readModel(P2A)
+      const model = modelAt(P2A)
       if (model == null)
         throw new Error(`${P2A} carries no model`)
       const { nodes } = deriveModelState(model, repositoryFilesAt(P2A), evidence)

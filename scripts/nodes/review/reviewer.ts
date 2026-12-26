@@ -17,6 +17,7 @@ import { busNameOf, machineGate, machineProcesses, machineSessions } from '../..
 import { roleStampOf } from '../../policy/role-contract.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { sessionSpawner, streamReading } from '../../ports/session.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
 import { reviewOf } from './review-record.js'
@@ -258,7 +259,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     const session = randomUUID()
     const { tree, verdictPath, ...params } = reviewSession(trees.repo, trees.dir, session, lease, plan, start.env, card, lease.pr === null ? null : prBodyOf(lease.pr), proven, decisions)
-    const stamp = roleStampOf('review')
+    const stamp = roleStampOf('review', factoryText)
     mkdirSync(trees.dir, { recursive: true })
     trees.fetch(`pull/${lease.pr}/head`)
     const held: HeldTree = { path: tree, release: () => trees.release(tree) }

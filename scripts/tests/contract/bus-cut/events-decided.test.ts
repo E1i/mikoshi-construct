@@ -40,7 +40,7 @@ describe('events is a decided module (D-502)', () => {
   })
 
   it('events is decided with its whole files as contract and every decided importer is granted it', () => {
-    expect(MODULE_GRAPH.modules.events).toEqual({ owns: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], contract: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], may_use: ['layout', 'command-registry', 'ui', 'ports'], status: 'decided' })
+    expect(MODULE_GRAPH.modules.events).toEqual({ owns: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], contract: [EVENTS, STORED_EVENT, ENTRY_LINE, NODE_ROWS], may_use: ['ui'], status: 'decided' })
 
     const granted = Object.entries(MODULE_GRAPH.modules).filter(([, spec]) => spec.may_use.includes('events')).map(([id]) => id)
     expect(granted).toEqual(expect.arrayContaining(['bus', 'card', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'plan', 'pr', 'session']))

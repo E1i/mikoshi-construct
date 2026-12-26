@@ -52,6 +52,7 @@
     "scripts/ports/mutant-process.ts",
     "scripts/ports/native-files.ts",
     "scripts/ports/process-table.ts",
+    "scripts/ports/repository-text.ts",
     "scripts/ports/review-planner.ts",
     "scripts/ports/session-liveness.ts",
     "scripts/ports/session.ts",

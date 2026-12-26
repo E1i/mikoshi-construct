@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { decided } from '../../contract/factory/modules.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -53,8 +54,11 @@ describe('every module of the factory graph is placed in its layer', () => {
     expect(nodeToNode).toEqual([])
   })
 
-  it('a placed module may use every module below it, so a downward edge is decided by may_use alone', () => {
-    const narrower = graphModules.filter(id => [...PLACES.keys()].some(lower => isBelow(id, lower) && !MODULES[id]!.may_use.includes(lower)))
-    expect(narrower).toEqual([])
+  it('a placed module may use only the modules named for it, and a name above or beside it is refused', () => {
+    expect(decided('bus', ['ports']).may_use).toEqual(['ports'])
+    expect(() => decided('bus', ['ports', 'card'])).toThrow('bus may use only the modules below it in the layers, not card')
+    expect(() => decided('ports', ['ports'])).toThrow('not ports')
+    expect(() => decided('node-merge', ['node-review'])).toThrow('not node-review')
+    expect(() => decided('nowhere', [])).toThrow('nowhere is in no layer of the module graph')
   })
 })

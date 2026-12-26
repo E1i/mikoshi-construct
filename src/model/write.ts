@@ -1,8 +1,7 @@
+import type { RepositoryFiles } from '../detect/repository-files.js'
 import type { TemplateVars } from '../presets/index.js'
 import type { AuthoredEntry } from './ownership.js'
 import type { AbilityNode, Claim, Fact, Hypothesis, RepositoryModel } from './schema.js'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import { authoredByOwner } from './ownership.js'
 import { DanglingFactReference, MODEL_FILE, MODEL_VERSION, parseModel } from './schema.js'
 
@@ -191,12 +190,14 @@ export function buildModel(input: ModelInput): RepositoryModel {
   }
 }
 
-export function readModel(root: string): RepositoryModel | null {
-  const file = path.join(root, MODEL_FILE)
-  if (!existsSync(file))
+export function readModel(files: RepositoryFiles): RepositoryModel | null {
+  if (!files.exists(MODEL_FILE))
     return null
+  const source = files.text(MODEL_FILE)
+  if (source == null)
+    throw new Error(`${MODEL_FILE} is there and cannot be read. Nothing was written and ${MODEL_FILE} was not replaced: make it a readable file and run this again.`)
   try {
-    return parseModel(readFileSync(file, 'utf8'), MODEL_FILE)
+    return parseModel(source, MODEL_FILE)
   }
   catch (error) {
     if (error instanceof DanglingFactReference)
@@ -274,8 +275,8 @@ export function mergeModel(existing: RepositoryModel | null, fresh: RepositoryMo
   }
 }
 
-export function writeModel(root: string, model: RepositoryModel): void {
+export function modelRecordText(model: RepositoryModel): string {
   const source = `${JSON.stringify(model, null, 2)}\n`
   parseModel(source, MODEL_FILE)
-  writeFileSync(path.join(root, MODEL_FILE), source)
+  return source
 }

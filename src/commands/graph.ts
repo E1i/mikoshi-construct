@@ -8,7 +8,8 @@ import { readModel } from '../model/write.js'
 
 export function modelPicture(dir: string, states: StateSource = deriveModelState): ModelPicture {
   const root = path.resolve(dir)
-  return pictureOfModel(readModel(root), repositoryFilesAt(root), states)
+  const repository = repositoryFilesAt(root)
+  return pictureOfModel(readModel(repository), repository, states)
 }
 
 export const GRAPH_EXIT = {
