@@ -2,9 +2,9 @@ import type { TestSpecification } from 'vitest/node'
 import type { ChildAnswer, ChildOrder } from './run.js'
 import path from 'node:path'
 import process from 'node:process'
-import { createVitest } from 'vitest/node'
 import { messageOf } from '../../core/errors.js'
 import { endGroupWithTheParent } from '../../ports/mutant-process.js'
+import { loadedFromProject, VITEST } from './import-graph.js'
 
 interface Applied { target: string, code: string }
 
@@ -26,6 +26,7 @@ const mutant = {
 }
 
 async function opened(tests: readonly string[], skipping: string | null) {
+  const { createVitest } = await loadedFromProject<typeof import('vitest/node')>(root, VITEST)
   const vitest = await createVitest('test', { root, watch: false, reporters: [{}], maxWorkers: 1, bail: 1, cache: false, silent: true, ...(skipping === null ? {} : { testNamePattern: skipping }) }, { plugins: [mutant] })
   const wanted = new Set(tests.map(test => path.join(root, test)))
   const specifications = (await vitest.globTestSpecifications([...tests])).filter(specification => wanted.has(specification.moduleId))
