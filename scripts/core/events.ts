@@ -266,7 +266,7 @@ export const EVENT_PAYLOADS = {
   [REJECTED]: ['event_id', 'reason', 'type'],
   [RELEASE_RUN]: ['conclusion', 'failed_step', 'run_id', 'sha', 'steps', 'verdict'],
   [REVIEW_DRIP]: ['card', 'finding', 'head', 'pr'],
-  [REVIEW_RECORDED]: ['cache_r', 'cache_w', 'card_body', 'depth', 'depth_why', 'drip', 'findings', 'head', 'instruction_sha', 'instruction_unread', 'isolation', 'isolationGaps', 'model', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'review_ms', 'reviewer_session', 'role', 'role_version', 'rules_version', 'since', 'tail_card', 'treeAfter', 'treeBefore', 'treeMutated', 'tree_origin', 'verdict'],
+  [REVIEW_RECORDED]: ['cache_r', 'cache_w', 'card_body', 'depth', 'depth_why', 'drip', 'findings', 'head', 'instruction_sha', 'instruction_unread', 'isolation', 'isolationGaps', 'merge_only_since', 'model', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'review_ms', 'reviewer_session', 'role', 'role_version', 'rules_version', 'since', 'tail_card', 'treeAfter', 'treeBefore', 'treeMutated', 'tree_origin', 'verdict'],
   [REVIEW_ROUNDS_SPENT]: ['findings', 'pr', 'rounds', 'state'],
   [REVIEW_TREE_ORPHANED]: ['detail', 'path'],
   [ROLE_LEASED]: ['lease_gen', 'role'],

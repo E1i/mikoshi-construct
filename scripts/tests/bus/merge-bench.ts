@@ -274,9 +274,23 @@ function queuesDerivedOnTheFake(db: DatabaseSync, ts: string): void {
 export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes = NO_NODES): MergeBench {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-merge-'))
   const busPath = path.join(root, 'bus.db')
-  const db = openBus(busPath)
-  const gitHub = new FakeGitHub()
-  const clock = new Clock()
+  const bench = benchOver({ root, busPath, db: openBus(busPath), gitHub: new FakeGitHub(), clock: new Clock() }, intake, liveNodes)
+  bench.tick()
+  return bench
+}
+
+export function forkOfALiveBench(bench: MergeBench): MergeBench {
+  const root = mkdtempSync(path.join(tmpdir(), 'bus-fork-'))
+  const busPath = path.join(root, 'bus.db')
+  bench.db.prepare('VACUUM INTO ?').run(busPath)
+  return benchOver({ root, busPath, db: openBus(busPath), gitHub: bench.gitHub.fork(), clock: new Clock(bench.clock.ms) }, () => () => {}, reviewAndMergeNodes)
+}
+
+interface BenchWorld extends Pick<MergeBench, 'busPath' | 'db' | 'gitHub' | 'clock'> {
+  root: string
+}
+
+function benchOver({ root, busPath, db, gitHub, clock }: BenchWorld, intake: Intake, liveNodes: LiveNodes): MergeBench {
   const busTick = benchBusTick(db, gitHub, clock)
   const seed = intake(db, clock)
   const executor = mergeExecutorOf({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, windowDecision: windowDecisionOfTheCard })
@@ -288,7 +302,6 @@ export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes
     liveNodes({ db, gitHub, clock })
     clock.advance(TICK_MS)
   }
-  tick()
   return {
     db,
     busPath,

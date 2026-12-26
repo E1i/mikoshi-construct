@@ -1,6 +1,6 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
-import type { FakeRun } from './github-fake.js'
+import type { FakeJob, FakeRun } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,6 +12,7 @@ import { MERGED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
 import { pullRequestRecordsOf } from '../../core/repositories/pull-request-repository.js'
 import { CLOSED_WAIT, QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
+import { HUNG_JOB_MINUTES } from '../../nodes/review/ci-rerun-runs.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
 import { requestOf } from '../../window/window-requests.js'
@@ -98,6 +99,10 @@ function deniedRules(bench: MergeBench, command: string): unknown[] {
 const FAILED_RUN: FakeRun = { id: 7, run_attempt: 1, status: 'completed', conclusion: 'failure' }
 const GREEN_RUN: FakeRun = { id: 8, run_attempt: 1, status: 'completed', conclusion: 'success' }
 
+function withJob(bench: MergeBench, run: FakeRun, status: FakeJob['status'], minutes: number): FakeRun {
+  return { ...run, jobs: [{ name: 'Secret scan', status, started_at: new Date(bench.clock.ms - minutes * 60_000).toISOString() }] }
+}
+
 describe('the owner\'s GitHub actions go through bus:request', () => {
   it('pr.body with a file appends it to the body of a card pull request', () => {
     const bench = benchWithOpenPr()
@@ -175,6 +180,67 @@ describe('the owner\'s GitHub actions go through bus:request', () => {
 
     for (const bench of [green, again, noCard])
       expect(bench.gitHub.reruns).toEqual([])
+  })
+
+  it('ci.rerun cancels and re-runs a completed run whose job has stayed in progress longer than N minutes', () => {
+    const bench = benchWithOpenPr()
+    bench.gitHub.pulls.get(PR)!.runs = [withJob(bench, GREEN_RUN, 'in_progress', HUNG_JOB_MINUTES + 1)]
+    const request = ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench).run()).toMatchObject([{ kind: 'done', request, detail: expect.stringContaining('8 (Secret scan)') }])
+    expect(bench.gitHub).toMatchObject({ cancels: [8], wholeReruns: [8], reruns: [] })
+    expect(commandEvents(bench, COMMAND_EXECUTED, 'rerun')).toMatchObject([{ ok: true, status: 201, runs: [8] }])
+    expect(commandEvents(bench, POLICY_ALLOWED, 'rerun')).toMatchObject([{ detail: expect.stringContaining('8 (Secret scan)') }])
+
+    bench.gitHub.pulls.get(PR)!.runs = [{ ...withJob(bench, GREEN_RUN, 'in_progress', HUNG_JOB_MINUTES + 1), run_attempt: 2 }]
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench).run()).toMatchObject([{ kind: 'refused' }])
+    expect(deniedRules(bench, 'rerun')).toEqual(['already_rerun'])
+    expect(bench.gitHub).toMatchObject({ cancels: [8], wholeReruns: [8] })
+  })
+
+  it('ci.rerun still refuses a run whose jobs are all finished and none failed', () => {
+    const bench = benchWithOpenPr()
+    for (const [status, minutes] of [['completed', HUNG_JOB_MINUTES + 1], ['in_progress', HUNG_JOB_MINUTES]] as const) {
+      bench.gitHub.pulls.get(PR)!.runs = [withJob(bench, GREEN_RUN, status, minutes)]
+      ask(bench, { kind: 'ci.rerun', pr: PR })
+      expect(requests(bench).run()).toMatchObject([{ kind: 'refused' }])
+    }
+    expect(deniedRules(bench, 'rerun')).toEqual(['no_failed_run', 'no_failed_run'])
+    expect(bench.gitHub.calls.filter(call => call.includes('/actions/runs/8/jobs'))).toHaveLength(2)
+    expect(bench.gitHub).toMatchObject({ cancels: [], wholeReruns: [], reruns: [] })
+  })
+
+  it('a hung run still going is cancelled first, and is re-run on the next ask when GitHub has not ended it yet', () => {
+    const going: FakeRun = { ...GREEN_RUN, status: 'in_progress', conclusion: null }
+    const ended = benchWithOpenPr()
+    ended.gitHub.pulls.get(PR)!.runs = [withJob(ended, going, 'in_progress', HUNG_JOB_MINUTES + 1)]
+    ask(ended, { kind: 'ci.rerun', pr: PR })
+    expect(requests(ended).run()).toMatchObject([{ kind: 'done' }])
+    expect(ended.gitHub).toMatchObject({ cancels: [8], wholeReruns: [8] })
+
+    const ending = benchWithOpenPr()
+    ending.gitHub.aCancelEndsTheRun = false
+    ending.gitHub.pulls.get(PR)!.runs = [withJob(ending, going, 'in_progress', HUNG_JOB_MINUTES + 1)]
+    ask(ending, { kind: 'ci.rerun', pr: PR })
+    expect(requests(ending).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('ask ci.rerun again once the run has ended') }])
+    ending.gitHub.pulls.get(PR)!.runs = [{ ...GREEN_RUN, conclusion: 'cancelled' }]
+    ask(ending, { kind: 'ci.rerun', pr: PR })
+    expect(requests(ending).run()).toMatchObject([{ kind: 'done' }])
+    expect(ending.gitHub).toMatchObject({ cancels: [8], wholeReruns: [], reruns: [8] })
+  })
+
+  it('a cancel GitHub refuses re-runs nothing, and a jobs read GitHub refuses cancels nothing', () => {
+    const bench = benchWithOpenPr()
+    bench.gitHub.pulls.get(PR)!.runs = [withJob(bench, GREEN_RUN, 'in_progress', HUNG_JOB_MINUTES + 1)]
+    const unreadable: GitHub = endpoint => endpoint.includes('/jobs?') ? { status: 502, headers: {}, body: { message: 'Bad gateway' } } : bench.gitHub.client(endpoint)
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench, '/nowhere', () => 'bus', unreadable).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('GitHub answered 502 to the read of the jobs of run 8: Bad gateway') }])
+    expect(bench.gitHub.cancels).toEqual([])
+
+    bench.gitHub.cancelStatus = 403
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining('GitHub answered 403 to the cancel of run 8') }])
+    expect(bench.gitHub.wholeReruns).toEqual([])
   })
 
   it('a card PR head with no workflow run past the bound gets CI started', () => {

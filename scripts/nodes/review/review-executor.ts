@@ -484,16 +484,18 @@ export class ReviewExecutor {
     const marked = this.markedDrip(lease, read)
     const judged = withUnreached(notesNeverMakeChanges(notReopened(reviews, lease, marked.review)), reviewed.unreached)
     const earlier = this.carriedFrom(lease, [withUnreached(read, reviewed.unreached), judged])
-    const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
+    const mergedOnlySince = [read.verdict, judged.verdict, earlier?.verdict].includes(CHANGES) ? this.mergedOnlySince(lease) : null
+    const unanswered = mergedOnlySince === null || earlier?.verdict === 'pass' ? null : this.unansweredRound(lease, read, judged, mergedOnlySince)
+    const { review, tailCard } = this.settledReview(lease, judged, unanswered, earlier)
     const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
     const outcome = recordVerdict(verdicts, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
     const counted = { ...review, findings: findingsThatCount(review) }
     const repeats = this.repeatsAnEarlierRound(lease, counted)
-    const limit = this.roundLimit(lease, counted, repeats)
+    const limit = mergedOnlySince === null ? this.roundLimit(lease, counted, repeats) : null
     const drip = earlier === null ? marked.drip : []
-    reviews.completeTask(this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...widenedByTheReview(reviews, this.ts(), lease, pathsToWiden(read, plan)), ...(limit === null ? [] : [limit.event])])
+    reviews.completeTask(this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard, mergedOnlySince?.head ?? null), ...this.dripEvents(lease, drip), ...widenedByTheReview(reviews, this.ts(), lease, pathsToWiden(read, plan)), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
     if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null && lease.head !== null) {
@@ -515,6 +517,37 @@ export class ReviewExecutor {
       console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
     })
     return carried?.verdict === CHANGES && clearedByMarks(readings) ? null : carried
+  }
+
+  private mergedOnlySince(lease: Lease): BusEventRow | null {
+    const previous = verdictsOn(this.parts.reviews, lease.pr, { newestFirst: true }).find(row => row.head !== lease.head)
+    if (previous === undefined || previous.head === null || lease.head === null)
+      return null
+    const cardDiff = this.parts.cardDiff ?? gitCardDiff(process.cwd())
+    try {
+      return cardDiff(previous.head) === cardDiff(lease.head) ? previous : null
+    }
+    catch (error) {
+      console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${previous.head} and ${lease.head} could not be compared, so this round counts: ${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
+  }
+
+  private unansweredRound(lease: Lease, read: Review, judged: Review, previous: BusEventRow): Review | null {
+    const { reviews } = this.parts
+    const asked = strings(previous.data?.findings)
+    const sameCard = (previous.data?.card_body ?? null) === (reviews.inputOfKey(lease.taskKey)?.cardBody ?? null)
+    const judgedOnThisHead = earlierVerdictRow(reviews, lease)?.head === lease.head
+    if (previous.data?.verdict !== CHANGES || asked.length === 0 || !sameCard || judgedOnThisHead || mutationOnlyFindings(read) !== null || clearedByMarks([read, judged]))
+      return null
+    const fresh = judged.findings.filter(finding => !asked.includes(finding) && !allFindingsRepeat([finding], [asked]))
+    return { ...judged, verdict: CHANGES, findings: [...asked, ...fresh] }
+  }
+
+  private settledReview(lease: Lease, judged: Review, unanswered: Review | null, earlier: Carried | null): Tailed {
+    if (unanswered !== null)
+      return { review: unanswered, tailCard: null }
+    return earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
   }
 
   private withTail(lease: Lease, review: Review): Tailed {
@@ -688,7 +721,7 @@ export class ReviewExecutor {
     }
   }
 
-  private recorded(lease: Lease, { review, plan, ms, isolation }: Reviewed, drip: readonly string[], tailCard: number | null = null): BusEventDraft {
+  private recorded(lease: Lease, { review, plan, ms, isolation }: Reviewed, drip: readonly string[], tailCard: number | null, mergedOnlySince: string | null): BusEventDraft {
     return {
       ts: this.ts(),
       type: REVIEW_RECORDED,
@@ -697,7 +730,7 @@ export class ReviewExecutor {
       pr: lease.pr,
       head: lease.head,
       dedupeKey: `${REVIEW_RECORDED}:${lease.taskKey}:${lease.leaseGen}`,
-      payload: { head: lease.head, card_body: this.parts.reviews.inputOfKey(lease.taskKey)?.cardBody ?? null, verdict: review.verdict, [RULES_VERSION_KEY]: REVIEW_RULES_VERSION, depth: plan.depth, depth_why: plan.why, review_ms: ms, reviewer_session: review.session, model: review.model, ...review.cache, findings: review.findings, ...(drip.length === 0 ? {} : { drip }), ...(tailCard === null ? {} : { tail_card: tailCard }), ...treeFields(review), ...isolationFields(isolation), ...inputFields(this.parts.prompts, plan, review.input) },
+      payload: { head: lease.head, card_body: this.parts.reviews.inputOfKey(lease.taskKey)?.cardBody ?? null, verdict: review.verdict, [RULES_VERSION_KEY]: REVIEW_RULES_VERSION, depth: plan.depth, depth_why: plan.why, review_ms: ms, reviewer_session: review.session, model: review.model, ...review.cache, findings: review.findings, ...(drip.length === 0 ? {} : { drip }), ...(tailCard === null ? {} : { tail_card: tailCard }), ...(mergedOnlySince === null ? {} : { merge_only_since: mergedOnlySince }), ...treeFields(review), ...isolationFields(isolation), ...inputFields(this.parts.prompts, plan, review.input) },
       legacy: false,
     }
   }
