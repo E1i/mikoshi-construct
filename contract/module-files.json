@@ -1530,6 +1530,7 @@
     "scripts/tests/nodes/close/tree-pool-has-a-ceiling.test.ts",
     "scripts/tests/nodes/consent-widens-the-card.test.ts",
     "scripts/tests/nodes/empty-round-wait-reads-current-state.test.ts",
+    "scripts/tests/nodes/ended-card-gets-no-session.test.ts",
     "scripts/tests/nodes/launch-header-generated.test.ts",
     "scripts/tests/nodes/launch-holds-no-connection.test.ts",
     "scripts/tests/nodes/launch-latest-admission.test.ts",

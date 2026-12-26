@@ -7,7 +7,7 @@ export { answerPrompt, asksAboutRedCi, gateLine, handoffLines, mergePrompt } fro
 export type { TreePublishing } from './publishing.js'
 export { AnswerPublishing } from './publishing.js'
 export type { Answering, StrandedAnswer } from './source.js'
-export { AnswerSources, strandedAnswerOf, strandedAnswers } from './source.js'
+export { AnswerSources, endedCardOf, strandedAnswerOf, strandedAnswers } from './source.js'
 export type { DecidedRound, ShardDecider, ShardDecision } from './stale-question.js'
 export { leftNoNewHead, OwnerQuestions } from './stale-question.js'
 export type { TreeMerge } from './tree.js'

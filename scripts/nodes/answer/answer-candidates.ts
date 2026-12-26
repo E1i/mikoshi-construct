@@ -6,7 +6,7 @@ import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
 import { openPrsWhere } from '../../core/pr-readings.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 import { answerActionOf } from './answer-action.js'
-import { strandedAnswers } from './duties/index.js'
+import { endedCardOf, strandedAnswers } from './duties/index.js'
 import { questionCandidatesOn } from './question-candidates.js'
 
 export interface AnswerParts extends AnswerBinding {
@@ -94,7 +94,8 @@ export function answerCandidates(answers: AnswerRepository, ts: string, parts: A
   const acted = [questionCandidates(answers, parts, merged), ...answerQueries(parts).map(query => answers.candidatesOf(query, merged))]
   const rows = [...acted.map(found => found.map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(answers, windowWho)]
   const planned = rows.flatMap(found => answers.openAnswers(ts, found)).filter(task => !answering.has(task.cardId) || leasedKeys.has(bus.keyOf(task)))
-  return answers.continued(planned, { decisions: answers.decisionsAt(ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => answers.outOfRounds(pr) && answers.mergeDecided(ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf })
+  const ended = endedCardOf(answers)
+  return answers.continued(planned, { decisions: answers.decisionsAt(ts), sql: { cardBody: bus.cardBodyShaOf, latestTurn: bus.latestTurnOf, notAWindowCard: notACardOf(windowWho), downgradeWaitOpenOn: card => downgradeWaitOpenOn(bus, card) }, pastTheLimit: (pr, head) => answers.outOfRounds(pr) && answers.mergeDecided(ts, pr, head) === null, cardBodyOf: bus.answerCardBodyOf }).filter(task => !ended(task.cardId))
 }
 
 export interface AnswerQueueSource<Bus> {
