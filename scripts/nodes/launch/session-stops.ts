@@ -4,6 +4,7 @@ import type { ProcessTable } from '../restart/chain-process.js'
 import type { Contour } from './card-lives.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
+import { TICK_MS } from '../../core/cadence.js'
 import { DROPPED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STOPPED, SESSION_STALLED, TASK_SUPERSEDED } from '../../core/events.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
@@ -15,6 +16,8 @@ export const HEARTBEAT_SILENCE_MINUTES = 20
 const HEARTBEAT_SILENCE_MS = HEARTBEAT_SILENCE_MINUTES * 60_000
 export const TIME_LIMIT_CAUSE = 'time-limit'
 export const NO_HEARTBEAT_CAUSE = 'no-heartbeat'
+export const OUTLIVED_STOP_CAUSE = 'outlived-stop'
+export const STOP_GRACE_MS = TICK_MS
 export const LAUNCH_START_MINUTES = 10
 const LAUNCH_START_MS = LAUNCH_START_MINUTES * 60_000
 export const LAUNCH_UNSTARTED = 'launch_unstarted'
@@ -48,6 +51,7 @@ export interface SessionStopsParts {
 
 export class SessionStops {
   private readonly launches: LaunchRepository
+  private readonly signalledAt = new Map<string, number>()
 
   constructor(private readonly parts: SessionStopsParts) {
     this.launches = parts.launches
@@ -67,10 +71,22 @@ export class SessionStops {
     return launchStillRuns({ pgid: card.pgid, session: card.session }, this.parts.processes) ? 'live' : 'gone'
   }
 
-  endProcess(card: StartedCard): boolean {
-    if (this.processOf(card) === 'live')
+  endProcess(start: LatestSessionStart, card: StartedCard): boolean {
+    if (this.processOf(card) === 'live') {
+      this.alarmOutlivedStop(start, card)
       this.parts.starters[card.contour]?.stop(card)
+    }
     return this.processOf(card) === 'gone'
+  }
+
+  private alarmOutlivedStop(start: LatestSessionStart, card: StartedCard): void {
+    const now = this.parts.clock().getTime()
+    const signalled = this.signalledAt.get(start.dedupe_key) ?? now
+    this.signalledAt.set(start.dedupe_key, signalled)
+    if (now - signalled < STOP_GRACE_MS)
+      return
+    const detail = `${OUTLIVED_STOP_CAUSE}: card #${start.card_id} session ${card.session} still runs (pid ${card.pid}, process group ${card.pgid}) after the stop signal of ${new Date(signalled).toISOString()}; the bus signals it again on every pass and records its end once the process is gone`
+    this.append(start.card_id, { ts: this.ts(), type: BOARD_ALARM, dedupeKey: `${BOARD_ALARM}:${OUTLIVED_STOP_CAUSE}:${start.dedupe_key}`, payload: { task_key: this.launches.taskOfCard(start.card_id)?.task_key ?? null, reason: OUTLIVED_STOP_CAUSE, detail } })
   }
 
   expireUnstartedLeases(): string[] {
@@ -107,7 +123,7 @@ export class SessionStops {
   }
 
   stopLive(start: LatestSessionStart, card: StartedCard, cause: string, why: string): boolean {
-    if (this.processOf(card) !== 'live' || !this.endProcess(card))
+    if (this.processOf(card) !== 'live' || !this.endProcess(start, card))
       return false
     this.parts.collected?.(card, { cardId: start.card_id, ts: start.ts })
     return this.stopFor(start, cause, why)
@@ -115,7 +131,7 @@ export class SessionStops {
 
   endOutOfRunning(start: LatestSessionStart, card: StartedCard): boolean {
     const live = this.processOf(card) === 'live'
-    if (!this.endProcess(card))
+    if (!this.endProcess(start, card))
       return false
     this.parts.collected?.(card, { cardId: start.card_id, ts: start.ts })
     const [moved, at, gone] = start.state === DROPPED_CARD ? ['is dropped', 'the drop', 'ended on its own'] : [`was stopped by the owner while ${start.state}`, 'the owner stop', 'had no process left, so the bus records its end']
