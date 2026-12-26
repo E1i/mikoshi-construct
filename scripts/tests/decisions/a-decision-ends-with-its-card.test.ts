@@ -238,7 +238,7 @@ describe('a decision lives as long as its card or its release', () => {
       record(at, number, text)
     at.db.exec(`ALTER TABLE decisions ADD COLUMN state TEXT NOT NULL DEFAULT 'in-force'`)
     at.db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id < 3`)
-    const opened = (): void => endDecisionsArchivedByAnEarlierVersion(at.db, { appendEvent: PORT.appendEvent, netwatch: PORT.netwatch, inTransaction: (_db, work) => at.store.within(work) }, NOW)
+    const opened = (): void => endDecisionsArchivedByAnEarlierVersion(at.db, { appendEvent: PORT.appendEvent, netwatch: PORT.netwatch, inTransaction: (_db, work) => at.store.within(work), reduceTheEnds: () => void at.store.reduce('pending', projectionsOnTheFake()) }, NOW)
 
     opened()
     expect(numbersIn(at)).toEqual([3])

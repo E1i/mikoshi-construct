@@ -116,29 +116,25 @@ in the IDE extensions as in the CLI.
 
 Mikoshi, as foreman, does not poll: it waits on events, a stall, a repeated refusal and a dead session with `pnpm miko:watch --once` (#1081).
 
-Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds the decisions in
-force, each with its number, cards, release, term and what it supersedes. A decision lives as long as its card or its
-release (D-1206). On the next tick after its end the bus writes `decision.expired` with the reason and deletes the row:
-`cards` when every card it is bound to has ended and no card its text names is still open, `release` when the plan of its
-release is closed, `until` when its term has passed; whichever comes first ends it. A superseding decision deletes the
-rows it supersedes. No archive is kept or read: the journal of events keeps what was decided, and a number already given
-is never given again. Only a standing rule lives without an end: a decision with no card, release or term is refused
-unless `--standing` marks it, and the refusal prints the ready command. `pnpm decisions:add` writes a request into the
-bus, whichever shell runs it, and what is in force has no limit in bytes.
+Owner decisions are not in the handoff, and the record of them is the bus: the `decisions` table holds those in force. A
+decision lives as long as its card or release (D-1206): when all its cards have ended, its release plan is closed or its
+term has passed, the next tick writes `decision.expired` and deletes the row; a superseding decision deletes what it
+supersedes. No archive is kept, the journal keeps the events, and a number is never given twice. A decision with no end is
+refused unless `--standing` marks it as a standing rule. `pnpm decisions:add` writes a request into the bus, whichever shell
+runs it.
 
 `pnpm decisions` reads what is in force. `~/.construct/owner-decisions.md` is a projection the bus rebuilds on every tick, exactly the rows in force; a hand edit is
-undone by the next rebuild, and it never reaches a merge, which reads the table. A rebuild the check below refuses keeps
-the file as it was and prints its refusals to the log of the bus, once until they change. The bus never reads the file back: a
-decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
-per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision>` with the tails of its cards, release,
-standing mark and term. Headings and prose before the first list item are the preamble.
+undone by the next rebuild, and it never reaches a merge, which reads the table. A rebuild the rules below refuse keeps the
+old file and logs why, once. A decision enters only through `pnpm decisions:add`. The projection is a numbered record: one line
+per decision in the shape `DECISION_FORMAT` states, `- D-N · <date> — <decision>` and its tails. Headings and
+prose before the first list item are the preamble.
 
 A session reads the decisions with `pnpm decisions`, which takes the file the handoff's `decisions:` field names and prints
 only the decisions in force; under a card it prints the decisions of that card and the general ones. It refuses
 the whole file for any of these: after the first list item, a non-blank line that is not a decision line in that shape
 (a number other than `D-` and `[1-9][0-9]*`, no date, an empty decision, a line without the bullet, an ordered item, a
 heading); a `superseded-by` anywhere but as the exact trailing `· superseded-by D-M`; a `D-N` twice; numbers that do not
-rise in file order (a gap is allowed: an ended decision leaves one); a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
+rise in file order (gaps are allowed); a `superseded-by` naming the decision itself, an earlier number or no decision in the file; or two
 identical decisions in force — so no prose reaches a session to reconcile, and no cycle of `superseded-by` can empty it.
 
 Across a boundary between contours goes a numbered record, not prose. Mikoshi's messages across it

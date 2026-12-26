@@ -108,15 +108,15 @@ export function decisionRepositoryOf(db: DatabaseSync, port: DecisionPort): Deci
 
 export interface ArchivedDecisionsPort extends Pick<DecisionPort, 'appendEvent' | 'netwatch'> {
   inTransaction: (db: DatabaseSync, work: () => void) => void
+  reduceTheEnds: (db: DatabaseSync) => void
 }
 
-export function endDecisionsArchivedByAnEarlierVersion(db: DatabaseSync, { appendEvent, netwatch, inTransaction }: ArchivedDecisionsPort, now: Date): void {
+export function endDecisionsArchivedByAnEarlierVersion(db: DatabaseSync, { appendEvent, netwatch, inTransaction, reduceTheEnds }: ArchivedDecisionsPort, now: Date): void {
   if (decisionsArchivedByAnEarlierVersion(db).length === 0)
     return
   inTransaction(db, () => {
-    for (const decisionId of decisionsArchivedByAnEarlierVersion(db)) {
+    for (const decisionId of decisionsArchivedByAnEarlierVersion(db))
       appendEvent(db, expiredEvent(now.toISOString(), netwatch, decisionId, 'archived'))
-      removeDecision(db, decisionId)
-    }
   })
+  reduceTheEnds(db)
 }

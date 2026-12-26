@@ -160,7 +160,7 @@ export type BusConnection = ReturnType<typeof openBusFile>
 
 function openBus(...bus: Parameters<typeof openBusFile>): BusConnection {
   const db = openBusFile(...bus)
-  endDecisionsArchivedByAnEarlierVersion(db, { appendEvent, netwatch: NETWATCH, inTransaction }, new Date())
+  endDecisionsArchivedByAnEarlierVersion(db, { appendEvent, netwatch: NETWATCH, inTransaction, reduceTheEnds: bus => void reduce(bus, 'pending', busProjections()) }, new Date())
   return db
 }
 
