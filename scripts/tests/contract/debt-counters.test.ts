@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { deadExceptions, DEBT_PREFIX, debtNumbers } from '../../contract/debt-counters.js'
+import { deadExceptions, DEBT_PREFIX, debtFiles, debtNumbers } from '../../contract/debt-counters.js'
 import { checkRatchet, generateNumbers, readRatchet } from '../../contract/ratchet.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -12,6 +12,8 @@ const GIT_IDENTITY = ['-c', 'user.name=debt', '-c', 'user.email=debt@example.inv
 const OPENS_DB = 'import { DatabaseSync } from \'node:sqlite\'\nexport const db = DatabaseSync\n'
 const SPAWNS = 'import { spawn } from \'node:child_process\'\nexport const run = spawn\n'
 const READS_ENV = 'import process from \'node:process\'\nexport const home = process.env.HOME\n'
+const READS_DISK = 'import { readFileSync } from \'node:fs\'\nexport const read = readFileSync\n'
+const DOMAIN_FOLDERS = ['scripts/policy', 'src/card', 'src/model', 'src/presets']
 const OWES_NOTHING = 'export const n = 1\n'
 const FROM_MAIN = { mainRefs: ['main'], env: {} }
 const roots: string[] = []
@@ -121,6 +123,39 @@ describe('the debt counters', () => {
   it('no key of the ratchet counts a program started outside the ports', { timeout: MEASURE_TIMEOUT }, () => {
     const keys = [...Object.keys(readRatchet(ROOT)), ...Object.keys(debtNumbers(ROOT))]
     expect(keys.filter(key => key.startsWith(`${DEBT_PREFIX}spawn:`))).toEqual([])
+  })
+
+  it('a domain file that imports the disk is debt under each of its four names', () => {
+    const root = treeOf({
+      'src/model/a.ts': READS_DISK,
+      'src/model/b.ts': 'import fs from \'fs\'\nexport const read = fs.readFileSync\n',
+      'src/model/c.ts': 'import { readFile } from \'node:fs/promises\'\nexport const read = readFile\n',
+      'src/model/deep/d.ts': 'export const read = async () => import(\'fs/promises\')\n',
+      'src/model/named.ts': 'import path from \'node:path\'\nexport const names = [path.sep, \'node:fs\', \'fs\', \'node:fs/promises\', \'fs/promises\']\n',
+    })
+    expect([...debtFiles(root)].map(([key, files]) => [key, [...files].sort()])).toEqual([
+      ['debt:fs:src/model', ['src/model/a.ts', 'src/model/b.ts', 'src/model/c.ts', 'src/model/deep/d.ts']],
+    ])
+  })
+
+  it('the disk imported outside the domain is no debt', () => {
+    const outside = ['scripts/ports/disk.ts', 'scripts/core/a.ts', 'src/detect/repository-files.ts', 'src/commands/a.ts', 'src/card.ts']
+    expect(debtNumbers(treeOf(Object.fromEntries(outside.map(file => [file, READS_DISK]))))).toEqual({})
+  })
+
+  it('no file of the domain imports the disk', { timeout: MEASURE_TIMEOUT }, () => {
+    const planted = treeOf(Object.fromEntries(DOMAIN_FOLDERS.map(folder => [`${folder}/a.ts`, READS_DISK])))
+    expect(debtNumbers(planted)).toEqual(Object.fromEntries(DOMAIN_FOLDERS.map(folder => [`debt:fs:${folder}`, 1])))
+    const keys = [...Object.keys(readRatchet(ROOT)), ...debtFiles(ROOT).keys()]
+    expect(keys.filter(key => key.startsWith(`${DEBT_PREFIX}fs:`))).toEqual([])
+  })
+
+  it('a first import of the disk in a rule is refused as growth from zero and names its file', () => {
+    const root = branchedFrom({ 'scripts/policy/a.ts': OWES_NOTHING })
+    write(root, { 'scripts/policy/a.ts': READS_DISK })
+    expect(checkRatchet(root, {}, debtNumbers(root), FROM_MAIN)).toEqual([
+      'debt:fs:scripts/policy grew from 0 to 1: new in the row: scripts/policy/a.ts. a rule receives data and never imports the disk: under scripts/ the disk is a port of scripts/ports/, under src/ the reader is src/detect/repository-files.ts and the command writes. The row only falls',
+    ])
   })
 
   it('a test file and a fixture are not counted', () => {
