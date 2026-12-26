@@ -22,6 +22,9 @@ const DIRECTORY_DEPTH = 2
 const CORE = `${FACTORY_ROOT}/core/`
 const PORTS = `${FACTORY_ROOT}/ports/`
 const ENVIRONMENT_TREES = [`${NODES_FOLDER}/`, `${FACTORY_ROOT}/supervisor/`, `${FACTORY_ROOT}/window/`]
+const DOMAIN_TREES = [`${FACTORY_ROOT}/policy/`, 'src/card/', 'src/model/', 'src/presets/']
+const DISK_MODULES = ['node:fs', 'fs', 'node:fs/promises', 'fs/promises']
+const REPOSITORY_READER = 'src/detect/repository-files.ts'
 const COMPOSITION_ROOT = '-root.ts'
 const PROCESS = 'process'
 const PROCESS_MODULES = new Set([PROCESS, `node:${PROCESS}`])
@@ -41,8 +44,8 @@ const STARTS_A_PROGRAM_OUTSIDE_THE_PORTS = [
   'src/detect/package-manager.ts',
 ]
 
-function imports(module: string): (parsed: ParsedFile) => boolean {
-  return ({ file, source }) => specifiersIn(file, source.text).some(({ text }) => text === module)
+function imports(...modules: readonly string[]): (parsed: ParsedFile) => boolean {
+  return ({ file, source }) => specifiersIn(file, source.text).some(({ text }) => modules.includes(text))
 }
 
 function isProcess(node: ts.Node | undefined): boolean {
@@ -97,6 +100,13 @@ const DEBT_KINDS: readonly DebtKind[] = [
     owes: readsEnvironment,
     excepts: [],
     cure: `process.env is read only in a composition root, a file named *${COMPOSITION_ROOT}: read it there and pass the value in`,
+  },
+  {
+    id: 'fs',
+    judges: file => DOMAIN_TREES.some(tree => file.startsWith(tree)),
+    owes: imports(...DISK_MODULES),
+    excepts: [],
+    cure: `a rule receives data and never imports the disk: under ${FACTORY_ROOT}/ the disk is a port of ${PORTS}, under src/ the reader is ${REPOSITORY_READER} and the command writes`,
   },
 ]
 
