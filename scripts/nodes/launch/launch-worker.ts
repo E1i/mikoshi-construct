@@ -190,8 +190,7 @@ export class LaunchDuty {
     if (this.launchParts.mode !== 'live')
       return stopped
     this.host.releaseContinuations(this.launches.busName(), cardId => this.continuationWanted(cardId))
-    if (this.host.held() !== null)
-      return stopped
+    const startsHeld = this.host.held() !== null
     this.stops.expireUnstartedLeases()
     for (const start of runningStarts(this.launches)) {
       const card = startedCardOf(start.payload)
@@ -209,7 +208,7 @@ export class LaunchDuty {
         continue
       }
       if (this.endedWithoutPullRequest(start, card)) {
-        if (!this.launches.stoppedSince(start.card_id, start.id) && this.stopEnded(start, card))
+        if (!startsHeld && !this.launches.stoppedSince(start.card_id, start.id) && this.stopEnded(start, card))
           stopped.push(start.card_id)
         continue
       }
@@ -345,7 +344,7 @@ export class LaunchDuty {
   }
 
   private withdrawFromLadder(start: RunningStart, card: StartedCard): boolean {
-    if (!this.stops.endProcess(card))
+    if (!this.stops.endProcess(start, card))
       return false
     const detail = `${WITHDRAWN_TO_CHEAP}: card #${start.card_id} was moved to cheap; its ladder session ${card.session} at step ${card.step ?? '-'} is withdrawn and the card queues again on the cheap path`
     return this.launches.inTransaction(() => {
