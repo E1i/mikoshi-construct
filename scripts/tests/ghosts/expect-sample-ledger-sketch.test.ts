@@ -9,7 +9,7 @@ import { ladderSample } from '../../ladder/expect-sample.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const EXPECT_SAMPLE = path.join(REPO_ROOT, 'scripts/ladder/expect-sample.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const SIX = [1, 2, 3, 4, 5, 6]
 
@@ -118,7 +118,7 @@ describe('the printed step line from the command', () => {
     writeFileSync(path.join(root, '.construct/runs.jsonl'), `${marked.lines.join('\n')}\n`)
     const steps = [...marked.runSteps].map(([run, recorded]) => JSON.stringify({ v: 1, run, steps: recorded }))
     writeFileSync(path.join(root, '.construct/steps.jsonl'), `${steps.join('\n')}\n`)
-    const result = spawnSync(process.execPath, [TSX_CLI, EXPECT_SAMPLE, '--effort', 'medium', '--sketch', 'yes', '--journal', path.join(root, 'absent.jsonl')], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
+    const result = spawnSync(process.execPath, ['--import', TSX_LOADER, EXPECT_SAMPLE, '--effort', 'medium', '--sketch', 'yes', '--journal', path.join(root, 'absent.jsonl')], { cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root } })
     expect(result.status, result.stderr).toBe(0)
     const stepLine = result.stdout.split('\n').find(line => line.startsWith('step implement')) ?? ''
     expect(stepLine).toMatch(/^step implement \(sketch\) tokens ≈ 4\dk/)

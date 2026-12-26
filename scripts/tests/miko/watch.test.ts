@@ -47,7 +47,7 @@ const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
 const WATCH_LIBRARY = path.join(REPO_ROOT, 'scripts', 'window', 'watch.ts')
 const CLAUDE_CLIENT = path.join(REPO_ROOT, 'scripts', 'tests', 'client', 'claude-client.ts')
-const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
+const TSX_LOADER = import.meta.resolve('tsx')
 const DEADLINE_MS = 15_000
 
 const roots: string[] = []
@@ -166,7 +166,7 @@ interface Watch {
 }
 
 function startWatch(file: string, args: string[] = [], bus = path.join(path.dirname(file), 'bus.db')): Watch {
-  const child = spawn(TSX, [WATCH, ...args], {
+  const child = spawn(process.execPath, ['--import', TSX_LOADER, WATCH, ...args], {
     env: { ...process.env, [WINDOW_VARIABLE]: WINDOW_MARK, CONSTRUCT_HANDOFF_DIR: path.dirname(file), CONSTRUCT_BUS_DB: bus },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

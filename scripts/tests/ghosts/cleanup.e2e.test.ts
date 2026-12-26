@@ -13,7 +13,7 @@ import { ghostRowState, upsertGhostRow, writingRow } from '../../ladder/status.j
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const CLEANUP = path.join(REPO_ROOT, 'scripts/ladder/cleanup-entry.ts')
 const WATCH = path.join(REPO_ROOT, 'scripts/ladder/watch-entry.ts')
-const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 const TASK_LOGS = ['mc-g1.quality.log', 'mc-g1-quality-2.log']
 const FOREIGN_LOG = 'mc-g10.quality.log'
 const ALL_LOGS = [...TASK_LOGS, FOREIGN_LOG].sort()
@@ -85,7 +85,7 @@ function startLine(w: World): object {
 }
 
 function runRaw(w: World, script: string, args: string[]): ReturnType<typeof spawnSync> {
-  return spawnSync(process.execPath, [TSX_CLI, script, '--tasks', path.join(w.root, 'tasks.json'), ...args], {
+  return spawnSync(process.execPath, ['--import', TSX_LOADER, script, '--tasks', path.join(w.root, 'tasks.json'), ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(w.root, 'bin')}${path.delimiter}${process.env.PATH}`, [BUS_DB_VARIABLE]: busOf(w) },
   })
@@ -96,7 +96,7 @@ function busOf(w: World): string {
 }
 
 function run(w: World, script: string, args: string[]): string {
-  const result = spawnSync(process.execPath, [TSX_CLI, script, '--tasks', path.join(w.root, 'tasks.json'), ...args], {
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, script, '--tasks', path.join(w.root, 'tasks.json'), ...args], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(w.root, 'bin')}${path.delimiter}${process.env.PATH}`, [BUS_DB_VARIABLE]: busOf(w) },
   })
@@ -114,7 +114,7 @@ function startLines(w: World, extra: object[] = []): void {
 }
 
 function cleanupFromHandoff(w: World): string {
-  const result = spawnSync(process.execPath, [TSX_CLI, CLEANUP, '--logs', w.logs], {
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, CLEANUP, '--logs', w.logs], {
     encoding: 'utf8',
     cwd: path.join(w.root, 'repo'),
     env: { ...process.env, CONSTRUCT_HANDOFF_DIR: w.handoff, PATH: `${path.join(w.root, 'bin')}${path.delimiter}${process.env.PATH}`, [BUS_DB_VARIABLE]: busOf(w) },
@@ -589,7 +589,7 @@ function killedGhostWorld(supervisor: number): KilledWorld {
 }
 
 function cleanupKilled(k: KilledWorld): string {
-  const result = spawnSync(process.execPath, [TSX_CLI, CLEANUP, '--tasks', path.join(k.w, 'tasks.json'), '--logs', path.join(k.w, 'handoff')], {
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, CLEANUP, '--tasks', path.join(k.w, 'tasks.json'), '--logs', path.join(k.w, 'handoff')], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(k.w, 'gh-stub')}${path.delimiter}${process.env.PATH}`, [BUS_DB_VARIABLE]: path.join(k.w, 'bus.db') },
   })
@@ -610,7 +610,7 @@ function busGhostRows(k: KilledWorld): { card_id: number | null, row: string }[]
 }
 
 function launchPreflight(k: KilledWorld): string {
-  const result = spawnSync(process.execPath, [TSX_CLI, LAUNCH, '--tasks', path.join(k.w, 'tasks.json')], {
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, LAUNCH, '--tasks', path.join(k.w, 'tasks.json')], {
     input: 'no\n',
     encoding: 'utf8',
     env: { ...process.env, PATH: `${path.join(k.w, 'bin')}${path.delimiter}${process.env.PATH}` },

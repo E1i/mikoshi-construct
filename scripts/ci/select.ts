@@ -11,7 +11,7 @@ import { pnpmCommand } from '../core/owner-commands.js'
 import { processPrograms } from '../ports/child-process.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { baseRead, processGit, requireBase } from '../ports/git.js'
-import { isSeal, narrowRun, sealsIn, selectRun, windowGate } from './layers.js'
+import { isSeal, narrowRun, repositoryTests, sealsIn, selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
 import { WEIGHTS_PATH } from './weights-law.js'
@@ -156,17 +156,24 @@ export interface BudgetPlan {
   seconds: number
 }
 
+export interface HeldTests { count: number, seconds: number }
+
 export interface SizedBudget {
   trimmed: readonly string[]
   seconds: number
   limit: number
   size?: string
-  seals?: { count: number, seconds: number }
+  seals?: HeldTests
+  repository?: HeldTests
+}
+
+function heldLine(what: string, held: HeldTests | undefined): string {
+  return held === undefined ? '' : `; ${held.count} ${what} run beside it, ${held.seconds} s not charged to it`
 }
 
 export function budgetLine(gate: string, budget: SizedBudget): string {
   const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  const beside = budget.seals === undefined ? '' : `; ${budget.seals.count} seals run beside it, ${budget.seals.seconds} s not charged to it`
+  const beside = [heldLine('seals', budget.seals), heldLine('tests that judge the whole repository', budget.repository)].join('')
   return `${gate}: the ${budget.size ?? 'unsized'} card's gate is planned at ${budget.seconds} s of its ${budget.limit} s budget by the measured test weights, the card's witnesses kept${beside}; ${over}`
 }
 
@@ -198,18 +205,25 @@ export function budgetPlan(tests: readonly string[], always: readonly string[], 
 
 export interface SealedPlan { tests: string[], budget: SizedBudget }
 
-export function planBesideSeals(tests: readonly string[], graph: Graph, card: WindowCard, preferred: readonly string[], weights: TestWeights): SealedPlan {
-  const seals = sealsIn(graph)
+function heldOf(tests: readonly string[], weights: TestWeights): HeldTests | undefined {
+  return tests.length === 0 ? undefined : { count: tests.length, seconds: tenths(secondsOf(tests, weights)) }
+}
+
+export function planBesideSeals(tests: readonly string[], graph: Graph, card: WindowCard, preferred: readonly string[], weights: TestWeights, repository: readonly string[] = []): SealedPlan {
+  const sealed = heldOf(sealsIn(graph), weights)
+  const judging = heldOf(repository, weights)
+  const held = new Set([...sealsIn(graph), ...repository])
   const limit = budgetOf(card.size)
-  const plan = budgetPlan(tests.filter(test => !isSeal(test)), card.witnesses, preferred, weights, limit)
+  const plan = budgetPlan(tests.filter(test => !isSeal(test) && !held.has(test)), card.witnesses, preferred, weights, limit)
   const budget: SizedBudget = {
     trimmed: plan.trimmed,
     seconds: plan.seconds,
     limit,
     ...(card.size === undefined ? {} : { size: card.size }),
-    ...(seals.length === 0 ? {} : { seals: { count: seals.length, seconds: tenths(secondsOf(seals, weights)) } }),
+    ...(sealed === undefined ? {} : { seals: sealed }),
+    ...(judging === undefined ? {} : { repository: judging }),
   }
-  return { tests: [...plan.kept, ...seals].sort(), budget }
+  return { tests: [...plan.kept, ...held].sort(), budget }
 }
 
 export function readTestWeights(root: string = REPO_ROOT): TestWeights {
@@ -250,17 +264,17 @@ export function windowCardOf(args: readonly string[]): WindowCard {
 
 export interface WindowPlan { run: LayeredRun, budget: SizedBudget }
 
-export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap): WindowPlan {
+export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap, repository: readonly string[] = []): WindowPlan {
   const near = narrowRun(changed, graph, map)
   const reached = run.kind === 'layers' ? run : near
   const witnesses = card.witnesses.filter(test => graph.has(test))
-  const { tests, budget } = planBesideSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights)
+  const { tests, budget } = planBesideSeals([...new Set([...reached.tests, ...witnesses])], graph, { ...card, witnesses }, near.tests, weights, repository)
   return { run: { kind: 'layers', layers: reached.layers, tests }, budget }
 }
 
 export function windowGatePlan(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string, card: WindowCard, weights: TestWeights): WindowPlan {
   const change = windowChange(read, ci, graph, testText)
-  return windowPlan(change.run, change.changed, change.graph, card, weights)
+  return windowPlan(change.run, change.changed, change.graph, card, weights, undefined, repositoryTests(change.graph, testText))
 }
 
 function windowMain(): void {

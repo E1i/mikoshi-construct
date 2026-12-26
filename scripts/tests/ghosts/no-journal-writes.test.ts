@@ -30,7 +30,7 @@ const { ghostLinesText } = BUS_CONTRACT
 const NOW = new Date('2026-10-21T09:00:00.000Z')
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch-entry.ts')
-const TSX = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
+const TSX_LOADER = import.meta.resolve('tsx')
 
 const busOf = ownBusFilePerTest(BUS_CONTRACT)
 
@@ -71,7 +71,7 @@ function closeDeps(handoffDir: string, busPath: string): TaskCloseDeps {
 function launchCli(place: Place, args: string[]): void {
   const tasks = path.join(place.handoff, 'tasks.json')
   writeFileSync(tasks, JSON.stringify({ repo: place.handoff, status: path.join(place.handoff, 'status.md'), out: place.handoff, tasks: [] }))
-  const result = spawnSync(process.execPath, [TSX, LAUNCH, '--tasks', tasks, ...args], { encoding: 'utf8', env: { ...process.env, [BUS_DB_VARIABLE]: place.bus } })
+  const result = spawnSync(process.execPath, ['--import', TSX_LOADER, LAUNCH, '--tasks', tasks, ...args], { encoding: 'utf8', env: { ...process.env, [BUS_DB_VARIABLE]: place.bus } })
   expect(result.status, result.stderr).toBe(0)
 }
 

@@ -52,7 +52,7 @@ describe('the reading of the published surface is split by duty', () => {
     expect(own).toContain('mutate judge')
     expect(refusals).toEqual(Object.fromEntries(own.map(name => [name, REFUSED])))
     expect(programs.calls.map(({ program }) => program)).toEqual(own.map(() => process.execPath))
-    expect(programs.calls.map(({ args }) => args.slice(2))).toEqual(own.map(name => [...name.split(' '), UNDECLARED_FLAG_PROBE]))
+    expect(programs.calls.map(({ args }) => args.slice(3))).toEqual(own.map(name => [...name.split(' '), UNDECLARED_FLAG_PROBE]))
     expect(readFileSync(RECORDED, 'utf8')).toBe(recorded)
   })
 })

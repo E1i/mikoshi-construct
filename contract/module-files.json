@@ -884,6 +884,7 @@
     "scripts/tests/bus/witnesses.test.ts",
     "scripts/tests/bus/worded-wait.ts",
     "scripts/tests/bus/worktree-reuse.test.ts",
+    "scripts/tests/ci/a-green-gate-is-a-green-ci.test.ts",
     "scripts/tests/ci/attach-required.test.ts",
     "scripts/tests/ci/browser-install.test.ts",
     "scripts/tests/ci/browser-tests-ran.test.ts",

@@ -24,7 +24,6 @@ function tableOf(text: string): ProcessRow[] {
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop-root.ts')
 const EXIT = path.join(REPO_ROOT, 'scripts', 'window', 'exit-root.ts')
-const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
 const TSX_LOADER = pathToFileURL(path.join(REPO_ROOT, 'node_modules', 'tsx', 'dist', 'loader.mjs')).href
 const SESSION = 'session-972'
 const NO_BUS = (): null => null
@@ -42,7 +41,7 @@ case "$1" in
 esac
 case "$2" in
   exit)
-    "$TSX" "$EXIT" 2>>"$STUB_DIR/exit.err"
+    '${process.execPath}' --import '${TSX_LOADER}' "$EXIT" 2>>"$STUB_DIR/exit.err"
     echo "$?" >> "$STUB_DIR/exit.code"
     sleep "\${3:-30}" >/dev/null 2>&1
     echo survived >> "$STUB_DIR/survived" ;;
@@ -95,7 +94,7 @@ function journal(dir: string): ExitLine[] {
 
 function run(dir: string, command: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code: number | null, signal: NodeJS.Signals | null, stderr: string }> {
   const child = spawn(command, args, {
-    env: { ...process.env, HOME: dir, STUB_DIR: dir, MIKO_CLAUDE: path.join(dir, 'claude'), TSX, EXIT, CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, CONSTRUCT_BUS_DB: path.join(dir, 'bus.db'), CONSTRUCT_CARD: '', ...env },
+    env: { ...process.env, HOME: dir, STUB_DIR: dir, MIKO_CLAUDE: path.join(dir, 'claude'), EXIT, CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, CONSTRUCT_BUS_DB: path.join(dir, 'bus.db'), CONSTRUCT_CARD: '', ...env },
     stdio: ['ignore', 'ignore', 'pipe'],
   })
   let stderr = ''
@@ -147,7 +146,7 @@ function exit(overrides: Partial<MikoExitDeps>): Outcome {
 describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
   it('ends a stub session at the context warn under the loop, the loop starts the next one, which ends the loop on its own, the exit is journalled and no exit request is left', async () => {
     const dir = home(['write exit', 'end-loop'])
-    const { code, stderr } = await run(dir, TSX, [LOOP])
+    const { code, stderr } = await run(dir, process.execPath, ['--import', TSX_LOADER, LOOP])
     expect(code).toBe(0)
     expect(read(dir, 'calls').split('\n').filter(Boolean)).toEqual(['1', '2'])
     expect(read(dir, 'exit.err')).toContain('the loop ends the session at the context limit')
@@ -184,9 +183,9 @@ describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
   it('refuses when miko.md is older than two minutes', async () => {
     const dir = home(['quiet exit 1'])
     writeFileSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), 'old handoff')
-    const threeMinutesAgo = (Date.now() - 3 * 60 * 1000) / 1000
-    utimesSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), threeMinutesAgo, threeMinutesAgo)
-    const { code } = await run(dir, TSX, [LOOP])
+    const tenMinutesAgo = (Date.now() - 10 * 60 * 1000) / 1000
+    utimesSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), tenMinutesAgo, tenMinutesAgo)
+    const { code } = await run(dir, process.execPath, ['--import', TSX_LOADER, LOOP])
     expect(code).toBe(0)
     expect(read(dir, 'exit.code').trim()).toBe('1')
     expect(read(dir, 'survived').trim()).toBe('survived')

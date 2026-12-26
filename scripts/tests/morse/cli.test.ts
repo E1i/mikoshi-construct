@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CLI = path.join(REPO_ROOT, 'scripts', 'morse', 'cli.ts')
-const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
+const TSX_LOADER = import.meta.resolve('tsx')
 const FIXTURES = path.join(import.meta.dirname, 'fixtures')
 const WORLD_SH = path.join(FIXTURES, 'world.sh')
 
@@ -13,7 +14,7 @@ interface Run { status: number, stdout: string, stderr: string }
 
 function run(args: string[], cwd: string = REPO_ROOT): Run {
   try {
-    const stdout = execFileSync(TSX, [CLI, ...args], { cwd, encoding: 'utf8', stdio: 'pipe' })
+    const stdout = execFileSync(process.execPath, ['--import', TSX_LOADER, CLI, ...args], { cwd, encoding: 'utf8', stdio: 'pipe' })
     return { status: 0, stdout, stderr: '' }
   }
   catch (error) {
@@ -66,7 +67,7 @@ describe('morse rules', () => {
   }
 
   it('rule order follows RULES', () => {
-    execFileSync(TSX, [path.join(FIXTURES, 'order-probe.mjs')], { cwd: REPO_ROOT, encoding: 'utf8' })
+    execFileSync(process.execPath, ['--import', TSX_LOADER, path.join(FIXTURES, 'order-probe.mjs')], { cwd: REPO_ROOT, encoding: 'utf8' })
   })
 
   it('classify refuses an empty list', () => {
