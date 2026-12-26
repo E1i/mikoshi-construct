@@ -1,5 +1,5 @@
 import type { WindowWatchRepository } from '../core/repositories/window-watch-repository.js'
-import type { BusEvent, CardActivity, StuckPr, Wake, WatchDeps, WatchSignal } from './watch.js'
+import type { BoardBeat, BusEvent, CardActivity, StuckPr, Wake, WatchDeps, WatchSignal } from './watch.js'
 import type { SessionOwner } from './window-heartbeat.js'
 import { mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -80,7 +80,7 @@ function observedHeads(bus: string, pr: number, beforeId: number): string[] {
 }
 
 function signalsReader(bus: string): (now: number) => WatchSignal[] {
-  let read: { at: number, beat: string | undefined, board: string | undefined } | undefined
+  let read: { at: number, beat: string | undefined, board: BoardBeat | undefined } | undefined
   return (now) => {
     if (read === undefined || Math.abs(now - read.at) >= DOWNS_READ_MS)
       read = { at: now, ...readBus(bus, db => ({ beat: lastWorkerBeat(sessionBeatsOfTheBus(db).lastProcessBeats()), board: WINDOW_SESSION_BUS.lastBoardBeat(db) })) }

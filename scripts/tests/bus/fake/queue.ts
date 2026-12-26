@@ -229,8 +229,11 @@ export class TaskQueueFake {
     return detail
   }
 
-  recordBoardBeat(ts: string): boolean {
-    return this.store.recordBeat({ process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS } })
+  recordBoardBeat(ts: string, building = false): boolean {
+    const last = this.store.db.prepare('SELECT payload FROM heartbeats WHERE process = ? AND type = ?').get(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT) as { payload: string } | undefined
+    if (building && last !== undefined && dataOf(last.payload)?.building === true)
+      return false
+    return this.store.recordBeat({ process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS, ...(building ? { building } : {}) } })
   }
 
   liftHeldAtOpen({ pr, lift }: LiftAsk): WaitLiftKind | null {

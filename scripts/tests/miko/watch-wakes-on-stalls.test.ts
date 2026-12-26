@@ -202,10 +202,10 @@ describe('miko:watch wakes the window on a factory that stopped', () => {
   })
 })
 
-function boardBeat(bus: Bus, at: number): void {
+function boardBeat(bus: Bus, at: number, building = false): void {
   const db = openBus(bus.file)
   try {
-    recordBoardBeat(db, new Date(at).toISOString())
+    recordBoardBeat(db, new Date(at).toISOString(), building)
   }
   finally {
     db.close()
@@ -244,6 +244,38 @@ describe('miko:watch wakes the window on a board timer that stopped beating', ()
     const never = aBus()
     const neverDeps = depsOf(never)
     expect(downLines(tick(watchState(neverDeps), neverDeps, NOW), BOARD_STALE)).toEqual([])
+  })
+
+  function boardLinesAt(bus: Bus, now: number): string[] {
+    const deps = depsOf(bus)
+    return downLines(tick(watchState(deps), deps, now), BOARD_STALE)
+  }
+
+  it('a board build that has run for 2 minutes at most does not wake the window, and a longer one does', () => {
+    const bus = aBus()
+    boardBeat(bus, NOW, true)
+    for (const runMs of [BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS + 1, 2 * MINUTE_MS])
+      expect(boardLinesAt(bus, NOW + runMs)).toEqual([])
+    expect(boardLinesAt(bus, NOW + 2 * MINUTE_MS + 1)).toEqual([expect.stringContaining(`the board build which began at ${new Date(NOW).toISOString()} has not ended for 120 s`)])
+  })
+
+  it('a last beat that ended a projection more than 3 ticks ago wakes the window with the line of a silent timer', () => {
+    const bus = aBus()
+    const ended = NOW + MINUTE_MS
+    const staleMs = BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS
+    boardBeat(bus, NOW, true)
+    boardBeat(bus, ended)
+    expect(boardLinesAt(bus, ended + staleMs)).toEqual([])
+    expect(boardLinesAt(bus, ended + staleMs + 1)).toEqual([expect.stringContaining(`the board timer wrote no beat for 3 board ticks of 10 s, the last at ${new Date(ended).toISOString()}; the board page is not being rewritten, and what it shows is as old as that beat`)])
+  })
+
+  it('an end beat after a start beat clears the mark, so the next build is timed from its own start', () => {
+    const bus = aBus()
+    boardBeat(bus, NOW, true)
+    boardBeat(bus, NOW + MINUTE_MS)
+    boardBeat(bus, NOW + 2 * MINUTE_MS, true)
+    expect(boardLinesAt(bus, NOW + 4 * MINUTE_MS)).toEqual([])
+    expect(boardLinesAt(bus, NOW + 4 * MINUTE_MS + 1)).toHaveLength(1)
   })
 })
 
