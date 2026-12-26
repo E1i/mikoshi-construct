@@ -10,6 +10,7 @@ import YAML from 'yaml'
 import { TIME_RAN_OUT } from '../../ci/gate-mutations.js'
 import { rangeOf } from '../../ci/mutants/night-backlog.js'
 import { NIGHT_MINUTES, NO_LONGER_MADE, runTheNight } from '../../ci/mutants/night-run.js'
+import { thisRepository } from '../../ci/mutants/project.js'
 import { NO_TEST_LOADS_IT } from '../../ci/mutants/run.js'
 import { NIGHT_ARTIFACT, NIGHT_FILE, nightText, parseNight, parseSurvivors, SURVIVORS_ARTIFACT, SURVIVORS_FILE, survivorsText } from '../../ci/mutants/survivors.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
@@ -73,7 +74,7 @@ interface NightOutcome { report: NightReport, printed: string[], judged: string[
 function rootWith(files: Record<string, string>): string {
   const root = mkdtempSync(path.join(tmpdir(), 'mutations-at-night-'))
   roots.push(root)
-  for (const [file, text] of Object.entries({ 'scripts/ci/test-weights.json': '{}', ...files })) {
+  for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
     writeFileSync(path.join(root, file), text)
   }
@@ -109,13 +110,12 @@ async function nightOf({ main = { [FILE]: `${SAME}\n${BOTH}\n` }, pulls = {}, op
   })
   await runTheNight({
     ci,
-    root,
+    project: { ...thisRepository(), root, weights: () => ({}), graph: async () => new Map([[TEST, [FILE]], [FILE, []], [UNTESTED, []]]) },
     out,
     start,
     seconds,
     range: rangeOf(range),
     log: line => printed.push(line),
-    graph: () => new Map([[TEST, [FILE]], [FILE, []], [UNTESTED, []]]),
     read: args => args[0] === 'rev-parse' ? `${MAIN}\n` : git(args),
   })
   const parsed = parseNight(readFileSync(out, 'utf8'))
