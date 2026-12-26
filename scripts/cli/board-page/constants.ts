@@ -1,6 +1,10 @@
 import path from 'node:path'
+import { SIZES } from '../../../src/card/grammar.js'
+import { CARD_STAGES } from '../../../src/commands/board/live-view.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { repositoryRoot } from '../../core/built-entry.js'
+import { UNKNOWN_CONTOUR } from './card-contour.js'
+import { FILTER_ATTRIBUTE, filterId, LIVE_FILTER } from './live-cards.js'
 
 export const PREFIX = '[bus:board] '
 const REPOSITORY_ROOT = repositoryRoot(import.meta.dirname, '../../..')
@@ -54,6 +58,30 @@ export const NEGATED_RUN = /^!\s+/
 export const WITNESS_ID_COLUMN = 'id'
 export const WITNESS_COLUMNS = ['run', 'test', 'head/base', 'proves']
 export const COLUMNS = ['card', 'slug', 'kind', 'contour', 'size', 'path', 'gate', 'depends', 'blocks', 'state', '']
+export const BACKLOG_FIND = 'backlog-find'
+export const BACKLOG_SAME = 'backlog-same'
+export const BACKLOG_TABLE = {
+  table: `${SLOT_PREFIX}rows`,
+  row: 'data-card',
+  find: BACKLOG_FIND,
+  line: BACKLOG_SAME,
+  findIn: ['card', 'slug', 'contour'],
+  keep: 'contour',
+  blank: [NONE, UNKNOWN_CONTOUR],
+  columns: {
+    card: { by: 'number', stay: true },
+    slug: { by: 'text', stay: true },
+    kind: { by: 'text' },
+    contour: { by: 'text' },
+    size: { by: SIZES },
+    path: { by: 'text' },
+    gate: { by: 'text' },
+    depends: { by: 'text' },
+    blocks: { by: 'text' },
+    state: { by: CARD_STAGES },
+  },
+  chips: { on: BACKLOG, attribute: FILTER_ATTRIBUTE, rows: Object.fromEntries([[filterId(LIVE_FILTER), '[data-live]'], ...CARD_STAGES.map(stage => [filterId(stage), `[data-stage="${stage}"]`])]) },
+}
 export const VIEW_KEY = 'construct-board:view'
 export const BOARD_TIMER_PREFIX = '[bus:board-timer] '
 export const BOARD_TIMER_BUS_PATH = 'boardTimerBusPath'

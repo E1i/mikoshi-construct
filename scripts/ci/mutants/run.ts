@@ -1,4 +1,7 @@
+import type { BuiltEntry } from '../../core/built-entry.js'
 import type { MutantProcess } from '../../ports/mutant-process.js'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 import { builtEntry } from '../../core/built-entry.js'
 import { startMutantProcess } from '../../ports/mutant-process.js'
 
@@ -41,7 +44,13 @@ export const KILLED_AT_THE_DEADLINE = 'the deadline'
 export const NO_TEST_LOADS_IT = 'no test loads its file'
 const HANGS_AFTER_CLEAN_RUNS = 3
 const CLOSE_MS = 5000
-const CHILD = builtEntry(new URL('./child.ts', import.meta.url), import.meta.url)
+const OPTION = '-'
+const CHILD = startedAnywhere(builtEntry(new URL('./child.ts', import.meta.url), import.meta.url))
+
+function startedAnywhere(entry: BuiltEntry): BuiltEntry {
+  const { resolve } = createRequire(import.meta.url)
+  return { ...entry, loader: entry.loader.map(part => part.startsWith(OPTION) ? part : pathToFileURL(resolve(part)).href) }
+}
 
 export function mutantChild(root: string): MutantProcess {
   return startMutantProcess(CHILD, root)
