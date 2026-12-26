@@ -461,6 +461,7 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/git.ts`,
     `${FACTORY_ROOT}/ports/gh-account.ts`,
     `${FACTORY_ROOT}/ports/disk.ts`,
+    `${FACTORY_ROOT}/ports/decisions-disk.ts`,
     `${FACTORY_ROOT}/ports/prompt-store.ts`,
     `${FACTORY_ROOT}/ports/client/contract.ts`,
     `${FACTORY_ROOT}/ports/client/role-policy.ts`,
