@@ -3,15 +3,17 @@ import type { WidenedPath } from '../../nodes/launch/tree-pr-widening.js'
 import type { TreeCard, TreePr } from '../../nodes/launch/tree-pr.js'
 import type { GhCaller, GhRunner } from '../../ports/gh.js'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TestCoverage } from '../../../src/card/covering-tests.js'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutsideTouches, claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
-import { bodyListing, CONCEPT_RULES, conceptWidening, listWidenedOnPr, NO_IMPORT_LINK, unlistedWidened, widenedPaths } from '../../nodes/launch/tree-pr-widening.js'
-import { createPr, treePr } from '../../nodes/launch/tree-pr.js'
+import { bodyListing, CONCEPT_RULES, conceptWidening, listWidenedOnPr, NO_IMPORT_LINK, touchesFollowed, unlistedWidened, weightsTableAsOnMain, widenedPaths } from '../../nodes/launch/tree-pr-widening.js'
+import { commitAndPush, createPr, treePr } from '../../nodes/launch/tree-pr.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewPrompt, WIDENED_CHECK_LINE } from '../../nodes/review/review-prompt.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
@@ -32,6 +34,9 @@ const BETWEEN = 'scripts/window/between.ts'
 const OWNER_MERGES_FILE = 'architecture/owner-merges.md'
 const OWNER_PATH = 'scripts/core/owned.ts'
 const DERIVED = 'contract/surface.json'
+const TABLE_AT_THE_BASE = '{ "a.test.ts": 1 }\n'
+const TABLE_OF_MAIN = '{ "a.test.ts": 2 }\n'
+const TABLE_OF_THE_CARD = '{ "a.test.ts": 3 }\n'
 
 const REASONS: Record<string, string> = {
   'scripts/core/stored-event.ts': `imported by the touched ${TOUCH}`,
@@ -168,8 +173,41 @@ function toolLines(file: string): string[] {
   ]
 }
 
+function treeWithItsOwnTable(committed: boolean, onMain = TABLE_OF_MAIN): string {
+  const worktree = cardTree([])
+  git(worktree, ['checkout', '-q', 'main'])
+  write(worktree, { [WEIGHTS_PATH]: TABLE_AT_THE_BASE })
+  git(worktree, ['add', '-A'])
+  git(worktree, ['commit', '-q', '-m', 'the table of the base'])
+  git(worktree, ['checkout', '-q', '-B', BRANCH])
+  git(worktree, ['checkout', '-q', 'main'])
+  write(worktree, { [WEIGHTS_PATH]: onMain })
+  git(worktree, ['commit', '-q', '-a', '--allow-empty', '-m', 'main moves on'])
+  git(worktree, ['push', '-q', 'origin', 'main'])
+  git(worktree, ['checkout', '-q', BRANCH])
+  write(worktree, { ...edited([TOUCH]), [WEIGHTS_PATH]: TABLE_OF_THE_CARD })
+  if (committed)
+    git(worktree, ['commit', '-q', '-a', '-m', 'the card carries its own table'])
+  return worktree
+}
+
+function publishedTable(worktree: string): string {
+  return git(worktree, ['show', `origin/${BRANCH}:${WEIGHTS_PATH}`])
+}
+
 function answerChanging(changed: readonly string[], pr: number | null = PR, atTheEdit = true, refusesListing = false): Answering {
-  const worktree = cardTree([TOUCH, ...changed])
+  return answering(cardTree([TOUCH, ...changed]), changed, { pr, atTheEdit, refusesListing })
+}
+
+interface AnswerSetting {
+  pr?: number | null
+  atTheEdit?: boolean
+  refusesListing?: boolean
+  touches?: string[]
+  publishes?: boolean
+}
+
+function answering(worktree: string, changed: readonly string[], { pr = PR, atTheEdit = true, refusesListing = false, touches = [TOUCH], publishes = false }: AnswerSetting): Answering {
   const steps: string[] = []
   const listed: WidenedPath[] = []
   let aborted = false
@@ -178,8 +216,8 @@ function answerChanging(changed: readonly string[], pr: number | null = PR, atTh
     source: { kind: 'changes', findings: ['a finding'], events: [], decisions: [] },
     widened: null,
     card: { session: 'card-session', worktree, branch: BRANCH },
-    outsideTouches: paths => pathsOutside([TOUCH], [], paths),
-    concept: { touches: [TOUCH], creates: [], ownerPath: file => file === OWNER_PATH },
+    outsideTouches: paths => pathsOutside(touches, [], paths),
+    concept: { touches, creates: [], ownerPath: file => file === OWNER_PATH },
   }
   const answerer = claudeAnswerer(path.join(path.dirname(worktree), 'answers'), {
     client: claudeClient,
@@ -201,8 +239,10 @@ function answerChanging(changed: readonly string[], pr: number | null = PR, atTh
         throw new Error('the body lists nothing')
       listed.push(...widened)
     },
-    publish: () => {
+    publish: (_card, message) => {
       steps.push('publish')
+      if (publishes)
+        expect(commitAndPush(git, worktree, BRANCH, message)).toEqual({ kind: 'pushed' })
     },
     pending: () => [TOUCH, ...changed],
   })
@@ -283,6 +323,64 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     const nothingWidened = answerChanging([])
     await nothingWidened.answer()
     expect(nothingWidened.steps).toEqual(['publish'])
+  })
+
+  it('a card that does not name the weights table publishes it as main has it, at the launch and at the answer', async () => {
+    const log = vi.mocked(console.log)
+    const tableLines = (): string[] => log.mock.calls.map(([line]) => String(line)).filter(line => line.includes(`do not name ${WEIGHTS_PATH}`))
+    for (const committed of [false, true]) {
+      const worktree = treeWithItsOwnTable(committed)
+      log.mockClear()
+      const launched = treePr({ git, gh: gitHub(null).gh }, CARD, worktree, null)
+      expect(launched).toEqual({ kind: 'pr', number: String(PR), followed: [] })
+      expect(publishedTable(worktree)).toBe(TABLE_OF_MAIN)
+      expect(git(worktree, ['diff', '--name-only', 'origin/main', `origin/${BRANCH}`])).toBe(`${TOUCH}\n`)
+      expect(tableLines()).toHaveLength(1)
+
+      const answeredTree = treeWithItsOwnTable(committed)
+      log.mockClear()
+      const run = answering(answeredTree, [WEIGHTS_PATH], { touches: [TOUCH], publishes: true })
+      const answered = await run.answer()
+      expect(run.aborted()).toBe(false)
+      expect(answered.widenedInConcept).toBeUndefined()
+      expect(run.steps).toEqual(['publish'])
+      expect(publishedTable(answeredTree)).toBe(TABLE_OF_MAIN)
+      expect(tableLines()).toHaveLength(1)
+    }
+  })
+
+  it('a card that names the weights table publishes its own, at the launch and at the answer', async () => {
+    const touches = [TOUCH, WEIGHTS_PATH]
+    const worktree = treeWithItsOwnTable(false, TABLE_AT_THE_BASE)
+    expect(treePr({ git, gh: gitHub(null).gh }, { ...CARD, touches }, worktree, null)).toMatchObject({ kind: 'pr' })
+    expect(publishedTable(worktree)).toBe(TABLE_OF_THE_CARD)
+
+    const answeredTree = treeWithItsOwnTable(false, TABLE_AT_THE_BASE)
+    await answering(answeredTree, [WEIGHTS_PATH], { touches, publishes: true }).answer()
+    expect(publishedTable(answeredTree)).toBe(TABLE_OF_THE_CARD)
+  })
+
+  it('a merge of main in progress takes the table of main, and a main without the table leaves the file alone', () => {
+    const worktree = treeWithItsOwnTable(true)
+    expect(() => git(worktree, ['merge', '-q', '--no-edit', 'origin/main'])).toThrow()
+    expect(weightsTableAsOnMain(git, worktree, [TOUCH])).toBe(true)
+    expect(git(worktree, ['diff', '--name-only', '--diff-filter=U'])).toBe('')
+    expect(readFileSync(path.join(worktree, WEIGHTS_PATH), 'utf8')).toBe(TABLE_OF_MAIN)
+    expect(weightsTableAsOnMain(git, worktree, [TOUCH])).toBe(false)
+
+    const without = cardTree([TOUCH])
+    write(without, { [WEIGHTS_PATH]: TABLE_OF_THE_CARD })
+    git(without, ['add', '-A'])
+    expect(weightsTableAsOnMain(git, without, [TOUCH])).toBe(false)
+    expect(readFileSync(path.join(without, WEIGHTS_PATH), 'utf8')).toBe(TABLE_OF_THE_CARD)
+  })
+
+  it('the weights table is never widened and never followed', () => {
+    const concept = { touches: [TOUCH], creates: [], ownerPath: () => false }
+    expect(conceptWidening([WEIGHTS_PATH], concept, CONCEPT_RULES)).toEqual({ widened: [], outside: [WEIGHTS_PATH] })
+    const covering = new TestCoverage(() => [], () => null)
+    vi.spyOn(covering, 'of').mockReturnValue([WEIGHTS_PATH])
+    expect(touchesFollowed([WEIGHTS_PATH], { touches: [TOUCH], added: new Set(), compositionRecords: [] }, covering)).toEqual({ followed: [], outside: [WEIGHTS_PATH] })
   })
 
   it('the answer node of the factory lists the widened paths in the pull request body through gh', () => {

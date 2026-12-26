@@ -26,6 +26,7 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { roundGate } from '../../ci/prepush.js'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -47,7 +48,7 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
 import { busSessionPulseOn, measureCardSession, roleStampEnv } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
-import { answerFollowed, followedLine, listWidenedOnPr, worktreeCoverage, worktreeImporters } from '../launch/tree-pr-widening.js'
+import { answerFollowed, followedLine, listWidenedOnPr, namesTheWeightsTable, weightsTableAsOnMain, weightsTableLine, worktreeCoverage, worktreeImporters } from '../launch/tree-pr-widening.js'
 import { commitAndPush, freshBaseProblem, freshBaseTask } from '../launch/tree-pr.js'
 import { answerQuestion, questionRule, startOverLineQuestion, unmergedQuestion, unresolvedImportRecord, writtenQuestionIn } from './answer-questions.js'
 import { answerScope } from './concept-scope.js'
@@ -589,8 +590,10 @@ function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessE
     const stdoutOf = (step: string): string => path.join(dir, `${session}.${request.lease.leaseGen}${step}.out.jsonl`)
     const withdrawn = new AbortController()
     const probeWatch = new ProbeWatch(tools.probeTree?.(card), cardBody)
+    const touches = request.concept?.touches ?? [WEIGHTS_PATH]
+    const judged = (file: string): boolean => file !== WEIGHTS_PATH || namesTheWeightsTable(touches)
     const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: WidenedPath[], outside: string[], probes: string[] } => {
-      const pending = tools.pending?.(card) ?? []
+      const pending = (tools.pending?.(card) ?? []).filter(judged)
       const { bySource, outside } = twinsAdmittedBySource(request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? [], request.concept?.touches ?? [])
       if (outside.length === 0)
         return { followed: bySource, widened: [], outside: [], probes: [] }
@@ -689,6 +692,8 @@ function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessE
       return null
     }
     const pushTree = (): FreshBaseGap | null => {
+      if (!(tools.pending?.(card) ?? []).every(judged) && weightsTableAsOnMain(git, card.worktree, touches))
+        console.log(`${PREFIX}${weightsTableLine(`card #${request.lease.cardId}`)}`)
       const { followed, widened } = followedOrRefused()
       if (widened.length > 0 && request.lease.pr !== null)
         tools.listWidened?.(request.lease.pr, widened)

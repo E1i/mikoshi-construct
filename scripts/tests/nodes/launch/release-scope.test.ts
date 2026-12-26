@@ -1,7 +1,10 @@
 import type { BusEventRow } from '../../../core/bus-contract.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { WEIGHTS_DRIFT_ACTOR } from '../../../ci/weights-law.js'
+import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { CARD_ADMITTED } from '../../../core/events.js'
+import { INTAKE_ACTOR_PREFIX } from '../../../intake/admissions.js'
 import { FILLER_ACTOR } from '../../../nodes/launch/filler-card.js'
 import { launchReads, releaseScopeOf, scopeAround } from '../../../nodes/launch/release-scope.js'
 import { LAUNCH_BUS } from '../../bus/merge-bench.js'
@@ -69,8 +72,29 @@ describe('the release scope launch reads', () => {
     expect(inScopeOf(db, packed, [BACKLOG])).toEqual([BLOCKER_OF_BLOCKER, BLOCKER, RELEASE_CARD])
   })
 
-  it('the open pack narrows nothing when no plan is open', () => {
-    expect(inScopeOf(planBus([]), [admittedBy(FILLER_ACTOR, BACKLOG)])).toEqual([...LIVES.keys()])
+  it('the open recompute card of the weights table is in scope beside the cards of the open plan', () => {
+    const db = planBus([{ id: RELEASE, state: 'open', cards: [RELEASE_CARD] }])
+    const planned = [BLOCKER_OF_BLOCKER, BLOCKER, RELEASE_CARD]
+    const recompute = [admittedBy('worker:intake:window', LATER_CARD), admittedBy(WEIGHTS_DRIFT_ACTOR, BACKLOG)]
+    expect(inScopeOf(db, recompute)).toEqual([...planned, BACKLOG])
+    expect(inScopeOf(db, recompute, [BACKLOG])).toEqual(planned)
+    expect(inScopeOf(db, [admittedBy(WEIGHTS_DRIFT_ACTOR, LATER_CARD), admittedBy(WEIGHTS_DRIFT_ACTOR, BACKLOG)])).toEqual([...planned, BACKLOG])
+    expect(inScopeOf(db, [admittedBy(FILLER_ACTOR, LATER_CARD), admittedBy(WEIGHTS_DRIFT_ACTOR, BACKLOG)])).toEqual([...planned, BACKLOG, LATER_CARD])
+  })
+
+  it.each([CLOSED_CARD, DROPPED_CARD, MERGED_CARD])('a recompute card in the state %s leaves the scope', (state) => {
+    const { launches } = launchesInMemory([admittedBy(WEIGHTS_DRIFT_ACTOR, BACKLOG)], { cardsOfOpenReleases: () => [RELEASE_CARD] })
+    const ended = { ...launches, cards: () => ({ ...launches.cards(), cardsWithAState: () => new Map([[BACKLOG, state]]) }) }
+    expect(releaseScopeOf(launches, LIVES)({ cardId: BACKLOG })).toBe(true)
+    expect(releaseScopeOf(ended, LIVES)({ cardId: BACKLOG })).toBe(false)
+  })
+
+  it('the actor of the recompute card is an intake actor', () => {
+    expect(WEIGHTS_DRIFT_ACTOR.startsWith(INTAKE_ACTOR_PREFIX)).toBe(true)
+  })
+
+  it('the open cards of the bus narrow nothing when no plan is open', () => {
+    expect(inScopeOf(planBus([]), [admittedBy(FILLER_ACTOR, BACKLOG), admittedBy(WEIGHTS_DRIFT_ACTOR, LATER_CARD)])).toEqual([...LIVES.keys()])
   })
 
   it('keeps a started backlog card that holds a lane, and drops only the unstarted one', () => {
