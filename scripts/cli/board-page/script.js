@@ -4,7 +4,7 @@
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '' }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {} }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -23,7 +23,7 @@
   try {
     const stored = JSON.parse(localStorage.getItem(names.viewKey) || '{}')
     const [text, number, object] = [value => typeof value === 'string', value => typeof value === 'number', value => value !== null && typeof value === 'object']
-    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
+    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text, tables: object }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
   }
   catch {}
   const stampWaits = () => {
@@ -39,6 +39,7 @@
     view.waitsTab = radio.dataset.waitsTab
     save()
   })
+  const tables = window.BOARD_TABLES(names.tables, view.tables, save)
   let boardFilters = null
   const showFilter = (hash) => {
     const backlog = document.getElementById(names.backlog)
@@ -50,6 +51,7 @@
       backlog.setAttribute(names.filterAttribute, hash.slice(1))
     else
       backlog.removeAttribute(names.filterAttribute)
+    tables.show()
   }
   showFilter(location.hash || view.filter)
   const daemon = { popped: null, by: null, touch: false, wasOpen: false }
@@ -280,6 +282,8 @@
       open(hit.dataset.open)
       return
     }
+    if (event.target.closest && event.target.closest('input:not([type="radio"]), textarea, select, [contenteditable]'))
+      return
     if (event.key === 'h' || event.key === 'H')
       open(names.handoffDialog)
     if (event.key === 'd' || event.key === 'D')
@@ -484,6 +488,7 @@
     const minute = flowMinute()
     const families = familyReadings()
     document.title = names.titlePrefix + board.written
+    tables.release()
     moveServices(() => Object.keys(board.slots).forEach((name) => {
       const slot = document.getElementById(names.slotPrefix + name)
       if (slot && typeof board.slots[name] === 'string')
