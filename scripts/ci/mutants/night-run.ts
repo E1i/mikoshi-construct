@@ -23,6 +23,7 @@ import { NIGHT_FILE, nightText, survivorOf } from './survivors.js'
 
 export const NIGHT_MINUTES = 300
 export const NO_LONGER_MADE = 'its text is on main, but the generator no longer makes this mutation of it'
+export const TOKENS_GH_READS = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN'] as const
 
 export interface NightHost extends MutationHost {
   ci: MergedMutations
@@ -136,14 +137,15 @@ export async function runTheNight(host: NightHost): Promise<void> {
   writeReport(out, nightText({ head, taken, ...outcomes }))
 }
 
-function mutantChildWithoutTheToken(): MutantProcess {
-  delete process.env.GH_TOKEN
-  return mutantChild(REPO_ROOT)
+export function mutantChildWithoutTheToken(root: string): MutantProcess {
+  for (const name of TOKENS_GH_READS)
+    delete process.env[name]
+  return mutantChild(root)
 }
 
 if (process.argv[1] === import.meta.filename) {
   const [directory, range = ''] = process.argv.slice(2)
   if (directory === undefined)
     throw new Error('name the directory the night is written to')
-  await runTheNight({ ci: new GhCiRuns(), start: mutantChildWithoutTheToken, range: rangeOf(range), read: args => processGit.read(REPO_ROOT, args), project: thisRepository(), log: line => console.log(line), out: path.join(directory, NIGHT_FILE) })
+  await runTheNight({ ci: new GhCiRuns(), start: () => mutantChildWithoutTheToken(REPO_ROOT), range: rangeOf(range), read: args => processGit.read(REPO_ROOT, args), project: thisRepository(), log: line => console.log(line), out: path.join(directory, NIGHT_FILE) })
 }

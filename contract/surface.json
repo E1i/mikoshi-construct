@@ -2693,6 +2693,22 @@
       "json": false,
       "unknownFlag": "not read"
     },
+    "mutations": {
+      "entries": [
+        "scripts/cli/mutations-root.ts"
+      ],
+      "exits": [
+        1,
+        2
+      ],
+      "flags": [
+        "minutes",
+        "out",
+        "range"
+      ],
+      "json": false,
+      "unknownFlag": "strict parseArgs"
+    },
     "owner:answer": {
       "entries": [
         "scripts/owner/answer.ts"
