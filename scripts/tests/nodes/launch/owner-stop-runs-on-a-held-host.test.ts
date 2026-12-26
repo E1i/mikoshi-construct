@@ -8,13 +8,15 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, LADDER_APPROVAL, OPEN_QUESTION, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, LADDER_APPROVAL, OPEN_QUESTION, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../../core/owner-commands.js'
 import { Rejection } from '../../../core/stored-event.js'
+import { MAX_RESTARTS } from '../../../nodes/launch/continuation.js'
 import { HOST_OVERLOADED } from '../../../nodes/launch/host-gate.js'
-import { LaunchDuty, PULSE_MINUTES } from '../../../nodes/launch/launch-worker.js'
-import { REPORT_MISSING } from '../../../nodes/launch/report-collect.js'
+import { HELD_AT_THE_EXIT } from '../../../nodes/launch/launch-holds.js'
+import { GIT_DENIED, LaunchDuty, PULSE_MINUTES } from '../../../nodes/launch/launch-worker.js'
+import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail } from '../../../nodes/launch/report-collect.js'
 import { OUTLIVED_STOP_CAUSE, STOP_GRACE_MS } from '../../../nodes/launch/session-stops.js'
 import { DISK_FLOOR_BYTES } from '../../../ports/disk.js'
 import { HOST_HOT } from '../../../ports/host-thermal.js'
@@ -33,9 +35,11 @@ const CORES = 4
 const OVERLOAD = 100
 const MINUTE = 60_000
 const DECISION_TEXT = 'May the card go on?'
+const OUTSIDE_RED = 'outside the change: scripts/tests/ci/select.test.ts > holds — Test timed out in 5000ms.; CI judges'
+const GIT_REFUSAL = 'fatal: Unable to create index.lock: Operation not permitted'
 const HOLDS: HostState[] = [{ busy: OVERLOAD }, { thermal: 'heavy' }]
 
-interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone', contour?: 'cheap' | 'ladder', handedOff?: boolean, resulted?: boolean, missing?: string | null, committed?: boolean, warned?: boolean, asks?: string }
+interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone', contour?: 'cheap' | 'ladder', handedOff?: boolean, resulted?: boolean, missing?: string | null, committed?: boolean, warned?: boolean, asks?: string, green?: boolean }
 
 class Host {
   readonly bench: MergeBench = mergeBench()
@@ -50,7 +54,7 @@ class Host {
   private late = 0
   private readonly node: LaunchNodeOnFakeStore
 
-  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live', contour = 'cheap', handedOff = true, resulted = true, missing = null, committed = true, warned = false, asks }: HostState) {
+  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live', contour = 'cheap', handedOff = true, resulted = true, missing = null, committed = true, warned = false, asks, green = false }: HostState) {
     this.busy = busy
     this.thermal = thermal
     this.live = process === 'live'
@@ -86,6 +90,7 @@ class Host {
       handedOff: () => handedOff,
       resulted: () => resulted,
       reportOf: () => asks ?? null,
+      greenGate: () => green ? 'a-green-tree' : null,
       committed: () => committed,
       warned: () => warned,
       publish: () => {
@@ -102,14 +107,29 @@ class Host {
     return new Date(this.bench.clock.now().getTime() + this.late)
   }
 
-  private record(type: string, payload: Record<string, unknown>): void {
-    appendEvent(this.bench.db, { ts: this.now().toISOString(), type, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${CARD}:held-host`, payload, legacy: false })
+  private record(type: string, payload: Record<string, unknown>, key = `${CARD}:held-host`): void {
+    appendEvent(this.bench.db, { ts: this.now().toISOString(), type, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${key}`, payload, legacy: false })
     reduce(this.bench.db, 'pending', projectionsOnTheFake())
   }
 
   ownerStops(): this {
     this.record(COMMAND_EXECUTED, { command: ownerMoveCommand('stop', CARD) })
     return this
+  }
+
+  ownerHoldsTheCard(): this {
+    this.record(CARD_HELD, { request: 1, reason: 'the owner reads it first' })
+    return this
+  }
+
+  hitTheUsageLimitAfter(continuations: number): this {
+    let start = `${CARD_STARTED}:${CARD}:held-host`
+    for (let used = 1; used <= continuations; used++) {
+      this.record(CARD_CONTINUED, { session: SESSION, worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: PID, pgid: PID, contour: 'cheap', continuation: used, from: SESSION }, start)
+      start = `${CARD_CONTINUED}:${start}`
+    }
+    this.record(CARD_WAITING, { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: SESSION, detail: usageLimitDetail(CARD, SESSION, this.now().toISOString()) }, `${USAGE_LIMIT}:${start}`)
+    return this.later(MINUTE)
   }
 
   holdEnds(): this {
@@ -305,6 +325,73 @@ describe('a held host holds new starts only', () => {
 
         expect(host.published).toEqual([CARD])
       }
+    }
+  })
+
+  it('a session whose reds are all outside the change is stopped while the host is held when no green gate is recorded', () => {
+    const asksAboutTheRed = questionBlock(OUTSIDE_RED, { kind: 'agent-question' })
+    const cases = [
+      { asks: OUTSIDE_RED, stop: { reason: 'fault' } },
+      { asks: `${OUTSIDE_RED}\n${asksAboutTheRed}`, stop: { code: OPEN_QUESTION } },
+      { asks: `${OUTSIDE_RED}\n${GIT_REFUSAL}\n${asksAboutTheRed}`, stop: { code: GIT_DENIED } },
+    ]
+    for (const { asks, stop } of cases) {
+      for (const host of [{}, ...HOLDS].map(state => hostWith({ ...state, process: 'gone', handedOff: false, committed: false, asks }))) {
+        expect(host.pass()).toEqual([CARD])
+        expect(host.pass()).toEqual([])
+
+        expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining(stop)])
+        expect([host.published, host.continued]).toEqual([[], []])
+      }
+    }
+  })
+
+  it('a session whose reds are all outside the change and whose gate is green is retried only after the hold ends', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false, committed: false, asks: OUTSIDE_RED, green: true })
+
+      expect(host.pass()).toEqual([])
+      expect([host.published, host.continued, host.events(CARD_STOPPED)]).toEqual([[], [], []])
+
+      host.holdEnds().pass()
+
+      expect([host.published, host.continued]).toEqual([[CARD], [CARD]])
+    }
+  })
+
+  it('a usage-limit wait past its reset stops at the continuation limit while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone' }).hitTheUsageLimitAfter(MAX_RESTARTS)
+
+      expect(host.pass()).toEqual([CARD])
+      expect(host.pass()).toEqual([])
+
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ detail: expect.stringContaining(`${MAX_RESTARTS} of ${MAX_RESTARTS} continuations used`) })])
+      expect(host.continued).toEqual([])
+    }
+  })
+
+  it('a usage-limit wait past its reset with a continuation left goes on only after the hold ends', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone' }).hitTheUsageLimitAfter(MAX_RESTARTS - 1)
+
+      expect(host.pass()).toEqual([])
+      expect([host.continued, host.events(CARD_STOPPED)]).toEqual([[], []])
+
+      host.holdEnds().pass()
+
+      expect(host.continued).toEqual([CARD])
+    }
+  })
+
+  it('a session that ended on a card the owner holds records its wait while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone' }).ownerHoldsTheCard()
+
+      expect(host.pass()).toEqual([])
+
+      expect(host.events(CARD_WAITING)).toEqual([expect.objectContaining({ reason: HELD_AT_THE_EXIT, session: SESSION })])
+      expect(host.continued).toEqual([])
     }
   })
 

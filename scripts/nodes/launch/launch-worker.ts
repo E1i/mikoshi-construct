@@ -259,9 +259,9 @@ export class LaunchDuty {
   private stopEnded(start: RunningStart, card: StartedCard, startsHeld: boolean): boolean {
     const session: SessionStart = { cardId: start.card_id, ts: start.ts }
     const usageReset = this.continuation.usageLimitWaitOf(start)
+    const continuationHeld = startsHeld && this.continuationStarts(start)
     if (usageReset !== null)
-      return startsHeld ? false : this.continuation.relaunchAfterTheReset(start, card, usageReset)
-    const continuationHeld = startsHeld && this.launchParts.continuer !== undefined && this.continuation.mayContinueAgain(start)
+      return !continuationHeld && this.continuation.relaunchAfterTheReset(start, card, usageReset)
     if (card.contour === 'cheap' && (this.launchParts.spendStopped?.(card) ?? false))
       return asksNothing(this.askedIn(start, card, session)) ? !continuationHeld && this.continuation.continueAfterOverspend(start, card) : this.stopAsking(start, card, session, startsHeld)
     const missing = card.contour === 'cheap' ? this.launchParts.collected?.(card, session) ?? null : null
@@ -284,8 +284,6 @@ export class LaunchDuty {
       return !continuationHeld && this.continuation.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} exited at a boundary with its handoff written`)
     const refusal = gitRefusalIn(this.reportBesideTheGateReds(session))
     const askedOnRedsOutside = refusal !== null && !asksNothing(this.askedIn(start, card, session)) && this.namesOnlyRedsOutside(start, card, session)
-    if (startsHeld && askedOnRedsOutside)
-      return false
     if (refusal !== null && !(askedOnRedsOutside && this.gateIsGreen(card, session)))
       return this.stopGitDenied(start, card, refusal)
     if (!(this.launchParts.resulted?.(card, session) ?? false))
@@ -423,11 +421,15 @@ export class LaunchDuty {
     return !(startsHeld && this.questionStartsWork(start, card, session)) && this.stopWithoutPullRequest(start, card, session, null)
   }
 
+  private continuationStarts(start: RunningStart): boolean {
+    return this.launchParts.continuer !== undefined && this.continuation.mayContinueAgain(start) && cardHoldOn(this.launches.holds(), start.card_id) === null
+  }
+
   private questionStartsWork(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
-    if (this.namesOnlyRedsOutside(start, card, session))
-      return true
+    if (this.namesOnlyRedsOutside(start, card, session) && this.gateIsGreen(card, session))
+      return (card.contour === 'cheap' && this.launchParts.publish !== undefined) || this.continuationStarts(start)
     const asked = this.askedIn(start, card, session)
-    if (asksNothing(asked) || this.launchParts.continuer === undefined || !this.continuation.mayContinueAgain(start))
+    if (asksNothing(asked) || !this.continuationStarts(start))
       return false
     if (lacksItsPackages(card.worktree))
       return true
