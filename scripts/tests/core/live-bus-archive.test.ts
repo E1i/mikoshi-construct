@@ -14,12 +14,13 @@ import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { AMEND_SOURCE, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { events, lastEventId, watermarkRows } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, ROLE_STOPPED, TASK_ENQUEUED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { prClosed } from '../../core/observations.js'
 import { ADMIT_COMMAND } from '../../core/owner-commands.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
+import { replayDifferences } from '../../core/report.js'
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/card-lives.js'
@@ -769,6 +770,22 @@ describe('a rebuild of the projections brings nothing ended back', () => {
     expect(reduced(first.db)).toEqual({ applied: 0, rejected: 0 })
     expect(exec.mock.calls.filter(([sql]) => sql.startsWith('CREATE TEMP TABLE'))).toEqual([])
     expect([projectionDump(first.db), lastEventId(first.db)]).toEqual([dump, last])
+  })
+
+  it('a bus of the previous rules loses the row of the retired Operator on its first start, and the replay matches', () => {
+    const live = emptyBus()
+    for (const role of ['miko', 'operator'])
+      appendEvent(live.db, { ts: ENDED_AT, type: ROLE_STOPPED, actor: `worker:${role}:7`, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_STOPPED}:${role}`, payload: { role, handoff: `/handoff/${role}.md`, status: 'CONTINUE', reason: 'context', raised: false }, legacy: false })
+    reduced(live.db)
+    for (const suffix of ['', '_snapshot'])
+      live.db.exec(`INSERT INTO roles${suffix} (role, handoff, status, reason, state, event_id) VALUES ('operator', '/handoff/operator.md', 'CONTINUE', 'context', 'stopped', ${lastEventId(live.db)})`)
+    live.db.exec(`DELETE FROM projection_dirty; UPDATE projection_watermarks SET through_event_id = 2 WHERE ${RULES_MARK}`)
+    expect(valuesOf(live.db, 'SELECT role FROM roles ORDER BY role')).toEqual(['miko', 'operator'])
+
+    const { db } = startedAgain(live)
+    expect(valuesOf(db, 'SELECT role FROM roles')).toEqual(['miko'])
+    expect(events(db, { types: [REJECTED] })).toEqual([])
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
   })
 })
 

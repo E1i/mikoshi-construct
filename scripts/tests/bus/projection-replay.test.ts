@@ -27,19 +27,19 @@ const START = Date.parse('2026-10-20T10:00:00.000Z')
 const at = (ms: number): string => new Date(START + ms).toISOString()
 const ACTOR = 'worker:restart:w'
 
-function stop(db: DatabaseSync, ms: number, role: 'miko' | 'operator', handoff: string): void {
-  observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(ms), `worker:${role}:7`, { role, handoff, status: 'CONTINUE', reason: 'context', raised: false })
+function stop(db: DatabaseSync, ms: number): void {
+  observeRoleStop(roleRepositoryOf(db, ROLE_BUS), at(ms), 'worker:miko:7', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
 }
 
 function liveRoles(): DatabaseSync {
   const db = openBus(':memory:')
-  stop(db, 0, 'miko', '/handoff/miko.md')
+  stop(db, 0)
   reduce(db, 'pending', busProjections())
   roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(10), ACTOR, THRESHOLDS)
   requestFromWindow(windowRequestBus(), db, at(20), 'owner-session', { kind: 'status' })
   recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(30), 'owner-session')
   returnSilentRole(roleRepositoryOf(db, ROLE_BUS), at(40 + LEASE_MS), ACTOR)
-  stop(db, 50 + LEASE_MS, 'operator', '/handoff/operator.md')
+  stop(db, 50 + LEASE_MS)
   roleToOwner(roleRepositoryOf(db, ROLE_BUS), at(60 + LEASE_MS), ACTOR, THRESHOLDS)
   return db
 }
@@ -115,7 +115,7 @@ describe('roles are a projection the reducer alone writes', () => {
     const clean = rebuiltThrough(live, watermark)
     expect(clean.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected' AND json_extract(payload, '$.type') LIKE 'role.%'`).get()).toEqual({ n: 0 })
     expect(rolesOf(clean)).toEqual(rolesOf(live))
-    expect(rolesOf(live).map(row => (row as { state: string }).state)).toEqual(['owner', 'stopped'])
+    expect(rolesOf(live).map(row => (row as { state: string }).state)).toEqual(['owner'])
     clean.close()
     live.close()
   })
@@ -125,9 +125,8 @@ describe('roles are a projection the reducer alone writes', () => {
     const db = liveRoles()
     expect(reducedThrough(db)).toBeLessThan(watermarkOf(db, 'roles'))
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
-    stop(db, 70 + LEASE_MS, 'miko', '/handoff/miko.md')
     returnEndedRole(roleRepositoryOf(db, ROLE_BUS), at(80 + LEASE_MS), ACTOR, 'miko', 'close')
-    stop(db, 90 + LEASE_MS, 'operator', '/handoff/operator.md')
+    stop(db, 90 + LEASE_MS)
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
     reduce(db, 'pending', busProjections())
     expect(watermarkOf(db, 'roles')).toBe(reducedThrough(db))
