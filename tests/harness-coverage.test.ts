@@ -16,10 +16,10 @@ import { evaluateCoverage } from '../src/model/coverage.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
 import { parseTestReport } from '../src/model/test-report.js'
-import { readModel } from '../src/model/write.js'
 import { getPreset, PRESET_IDS } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { modelAt, putModel } from './model-record.js'
 
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures/verification')
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
@@ -57,10 +57,10 @@ function copyOf(fixture: string): string {
 }
 
 function editModel(root: string, edit: (model: RepositoryModel) => RepositoryModel): void {
-  const model = readModel(root)
+  const model = modelAt(root)
   if (model == null)
     throw new Error(`${root} carries no ${MODEL_FILE}`)
-  writeFileSync(path.join(root, MODEL_FILE), `${JSON.stringify(edit(model), null, 2)}\n`)
+  putModel(root, edit(model))
 }
 
 function withSurface(surface: string[]): (model: RepositoryModel) => RepositoryModel {
@@ -135,7 +135,7 @@ function doctor(root: string): DoctorResult {
 }
 
 function coverageClaim(root: string): string | undefined {
-  const model = readModel(root)
+  const model = modelAt(root)
   const manifest = readManifest(root)
   if (model == null || manifest == null)
     return undefined
@@ -328,7 +328,7 @@ describe('this repository reads checked on itself', () => {
   const SELF_REPORT = '.construct/reports/vitest.json'
 
   it('carries harness-covers-target, authored by discovery, on a report-covers fact over tests/**/*.test.ts', () => {
-    const model = readModel(REPO_ROOT)
+    const model = modelAt(REPO_ROOT)
     const claim = model?.claims.find(entry => entry.id === CLAIM)
     const facts = (claim?.verification?.supportedBy ?? []).map(id => model?.facts.find(fact => fact.id === id))
     expect(claim?.authoredBy).toBe('discovery')

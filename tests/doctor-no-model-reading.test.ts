@@ -6,11 +6,12 @@ import { describe, expect, it } from 'vitest'
 import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { buildManifest, writeManifest } from '../src/manifest.js'
 import { MODEL_FILE } from '../src/model/schema.js'
-import { buildModel, writeModel } from '../src/model/write.js'
+import { buildModel } from '../src/model/write.js'
 import { createUi } from '../src/ui/console.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { manifestResult } from './doctor-manifest-result.js'
+import { putModel } from './model-record.js'
 
 const VARS: TemplateVars = {
   projectName: 'no-model-fixture',
@@ -43,7 +44,7 @@ function repository(withModel: boolean): string {
     policy: null,
   }))
   if (withModel)
-    writeModel(root, buildModel({ vars: VARS, contracts: false, sample: false }))
+    putModel(root, buildModel({ vars: VARS, contracts: false, sample: false }))
   else
     rmSync(path.join(root, MODEL_FILE), { force: true })
   return root

@@ -25,6 +25,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { reviewSession } from '../../nodes/review/review-session.js'
 import { endedSubagentStampOf, instructionShaOf, mayDecide, policyOf, ROLE_CONTRACTS, roleStampOf, startedSubagentStampOf, SUBAGENT_CONTRACTS, subagentInstructionShaOf } from '../../policy/role-contract.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
+import { factoryText, textUnder } from '../../ports/repository-text.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -163,7 +164,7 @@ async function reviewStart(): Promise<SeenStart> {
 
 async function ghostStart(): Promise<SeenStart> {
   const task = { worktree: TREE, sessionId: 'ghost-session', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: CARD } } as PreparedTask
-  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task, roleStampOf('ghost')))).toThrow(REFUSED)), ownTree: TREE }
+  return { spec: await specOfThe('ghost', client => expect(() => sessionSpawner(client)(sessionParams(client, task, roleStampOf('ghost', factoryText)))).toThrow(REFUSED)), ownTree: TREE }
 }
 
 function starterPorts(client: ClientAdapter, contour: string): StarterPorts {
@@ -378,7 +379,7 @@ describe('the role contract', () => {
 
   it('a stamp names the role, the version of its contract and the hash of its instruction in the repository', () => {
     for (const role of ROLES)
-      expect(roleStampOf(role), role).toEqual({ role, role_version: ROLE_CONTRACTS[role].version, instruction_sha: instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')) })
+      expect(roleStampOf(role, factoryText), role).toEqual({ role, role_version: ROLE_CONTRACTS[role].version, instruction_sha: instructionShaOf(role, file => readFileSync(path.join(REPO_ROOT, file), 'utf8')) })
   })
 
   it('a stamp whose instruction cannot be read names the reason and keeps the version', () => {
@@ -474,18 +475,18 @@ describe('the contract of a subagent', () => {
   it('a started subagent is stamped from its file under the given root, and a file that is not there is named', () => {
     const root = temporary()
     const file = `${AGENTS_DIR}/scan${AGENT_FILE_SUFFIX}`
-    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_unread: `the instruction of the subagent scan is missing its file ${file}` })
+    expect(startedSubagentStampOf('scan', textUnder(root))).toEqual({ role_version: 1, instruction_unread: `the instruction of the subagent scan is missing its file ${file}` })
     mkdirSync(path.join(root, AGENTS_DIR), { recursive: true })
     writeFileSync(path.join(root, file), 'one')
     const sha = subagentInstructionShaOf('scan', readFrom({ [file]: 'one' }))
-    expect(startedSubagentStampOf('scan', root)).toEqual({ role_version: 1, instruction_sha: sha })
+    expect(startedSubagentStampOf('scan', textUnder(root))).toEqual({ role_version: 1, instruction_sha: sha })
     expect(subagentInstructionShaOf('scan', readFrom({ [file]: 'two' }))).not.toBe(sha)
   })
 
   it('an ended subagent is stamped with its version alone, and a name with no contract has no stamp', () => {
     expect(endedSubagentStampOf('scan')).toEqual({ role_version: 1 })
     for (const name of ['Explore', 'launch', 'toString']) {
-      expect(startedSubagentStampOf(name, REPO_ROOT), name).toBeNull()
+      expect(startedSubagentStampOf(name, factoryText), name).toBeNull()
       expect(endedSubagentStampOf(name), name).toBeNull()
     }
   })

@@ -24,6 +24,7 @@ import { ANSWER_NODE } from '../../../nodes/node-rows.js'
 import { roleStampOf } from '../../../policy/role-contract.js'
 import { cardAllowancesIn } from '../../../policy/touch-scope.js'
 import { promptsDirOf } from '../../../ports/prompt-store.js'
+import { factoryText } from '../../../ports/repository-text.js'
 import { windowDecisionOfTheCard } from '../../../supervisor/card-waits.js'
 import { ANSWER_BUS, composeBus, nodeSupply } from '../../../supervisor/composition.js'
 import { AnswerNode } from '../../nodes/nodes-over-their-bus.js'
@@ -130,7 +131,7 @@ export function answerCases(): void {
         const lease = leaseModule.leaseQueued(db, at(1), keyOf(answer), 'worker:answer:w1')!
         const leases = (): unknown => db.prepare('SELECT lease_gen, lease_until FROM tasks').get()
         const pulse = busSessionPulseOn(bus.heartbeats, file, () => new Date(at(5)), () => ({}))
-        const stamp = roleStampOf('answer')
+        const stamp = roleStampOf('answer', factoryText)
         const before = leases()
         const beats = [pulse(lease, 's1', stamp)]
         const after = leases()

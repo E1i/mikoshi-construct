@@ -12,6 +12,7 @@ import { roleRepositoryOf, rolesProjection } from '../../core/roles.js'
 import { Rejection } from '../../core/stored-event.js'
 import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
 import { roleStampOf } from '../../policy/role-contract.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
@@ -854,7 +855,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
     const command = `sh -c 'printf "[%s]" "$${LOADED_ROLE_VARIABLE}" > ${seen}'`
     const inherited = { ...process.env, [LOADED_ROLE_VARIABLE]: 'inherited' }
     expect(await runSession(command, undefined, file, inherited, POLL_MS)).toEqual({ code: 0, signal: null })
-    expect(readFileSync(seen, 'utf8')).toBe(`[${JSON.stringify(roleStampOf('window'))}]`)
+    expect(readFileSync(seen, 'utf8')).toBe(`[${JSON.stringify(roleStampOf('window', factoryText))}]`)
     expect(runTabSession(command, [], inherited)).toBe(0)
     expect(readFileSync(seen, 'utf8')).toBe('[]')
   }, 10_000)

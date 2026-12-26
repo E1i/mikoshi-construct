@@ -19,6 +19,7 @@ import { roleStampOf } from '../policy/role-contract.js'
 import { processPrograms, unlessRefused } from '../ports/child-process.js'
 import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
+import { factoryText } from '../ports/repository-text.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
@@ -362,7 +363,7 @@ function loadedCoreOfTheNextSession(env: NodeJS.ProcessEnv): string | undefined 
 }
 
 function windowRoleStamp(): RoleStamp {
-  return roleStampOf('window')
+  return roleStampOf('window', factoryText)
 }
 
 function askToEnd(pid: number | null): void {

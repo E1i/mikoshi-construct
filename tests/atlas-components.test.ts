@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { componentMap, MAX_DEFAULT_NODES, visibleArrows, visibleNodes } from '../src/atlas/components.js'
 import { contourOf } from '../src/model/contours.js'
 import { discoverMechanics, writeEngram } from '../src/model/discovery.js'
-import { readModel } from '../src/model/write.js'
+import { modelAt } from './model-record.js'
 
 const MIKOSHI = path.resolve(import.meta.dirname, '..')
 const CODE_KINDS: ReadonlySet<Relation['kind']> = new Set(['imports', 'calls'])
@@ -107,7 +107,7 @@ function workspaces(count: number): MapMechanics {
 describe('the view of a repository', () => {
   it('on mikoshi-construct the top level of the view has at most 30 nodes', () => {
     const mechanics = mikoshiMechanics()
-    const map = componentMap(mechanics, readModel(MIKOSHI)?.interpretation?.components ?? [], 'mikoshi-construct')
+    const map = componentMap(mechanics, modelAt(MIKOSHI)?.interpretation?.components ?? [], 'mikoshi-construct')
     const shown = visibleNodes(map)
     expect(shown.length).toBeGreaterThan(1)
     expect(shown.length).toBeLessThanOrEqual(MAX_DEFAULT_NODES)
@@ -216,7 +216,7 @@ describe('the clustering an agent writes', () => {
     expect(`${JSON.stringify(facts, null, 2)}\n`).toBe(without)
     expect(interpretation).toBeDefined()
 
-    const model = readModel(path.dirname(engram))!
+    const model = modelAt(path.dirname(engram))!
     const interpreted = componentMap(model.mechanics!, model.interpretation!.components, 'shop')
     const plain = componentMap(model.mechanics!, [], 'shop')
     const core = (map: ComponentMap): ComponentMap['contours'][number] => map.contours.find(contour => contour.id === 'c:packages/core')!

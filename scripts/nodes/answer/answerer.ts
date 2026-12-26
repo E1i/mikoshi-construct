@@ -40,6 +40,7 @@ import { clientTranscript, hasClientTranscript } from '../../ports/client/claude
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, WIDE_VITEST_RULE, withAccountToken } from '../../ports/session.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
@@ -579,7 +580,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools, env: NodeJS.ProcessE
     if (start.kind === 'over')
       return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineQuestion(askedAfter('.start'), startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size)), gate: gate.prepush }
     const prompt = start.prompt
-    const stamp = roleStampOf('answer')
+    const stamp = roleStampOf('answer', factoryText)
     const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: policyOf('answer', { gateCommands: gate.prepush, files: { 'question-file': ownerQuestion, ...(prove.length === 0 ? {} : { 'proofs-file': proofs }) }, tools: tools.cardTools?.(request.lease.cardId, cardBody) }) })
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })

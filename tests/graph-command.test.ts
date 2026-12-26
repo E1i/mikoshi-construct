@@ -9,10 +9,10 @@ import { modelPicture, printGraph } from '../src/commands/graph.js'
 import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { pictureOfModel } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
-import { readModel, writeModel } from '../src/model/write.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { IN_UNIVERSE, READS_AS_A_VERDICT } from './lore-vocabulary.js'
+import { modelAt, putModel } from './model-record.js'
 
 const MODEL: RepositoryModel = {
   modelVersion: MODEL_VERSION,
@@ -60,7 +60,7 @@ function scratch(model: RepositoryModel | null, files: Record<string, string> = 
     writeFileSync(path.join(root, file), content)
   }
   if (model != null)
-    writeModel(root, model)
+    putModel(root, model)
   return root
 }
 
@@ -97,7 +97,7 @@ describe('construct graph draws the model of the directory it is given', () => {
 
   it('renders through pictureOfModel, so the command carries no drawing of its own', () => {
     const root = drawn()
-    const picture = pictureOfModel(readModel(root), repositoryFilesAt(root))
+    const picture = pictureOfModel(modelAt(root), repositoryFilesAt(root))
     if (picture.at !== 'drawn')
       throw new Error(`the picture was ${picture.at}, so there is no diagram to compare`)
     expect(run(root).stdout).toBe(picture.mermaid)

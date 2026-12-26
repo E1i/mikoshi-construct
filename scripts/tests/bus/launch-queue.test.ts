@@ -43,6 +43,7 @@ import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
@@ -224,8 +225,8 @@ describe('the launch queue', () => {
     const start = starter.start({ cardId: 905, lane: 'lane-x' })
     expect(start.kind).toBe('started')
     expect(piped).toContain('card #905')
-    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch') })
-    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(roleStampOf('launch'))
+    expect((start as Extract<CardStart, { kind: 'started' }>).card.input).toEqual({ prompt: piped, stamp: roleStampOf('launch', factoryText) })
+    expect(heartbeatOf(env, 'session-905')?.stamp).toEqual(roleStampOf('launch', factoryText))
   })
 
   it('card.started names the version of the launch contract and the hash of its instruction', () => {
@@ -796,7 +797,7 @@ describe('the launch queue', () => {
     expect(psPgid(card.pid)).toBe(card.pid)
     expect(card.pgid).toBe(card.pid)
     expect(psPgid(card.pid)).not.toBe(psPgid(process.pid))
-    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch') }])
+    expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'session-920', worktree: path.join(root, 'mc-920'), branch: 'feat/card-920', base: 'b'.repeat(40), pid: card.pid, pgid: card.pid, contour: 'cheap', isolation: 'full', isolationGaps: [], ...roleStampOf('launch', factoryText) }])
     expect(taskState(bench.db, launch(920))).toMatchObject({ state: 'completed' })
     bench.tick()
     expect(bench.leaseLaunch()).toBeNull()

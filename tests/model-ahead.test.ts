@@ -6,11 +6,11 @@ import { runDoctor } from '../src/commands/doctor/index.js'
 import { flatlineFor } from '../src/failure.js'
 import { buildManifest, writeManifest } from '../src/manifest.js'
 import { MODEL_FILE, MODEL_VERSION } from '../src/model/schema.js'
-import { readModel } from '../src/model/write.js'
 import { RecordAheadOfReader } from '../src/record-ahead.js'
 import { createUi } from '../src/ui/console.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { modelAt } from './model-record.js'
 
 const AHEAD = MODEL_VERSION + 1
 
@@ -81,8 +81,8 @@ function thrownBy(run: () => unknown): unknown {
 
 describe('a construct.model.json from a later build is a state this binary names', () => {
   it('is its own error, distinguishable from a model that is corrupt or invalid', () => {
-    const ahead = thrownBy(() => readModel(repositoryWithAModelFromALaterBuild()))
-    const invalid = thrownBy(() => readModel(repositoryWithAnInvalidModel()))
+    const ahead = thrownBy(() => modelAt(repositoryWithAModelFromALaterBuild()))
+    const invalid = thrownBy(() => modelAt(repositoryWithAnInvalidModel()))
 
     expect(ahead).toBeInstanceOf(RecordAheadOfReader)
     expect(invalid).not.toBeInstanceOf(RecordAheadOfReader)
@@ -90,7 +90,7 @@ describe('a construct.model.json from a later build is a state this binary names
   })
 
   it('names the record it came from, because one carrier now serves the manifest and the model alike', () => {
-    const error = thrownBy(() => readModel(repositoryWithAModelFromALaterBuild())) as RecordAheadOfReader
+    const error = thrownBy(() => modelAt(repositoryWithAModelFromALaterBuild())) as RecordAheadOfReader
 
     expect(error.found).toBe(AHEAD)
     expect(error.understood).toBe(MODEL_VERSION)
@@ -99,7 +99,7 @@ describe('a construct.model.json from a later build is a state this binary names
   })
 
   it('is reported at the composition root with both versions and no stack trace', () => {
-    const line = reported(thrownBy(() => readModel(repositoryWithAModelFromALaterBuild())))
+    const line = reported(thrownBy(() => modelAt(repositoryWithAModelFromALaterBuild())))
 
     expect(line).toContain(MODEL_FILE)
     expect(line).toContain('modelVersion')

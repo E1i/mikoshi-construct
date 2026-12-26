@@ -19,6 +19,7 @@ import { NO_ROLE_STAMP, recordGhostLine, taskLine } from '../core/journal.js'
 import { policyOf, roleStampOf } from '../policy/role-contract.js'
 import { processPrograms } from '../ports/child-process.js'
 import { processGit } from '../ports/git.js'
+import { factoryText } from '../ports/repository-text.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
 import { roleStampEnv } from '../supervisor/heartbeat.js'
@@ -214,7 +215,7 @@ async function launchTask(client: ClientAdapter, bus: LadderBus, ctx: TaskContex
     recordGhostLine(bus.journal, 'ladder', approvalCarryEvent(task.id, task.approvedSketch, sketchSha(task), task.regenerated, new Date()))
   }
 
-  const stamp = roleStampOf('ghost')
+  const stamp = roleStampOf('ghost', factoryText)
   let code: number
   try {
     code = await spawnSession(client, sessionParams(client, task, stamp))

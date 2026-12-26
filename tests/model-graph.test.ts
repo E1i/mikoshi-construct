@@ -10,8 +10,8 @@ import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { PICTURE_PROSE, pictureOfModel, renderModelGraph } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
-import { readModel } from '../src/model/write.js'
 import { READS_AS_A_VERDICT } from './lore-vocabulary.js'
+import { modelAt } from './model-record.js'
 
 const SHARED: RepositoryModel = {
   modelVersion: MODEL_VERSION,
@@ -166,7 +166,7 @@ describe('a repository with no model of its own', () => {
   })
 
   it('reads the absence off the repository rather than off a model handed to it', () => {
-    expect(pictureOfModel(readModel(scratch()), repositoryFilesAt(scratch()))).toEqual({ at: 'no-model' })
+    expect(pictureOfModel(modelAt(scratch()), repositoryFilesAt(scratch()))).toEqual({ at: 'no-model' })
   })
 })
 
@@ -185,7 +185,7 @@ describe('the rendering states what is held and pronounces on nothing else', () 
 
 describe('this repository\'s own picture is committed and checked', () => {
   const doc = readFileSync(PICTURE_DOC_PATH, 'utf8')
-  const picture = pictureOfModel(readModel(REPO_ROOT), repositoryFilesAt(REPO_ROOT))
+  const picture = pictureOfModel(modelAt(REPO_ROOT), repositoryFilesAt(REPO_ROOT))
 
   it('carries the rendering of the model as it stands, so the committed block is current', () => {
     expect(picture.at).toBe('drawn')
@@ -200,7 +200,7 @@ describe('this repository\'s own picture is committed and checked', () => {
   })
 
   it('reports the block as stale when the model gains an entry and nothing is rendered again', () => {
-    const model = readModel(REPO_ROOT)
+    const model = modelAt(REPO_ROOT)
     if (model == null)
       throw new Error('this repository carries a construct.model.json')
     const grown = pictureOfModel({ ...model, hypotheses: [...model.hypotheses, SHARED.hypotheses[0]], facts: [...model.facts, SHARED.facts[0], SHARED.facts[2]] }, repositoryFilesAt(REPO_ROOT))

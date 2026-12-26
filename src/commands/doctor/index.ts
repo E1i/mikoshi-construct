@@ -8,6 +8,7 @@ import type { ClaimPlacement, HypothesisReading } from './projection.js'
 import type { MarkerReading } from './provenance.js'
 import type { CheckVerdict } from './verdict.js'
 import type { VersionGap } from './version-gap.js'
+import { repositoryFilesAt } from '../../detect/repository-files.js'
 import { clientIdsWithNoAdapter, readManifest, recordedShas } from '../../manifest.js'
 import { authoredByOwner } from '../../model/ownership.js'
 import { readModel } from '../../model/write.js'
@@ -64,7 +65,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
     const versions = { attachedVersion, installedVersion: version, carriers: carriersReading(attachedVersion, version) }
     if (record.harness === NO_HARNESS)
       return { state: 'attached', harness: NO_HARNESS_READING, ...versions }
-    const knowledge = projectKnowledge(readModel(root), root, authoredByOwner, { reports: 'read', constructPaths: [] })
+    const knowledge = projectKnowledge(readModel(repositoryFilesAt(root)), root, authoredByOwner, { reports: 'read', constructPaths: [] })
     return { state: 'attached', harness: harnessReading(record.harness.command, knowledge.stages[HARNESS_COVERAGE_CLAIM]?.verification), ...versions }
   }
 
@@ -75,7 +76,7 @@ export function runDoctor(root: string, version: string = VERSION): DoctorResult
   const markers = missingDiscovery(root, manifest, readings)
   const provenance = discoveryProvenance(root, manifest, readings)
   const uncollected = uncollectedTests(root, manifest, readings)
-  const model = readModel(root)
+  const model = readModel(repositoryFilesAt(root))
   const knowledge = projectKnowledge(model, root, authoredByOwner, { reports: 'read', constructPaths: Object.keys(recordedShas(manifest)) })
   const harnessState = harnessReading(manifest.harness.command, knowledge.stages[HARNESS_COVERAGE_CLAIM]?.verification)
   const unreadableFiles = readings.files
