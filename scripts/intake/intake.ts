@@ -9,7 +9,7 @@ import { parkingFileText, parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { bodySha } from '../../src/commands/intake/confirm.js'
 import { nextCardNumbers } from '../../src/commands/intake/numbers.js'
-import { RECOMPUTE_DRIFTED_SHARE, WEIGHTS_PATH } from '../ci/weights-law.js'
+import { crossedLines, WEIGHTS_DRIFT_ACTOR, WEIGHTS_DRIFT_SOURCE, WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
@@ -17,11 +17,10 @@ import { latestGitHubNumber } from '../nodes/review/pr-close.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
-import { INTAKE_ACTOR_PREFIX } from './admissions.js'
 import { busHeldCards } from './bus-intake.js'
 
-export const WEIGHTS_DRIFT_SOURCE = 'weights-drift'
-export const WEIGHTS_DRIFT_ACTOR = `${INTAKE_ACTOR_PREFIX}${WEIGHTS_DRIFT_SOURCE}`
+export { WEIGHTS_DRIFT_ACTOR, WEIGHTS_DRIFT_SOURCE } from '../ci/weights-law.js'
+
 export const WEIGHTS_DRIFT_UNREAD = 'weights_drift_unread'
 export const RECOMPUTE_WITNESS = pnpmCommand('exec', 'vitest', 'run', 'scripts/tests/ci/test-weights-fresh.test.ts')
 const RECOMPUTE_MILESTONE = 'construct'
@@ -62,7 +61,7 @@ export function recomputeCardText(id: number, figures: RecomputeFigures): string
     who: 'shift',
     priority: 'p1',
     body: [
-      `Recompute of ${WEIGHTS_PATH} admitted by the bus under D-600: CI run ${figures.run} on main at ${figures.head} measured ${figures.drifted} test files whose weight is missing or off, carrying ${figures.driftedSeconds.toFixed(1)} s, ${(figures.share * 100).toFixed(1)}% of the longest shard's ${figures.longestShardSeconds.toFixed(1)} s, above the ${(RECOMPUTE_DRIFTED_SHARE * 100).toFixed(0)}% line.`,
+      `Recompute of ${WEIGHTS_PATH} admitted by the bus under D-600: CI run ${figures.run} on main at ${figures.head} measured ${figures.drifted} test files whose weight is missing or off. The run crossed ${crossedLines(figures)}.`,
       '',
       `The bus computed the new table from that run and wrote it into this card's tree at ${WEIGHTS_PATH} before the session started. Change nothing else: commit that file as it stands and open the pull request. The table is ready; this card needs no network and no recompute of its own.`,
       '',

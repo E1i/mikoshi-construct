@@ -130,10 +130,20 @@ export function modulePackedIn(text: string): string {
   return MODULE_IN_THE_TEXT.exec(text)?.[1] ?? NO_MODULE
 }
 
-export function packsIn(launches: Pick<LaunchRepository, 'events'>): Pack[] {
+interface Admission {
+  card: number
+  event: number
+  text: string
+}
+
+function admissionsBy(launches: Pick<LaunchRepository, 'events'>, actor: string): Admission[] {
   return launches.events({ types: [CARD_ADMITTED], withCard: true })
-    .filter(row => row.actor === FILLER_ACTOR && row.card_id !== null)
-    .map(row => ({ card: row.card_id!, event: row.id, mutations: mutationsPackedIn(String(row.data?.text ?? '')) }))
+    .filter(row => row.actor === actor && row.card_id !== null)
+    .map(row => ({ card: row.card_id!, event: row.id, text: String(row.data?.text ?? '') }))
+}
+
+export function packsIn(launches: Pick<LaunchRepository, 'events'>): Pack[] {
+  return admissionsBy(launches, FILLER_ACTOR).map(({ card, event, text }) => ({ card, event, mutations: mutationsPackedIn(text) }))
 }
 
 export function isMergedPack(launches: Omit<PackReads, 'events'>, card: number): boolean {
@@ -145,7 +155,7 @@ export function isOpenPack(launches: Omit<PackReads, 'events'>, card: number): b
   return state !== CLOSED_CARD && state !== DROPPED_CARD && !isMergedPack(launches, card) && !launches.archivedInState().includes(card)
 }
 
-export function openPackOf(launches: PackReads): number | null {
-  const last = packsIn(launches).at(-1)
+export function openCardAdmittedBy(launches: PackReads, actor: string): number | null {
+  const last = admissionsBy(launches, actor).at(-1)
   return last !== undefined && isOpenPack(launches, last.card) ? last.card : null
 }

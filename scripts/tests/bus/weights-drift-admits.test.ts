@@ -10,7 +10,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
-import { MAX_DRIFTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
+import { MAX_DRIFTED_SHARE, MAX_UNWEIGHTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, RECOMPUTE_UNWEIGHTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
 import { driftOfRun } from '../../ci/weights-law.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECORDED } from '../../core/events.js'
@@ -125,6 +125,7 @@ function gitHubAt(table: TestWeights, history: TableHistory = TABLE_CHANGED_AT_H
 
 interface World {
   runs: number[]
+  table?: TestWeights
   measured: Record<number, TestWeights | null>
   history?: TableHistory
 }
@@ -144,7 +145,7 @@ function fixture(world: World): { bench: MergeBench, launchDir: string, watch: (
   benches.push(bench)
   const launchDir = mkdtempSync(path.join(tmpdir(), 'weights-launch-'))
   roots.push(launchDir)
-  const gitHub = gitHubAt(TABLE, world.history)
+  const gitHub = gitHubAt(world.table ?? TABLE, world.history)
   const watch = (): WeightsDriftWatch => new WeightsDriftWatch({
     latestRuns: () => ({ kind: 'read', value: world.runs.map(databaseId => ({ databaseId, headSha: HEAD })) }),
     shards: () => ({ kind: 'ran' }),
@@ -178,6 +179,17 @@ function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: DatabaseSync) 
     measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run),
     ledger: new BusWeightsRecompute({ intake: repositoryOf(db), gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
   })
+}
+
+const LIGHT_SECONDS = 0.1
+
+function withUnweighted(run: number, count: number, heavySeconds = 1): World {
+  const unweighted = FILES.slice(-count)
+  return {
+    runs: [run],
+    table: Object.fromEntries(FILES.filter(file => !unweighted.includes(file)).map(file => [file, 1])),
+    measured: { [run]: { ...measuredWith(heavySeconds), ...Object.fromEntries(unweighted.map(file => [file, LIGHT_SECONDS])) } },
+  }
 }
 
 function admitted(bench: MergeBench): Record<string, unknown>[] {
@@ -214,6 +226,42 @@ describe('the drift of a green main run admits one recompute card (D-600)', () =
     expect(outcome.kind).toBe('fresh')
     expect(outcome.kind === 'fresh' && outcome.share > MAX_DRIFTED_SHARE && outcome.share <= RECOMPUTE_DRIFTED_SHARE).toBe(true)
     expect(admitted(bench)).toEqual([])
+  })
+
+  it('a run with more than 5% of its test files unweighted admits a recompute card though they carry little time', () => {
+    const { bench, watch } = fixture(withUnweighted(7012, 5))
+    const outcome = watch().watch()
+    expect(outcome).toMatchObject({ kind: 'admitted', run: 7012, crossed: { measured: 80, unweighted: 5 } })
+    expect(outcome.kind === 'admitted' && outcome.crossed.share).toBeLessThan(RECOMPUTE_DRIFTED_SHARE)
+    bench.tick()
+    for (const text of [cardBodyText(bench.db, LATEST_ON_GITHUB + 1)!, driftLine(outcome)]) {
+      expect(text).toContain('crossed the count line: 5 of 80 measured test files, 6.3%, have no weight, above 5%')
+      expect(text).not.toContain('the time line')
+    }
+  })
+
+  it('a run with exactly 5% of its test files unweighted admits nothing', () => {
+    const { bench, watch } = fixture(withUnweighted(7013, 4))
+    expect(watch().watch()).toMatchObject({ kind: 'fresh', run: 7013 })
+    expect(admitted(bench)).toEqual([])
+  })
+
+  it('the card and the log line name the time line alone, or both lines, as the run crossed them', () => {
+    const byTime = fixture({ runs: [7014], measured: { 7014: measuredWith(5) } })
+    const timeLine = driftLine(byTime.watch().watch())
+    expect(timeLine).toContain('crossed the time line: drifted files carry 5.0 s, 35.7% of the longest shard\'s 14.0 s, above 30%; recompute card')
+    expect(timeLine).not.toContain('the count line')
+
+    const both = fixture(withUnweighted(7015, 5, 8))
+    const bothLines = driftLine(both.watch().watch())
+    both.bench.tick()
+    for (const text of [cardBodyText(both.bench.db, LATEST_ON_GITHUB + 1)!, bothLines])
+      expect(text).toMatch(/crossed the time line: .+ above 30%; and the count line: 5 of 80 /)
+  })
+
+  it('the count line of the bus stands below the share that turns the freshness test red', () => {
+    expect(RECOMPUTE_UNWEIGHTED_SHARE).toBe(0.05)
+    expect(RECOMPUTE_UNWEIGHTED_SHARE).toBeLessThan(MAX_UNWEIGHTED_SHARE)
   })
 
   it('a run with no artifact admits nothing and records why', () => {
