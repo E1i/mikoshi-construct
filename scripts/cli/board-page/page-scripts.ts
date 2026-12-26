@@ -3,6 +3,7 @@ import path from 'node:path'
 
 export const PAGE_SCRIPT_FILES: readonly string[] = [
   path.join(import.meta.dirname, 'patch.js'),
+  path.join(import.meta.dirname, 'process-state.js'),
   path.join(import.meta.dirname, 'script.js'),
   path.join(import.meta.dirname, 'round-clock.js'),
 ]

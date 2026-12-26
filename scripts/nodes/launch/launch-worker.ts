@@ -202,13 +202,22 @@ export class LaunchDuty {
           stopped.push(start.card_id)
         continue
       }
+      const gone = this.stops.processOf(card) === 'gone'
+      if (gone && this.ownerStopped(start)) {
+        if (!this.launches.stoppedSince(start.card_id, start.id) && this.stops.stopGone(start, card, OWNER_STOP_CAUSE, `card #${start.card_id} session ${card.session} had no process left (pid ${card.pid}); the owner stopped the card`))
+          stopped.push(start.card_id)
+        continue
+      }
       if (this.endedWithoutPullRequest(start, card)) {
         if (!this.launches.stoppedSince(start.card_id, start.id) && this.stopEnded(start, card))
           stopped.push(start.card_id)
         continue
       }
-      if (this.stops.processOf(card) !== 'live')
+      if (gone) {
+        if (card.step !== SESSIONLESS_LADDER_STEP)
+          this.stops.recordDeath(start, card)
         continue
+      }
       this.waitOnAmend(start, card)
       this.pulse(start, card)
       if (this.ownerStopped(start)) {

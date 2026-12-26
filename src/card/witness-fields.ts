@@ -1,7 +1,5 @@
 import type { ShiftTask } from './task-file.js'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
-import { FACTORY_RUNTIME, GENERATED_FILES } from '../../scripts/core/factory-paths.js'
+import { FACTORY_LISTS, FACTORY_RUNTIME, GENERATED_FILES } from '../../scripts/core/factory-paths.js'
 import { isLayerEntry, LAYER_ENTRY_PREFIX, layerNamedBy } from '../../scripts/policy/touch-scope.js'
 import { parseParkingFile } from './parking.js'
 import { touchError } from './task-file.js'
@@ -34,7 +32,7 @@ const WITNESSES_HEADING = 'Witnesses:'
 const WITNESS_ITEM = /^- (.+)$/
 const RUNS_FIELD = 'runs: '
 const LAYER_MAP = FACTORY_RUNTIME.layerMap
-const LAYER_MAP_ROOTS = [import.meta.dirname, path.resolve(import.meta.dirname, '..', '..')]
+const KNOWN_LAYERS: ReadonlySet<string> = new Set(FACTORY_LISTS.layers)
 const LIST_OPENING = '['
 const FIELD_KEYS = ['id', 'run', 'test', 'head', 'base', 'proves']
 const WITNESS_ID = /^W[1-9]\d*$/
@@ -142,15 +140,8 @@ function listOfJson(json: string): unknown {
   }
 }
 
-export function layerEntryRefusals(entries: readonly string[], roots: readonly string[] = LAYER_MAP_ROOTS): string[] {
-  if (entries.length === 0)
-    return []
-  const root = roots.find(candidate => existsSync(path.join(candidate, LAYER_MAP)))
-  if (root === undefined)
-    return [`runs entries ${entries.join(', ')} cannot be checked: this build holds no ${LAYER_MAP}`]
-  const { files, folders } = JSON.parse(readFileSync(path.join(root, LAYER_MAP), 'utf8')) as Record<'files' | 'folders', Record<string, string>>
-  const known = new Set([...Object.values(files), ...Object.values(folders)])
-  return entries.filter(entry => !known.has(layerNamedBy(entry))).map(entry => `runs entry '${entry}' names no layer of ${LAYER_MAP}`)
+export function layerEntryRefusals(entries: readonly string[]): string[] {
+  return entries.filter(entry => !KNOWN_LAYERS.has(layerNamedBy(entry))).map(entry => `runs entry '${entry}' names no layer of ${LAYER_MAP}`)
 }
 
 function runsRefusals(text: string): string[] {

@@ -99,7 +99,7 @@ function page() {
 }
 
 function daemon(skill: string, name: string, installed: boolean): Daemon {
-  return { ...daemonOf(skill, `---\nname: ${skill}\ndaemon: ${name}\n---\n`)!, loaded: false, installed }
+  return { ...daemonOf(skill, `---\nname: ${skill}\ndaemon: ${name}\n---\n`)!, state: 'sleep', installed }
 }
 
 describe('the daemon block chip and the click on a data-open block', () => {

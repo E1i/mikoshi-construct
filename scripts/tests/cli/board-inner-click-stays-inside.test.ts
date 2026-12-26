@@ -1,4 +1,5 @@
 import type { ConfigReading } from '../../cli/board-page/config-tree.js'
+import type { Daemon } from '../../cli/board-page/daemon-catalog.js'
 import type { MikoPresence } from '../../cli/board-page/miko-panel.js'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
@@ -13,7 +14,7 @@ const ORIGIN = 'http://127.0.0.1:4100'
 const COMMAND = 'construct-intake limit --sessions 3'
 const CONFIG: ConfigReading = { present: true, values: { sessions: 3 }, changes: [{ id: 7, at: '2026-12-09T10:04:00.000Z', who: 'owner', key: 'sessions', was: 2, became: 3 }], now: { cores: 16, live: 2, busy: 1, load: 4.5, override: null } }
 const PRESENCE: MikoPresence = { model: null, core: 7, status: 'CONTINUE', handoffBytes: 10, handoffTokens: 3, shard: null, skills: [], crawlers: [{ kind: 'scan', description: 'measure', startedAt: null, state: 'CRAWLING', context: 1, spent: 1 }] }
-const DAEMON = { daemon: 'LAB', skill: 'lab', sketch: null, description: null, mutations: ['ver_demo'], commands: [], loaded: true, installed: true }
+const DAEMON: Daemon = { kind: 'skill', daemon: 'LAB', skill: 'lab', sketch: null, description: null, mutations: ['ver_demo'], commands: [], state: 'loaded', installed: true }
 const TOKEN = /<\/[\w-]+>|<([\w-]+)((?:\s[^>]*)?)>|([^<]+)/g
 const ATTRIBUTE = /([\w:-]+)(?:="([^"]*)")?/g
 const PART = /\.([\w-]+)|#([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]|:not\(\[([\w-]+)\]\)/g
