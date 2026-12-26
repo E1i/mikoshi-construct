@@ -17,7 +17,7 @@ import { importReaderFor } from './imports/index.js'
 import { readPathAliases } from './imports/path-aliases.js'
 import { readWorkspaces } from './imports/workspaces.js'
 import { MECHANICS_FILE, MODEL_VERSION, parseMechanicsDocument } from './schema.js'
-import { readModel, writeModel } from './write.js'
+import { modelRecordText, readModel } from './write.js'
 
 export interface GitReadings {
   head: CommandReading
@@ -171,18 +171,18 @@ export function writeEngram(root: string, place: EngramPlace, mechanics: Mechani
   const file = engramFile(root, place)
   const directory = path.dirname(file)
   mkdirSync(directory, { recursive: true })
-  const existing = { ...withoutMechanics(readModel(directory) ?? emptyModel()), modelVersion: MODEL_VERSION }
+  const existing = { ...withoutMechanics(readModel(repositoryFilesAt(directory)) ?? emptyModel()), modelVersion: MODEL_VERSION }
   if (place.attached) {
-    writeModel(directory, { ...existing, mechanics })
+    writeFileSync(file, modelRecordText({ ...existing, mechanics }))
     return file
   }
-  writeModel(directory, existing)
+  writeFileSync(file, modelRecordText(existing))
   writeMechanics(root, mechanics)
   return file
 }
 
 export function readEngram(root: string, place: EngramPlace): RepositoryModel | null {
-  const model = readModel(path.dirname(engramFile(root, place)))
+  const model = readModel(repositoryFilesAt(path.dirname(engramFile(root, place))))
   if (model == null || place.attached)
     return model
   const mechanics = readMechanics(root)

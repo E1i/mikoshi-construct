@@ -13,6 +13,7 @@ import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
 import { windowWatchRepositoryOf } from '../../core/repositories/window-watch-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { roleStampOf } from '../../policy/role-contract.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { LOADED_CORE_VARIABLE, LOADED_ROLE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { runSession } from '../../window/loop.js'
@@ -427,7 +428,7 @@ describe('the role stamp of a window beat', () => {
 
   it('a window beat carries the role stamp the loop started the window with', async () => {
     const dir = scratch()
-    expect(beatOf(dir, await envTheLoopGives(dir))).toEqual({ ...unstamped(dir), ...roleStampOf('window') })
+    expect(beatOf(dir, await envTheLoopGives(dir))).toEqual({ ...unstamped(dir), ...roleStampOf('window', factoryText) })
   })
 
   it('an instruction changed under a live window does not change the stamp of its beats', async () => {
