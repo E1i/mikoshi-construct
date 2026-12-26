@@ -195,6 +195,16 @@
         "lanes": {
           "type": "string"
         },
+        "mutationMinutes": {
+          "type": "string"
+        },
+        "mutations": {
+          "options": [
+            "ci",
+            "off"
+          ],
+          "type": "enum"
+        },
         "name": {
           "type": "string"
         },
@@ -1399,6 +1409,7 @@
         ".editorconfig",
         ".github/workflows/api-contract.yml",
         ".github/workflows/ci.yml",
+        ".github/workflows/mutations.yml",
         ".github/workflows/security.yml",
         ".gitignore",
         ".gitleaks.toml",
@@ -1501,6 +1512,7 @@
         ".editorconfig",
         ".github/workflows/api-contract.yml",
         ".github/workflows/ci.yml",
+        ".github/workflows/mutations.yml",
         ".github/workflows/security.yml",
         ".gitignore",
         ".gitleaks.toml",
@@ -1597,6 +1609,7 @@
         ".claude/skills/window-recipes/SKILL.md",
         ".editorconfig",
         ".github/workflows/ci.yml",
+        ".github/workflows/mutations.yml",
         ".github/workflows/security.yml",
         ".gitignore",
         ".gitleaks.toml",
@@ -1680,6 +1693,7 @@
         ".claude/skills/window-recipes/SKILL.md",
         ".editorconfig",
         ".github/workflows/ci.yml",
+        ".github/workflows/mutations.yml",
         ".github/workflows/security.yml",
         ".gitignore",
         ".gitleaks.toml",

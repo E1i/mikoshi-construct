@@ -35,6 +35,10 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   presetUnavailable: string
   nameInvalid: string
   lanesInvalid: string
+  mutationsInCi: (minutes: number) => string
+  mutationsOff: string
+  mutationsRunUnknown: (value: string) => string
+  mutationMinutesInvalid: (value: string) => string
   cancelled: string
   needsTerminal: string
   unknownFlag: (flags: string[]) => string

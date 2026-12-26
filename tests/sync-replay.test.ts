@@ -159,8 +159,7 @@ describe('the replay renders with the variables the manifest recorded', () => {
     expect(manifest.vars.constructVersion).toBe(VERSION)
 
     const stamped = replay({ root: dir, manifest, version: '99.0.0', facts: factsTheRepositoryEstablishes(dir) }).classifications.filter(entry => entry.class !== 'keep')
-    expect(stamped.map(entry => entry.target)).toEqual(['AGENTS.md'])
-    expect(stamped[0].class).toBe('template-moved-on')
+    expect(Object.fromEntries(stamped.map(entry => [entry.target, entry.class]))).toEqual({ 'AGENTS.md': 'template-moved-on', '.github/workflows/mutations.yml': 'update' })
     expect(readFileSync(path.join(dir, 'AGENTS.md'), 'utf8')).toContain(`v${VERSION}`)
   })
 })

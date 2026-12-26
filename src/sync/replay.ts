@@ -5,7 +5,7 @@ import type { PathClassification } from './classify.js'
 import type { EstablishedVariant } from './variant.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { recordedBlocks, recordedShas, recordedVariants } from '../manifest.js'
+import { mutationsOf, mutationsWorkflowVars, recordedBlocks, recordedShas, recordedVariants } from '../manifest.js'
 import { NO_TREE_TO_PLAN_AGAINST, planMaterialize } from '../materialize/plan.js'
 import { sampleWasMaterialized } from '../materialize/sample.js'
 import { strategyFor } from '../materialize/strategies.js'
@@ -30,11 +30,11 @@ export interface ReplayReport {
 }
 
 function replayedGroups(manifest: Manifest, facts: Record<string, string>): TemplateGroup[] {
-  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none', facts.webPackages != null)
+  return groupsFor(getPreset(manifest.preset), manifest.ai, manifest.review?.provider ?? 'none', facts.webPackages != null, mutationsOf(manifest).run)
 }
 
 function varsRecordingMisses(manifest: Manifest, version: string, facts: Record<string, string>, missed: Set<string>): TemplateVars {
-  const asRecordedExceptWhatThisRunEstablishes: Record<string, string> = { ...manifest.vars, constructVersion: version, webPackages: facts.webPackages ?? '' }
+  const asRecordedExceptWhatThisRunEstablishes: Record<string, string> = { ...manifest.vars, constructVersion: version, webPackages: facts.webPackages ?? '', ...mutationsWorkflowVars(mutationsOf(manifest)) }
   return new Proxy(asRecordedExceptWhatThisRunEstablishes, {
     get(target, key) {
       if (typeof key !== 'string')

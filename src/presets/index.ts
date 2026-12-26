@@ -225,9 +225,9 @@ export function sampleGroups(preset: Preset): string[] {
   return sampleMounts(preset).map(group => (typeof group === 'string' ? group : group.group))
 }
 
-export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false): TemplateGroup[] {
+export function groupsFor(preset: Preset, ai: AiTarget, review: ReviewProvider, hasWebPackage = false, mutations: MutationsRun = 'off'): TemplateGroup[] {
   const detectedStacks = hasWebPackage && !preset.groups.includes(WEB_FRONTEND) ? [WEB_FRONTEND] : []
-  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review)]
+  return [...preset.groups, ...detectedStacks, ...aiGroups(ai), ...reviewGroups(review), ...mutationsGroups(mutations)]
 }
 
 export function aiGroups(target: AiTarget): string[] {
@@ -272,6 +272,10 @@ export type ReviewProvider = 'claude' | 'none'
 
 export const REVIEW_PROVIDERS: ReviewProvider[] = ['claude', 'none']
 
+export type MutationsRun = 'ci' | 'off'
+
+export const MUTATIONS_RUNS: MutationsRun[] = ['ci', 'off']
+
 export const DEFAULT_REVIEW_MODEL = 'claude-sonnet-5'
 
 export const MIKOSHI_PNPM = '12.10.1'
@@ -297,6 +301,10 @@ export function pinnedPnpm(onThePath: string | null): string {
 
 export function reviewGroups(provider: ReviewProvider): string[] {
   return provider === 'claude' ? ['ai/review'] : []
+}
+
+export function mutationsGroups(run: MutationsRun): string[] {
+  return run === 'ci' ? ['ci/mutations'] : []
 }
 
 export function defaultProjectName(dir: string): string {

@@ -36,7 +36,7 @@ import { applySync, printSync, printSyncApply, runSync, SYNC_NO_MANIFEST_JSON, s
 import { detect } from './detect/index.js'
 import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
-import { AI_TARGETS, DEFAULT_REVIEW_MODEL, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
+import { AI_TARGETS, DEFAULT_REVIEW_MODEL, MUTATIONS_RUNS, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
 import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from './ui/lore/index.js'
@@ -96,6 +96,8 @@ const init = withKnownFlags(defineCommand({
     reviewModel: { type: 'string', description: `Model for the review workflow (default: ${DEFAULT_REVIEW_MODEL})` },
     harness: { type: 'string', description: 'The harness command the ladder verifies with; nothing is assumed' },
     lanes: { type: 'string', description: 'How many parallel lanes the bus runs, recorded in construct.json' },
+    mutations: { type: 'enum', options: MUTATIONS_RUNS, description: 'Mutation testing in the CI: ci | off (default: ci in a new project)' },
+    mutationMinutes: { type: 'string', description: 'How many minutes the mutations of a pull request may take (default: 15)' },
     yes: { type: 'boolean', alias: 'y', description: 'Non-interactive: take defaults and skip the confirmation', default: false },
     dryRun: { type: 'boolean', description: 'Print the plan, write nothing', default: false },
   },
@@ -104,7 +106,7 @@ const init = withKnownFlags(defineCommand({
     console.banner(VERSION, args.johnny)
     try {
       const prompter = isTTY(process.stdout) && process.stdin.isTTY === true ? createClackPrompter(console.lore) : undefined
-      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, yes: args.yes, dryRun: args.dryRun }, prompter)
+      const result = await runInit(console, { dir: args.dir, preset: args.preset, ai: args.ai, name: args.name, review: args.review, reviewModel: args.reviewModel, harness: args.harness, lanes: args.lanes, mutations: args.mutations, mutationMinutes: args.mutationMinutes, yes: args.yes, dryRun: args.dryRun }, prompter)
       process.exitCode = INIT_EXIT[result.status]
     }
     catch (error) {
