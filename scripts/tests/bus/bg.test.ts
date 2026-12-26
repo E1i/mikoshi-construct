@@ -15,6 +15,7 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
+import { NODES_RECORD } from '../../supervisor/bus-heal.js'
 import { REVIEW_WORKER_MARKERS, reviewLaunch, SESSION_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { factoryBusOf } from '../../supervisor/launchd/install-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -499,6 +500,7 @@ describe('pnpm bus:bg', () => {
     const result = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT).filter(launch => launch.script === 'bus:review'), { ...w.env, CONSTRUCT_BUS_DB: bus }, psList(new InMemoryProcessTable({ rows: [] })), startReviewWorker)
     expect(result.exitCode).toBe(0)
     expect(pidsOf(result)).toHaveLength(1)
+    expect(JSON.parse(readFileSync(path.join(w.busDir, NODES_RECORD), 'utf8'))).toEqual([{ script: 'bus:review', pid: Number(pidsOf(result)[0]), bus: path.resolve(bus) }])
     expect(result.stdout.some(line => line.includes('already running'))).toBe(false)
     expect((await argvLines(w, 1))[0]).toContain('bus:review --on')
   })
