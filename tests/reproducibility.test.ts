@@ -10,8 +10,9 @@ import { detect } from '../src/detect/index.js'
 import { buildManifest, MANIFEST_FILE, readManifest, sha256, writeManifest } from '../src/manifest.js'
 import { applyPlan } from '../src/materialize/apply.js'
 import { planMaterialize } from '../src/materialize/plan.js'
-import { buildModel, writeModel } from '../src/model/write.js'
+import { buildModel } from '../src/model/write.js'
 import { aiGroups, getPreset, PRESET_IDS, sampleGroups } from '../src/presets/index.js'
+import { putModel } from './model-record.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const DRIFT_FILE = 'architecture/self-hosting-drift.yaml'
@@ -58,7 +59,7 @@ function runPinnedInit(presetId: PresetId, ai: AiTarget): string {
   const vars = presetVars(dir, presetId)
   const written = materialize(dir, presetId, ai, vars)
   writeManifest(dir, buildManifest({ version: PINNED_VARS.constructVersion, preset: presetId, ai, review: 'none', vars, written, ownedShas: {}, contracts: getPreset(presetId).contracts, previous: null, policy: null }))
-  writeModel(dir, buildModel({ vars, contracts: getPreset(presetId).contracts, sample: sampleGroups(getPreset(presetId)).length > 0 }))
+  putModel(dir, buildModel({ vars, contracts: getPreset(presetId).contracts, sample: sampleGroups(getPreset(presetId)).length > 0 }))
   return dir
 }
 

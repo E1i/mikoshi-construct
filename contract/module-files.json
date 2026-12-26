@@ -3186,6 +3186,7 @@
     "tests/model-graph.test.ts",
     "tests/model-interpretation.test.ts",
     "tests/model-path.test.ts",
+    "tests/model-record.ts",
     "tests/model-schema.test.ts",
     "tests/model-state.test.ts",
     "tests/model-version.test.ts",

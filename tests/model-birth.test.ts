@@ -8,9 +8,9 @@ import { runInit } from '../src/commands/init.js'
 import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { withoutStillbornClaims } from '../src/model/birth.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
-import { readModel } from '../src/model/write.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { modelAt } from './model-record.js'
 
 const HARNESS_STEPS = 'harness-steps'
 const MANIFEST = 'package.json'
@@ -36,7 +36,7 @@ function claimIds(built: RepositoryModel): string[] {
 }
 
 function stateOf(dir: string, claimId: string): string | undefined {
-  return projectKnowledge(readModel(dir), dir).checks.find(check => check.claimId === claimId)?.state
+  return projectKnowledge(modelAt(dir), dir).checks.find(check => check.claimId === claimId)?.state
 }
 
 function ownerAuthoredManifest(dir: string): void {

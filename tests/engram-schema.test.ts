@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
-import { readModel } from '../src/model/write.js'
+import { modelAt } from './model-record.js'
 
 const FIXTURES = path.resolve(import.meta.dirname, 'fixtures')
 const FOREIGN = path.join(FIXTURES, 'engram/foreign-repo')
@@ -134,6 +134,6 @@ describe('the engram lists of modelVersion 4', () => {
     document.nodes = [{ id: 'n1', label: 'N', stage: 's1', source: { fact: 'gone' }, supportedBy: [] }]
     document.links = []
     writeFileSync(path.join(root, MODEL_FILE), JSON.stringify(document))
-    expect(() => readModel(root)).toThrow(/stands on a fact that is not in it: nodes\[0\]\.source names "gone"/)
+    expect(() => modelAt(root)).toThrow(/stands on a fact that is not in it: nodes\[0\]\.source names "gone"/)
   })
 })

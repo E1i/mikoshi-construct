@@ -8,10 +8,11 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { buildManifest, writeManifest } from '../src/manifest.js'
-import { buildModel, writeModel } from '../src/model/write.js'
+import { buildModel } from '../src/model/write.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { manifestResult } from './doctor-manifest-result.js'
+import { putModel } from './model-record.js'
 
 const HEALTHY = path.join(import.meta.dirname, 'fixtures/doctor/healthy')
 const CI_WORKFLOW = '.github/workflows/ci.yml'
@@ -106,7 +107,7 @@ function repository(name: string): string {
     policy: null,
   }))
   const model = buildModel({ vars: VARS, contracts: false, sample: true })
-  writeModel(root, fixture.model == null ? model : fixture.model(model))
+  putModel(root, fixture.model == null ? model : fixture.model(model))
   return root
 }
 
@@ -142,7 +143,7 @@ function healthyControl(): DoctorResult {
     previous: null,
     policy: null,
   }))
-  writeModel(root, buildModel({ vars: VARS, contracts: false, sample: true }))
+  putModel(root, buildModel({ vars: VARS, contracts: false, sample: true }))
   return runDoctor(root) as DoctorResult
 }
 
