@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, utimesSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { evaluateFacts, WITHHELD_EVIDENCE } from '../src/model/state.js'
 import { failedWitnesses } from '../src/model/witness-failures.js'
@@ -41,11 +42,11 @@ function repository(): string {
 describe('a report-covers witness fails only on a failure among its own covering files', () => {
   it('names the witness whose covering test failed and not the one that shares its report', () => {
     const root = repository()
-    expect([...failedWitnesses(MODEL, root, evaluateFacts(MODEL, root, READ), READ)]).toEqual(['hinge-tests'])
+    expect([...failedWitnesses(MODEL, repositoryFilesAt(root), evaluateFacts(MODEL, root, READ), READ)]).toEqual(['hinge-tests'])
   })
 
   it('names no failure when the reader withholds the reports', () => {
     const root = repository()
-    expect(failedWitnesses(MODEL, root, evaluateFacts(MODEL, root, READ), WITHHELD_EVIDENCE).size).toBe(0)
+    expect(failedWitnesses(MODEL, repositoryFilesAt(root), evaluateFacts(MODEL, root, READ), WITHHELD_EVIDENCE).size).toBe(0)
   })
 })

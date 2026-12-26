@@ -57,23 +57,25 @@ describe('the board beat with the bus:run thread blocked', () => {
     let blockedAt: number
     let now: number
     let writtenMs: number
-    let beat: string | undefined
+    let beat: ReturnType<typeof lastBoardBeat>
     try {
       await worker.firstProjection
       expect(lastBoardBeat(db)).toBeDefined()
       blockedAt = Date.now()
       blockThisThreadFor(BLOCKED_MS)
       now = Date.now()
-      writtenMs = statSync(path.join(path.dirname(board.dataFile), BOARD_STAMP_FILE)).mtimeMs
-      beat = lastBoardBeat(db)
+      do {
+        writtenMs = statSync(path.join(path.dirname(board.dataFile), BOARD_STAMP_FILE)).mtimeMs
+        beat = lastBoardBeat(db)
+      } while (beat?.building && Date.now() - now < STALE_AFTER_MS)
     }
     finally {
       await board.stop()
       db.close()
     }
     expect(writtenMs).toBeGreaterThan(blockedAt + STALE_AFTER_MS)
-    expect(beat).toBeDefined()
-    expect(Math.abs(Date.parse(beat!) - writtenMs)).toBeLessThanOrEqual(TEST_TICK_MS)
+    expect(beat?.building).toBe(false)
+    expect(Math.abs(Date.parse(beat!.ts) - writtenMs)).toBeLessThanOrEqual(TEST_TICK_MS)
     expect(boardStaleOf(WINDOW_SESSION_BUS, beat, now)).toEqual([])
   }, TEST_TIMEOUT_MS)
 })

@@ -1214,6 +1214,11 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
     append(CARD_STARTED, 'beside the beats')
     return [5, 5, 1, 6].map(minute => [bus.recordBoardBeat(db, at(minute)), db.prepare(`SELECT * FROM ${HEARTBEATS}`).all()])
   },
+  'a board start beat keeps the time of the first one until an end beat': ({ append, bus, db }) => {
+    append(CARD_STARTED, 'beside the beats')
+    const beats: [number, boolean][] = [[1, true], [2, true], [3, false], [2, true], [4, true], [5, true], [3, false], [6, false], [6, true]]
+    return beats.map(([minute, building]) => [bus.recordBoardBeat(db, at(minute), building), db.prepare(`SELECT * FROM ${HEARTBEATS}`).all()])
+  },
   'a lift is held at open by the passed head of its pull request or by its merge': ({ append, bus, db }) => {
     const on = (...kinds: WaitLiftKind[]): WaitLift => ({ on: kinds })
     const asks = [{}, { pr: 40 }, { lift: on('pr-merged') }, ...[on('passed-on-head'), on('pr-merged'), on('decision', 'pr-merged', 'passed-on-head'), on('decision')].flatMap(lift => [{ pr: 40, lift }, { pr: 41, lift }])]
@@ -2541,7 +2546,12 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     const file = path.join(scratch(), 'bus.db')
     const db = openBus(file)
     seedMixedLog({ append: each => appendEvent(db, each) } as Subject)
-    recordBoardBeat(db, at(3))
+    const lastBeats = (): unknown[] => [WINDOW_SESSION_BUS.lastBoardBeat(db), FAKE_WATCH.lastBoardBeat(db)]
+    expect(lastBeats()).toEqual([undefined, undefined])
+    for (const [minute, building, kept] of [[1, true, 1], [2, true, 1], [3, false, 3]] as const) {
+      recordBoardBeat(db, at(minute), building)
+      expect(lastBeats()).toEqual([{ ts: at(kept), building }, { ts: at(kept), building }])
+    }
     const read = (bus: Pick<typeof FAKE_WATCH, 'BOARD_STALE_TICKS' | 'BOARD_TIMER_PERIOD_MS' | 'lastBoardBeat' | 'portAt' | 'eventsSince' | 'lastPer' | 'BY_CARD' | 'BY_PR'>): unknown => [
       [bus.BOARD_STALE_TICKS, bus.BOARD_TIMER_PERIOD_MS, bus.lastBoardBeat(db)],
       [file, `${file}.absent`].map(each => bus.portAt(each)<unknown>('absent', reading => bus.eventsSince(reading, NOW))),
@@ -2550,7 +2560,7 @@ describe('the intake, recut, task start, session, watch and starter parts of the
     ]
     const real = read(WINDOW_SESSION_BUS as unknown as typeof FAKE_WATCH)
     expect(read(FAKE_WATCH)).toEqual(real)
-    expect(real).toEqual([[3, 10_000, at(3)], [{ events: 5, cards: 3 }, 'absent'], [2, 4, 7], [3, 7]])
+    expect(real).toEqual([[3, 10_000, { ts: at(3), building: false }], [{ events: 5, cards: 3 }, 'absent'], [2, 4, 7], [3, 7]])
     db.close()
   })
 
