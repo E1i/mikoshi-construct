@@ -1,4 +1,7 @@
+import type { AnswerRounds } from '../../core/repositories/answer-repository.js'
 import type { AnswerRequest } from '../../nodes/answer/answerer.js'
+import type { AnswerTwins } from '../../nodes/answer/carried-tree.js'
+import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { WidenedPath } from '../../nodes/launch/tree-pr-widening.js'
 import type { TreeCard, TreePr } from '../../nodes/launch/tree-pr.js'
 import type { GhCaller, GhRunner } from '../../ports/gh.js'
@@ -12,6 +15,8 @@ import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutsideTouches, claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
+import { CardTreeCarrier, gitTwins } from '../../nodes/answer/carried-tree.js'
+import { AnswerOutcomes } from '../../nodes/answer/duties/index.js'
 import { bodyListing, CONCEPT_RULES, conceptWidening, listWidenedOnPr, NO_IMPORT_LINK, touchesFollowed, unlistedWidened, weightsTableAsOnMain, widenedPaths } from '../../nodes/launch/tree-pr-widening.js'
 import { commitAndPush, createPr, treePr } from '../../nodes/launch/tree-pr.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -34,6 +39,7 @@ const BETWEEN = 'scripts/window/between.ts'
 const OWNER_MERGES_FILE = 'architecture/owner-merges.md'
 const OWNER_PATH = 'scripts/core/owned.ts'
 const DERIVED = 'contract/surface.json'
+const TWIN = 'contract/factory.json'
 const TABLE_AT_THE_BASE = '{ "a.test.ts": 1 }\n'
 const TABLE_OF_MAIN = '{ "a.test.ts": 2 }\n'
 const TABLE_OF_THE_CARD = '{ "a.test.ts": 3 }\n'
@@ -249,6 +255,33 @@ function answering(worktree: string, changed: readonly string[], { pr = PR, atTh
   return { steps, listed, aborted: () => aborted, answer: async () => answerer(request) }
 }
 
+function twinRegeneratedOn(worktree: string, touches: readonly string[], route: 'refusedOrDenied' | 'twinOnlyStop'): AnswerOutcome {
+  const answers = {
+    cards: () => ({ admittedBodyOf: () => ({ admission_event_id: 9, touches, creates: [] }) }),
+    events: () => [],
+    bodyOf: () => null,
+    completeTask: () => {},
+  } as unknown as AnswerRounds
+  const trees = { home: path.dirname(worktree), exists: () => true, branchOf: () => BRANCH, recreate: () => {}, bringTo: () => {} }
+  const twin = new Map<string, string | null>([[TWIN, 'by hand']])
+  const twins: AnswerTwins = {
+    tree: () => ({
+      drop: files => files.forEach(file => twin.set(file, 'base')),
+      reading: () => ({ current: file => twin.get(file) ?? null, base: () => 'base', rerun: (_command, outputs) => ({ kind: 'ran', outputs: new Map(outputs.map(file => [file, 'generated'])) }) }),
+      write: (file, text) => twin.set(file, text),
+    }),
+    commit: gitTwins(answers, trees).commit,
+  }
+  const outcomes = new AnswerOutcomes({ answers, clock: () => new Date(), ownerMerges: () => '', silentMs: 1000 }, { ownerBoundary: () => undefined, reserved: () => [] })
+  const carrier = new CardTreeCarrier({ answers, silentMs: 1000, trees, liveSession: () => null, twins }, outcomes)
+  const lease: AnswerRequest['lease'] = { taskKey: `answer:${CARD_ID}`, queue: 'answer', cardId: CARD_ID, pr: PR, head: git(worktree, ['rev-parse', 'HEAD']).trim(), leaseGen: 1, actor: 'worker:answer:worker-1' }
+  const card = { session: 'card-session', worktree, branch: BRANCH }
+  const refusal = `outside the touches: ${TWIN}`
+  return route === 'twinOnlyStop'
+    ? carrier.twinOnlyStop(lease, [TWIN], refusal, null, card)
+    : carrier.refusedOrDenied(lease, { kind: 'technical', reason: 'outside_touches', detail: refusal }, null, card)
+}
+
 describe('a node widens every path that is not reserved (law 1 of 0.52)', () => {
   it('a path outside the touches that is not reserved is widened with no question, whatever its import link', async () => {
     const launched = launchChanging(WIDENED)
@@ -373,6 +406,24 @@ describe('a node widens every path that is not reserved (law 1 of 0.52)', () => 
     git(without, ['add', '-A'])
     expect(weightsTableAsOnMain(git, without, [TOUCH])).toBe(false)
     expect(readFileSync(path.join(without, WEIGHTS_PATH), 'utf8')).toBe(TABLE_OF_THE_CARD)
+  })
+
+  it.each(['refusedOrDenied', 'twinOnlyStop'] as const)('the commit of a regenerated twin through %s publishes the weights table as main has it, and only a card that names it keeps its own', (route) => {
+    const log = vi.mocked(console.log)
+    const publishedBy = (touches: readonly string[], onMain?: string): { worktree: string, lines: string[] } => {
+      const worktree = treeWithItsOwnTable(false, onMain)
+      log.mockClear()
+      expect(twinRegeneratedOn(worktree, touches, route)).toMatchObject({ kind: 'answered', head: git(worktree, ['rev-parse', `origin/${BRANCH}`]).trim() })
+      return { worktree, lines: log.mock.calls.map(([line]) => String(line)).filter(line => line.includes(`do not name ${WEIGHTS_PATH}`)) }
+    }
+
+    const ordinary = publishedBy([TOUCH])
+    expect(git(ordinary.worktree, ['diff', '--name-only', `origin/main...origin/${BRANCH}`])).toBe(`${TOUCH}\n`)
+    expect(ordinary.lines).toEqual([expect.stringContaining(`card #${CARD_ID}: `)])
+
+    const recompute = publishedBy([TOUCH, WEIGHTS_PATH], TABLE_AT_THE_BASE)
+    expect(publishedTable(recompute.worktree)).toBe(TABLE_OF_THE_CARD)
+    expect(recompute.lines).toEqual([])
   })
 
   it('the weights table is never widened and never followed', () => {

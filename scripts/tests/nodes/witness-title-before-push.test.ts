@@ -93,7 +93,7 @@ function busWithBody(body: string): DatabaseSync {
 function twinPush(tree: string, body: string): string | null {
   const db = busWithBody(body)
   try {
-    return gitTwins({ bodyOf: cardId => cardBodyText(db, cardId) } as TwinReads, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease)
+    return gitTwins({ bodyOf: cardId => cardBodyText(db, cardId) } as TwinReads, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease, [])
   }
   finally {
     db.close()
