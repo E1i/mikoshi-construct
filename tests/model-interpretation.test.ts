@@ -1,8 +1,9 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { writeEngram } from '../src/model/discovery.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
+import { engramFiles } from '../src/model/discovery.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
 import { mergeModel } from '../src/model/write.js'
 
@@ -51,14 +52,13 @@ describe('the layer survives the writers that rewrite the document around it', (
   })
 
   it('keeps the layer when discovery replaces the mechanics, and leaves the mechanics as discovery found them', () => {
-    const home = mkdtempSync(path.join(tmpdir(), 'model-interpretation-'))
+    const engram = mkdtempSync(path.join(tmpdir(), 'model-interpretation-'))
     const root = mkdtempSync(path.join(tmpdir(), 'model-interpretation-root-'))
     const mechanics = { identity: { sha: null, status: 'unknown' as const, source: { command: 'git rev-parse HEAD', exit: null, effects: [] } }, tree: { status: 'unknown' as const, source: { command: 'git ls-files -z', exit: null, effects: [] } }, contours: [], components: [], relations: [] }
-    const file = writeEngram(root, { attached: true, home }, mechanics)
-    const written = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
-    writeFileSync(file, `${JSON.stringify({ ...written, interpretation: LAYER }, null, 2)}\n`)
-    writeEngram(root, { attached: true, home }, mechanics)
-    const again = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    const discovered = (): Record<string, unknown> => JSON.parse(engramFiles(repositoryFilesAt(engram), repositoryFilesAt(root), { attached: true }, mechanics)[0]!.text) as Record<string, unknown>
+    const written = discovered()
+    writeFileSync(path.join(engram, MODEL_FILE), `${JSON.stringify({ ...written, interpretation: LAYER }, null, 2)}\n`)
+    const again = discovered()
     expect(again.interpretation).toEqual(LAYER)
     expect(again.mechanics).toEqual(written.mechanics)
   })
