@@ -132,9 +132,12 @@ export class BuildCursor {
   }
 }
 
+export type DependentsOfCards = ReadonlyMap<number, readonly string[]>
+
 export class CardCache<D> {
   private details = new Map<number, D>()
   private dialogs = new Map<number, string>()
+  private dependents: DependentsOfCards = new Map()
   private cards = ''
   private stalls: string[] | null = null
 
@@ -142,9 +145,10 @@ export class CardCache<D> {
     return card => plan.kind === 'cards' && !plan.touched.has(card) ? this.details.get(card) : undefined
   }
 
-  dialogOf(plan: BuildPlan, cards: readonly number[]): (card: number) => string | undefined {
+  dialogOf(plan: BuildPlan, cards: readonly number[], dependents: DependentsOfCards = new Map()): (card: number) => string | undefined {
     const same = cards.join(',') === this.cards
-    return card => same && plan.kind === 'cards' && !plan.touched.has(card) ? this.dialogs.get(card) : undefined
+    const sameDependents = (card: number): boolean => dependents.get(card)?.join(',') === this.dependents.get(card)?.join(',')
+    return card => same && plan.kind === 'cards' && !plan.touched.has(card) && sameDependents(card) ? this.dialogs.get(card) : undefined
   }
 
   stallsOf(plan: BuildPlan): (compute: () => string[]) => string[] {
@@ -155,7 +159,8 @@ export class CardCache<D> {
     }
   }
 
-  keep(details: ReadonlyMap<number, D>, dialogs: ReadonlyMap<number, string>): void {
+  keep(details: ReadonlyMap<number, D>, dialogs: ReadonlyMap<number, string>, dependents: DependentsOfCards = new Map()): void {
+    this.dependents = dependents
     this.details = new Map(details)
     this.dialogs = new Map(dialogs)
     this.cards = [...details.keys()].join(',')

@@ -39,6 +39,7 @@
     "scripts/intake/witness-fields-backfill-root.ts",
     "scripts/intake/tails-to-records-root.ts",
     "scripts/cli/board-root.ts",
+    "scripts/cli/board-server-root.ts",
     "scripts/cli/decisions-root.ts",
     "scripts/cli/import-root.ts",
     "scripts/cli/measures-root.ts",

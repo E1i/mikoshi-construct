@@ -7,7 +7,7 @@ description: >-
   the file `--prs` names or from stdin. The CLI spawns no `gh`: the list is handed over, so the spawn row of
   the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are
   shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the
-  read and the render for each frame and clears the screen between them. Nothing is written: not the board,
+  read and the render for each frame and clears the screen between them. Drawing the board writes nothing: not the board,
   not a frame, not a record. With `--terminal` the root draws no board: it refuses a window or card
   session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and
   render loop. The server refuses a request that carries a window or card session's marks, admits one only
@@ -16,6 +16,10 @@ description: >-
   bus-owned file but one: `src/commands/board/bus-binding.ts` binds the bus reads once, as
   `BOARD_BUS = boardBusOf(core)`, and `src/program.ts` hands that port to `readBoard`. `pnpm board` starts
   at `scripts/cli/board-root.ts`, which takes the same `BOARD_BUS` and binds the page port around it.
+  The factory's keep-alive starts `scripts/cli/board-server-root.ts`, which serves the same live board and gives
+  `serveLiveBoard` a `CardDropBus`. Only there does an admitted `POST /drop` write: `cardDropsOn` hands the card and
+  the reason to `ownerDropAsked`, the writer `construct-answer` uses, on the bus the page shows, and waits a bounded
+  time for the bus to answer. The server `construct board` starts has no such bus, answers 501 and writes nothing.
 doc: architecture/board.md
 boundaries:
   - id: entry
@@ -40,6 +44,10 @@ nodes:
   - id: page
     label: pnpm board → board-root · binds the page port around BOARD_BUS
     path: scripts/cli/board-root.ts
+    boundary: entry
+  - id: kept
+    label: keep-alive → board-server-root · gives the server a CardDropBus
+    path: scripts/cli/board-server-root.ts
     boundary: entry
   - id: run
     label: readBoard(dir, board, options)
@@ -77,6 +85,14 @@ nodes:
     label: ShellPort.open · asked only on an admitted POST /shell · NO_SHELL until the pty
     path: src/commands/board/server.ts
     boundary: terminal
+  - id: drop
+    label: cardDropsOn · asked only on an admitted POST /drop, waits for the bus · 501 without a bus
+    path: src/commands/board/card-drop.ts
+    boundary: terminal
+  - id: word
+    label: ownerDropAsked · the owner's word and the owner.drop request, one writer
+    path: scripts/owner/answer-process.ts
+    boundary: terminal
 edges:
   - {from: cli, to: run, kind: sequence}
   - {from: port, to: run, kind: wires}
@@ -90,3 +106,7 @@ edges:
   - {from: cli, to: terminal, kind: route}
   - {from: terminal, to: server, kind: wires}
   - {from: server, to: shell, kind: sequence}
+  - {from: kept, to: terminal, kind: route}
+  - {from: kept, to: drop, kind: wires}
+  - {from: server, to: drop, kind: sequence}
+  - {from: drop, to: word, kind: sequence}

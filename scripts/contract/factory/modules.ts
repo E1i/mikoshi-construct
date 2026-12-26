@@ -73,7 +73,7 @@ const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'compact-
 
 const NODE_ROOTS = within(factory('nodes'), 'answer/answer-root.ts', 'close/close-root.ts', 'launch/launch-root.ts', 'merge/merge-root.ts', 'restart/restart-root.ts', 'review/review-root.ts', 'update/update-root.ts', 'witness/witness-root.ts')
 
-const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'decisions-root.ts', 'import-root.ts', 'measures-root.ts', 'mutations-root.ts', 'shard-root.ts')
+const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'board-server-root.ts', 'decisions-root.ts', 'import-root.ts', 'measures-root.ts', 'mutations-root.ts', 'shard-root.ts')
 
 const SCRATCH_ROOT = factory('scratch/run-root.ts')
 
@@ -313,7 +313,7 @@ const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 const SESSION_ENTRIES = [...supervisor('heartbeat-root', 'slot-root', 'report-root'), BACKFILL_ROOT, TAILS_ROOT, ...WINDOW_ROOTS]
 const PROCESS_ROOTS = [...supervisor('start-root', 'run', 'run-root', 'supervisor', 'review-bg', 'review-bg-root', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
 
-export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
+export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/board-server-root.ts'), factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 
 export const THE_REST = 'rest'
 
