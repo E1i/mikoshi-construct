@@ -22,6 +22,7 @@ export const REPO_ID_SEPARATOR = '--'
 export const LOCAL_REPO_PREFIX = 'local'
 
 const GIT_ENTRY = '.git'
+const INSTALLED_PACKAGES_DIR = 'node_modules'
 const GITDIR_POINTER = /^gitdir:(.+)$/m
 const REMOTE_SECTION = /^\s*\[remote\s+"([^"]+)"\]\s*$/
 const ANY_SECTION = /^\s*\[/
@@ -44,6 +45,14 @@ export function repositoryRoot(dir: string): string | null {
       return null
     current = parent
   }
+}
+
+export function codeStandsInLinkedWorktree(codeDir: string): boolean {
+  const place = path.resolve(codeDir)
+  if (place.split(path.sep).includes(INSTALLED_PACKAGES_DIR))
+    return false
+  const root = repositoryRoot(place)
+  return root !== null && statSync(path.join(root, GIT_ENTRY)).isFile()
 }
 
 function gitDirOf(root: string): string {
