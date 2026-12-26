@@ -35,6 +35,7 @@ export const MODE_SHARD_SCOPE = DECISIONS_SCOPE
 export const SHARD_DECIDES_LIVE: readonly BusWorker[] = ['merge', 'update']
 export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> | ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} — records in the keep-alive the gh account the factory writes to GitHub under, or clears it, so the active one is used`
 
+const ALLOW_LIVE_IN_FORCE = 'allow-live already in force'
 const HOUR_MS = 3_600_000
 const DECISION_TERM_LENGTH = 19
 const MODE_SHARD_ACTOR = 'owner'
@@ -373,9 +374,10 @@ function ghostProtocol(parts: ModeParts, hours: number): BgResult {
     })()
     return failed([`${FACTORY_MODES[1]} was not switched: ${messageOf(error)}; ${revoked}; owner word ${word.file} ${fateOf(word.release, word.file)}`])
   }
-  const decided = SHARD_DECIDES_LIVE.map(worker => liveDecisionUnderShard(parts, worker, until))
+  const decided = SHARD_DECIDES_LIVE.map(worker => liveDecisionUnderShard(parts, worker, until, now))
+  const reused = decided.flatMap(result => result.inForce)
   const stderr = decided.flatMap(result => result.code === 0 ? [] : result.lines.map(line => `${START_PREFIX}${line}`))
-  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${MODE_SHARD_SCOPE}, until ${printedTerm(until)}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), `${START_PREFIX}at ${printedTerm(until)} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
+  return { stdout: [`${START_PREFIX}shard ${id} issued by the owner word ${word.file}, scope ${MODE_SHARD_SCOPE}, until ${printedTerm(until)}`, switchedTo(FACTORY_MODES[1], on), ...decided.flatMap(result => result.code === 0 ? result.lines : []), ...(reused.length === 0 ? [] : [`${START_PREFIX}${ALLOW_LIVE_IN_FORCE}: ${reused.map(number => `D-${number}`).join(', ')}`]), `${START_PREFIX}at ${printedTerm(until)} the supervisor returns the factory to ${DEFAULT_MODE} on its next tick; ${START_BIN} ${MODE_FLAG} ${DEFAULT_MODE} returns sooner and revokes the shard`], stderr, exitCode: stderr.length === 0 ? 0 : 1 }
 }
 
 function decisionTerm(until: string): string {
@@ -401,12 +403,15 @@ function endLiveDecisionsOf(parts: ModeParts, shard: WindowShard, now: Date): { 
   }
 }
 
-function liveDecisionUnderShard(parts: ModeParts, worker: BusWorker, until: string): { code: number, lines: string[] } {
+function liveDecisionUnderShard(parts: ModeParts, worker: BusWorker, until: string, now: Date): { code: number, lines: string[], inForce: number[] } {
   try {
-    return parts.addDecision(['--until', decisionTerm(until), `${OWNER_SOURCE} ${allowLiveText(worker)}`])
+    const inForce = inForceInText(parts.decisionsText(), now).filter(decision => namesQueueLive(decision.body, worker)).map(decision => decision.number)
+    if (inForce.length > 0)
+      return { code: 0, lines: [], inForce }
+    return { ...parts.addDecision(['--until', decisionTerm(until), `${OWNER_SOURCE} ${allowLiveText(worker)}`]), inForce }
   }
   catch (error) {
-    return { code: 1, lines: [`${allowLiveText(worker)} was not written: ${messageOf(error)}`] }
+    return { code: 1, lines: [`${allowLiveText(worker)} was not written: ${messageOf(error)}`], inForce: [] }
   }
 }
 
