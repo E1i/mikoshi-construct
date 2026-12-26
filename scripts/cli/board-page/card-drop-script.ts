@@ -2,6 +2,19 @@ import { DROP_PATH, REPO_PARAMETER } from '../../../src/commands/board/server.js
 
 export function cardDropScript(reasonMark: string): string {
   return `  const drops = {}
+  let typing = null
+  const keepTyping = (form) => {
+    if (typing === null || typing.card !== form.dataset.cardDrop || typing.form === form || typing.form.isConnected)
+      return
+    const { selectionStart, selectionEnd } = typing.form.elements.reason
+    form.elements.reason.focus()
+    form.elements.reason.setSelectionRange(selectionStart, selectionEnd)
+  }
+  const leaveTyping = async (form) => {
+    await null
+    if (typing !== null && typing.form === form && form.isConnected && document.activeElement !== form.elements.reason)
+      typing = null
+  }
   const showDrop = (form) => {
     const kept = drops[form.dataset.cardDrop]
     if (!kept)
@@ -41,6 +54,11 @@ export function cardDropScript(reasonMark: string): string {
       form.setAttribute('data-drop-offered', '')
       form.hidden = false
       form.addEventListener('keydown', event => event.key !== 'Escape' && event.stopPropagation())
+      form.addEventListener('focusin', (event) => {
+        if (event.target === form.elements.reason)
+          typing = { card: form.dataset.cardDrop, form }
+      })
+      form.addEventListener('focusout', () => leaveTyping(form))
       form.addEventListener('input', () => {
         const kept = drops[form.dataset.cardDrop]
         drops[form.dataset.cardDrop] = { line: '', refused: false, closed: false, ...kept, reason: form.elements.reason.value }
@@ -50,6 +68,7 @@ export function cardDropScript(reasonMark: string): string {
         sendDrop(form.dataset)
       })
       showDrop(form)
+      keepTyping(form)
     })
   }`
 }

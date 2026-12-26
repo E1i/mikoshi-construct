@@ -263,8 +263,15 @@ function cardChainHtml(card: BusCard, detail: CardDetail): string {
   return `<ol class="chain">${entries.join('')}</ol>${decisions}${note(`the same fact as ${command}`)}`
 }
 
-function openDependents(card: BusCard, cards: readonly BusCard[]): string[] {
-  return cards.filter(other => other.id !== card.id && isUnsettled(other) && dependsOf(other).includes(card.id)).map(other => `#${other.id}`)
+export function openDependents(cards: readonly BusCard[]): Map<number, string[]> {
+  const dependents = new Map<number, string[]>()
+  for (const card of cards.filter(isUnsettled)) {
+    for (const needed of new Set(dependsOf(card))) {
+      if (needed !== card.id)
+        dependents.set(needed, [...dependents.get(needed) ?? [], `#${card.id}`])
+    }
+  }
+  return dependents
 }
 
 function cardDropHtml(card: BusCard, page: BoardPage): string {
@@ -272,7 +279,7 @@ function cardDropHtml(card: BusCard, page: BoardPage): string {
     return ''
   const words = LORE.boardCardDrop
   const field = `drop-reason-${card.id}`
-  const dependents = openDependents(card, page.facts.cards)
+  const dependents = openDependents(page.facts.cards).get(card.id) ?? []
   const behind = dependents.length === 0 ? '' : `<p data-drop-dependents>${escaped(words.dependents(dependents))}</p>`
   const data = `data-card-drop="${card.id}" data-drop-sending="${escaped(words.sending)}" data-drop-done="${escaped(words.dropped)}" data-drop-asked="${escaped(words.asked)}" data-drop-refused="${escaped(words.refused(REASON_MARK))}" data-drop-unreachable="${escaped(words.unreachable)}" data-drop-absent="${escaped(words.absent)}"`
   return `<form class="card-drop" ${data} hidden><label for="${field}">${escaped(words.label)}</label><textarea id="${field}" name="reason" rows="2" required></textarea>${behind}<button type="submit" name="send">${escaped(words.send(card.id))}</button><p data-drop-line role="status"></p></form>`

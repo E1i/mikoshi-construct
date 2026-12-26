@@ -5,7 +5,7 @@ run `pnpm composition:render`; `pnpm composition:check` fails when the diagram a
 apart.
 
 <!-- composition:board -->
-`board` in `src/program.ts` is the composition root. It refuses a flag it cannot honour, then reads the two sources, each through its own reader and joined to nothing: the ladder's own record, `.construct/runs.jsonl`, through `readLedger`, and the pull request list that `gh pr list` wrote, from the file `--prs` names or from stdin. The CLI spawns no `gh`: the list is handed over, so the spawn row of the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the read and the render for each frame and clears the screen between them. Nothing is written: not the board, not a frame, not a record. With `--terminal` the root draws no board: it refuses a window or card session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and render loop. The server refuses a request that carries a window or card session's marks, admits one only with the owner token in `~/.construct-owner`, and asks the shell port for a shell only on an admitted `POST /shell`; the port the board wires reports no shell until the pty lands. The board imports no bus-owned file but one: `src/commands/board/bus-binding.ts` binds the bus reads once, as `BOARD_BUS = boardBusOf(core)`, and `src/program.ts` hands that port to `readBoard`. `pnpm board` starts at `scripts/cli/board-root.ts`, which takes the same `BOARD_BUS` and binds the page port around it.
+`board` in `src/program.ts` is the composition root. It refuses a flag it cannot honour, then reads the two sources, each through its own reader and joined to nothing: the ladder's own record, `.construct/runs.jsonl`, through `readLedger`, and the pull request list that `gh pr list` wrote, from the file `--prs` names or from stdin. The CLI spawns no `gh`: the list is handed over, so the spawn row of the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the read and the render for each frame and clears the screen between them. Drawing the board writes nothing: not the board, not a frame, not a record. With `--terminal` the root draws no board: it refuses a window or card session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and render loop. The server refuses a request that carries a window or card session's marks, admits one only with the owner token in `~/.construct-owner`, and asks the shell port for a shell only on an admitted `POST /shell`; the port the board wires reports no shell until the pty lands. The board imports no bus-owned file but one: `src/commands/board/bus-binding.ts` binds the bus reads once, as `BOARD_BUS = boardBusOf(core)`, and `src/program.ts` hands that port to `readBoard`. `pnpm board` starts at `scripts/cli/board-root.ts`, which takes the same `BOARD_BUS` and binds the page port around it. The factory's keep-alive starts `scripts/cli/board-server-root.ts`, which serves the same live board and gives `serveLiveBoard` a `CardDropBus`. Only there does an admitted `POST /drop` write: `cardDropsOn` hands the card and the reason to `ownerDropAsked`, the writer `construct-answer` uses, on the bus the page shows, and waits a bounded time for the bus to answer. The server `construct board` starts has no such bus, answers 501 and writes nothing.
 
 ```mermaid
 flowchart LR
@@ -13,6 +13,7 @@ flowchart LR
     cli["construct board (citty) · refuses a bad flag, loops under --every"]
     port["BOARD_BUS = boardBusOf(core) · the bus reads bound once, injected"]
     page["pnpm board → board-root · binds the page port around BOARD_BUS"]
+    kept["keep-alive → board-server-root · gives the server a CardDropBus"]
     run["readBoard(dir, board, options)"]
   end
   subgraph b_read["Read · two sources, nothing joined"]
@@ -30,6 +31,8 @@ flowchart LR
     terminal["startBoardTerminal(ownerDirectory, port) · wires the shell port"]
     server["terminalHandler · refuses session marks (403), admits only the owner token (401)"]
     shell["ShellPort.open · asked only on an admitted POST /shell · NO_SHELL until the pty"]
+    drop["cardDropsOn · asked only on an admitted POST /drop, waits for the bus · 501 without a bus"]
+    word["ownerDropAsked · the owner's word and the owner.drop request, one writer"]
   end
   cli --> run
   port -.-> run
@@ -43,6 +46,10 @@ flowchart LR
   cli --> terminal
   terminal -.-> server
   server --> shell
+  kept --> terminal
+  kept -.-> drop
+  server --> drop
+  drop --> word
 ```
 <!-- /composition:board -->
 
@@ -65,6 +72,6 @@ were not read and prints the command that writes the file.
 
 One route of the live board asks for a write: `POST /drop`, behind the same checks as `/shell`, hands a card
 and a reason to an injected `CardDropPort`. `cardDropsOn` in `src/commands/board/card-drop.ts` is that port over
-the bus of the repository the page shows. Only `scripts/cli/board-server-root.ts`, the root the factory's
-keep-alive starts, binds it, with `ownerDropAsked` of `scripts/owner/answer-process.ts`, the writer
+the bus of the repository the page shows; `serveLiveBoard` builds it from the `CardDropBus` it is given. Only
+`scripts/cli/board-server-root.ts`, the root the factory's keep-alive starts, gives one, with `ownerDropAsked` of `scripts/owner/answer-process.ts`, the writer
 `construct-answer` uses; the server `construct board` starts has no port, answers 501 and writes nothing.

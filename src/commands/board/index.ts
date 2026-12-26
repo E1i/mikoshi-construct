@@ -7,6 +7,7 @@ import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
+import type { CardDropBus } from './card-drop.js'
 import type { BoardFiller } from './filler.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts, OwnerWaitNeed } from './goal.js'
@@ -14,7 +15,7 @@ import type { BoardHeal } from './heal.js'
 import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
 import type { HoldEvent, QuestionLines } from './screens.js'
-import type { CardDropPort, Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
+import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -28,6 +29,7 @@ import { windowRoleRows } from '../../../scripts/core/roles.js'
 import { downgradeAskedOn } from '../../card/downgrade-asked.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
+import { cardDropsOn } from './card-drop.js'
 import { drainLines, drainsAt } from './drain.js'
 import { fillerAt, fillerLines } from './filler.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
@@ -371,8 +373,9 @@ export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: N
   return new OwnerShells({ folder, platform, env, folderOf: repo => busFolderOf(home, repo) })
 }
 
-export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher, drops?: CardDropPort): Promise<TerminalOpening> {
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher, dropBus?: CardDropBus): Promise<TerminalOpening> {
   const routes = page === undefined ? busRoutes(homedir(), currentBusId(env, homedir(), process.cwd())) : oneBoard(page)
+  const drops = dropBus === undefined ? undefined : cardDropsOn(homedir(), dropBus)
   return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page, routes, drops }, fetcher)
 }
 
