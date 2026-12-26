@@ -132,7 +132,7 @@ function boardOver(root: string, events: { ts: string, type: string, card: numbe
   const file = path.join(root, 'bus.db')
   writeBus(file, {
     cards: [{ id: 1801, state: 'running', lane: 'lane-1', line: '#1801 line', since: minutesAgo(20) }],
-    roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+    roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
     events: [{ ts: minutesAgo(1), type: 'netwatch.tick', card: null, payload: '{}' }, ...events],
   })
   const db = new DatabaseSync(file)

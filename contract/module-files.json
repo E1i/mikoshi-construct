@@ -1778,6 +1778,7 @@
     "scripts/tests/wait-for.ts",
     "scripts/tests/window/amend-takes-the-bus-contract.test.ts",
     "scripts/tests/window/board-ledger-data.test.ts",
+    "scripts/tests/window/board-window-health.test.ts",
     "scripts/tests/window/card-diagnosis-in-a-scan.test.ts",
     "scripts/tests/window/card-overhead.test.ts",
     "scripts/tests/window/fast-lane.test.ts",
