@@ -1,19 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import path from 'node:path'
 import { CREATES_KINDS, parseCreatesEntry } from '../touch-scope.js'
-
-export class MissingSnapshotFileError extends Error {}
-
-export interface WindowRow {
-  window: string
-  tree: string
-  state: string
-}
-
-export interface PolicyRow {
-  policy: string
-  value: string
-}
 
 export interface OpenPr {
   number: number
@@ -29,14 +14,6 @@ export interface OwnerMergeKind {
   notChecked: boolean
 }
 
-export interface TaskFile {
-  id: string
-  kind: 'issue' | 'brief'
-  fileName: string
-  filePath: string
-  text: string
-}
-
 function tableRows(text: string, headerStart: string): string[][] {
   const lines = text.split('\n')
   const headerIndex = lines.findIndex(line => line.trim().startsWith(headerStart))
@@ -50,21 +27,6 @@ function tableRows(text: string, headerStart: string): string[][] {
     rows.push(line.split('|').slice(1, -1).map(cell => cell.trim()))
   }
   return rows
-}
-
-export function readWindowRows(statusText: string): WindowRow[] {
-  return tableRows(statusText, '| window |').map(cells => ({
-    window: cells[0] ?? '',
-    tree: cells[1] ?? '',
-    state: cells[2] ?? '',
-  }))
-}
-
-export function readPolicyRows(statusText: string): PolicyRow[] {
-  return tableRows(statusText, '| policy |').map(cells => ({
-    policy: cells[0] ?? '',
-    value: cells[1] ?? '',
-  }))
 }
 
 const TITLE_MATCH = /matched by title:\s*«([^»]+)»/
@@ -109,31 +71,4 @@ export function readGhostsFiles(ghostsFilesText: string): GhostsFile[] {
 export function declaredGhostsFile(createsEntry: string): GhostsFile | null {
   const parsed = parseCreatesEntry(createsEntry)
   return parsed.kind === 'refused' || parsed.fileKind === null ? null : { file: parsed.path, kind: parsed.fileKind }
-}
-
-const TASK_FILE_NAME = /^\d+-(.+)\.(issue|brief)\.md$/
-
-export function readTaskFiles(dir: string): TaskFile[] {
-  const tasksDir = path.join(dir, 'tasks')
-  let entries: string[]
-  try {
-    entries = readdirSync(tasksDir)
-  }
-  catch {
-    throw new MissingSnapshotFileError(`cannot read tasks in ${dir}`)
-  }
-  return entries
-    .filter(name => TASK_FILE_NAME.test(name))
-    .sort()
-    .map((fileName) => {
-      const match = TASK_FILE_NAME.exec(fileName)!
-      const filePath = path.join(tasksDir, fileName)
-      return {
-        id: match[1]!,
-        kind: match[2] as 'issue' | 'brief',
-        fileName,
-        filePath,
-        text: readFileSync(filePath, 'utf8'),
-      }
-    })
 }
