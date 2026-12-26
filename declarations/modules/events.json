@@ -8,5 +8,11 @@
     "scripts/nodes/node-rows.ts"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "scripts/core/events.ts",
+    "scripts/core/stored-event.ts",
+    "scripts/core/entry-line.ts",
+    "scripts/nodes/node-rows.ts"
+  ]
 }

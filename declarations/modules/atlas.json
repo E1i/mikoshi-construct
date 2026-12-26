@@ -6,5 +6,8 @@
     "scripts/atlas/"
   ],
   "exclude": [],
-  "shared": []
+  "shared": [],
+  "contract": [
+    "src/atlas/index.ts"
+  ]
 }
