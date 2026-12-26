@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { DEBT_PREFIX, debtNumbers } from '../../contract/debt-counters.js'
+import { deadExceptions, DEBT_PREFIX, debtNumbers } from '../../contract/debt-counters.js'
 import { checkRatchet, generateNumbers, readRatchet } from '../../contract/ratchet.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -91,6 +91,36 @@ describe('the debt counters', () => {
     expect(debtNumbers(root)).toEqual({})
     write(root, { 'scripts/core/spawns.ts': SPAWNS, 'scripts/window/loop.ts': READS_ENV, 'scripts/supervisor/run.ts': READS_ENV, 'scripts/nodes/answer/answerer.ts': READS_ENV })
     expect(debtNumbers(root)).toEqual({ 'debt:spawn:scripts/core': 1, 'debt:env:scripts/window': 1, 'debt:env:scripts/supervisor': 1, 'debt:env:scripts/nodes/answer': 1 })
+  })
+
+  it('a named file that starts a program is not debt, and another file of its folder is', () => {
+    const root = treeOf({ 'src/detect/git.ts': SPAWNS, 'scripts/ci/sandbox-trace.ts': SPAWNS })
+    expect(debtNumbers(root)).toEqual({})
+    write(root, { 'src/detect/other.ts': SPAWNS, 'scripts/ci/deep/sandbox-trace.ts': SPAWNS })
+    expect(debtNumbers(root)).toEqual({ 'debt:spawn:src/detect': 1, 'debt:spawn:scripts/ci': 1 })
+  })
+
+  it('a file named for the programs it starts still owes the other kinds', () => {
+    expect(debtNumbers(treeOf({ 'src/detect/git.ts': `${SPAWNS}${OPENS_DB}` }))).toEqual({ 'debt:db:src/detect': 1 })
+  })
+
+  it('an unnamed file that takes the place of a named one is refused as growth from zero', () => {
+    const root = branchedFrom({ 'src/detect/git.ts': SPAWNS })
+    write(root, { 'src/detect/git.ts': OWES_NOTHING, 'src/detect/other.ts': SPAWNS })
+    expect(checkRatchet(root, {}, debtNumbers(root), FROM_MAIN)).toEqual([expect.stringContaining('debt:spawn:src/detect grew from 0 to 1: new in the row: src/detect/other.ts. ')])
+  })
+
+  it('a named file that is gone or starts no program any more is named as a dead exception', { timeout: MEASURE_TIMEOUT }, () => {
+    const dead = deadExceptions(treeOf({ 'src/detect/git.ts': SPAWNS, 'src/detect/package-manager.ts': OWES_NOTHING }))
+    expect(dead).toContain('src/detect/package-manager.ts')
+    expect(dead).toContain('src/commands/board/opener.ts')
+    expect(dead).not.toContain('src/detect/git.ts')
+    expect(deadExceptions(ROOT)).toEqual([])
+  })
+
+  it('no key of the ratchet counts a program started outside the ports', { timeout: MEASURE_TIMEOUT }, () => {
+    const keys = [...Object.keys(readRatchet(ROOT)), ...Object.keys(debtNumbers(ROOT))]
+    expect(keys.filter(key => key.startsWith(`${DEBT_PREFIX}spawn:`))).toEqual([])
   })
 
   it('a test file and a fixture are not counted', () => {

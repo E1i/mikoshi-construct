@@ -213,28 +213,39 @@ export interface Beat {
   payload: unknown
 }
 
-export function recordBeat(db: DatabaseSync, beat: Beat): boolean {
-  const result = db.prepare(`
-    INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, ?, ?, ?)
-    ON CONFLICT (process, type) DO UPDATE SET ts = excluded.ts, payload = excluded.payload WHERE excluded.ts >= ${HEARTBEATS}.ts
-  `).run(beat.process, beat.type, beat.ts, JSON.stringify(beat.payload))
+const LATEST_BEAT = `
+  INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, ?, ?, ?)
+  ON CONFLICT (process, type) DO UPDATE SET ts = excluded.ts, payload = excluded.payload WHERE excluded.ts >= ${HEARTBEATS}.ts
+`
+
+function writeBeat(db: DatabaseSync, statement: string, beat: Beat): boolean {
+  const result = db.prepare(statement).run(beat.process, beat.type, beat.ts, JSON.stringify(beat.payload))
   return Number(result.changes) === 1
+}
+
+export function recordBeat(db: DatabaseSync, beat: Beat): boolean {
+  return writeBeat(db, LATEST_BEAT, beat)
 }
 
 export const BOARD_TIMER_PROCESS = 'bus:board-timer'
 export const BOARD_TIMER_PERIOD_MS = 10_000
 export const BOARD_STALE_TICKS = 3
 
-export function recordBoardBeat(db: DatabaseSync, ts: string): boolean {
-  return recordBeat(db, { process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS } })
+const BUILDING_FIELD = 'building'
+const FIRST_UNENDED_START = `${LATEST_BEAT} AND json_extract(${HEARTBEATS}.payload, '$.${BUILDING_FIELD}') IS NULL`
+
+export function recordBoardBeat(db: DatabaseSync, ts: string, building = false): boolean {
+  const beat = { process: BOARD_TIMER_PROCESS, type: PROCESS_HEARTBEAT, ts, payload: { process: BOARD_TIMER_PROCESS } }
+  return building ? writeBeat(db, FIRST_UNENDED_START, { ...beat, payload: { ...beat.payload, [BUILDING_FIELD]: true } }) : recordBeat(db, beat)
 }
 
 export function openBoardBeatWriter(file: string): DatabaseSync {
   return openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
 }
 
-export function lastBoardBeat(db: DatabaseSync): string | undefined {
-  return (db.prepare(`SELECT ts FROM ${HEARTBEATS} WHERE process = ? AND type = ?`).get(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT) as { ts: string } | undefined)?.ts
+export function lastBoardBeat(db: DatabaseSync): { ts: string, building: boolean } | undefined {
+  const last = db.prepare(`SELECT ts, json_extract(payload, '$.${BUILDING_FIELD}') IS NOT NULL AS building FROM ${HEARTBEATS} WHERE process = ? AND type = ?`).get(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT) as { ts: string, building: number } | undefined
+  return last && { ts: last.ts, building: last.building === 1 }
 }
 
 export const RETIRED_FIELD = 'retired'

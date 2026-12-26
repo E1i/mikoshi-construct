@@ -17,7 +17,7 @@ import { factoryLiveness } from '../../../src/commands/liveness.js'
 export type BoardDecisions = { stale: null, rows: InForceDecision[], at: number } | { stale: string }
 
 export interface BoardBeats {
-  record: (ts: string) => boolean
+  record: (ts: string, building: boolean) => boolean
   close: () => void
 }
 

@@ -689,7 +689,7 @@ export function runBoardCli(bus: BoardPageFile, busPath: string, request: BoardR
 
 export interface BoardProjection { file: string, dataFile: string, project: (now: Date) => void }
 
-export function boardProjection(board: BoardPageRepository, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
+export function boardProjection(board: BoardPageRepository, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED, started: () => void = () => {}): BoardProjection {
   const [dir, file, dataFile] = [boardDirectoryOf(busPath), path.join(boardDirectoryOf(busPath), BOARD_FILE), path.join(boardDirectoryOf(busPath), BOARD_DATA_FILE)]
   const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
   const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
@@ -700,6 +700,7 @@ export function boardProjection(board: BoardPageRepository, busPath: string, tic
     dataFile,
     project: (now) => {
       try {
+        started()
         const plan = cursor.plan(now.getTime())
         if (plan.kind !== 'none') {
           const page = boardPageOf(board, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
@@ -729,11 +730,12 @@ export function boardProjection(board: BoardPageRepository, busPath: string, tic
 const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-root.ts', import.meta.url), import.meta.url).url
 
 export interface ReadOnlyBoard { projection: BoardProjection, close: () => void }
-export interface BoardBeatWriter { record: (ts: string) => boolean, staleTicks: number }
+export interface BoardBeatWriter { record: (ts: string, building: boolean) => boolean, staleTicks: number }
 
-export function readOnlyBoardProjection(bus: BoardPageFile, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => () => void = () => () => {}): ReadOnlyBoard {
+export function readOnlyBoardProjection(bus: BoardPageFile, busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => (building: boolean) => void = () => () => {}): ReadOnlyBoard {
   const [board, beats] = [bus.open(busPath), bus.openBeats(busPath)]
-  return { projection: boardProjection(board, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), beat({ record: ts => beats.record(ts), staleTicks: bus.staleTicks }), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE))), close: () => [board, beats].forEach(open => open.close()) }
+  const recordBeat = beat({ record: (ts, building) => beats.record(ts, building), staleTicks: bus.staleTicks })
+  return { projection: boardProjection(board, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), () => recordBeat(false), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE)), () => recordBeat(true)), close: () => [board, beats].forEach(open => open.close()) }
 }
 
 export interface StartedBoardTimer { file: string, dataFile: string, stop: () => Promise<void> }
