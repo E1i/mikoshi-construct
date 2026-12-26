@@ -43,6 +43,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/supervisor/report-root.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
   'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
   'scripts/intake/witness-fields-backfill-root.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
+  'scripts/intake/tails-to-records-root.ts': { args: [], exit: 1, prints: '[bus:tails-to-records] no bus at' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
   'scripts/cli/task-close-root.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
   'scripts/nodes/close/close-root.ts': { args: [], exit: 0, prints: '[bus:close] switched off; start it with --on' },

@@ -4,6 +4,8 @@ import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
 import { latestGitHubNumber } from './pr-close.js'
 import { nextTailNumber, SUPERSEDED_TARGET, supersededReason, TAIL_ACTOR, TAIL_SOURCE, tailBodySha, tailCardLine, tailCardText, tailFiles, tailKey, tailParentOf, tailTextSha } from './tail-card.js'
 
+export { SUPERSEDED_TARGET } from './tail-card.js'
+
 export type TailRecords = Pick<ReviewReadings, 'appendCardEvent' | 'bodyOf' | 'inTransaction' | 'unstartedCardsFiledBy'>
 
 export function dropUnstartedTails(reviews: Pick<TailRecords, 'appendCardEvent' | 'unstartedCardsFiledBy'>, ts: string, pass: TailPass, kept: number | null): number[] {
