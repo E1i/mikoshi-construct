@@ -90,6 +90,7 @@ export type CiCommand = (args: string[]) => CiCommandRun
 const REPO = 'repos/{owner}/{repo}'
 const RUNS_PAGE = 100
 const CHECK_RUNS_PAGE = 100
+const JOBS_PAGE = 100
 const SHORT_HEAD_LENGTH = 7
 const AWAITING_APPROVAL = 'action_required'
 const CI_WORDS: readonly string[] = ['pending', 'green', 'red']
@@ -200,6 +201,18 @@ export function runsOnHeadEndpoint(head: string): string {
 
 export function rerunFailedJobsEndpoint(runId: number): string {
   return `${REPO}/actions/runs/${runId}/rerun-failed-jobs`
+}
+
+export function rerunRunEndpoint(runId: number): string {
+  return `${REPO}/actions/runs/${runId}/rerun`
+}
+
+export function jobsOfRunEndpoint(runId: number): string {
+  return `${REPO}/actions/runs/${runId}/jobs?filter=latest&per_page=${JOBS_PAGE}`
+}
+
+export function cancelRunEndpoint(runId: number): string {
+  return `${REPO}/actions/runs/${runId}/cancel`
 }
 
 export function pullRequestViewArgs(pr: number, repository: string): string[] {
