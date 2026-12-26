@@ -65,6 +65,55 @@ export interface ReleaseRuns {
   jobsOfRun: (runId: number) => CiRead<{ jobs: RunJob[] }>
 }
 
+export interface StoredArtifact {
+  id: number
+  run: number
+  head: string
+  createdAt: string
+  fromMain: boolean
+}
+
+export interface ClosedPull {
+  number: number
+  head: string
+  merge: string | null
+  updatedAt: string
+}
+
+export type PullOrder = 'created' | 'updated'
+
+export interface MergedMutations {
+  artifactsStored: (name: string) => CiRead<StoredArtifact[]>
+  closedPulls: (order: PullOrder, isLast: (pull: ClosedPull) => boolean) => CiRead<ClosedPull[]>
+  downloadArtifact: (runId: string | number, artifact: ArtifactRequest) => CiAct
+}
+
+interface ArtifactAnswer {
+  id: number
+  expired: boolean
+  created_at: string
+  workflow_run: { id: number, head_sha: string, head_branch: string | null, repository_id: number, head_repository_id: number } | null
+}
+
+interface PullAnswer {
+  number: number
+  updated_at: string
+  merged_at: string | null
+  merge_commit_sha: string | null
+  head: { sha: string }
+}
+
+const MAIN_BRANCH = 'main'
+const API_PAGE = 100
+
+function storedArtifact({ id, expired, created_at: createdAt, workflow_run: run }: ArtifactAnswer): StoredArtifact[] {
+  return expired || run === null ? [] : [{ id, run: run.id, head: run.head_sha, createdAt, fromMain: run.head_branch === MAIN_BRANCH && run.head_repository_id === run.repository_id }]
+}
+
+function closedPull({ number, updated_at: updatedAt, merged_at: mergedAt, merge_commit_sha: merge, head }: PullAnswer): ClosedPull {
+  return { number, head: head.sha, merge: mergedAt === null ? null : merge, updatedAt }
+}
+
 interface WorkflowRunOfHead {
   id: number
   name?: string
@@ -115,11 +164,33 @@ export class GitHubCommitCi implements CiOfCommits {
   }
 }
 
-export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns {
+export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns, MergedMutations {
   constructor(private readonly gh: GhPort = PROCESS_GH_PORT) {}
 
   private read<T>(args: string[]): CiRead<T> {
     return readGhJson<T>(call => this.gh.call(call), args)
+  }
+
+  private readPages<Answer, Item>(endpoint: string, itemsOf: (answer: Answer) => Item[], isLast: (item: Item) => boolean): CiRead<Item[]> {
+    const items: Item[] = []
+    for (let page = 1; ; page += 1) {
+      const answer = this.read<Answer>([GH_API, `${endpoint}&per_page=${API_PAGE}&page=${page}`])
+      if (answer.kind === 'failed')
+        return answer
+      const found = itemsOf(answer.value)
+      items.push(...found)
+      if (found.length < API_PAGE || isLast(found.at(-1)!))
+        return { kind: 'read', value: items }
+    }
+  }
+
+  artifactsStored(name: string): CiRead<StoredArtifact[]> {
+    const read = this.readPages<{ artifacts: ArtifactAnswer[] }, ArtifactAnswer>(`repos/{owner}/{repo}/actions/artifacts?name=${name}`, answer => answer.artifacts, () => false)
+    return read.kind === 'failed' ? read : { kind: 'read', value: read.value.flatMap(storedArtifact).sort((a, b) => b.id - a.id) }
+  }
+
+  closedPulls(order: PullOrder, isLast: (pull: ClosedPull) => boolean): CiRead<ClosedPull[]> {
+    return this.readPages<PullAnswer[], ClosedPull>(`repos/{owner}/{repo}/pulls?state=closed&base=${MAIN_BRANCH}&sort=${order}&direction=desc`, answer => answer.map(closedPull), isLast)
   }
 
   pullRequest(pr: PullRequest, repository: string): PrDetails {
@@ -179,13 +250,23 @@ export interface CiWorld {
   releaseRuns?: Record<string, ReleaseRun>
   pullRequestRuns?: Record<string, ReleaseRun>
   artifacts?: Record<string, string[]>
+  stored?: Record<string, StoredArtifact[]>
+  closed?: ClosedPull[]
 }
 
-export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns, PullRequestRuns {
+export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns, PullRequestRuns, MergedMutations {
   readonly cancelled: RunIdentity[] = []
   readonly downloaded: ArtifactRequest[] = []
 
   constructor(private readonly world: CiWorld = {}) {}
+
+  artifactsStored(name: string): CiRead<StoredArtifact[]> {
+    return { kind: 'read', value: [...this.world.stored?.[name] ?? []].sort((a, b) => b.id - a.id) }
+  }
+
+  closedPulls(): CiRead<ClosedPull[]> {
+    return { kind: 'read', value: this.world.closed ?? [] }
+  }
 
   onCommit(sha: string, requiredCheck = REQUIRED_CHECK): CommitCi {
     return commitCiOfRuns(this.world.commits?.[sha] ?? [], requiredCheck)

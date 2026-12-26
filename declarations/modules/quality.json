@@ -68,6 +68,8 @@
     "scripts/ci/mutants/child.ts",
     "scripts/ci/mutants/ci-run.ts",
     "scripts/ci/mutants/generate.ts",
+    "scripts/ci/mutants/night-backlog.ts",
+    "scripts/ci/mutants/night-run.ts",
     "scripts/ci/mutants/run.ts",
     "scripts/ci/mutants/survivors.ts",
     "scripts/ci/no-match-reporter.ts",

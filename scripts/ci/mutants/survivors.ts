@@ -10,6 +10,8 @@ import { messageOf } from '../../core/errors.js'
 export const MUTATIONS_JOB = 'mutations'
 export const SURVIVORS_ARTIFACT = 'mutation-survivors'
 export const SURVIVORS_FILE = 'mutation-survivors.json'
+export const NIGHT_ARTIFACT = 'mutations-night'
+export const NIGHT_FILE = 'mutations-night.json'
 export const SURVIVORS_CONTRACT = 2
 export const SURVIVORS_CONTRACT_BEFORE_UNCHECKED = 1
 
@@ -35,6 +37,25 @@ export interface Survivors extends MutantsLeft {
   head: string
 }
 
+export interface NightMutant extends SurvivingMutant {
+  pr: number
+}
+
+export interface NightUnchecked extends NightMutant {
+  reason: string
+  nights: number
+}
+
+export interface NightReport {
+  head: string
+  taken: number[]
+  survivors: NightMutant[]
+  killed: NightMutant[]
+  gone: NightMutant[]
+  unchecked: NightUnchecked[]
+}
+
+export type ParsedNight = { read: NightReport } | { refused: string }
 export type ParsedSurvivors = { read: Survivors } | { refused: string }
 
 type Checks = Readonly<Record<string, (value: unknown) => boolean>>
@@ -56,6 +77,10 @@ const FIELDS_BEFORE_UNCHECKED: Checks = { ...REPORT_FIELDS, contract: value => v
 
 const SURVIVOR_FIELDS: Checks = { file: isFilledText, line: isCountFrom(1), operator: isFilledText, source: isFilledText, replacement: isText }
 const UNCHECKED_FIELDS: Checks = { ...SURVIVOR_FIELDS, reason: isFilledText }
+
+const NIGHT_FIELDS: Checks = { ...REPORT_FIELDS, taken: value => Array.isArray(value) && value.every(isCountFrom(1)), killed: Array.isArray, gone: Array.isArray }
+const NIGHT_MUTANT_FIELDS: Checks = { ...SURVIVOR_FIELDS, pr: isCountFrom(1) }
+const NIGHT_UNCHECKED_FIELDS: Checks = { ...NIGHT_MUTANT_FIELDS, reason: isFilledText, nights: isCountFrom(1) }
 
 interface Report {
   head: string
@@ -92,14 +117,39 @@ function isBeforeUnchecked(value: unknown): boolean {
   return (value as { contract?: unknown } | null)?.contract === SURVIVORS_CONTRACT_BEFORE_UNCHECKED
 }
 
-export function parseSurvivors(text: string): ParsedSurvivors {
-  let value: unknown
+function jsonIn(text: string): { value: unknown } | { refused: string } {
   try {
-    value = JSON.parse(text)
+    return { value: JSON.parse(text) }
   }
   catch (error) {
     return { refused: `it is not JSON: ${messageOf(error)}` }
   }
+}
+
+export function nightText(report: NightReport): string {
+  return `${JSON.stringify({ contract: SURVIVORS_CONTRACT, ...report }, null, 2)}\n`
+}
+
+export function parseNight(text: string): ParsedNight {
+  const json = jsonIn(text)
+  if ('refused' in json)
+    return json
+  const misshapen = faultIn('night', json.value, NIGHT_FIELDS)
+  if (misshapen !== null)
+    return { refused: misshapen }
+  const { head, taken, survivors, killed, gone, unchecked } = json.value as NightReport
+  const fault = faultAmong('survivors', survivors, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('killed', killed, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('gone', gone, NIGHT_MUTANT_FIELDS)
+    ?? faultAmong('unchecked', unchecked, NIGHT_UNCHECKED_FIELDS)
+  return fault === null ? { read: { head, taken, survivors, killed, gone, unchecked } } : { refused: fault }
+}
+
+export function parseSurvivors(text: string): ParsedSurvivors {
+  const json = jsonIn(text)
+  if ('refused' in json)
+    return json
+  const { value } = json
   const misshapen = faultIn('survivors', value, isBeforeUnchecked(value) ? FIELDS_BEFORE_UNCHECKED : REPORT_FIELDS)
   if (misshapen !== null)
     return { refused: misshapen }
@@ -109,33 +159,48 @@ export function parseSurvivors(text: string): ParsedSurvivors {
   return fault === null ? { read: { head, survivors, unchecked: named, unnamed } } : { refused: fault }
 }
 
-export type SurvivorsOfRun
-  = | { kind: 'read' } & MutantsLeft
-    | { kind: 'later', why: string }
-    | { kind: 'unread', why: string }
+type Unread = { kind: 'later', why: string } | { kind: 'unread', why: string }
+
+export type SurvivorsOfRun = { kind: 'read' } & MutantsLeft | Unread
+export type NightOfRun = { kind: 'read' } & NightReport | Unread
 
 type SurvivorsDownload = (...asked: Parameters<ArtifactDownload>) => CiAct
 
+interface AskedArtifact<Report> {
+  run: number
+  name: string
+  file: string
+  parse: (text: string) => { read: Report } | { refused: string }
+}
+
 const NO_ARTIFACT_CAUSE: GhFailureCause = 'failed'
 
-export function survivorsOfRun(download: SurvivorsDownload, run: number, head: string): SurvivorsOfRun {
-  const dir = mkdtempSync(path.join(tmpdir(), `${SURVIVORS_ARTIFACT}-`))
+function artifactOfRun<Report>(download: SurvivorsDownload, { run, name, file, parse }: AskedArtifact<Report>): { kind: 'read', report: Report } | Unread {
+  const dir = mkdtempSync(path.join(tmpdir(), `${name}-`))
   try {
-    const downloaded = download(run, { name: SURVIVORS_ARTIFACT, dir })
+    const downloaded = download(run, { name, dir })
     if (!downloaded.done)
-      return { kind: (downloaded.cause ?? NO_ARTIFACT_CAUSE) === NO_ARTIFACT_CAUSE ? 'unread' : 'later', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} was not downloaded: ${downloaded.reason}` }
-    const parsed = parseSurvivors(readFileSync(path.join(dir, SURVIVORS_FILE), 'utf8'))
-    if ('refused' in parsed)
-      return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} was refused: ${parsed.refused}` }
-    const { head: judged, ...left } = parsed.read
-    if (judged !== head)
-      return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} names the head ${judged}, not ${head}` }
-    return { kind: 'read', ...left }
+      return { kind: (downloaded.cause ?? NO_ARTIFACT_CAUSE) === NO_ARTIFACT_CAUSE ? 'unread' : 'later', why: `the ${name} artifact of run ${run} was not downloaded: ${downloaded.reason}` }
+    const parsed = parse(readFileSync(path.join(dir, file), 'utf8'))
+    return 'refused' in parsed ? { kind: 'unread', why: `the ${name} artifact of run ${run} was refused: ${parsed.refused}` } : { kind: 'read', report: parsed.read }
   }
   catch (error) {
-    return { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} could not be read: ${messageOf(error)}` }
+    return { kind: 'unread', why: `the ${name} artifact of run ${run} could not be read: ${messageOf(error)}` }
   }
   finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+export function survivorsOfRun(download: SurvivorsDownload, run: number, head: string): SurvivorsOfRun {
+  const artifact = artifactOfRun(download, { run, name: SURVIVORS_ARTIFACT, file: SURVIVORS_FILE, parse: parseSurvivors })
+  if (artifact.kind !== 'read')
+    return artifact
+  const { head: judged, ...left } = artifact.report
+  return judged === head ? { kind: 'read', ...left } : { kind: 'unread', why: `the ${SURVIVORS_ARTIFACT} artifact of run ${run} names the head ${judged}, not ${head}` }
+}
+
+export function nightOfRun(download: SurvivorsDownload, run: number): NightOfRun {
+  const artifact = artifactOfRun(download, { run, name: NIGHT_ARTIFACT, file: NIGHT_FILE, parse: parseNight })
+  return artifact.kind === 'read' ? { kind: 'read', ...artifact.report } : artifact
 }
