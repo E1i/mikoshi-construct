@@ -1,4 +1,4 @@
-import type { BusEvent, CardActivity, WatchDeps, WatchSignal } from '../../window/watch.js'
+import type { BoardBeat, BusEvent, CardActivity, WatchDeps, WatchSignal } from '../../window/watch.js'
 import type { WindowPr } from '../../window/window-prs.js'
 import { Buffer } from 'node:buffer'
 import { spawn } from 'node:child_process'
@@ -1363,6 +1363,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
 describe('miko:watch wakes the window once per unchanged signal, whatever its kind', () => {
   const NOW = Date.parse('2026-11-24T08:00:00.000Z')
   const beatAt = (minutesAgo: number): string => new Date(NOW - minutesAgo * 60_000).toISOString()
+  const endedAt = (minutesAgo: number): BoardBeat => ({ ts: beatAt(minutesAgo), building: false })
   const OTHER_KIND: WatchSignal = { kind: 'any kind', subject: 'any subject', facts: 'fact 1', line: 'any kind: fact 1' }
 
   interface Reading { emitted: string[], run: () => Promise<void>, fenceLine: () => string | undefined }
@@ -1405,7 +1406,7 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
   }
 
   it('a second unchanged signal of the same kind and subject does not wake the window', async () => {
-    for (const signal of [boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND]) {
+    for (const signal of [boardStaleOf(WINDOW_SESSION_BUS, endedAt(5), NOW)[0]!, OTHER_KIND]) {
       const watch = onceWatch(() => [signal])
       await watch.run()
       expect(watch.emitted).toEqual([signal.line])
@@ -1415,11 +1416,11 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
   }, 10_000)
 
   it('a signal with a new fact wakes the window again', async () => {
-    let reading = [boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND]
+    let reading = [boardStaleOf(WINDOW_SESSION_BUS, endedAt(5), NOW)[0]!, OTHER_KIND]
     const watch = onceWatch(() => reading)
     await watch.run()
     expect(watch.emitted).toEqual([reading.map(signal => signal.line).join('\n')])
-    reading = [boardStaleOf(WINDOW_SESSION_BUS, beatAt(2), NOW)[0]!, { ...OTHER_KIND, facts: 'fact 2', line: 'any kind: fact 2' }]
+    reading = [boardStaleOf(WINDOW_SESSION_BUS, endedAt(2), NOW)[0]!, { ...OTHER_KIND, facts: 'fact 2', line: 'any kind: fact 2' }]
     await watch.run()
     expect(watch.emitted.slice(1)).toEqual([reading.map(signal => signal.line).join('\n')])
     expect(reading[0]!.kind).toBe(BOARD_STALE)
@@ -1439,7 +1440,7 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
     roots.push(handoff)
     const deps = productionDeps(handoff, path.join(handoff, 'bus.db'), claudeClient)
     expect(deps.wokenSignals()).toEqual(new Map())
-    deps.rememberSignals([boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND])
+    deps.rememberSignals([boardStaleOf(WINDOW_SESSION_BUS, endedAt(5), NOW)[0]!, OTHER_KIND])
     deps.rememberSignals([{ ...OTHER_KIND, facts: 'fact 2' }])
     expect(productionDeps(handoff, path.join(handoff, 'bus.db'), claudeClient).wokenSignals()).toEqual(new Map([[`${BOARD_STALE} · board timer`, beatAt(5)], ['any kind · any subject', 'fact 2']]))
     expect(existsSync(path.join(handoff, WOKEN_SIGNALS))).toBe(true)
