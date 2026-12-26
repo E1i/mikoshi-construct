@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../../core/db.js'
 import type { Node, NodeStep } from '../../core/node.js'
 import { once } from 'node:events'
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
@@ -191,6 +191,105 @@ describe('bus.db', () => {
     expect(reduce(db, 'rebuild', busProjections()).rejected).toBe(0)
     expect(recordsOf(db)).toEqual(both)
     db.close()
+  })
+
+  describe('opened by the code of a checkout', () => {
+    const MISSING_COLUMN = 'run'
+
+    function machine(): { home: string, live: string, outside: string, main: string, linked: string, installed: string } {
+      const root = mkdtempSync(path.join(tmpdir(), 'bus-schema-'))
+      roots.push(root)
+      const home = path.join(root, 'home')
+      const main = path.join(root, 'main', 'code', 'core')
+      const linked = path.join(root, 'linked', 'code', 'core')
+      const installed = path.join(root, 'linked', 'node_modules', 'mikoshi-construct', 'dist')
+      for (const dir of [main, linked, installed, path.join(root, 'main', '.git')])
+        mkdirSync(dir, { recursive: true })
+      writeFileSync(path.join(root, 'linked', '.git'), `gitdir: ${path.join(root, 'main', '.git', 'worktrees', 'linked')}\n`)
+      return { home, live: path.join(home, '.construct', 'bus.db'), outside: path.join(root, 'copy', 'bus.db'), main, linked, installed }
+    }
+
+    function behindTheCode(file: string, home: string, codeDir: string): void {
+      const db = openBus(file, { home, codeDir })
+      db.exec(`ALTER TABLE mutation_records DROP COLUMN ${MISSING_COLUMN}; DROP TABLE card_releases; DROP INDEX events_by_card;`)
+      db.close()
+    }
+
+    function schemaOf(db: DatabaseSync): unknown[] {
+      return db.prepare('SELECT type, name, sql FROM sqlite_master ORDER BY type, name').all().map(row => ({ ...row }))
+    }
+
+    function has(db: DatabaseSync): { column: boolean, table: boolean, index: boolean } {
+      const names = db.prepare('SELECT name FROM sqlite_master').all().map(row => row.name)
+      const columns = db.prepare(`SELECT name FROM pragma_table_info('mutation_records')`).all().map(row => row.name)
+      return { column: columns.includes(MISSING_COLUMN), table: names.includes('card_releases'), index: names.includes('events_by_card') }
+    }
+
+    const UPGRADED = { column: true, table: true, index: true }
+    const LEFT_AS_IT_WAS = { column: false, table: false, index: false }
+
+    it('code in a linked worktree opens a live bus and adds no table and no column to it', () => {
+      const { home, live, main, linked } = machine()
+      const ownBus = path.join(home, '.construct', 'owner--repo', 'bus.db')
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      for (const file of [live, ownBus]) {
+        behindTheCode(file, home, main)
+        const db = openBus(file, { home, codeDir: linked })
+        expect(has(db)).toEqual(LEFT_AS_IT_WAS)
+        expect(db.prepare('PRAGMA foreign_keys').get()).toEqual({ foreign_keys: 1 })
+        expect(db.prepare('PRAGMA cache_size').get()).toEqual({ cache_size: -CACHE_KIB })
+        expect(appendEvent(db, observed())).toBe(true)
+        db.close()
+      }
+      expect(stderr).toHaveBeenCalledTimes(2)
+    })
+
+    it('code in the main checkout adds the missing column to a live bus that a linked worktree left as it was, and the worktree names that column', () => {
+      const { home, live, main, linked } = machine()
+      behindTheCode(live, home, main)
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      openBus(live, { home, codeDir: linked }).close()
+      expect(stderr.mock.calls).toEqual([[`the live bus ${live} is opened as it is by the code of a linked worktree; missing: table card_releases, column mutation_records.${MISSING_COLUMN}; the bus of main adds them once the card has merged`]])
+
+      const db = openBus(live, { home, codeDir: main })
+      expect(has(db)).toEqual(UPGRADED)
+      expect(stderr).toHaveBeenCalledTimes(1)
+      db.close()
+    })
+
+    it('a bus outside the live buses, and a live bus that does not exist yet, get the schema from a linked worktree', () => {
+      const { home, live, outside, linked } = machine()
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      behindTheCode(outside, home, linked)
+      for (const file of [outside, live]) {
+        const db = openBus(file, { home, codeDir: linked })
+        expect(has(db)).toEqual(UPGRADED)
+        db.close()
+      }
+      expect(stderr).not.toHaveBeenCalled()
+    })
+
+    it('an installed build under node_modules of a linked worktree still upgrades its live bus', () => {
+      const { home, live, main, installed } = machine()
+      behindTheCode(live, home, main)
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const db = openBus(live, { home, codeDir: installed })
+      expect(has(db)).toEqual(UPGRADED)
+      expect(stderr).not.toHaveBeenCalled()
+      db.close()
+    })
+
+    it('a complete live bus opened from a linked worktree prints nothing and keeps its schema', () => {
+      const { home, live, main, linked } = machine()
+      const born = openBus(live, { home, codeDir: main })
+      const before = schemaOf(born)
+      born.close()
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const db = openBus(live, { home, codeDir: linked })
+      expect(schemaOf(db)).toEqual(before)
+      expect(stderr).not.toHaveBeenCalled()
+      db.close()
+    })
   })
 
   it('a second event with the same dedupe_key is not inserted', () => {
