@@ -29,6 +29,7 @@
     "construct-answer": "dist/scripts/owner/answer.js",
     "construct-factory": "dist/scripts/supervisor/start-root.js",
     "construct-intake": "dist/scripts/cli/intake-root.js",
+    "construct-mutations": "dist/scripts/cli/mutations-root.js",
     "miko": "dist/scripts/window/miko.js",
     "mikoshi-construct": "dist/cli.js"
   },
@@ -120,6 +121,7 @@
     "miko:pull": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/window/pull.ts",
     "miko:watch": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/window/watch-root.ts",
     "mutate": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/mutate-root.ts",
+    "mutations": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/mutations-root.ts",
     "morse:approve": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ladder/morse-approve-entry.ts",
     "morse:predict": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/morse/cli.ts predict",
     "prepack": "pnpm --silent build --silent",
@@ -207,6 +209,7 @@
     "morse:approve": "writes a MORSE approval, and only that, when run by hand; its own tests are its gate",
     "morse:predict": "appends one MORSE path prediction for a diff to a journal outside the repository when run by hand; the review worker calls the same predict in process; its own tests are its gate",
     "mutate": "construct mutate with its mutation-judged line written to the bus when run by hand; its own tests are its gate",
+    "mutations": "runs the mutations of the project it is started in, as construct-mutations does from the package; a survivor never makes it red, and its own tests are its gate",
     "owner:answer": "answers one open owner wait by the number of an option, moves a card by one exact action, or records a decision, through the bus's own requests when the owner runs it by hand; words move nothing; its own tests are its gate",
     "owner:session": "a read-only print, run by hand without the window, of what the live session of a card does now, its last actions from the transcript with their times and its long gaps, or with --coverage the round measurements by size and contour; not a verdict on a change; scripts/tests/owner/session-view.test.ts is its gate",
     "owner:command": "writes the patch and the command the window hands the owner for a card tree into ~/.construct/probes/owner-<card> when run by hand; its own tests are its gate",

@@ -73,7 +73,7 @@ const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'compact-
 
 const NODE_ROOTS = within(factory('nodes'), 'answer/answer-root.ts', 'close/close-root.ts', 'launch/launch-root.ts', 'merge/merge-root.ts', 'restart/restart-root.ts', 'review/review-root.ts', 'update/update-root.ts', 'witness/witness-root.ts')
 
-const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'decisions-root.ts', 'import-root.ts', 'measures-root.ts', 'shard-root.ts')
+const COMMAND_ROOTS = within(factory('cli'), 'board-root.ts', 'decisions-root.ts', 'import-root.ts', 'measures-root.ts', 'mutations-root.ts', 'shard-root.ts')
 
 const SCRATCH_ROOT = factory('scratch/run-root.ts')
 

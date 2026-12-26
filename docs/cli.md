@@ -2609,6 +2609,43 @@ exits `1`. `--dry-run` is refused the same way, for `--draft` and for `--admit`:
 preview of the write and numbers against the same cards, which it cannot read without the bus. From the checkout of mikoshi-construct itself the same command is
 `pnpm intake`.
 
+## construct-mutations
+
+A bin of its own beside `construct`, `dist/scripts/cli/mutations-root.js`, for the CI of your
+repository. It changes your code one small mutation at a time, runs the tests that load the changed
+file, and records each mutation no test noticed.
+
+```bash
+construct-mutations pr --out <directory> [--minutes <n>]
+construct-mutations night --out <directory> [--range <first-last>]
+```
+
+The project is the root of the git repository the command is started in. Vitest and TypeScript are
+loaded from that project, so both must be installed there.
+
+- **`pr`** judges the lines a pull request changes. It compares the checked-out merge commit with its
+  first parent, so check out the merge commit GitHub makes for the pull request with a depth of at least
+  2. It writes `mutation-survivors.json`; upload it as the artifact `mutation-survivors`.
+- **`night`** runs on the default branch and finishes what the pull requests left unchecked. It reads the
+  `mutation-survivors` artifacts of the merged pull requests and the `mutations-night` artifact of the
+  night before with `gh`, which needs a token that reads actions and pull requests, and the full git
+  history for `--range`. It writes `mutations-night.json`; upload it as the artifact `mutations-night`.
+
+| Flag | Meaning |
+|---|---|
+| `--out <directory>` | Where the file is written. Required; made when it does not exist. |
+| `--minutes <n>` | `pr` only: how long the run may take, a whole number from 1 up, 15 by default. A mutation that did not fit is recorded as unchecked. |
+| `--range <first-last>` | `night` only: merged pull requests whose mutations are generated again and judged, such as `12-40`. |
+
+The process that runs your tests does not get the token `gh` reads: `GH_TOKEN`, `GITHUB_TOKEN` and their
+enterprise forms are removed from its environment.
+
+Exit `0` when the run ended and wrote its file, also when mutations survived; `1` when it could not
+finish, such as a checkout that is no merge commit or a `gh` that did not answer, and then no file is
+written; `2` when an argument is not one of the forms above, the directory is in no git repository, or
+Vitest or TypeScript is missing in the project, with one line that names it. From the checkout of
+mikoshi-construct itself the same command is `pnpm mutations`.
+
 ## construct-factory
 
 A bin of its own beside `construct`, not a subcommand: the CLI starts no process, and this command

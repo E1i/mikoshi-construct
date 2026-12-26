@@ -106,8 +106,8 @@ interface PullAnswer {
 const MAIN_BRANCH = 'main'
 const API_PAGE = 100
 
-function storedArtifact({ id, expired, created_at: createdAt, workflow_run: run }: ArtifactAnswer): StoredArtifact[] {
-  return expired || run === null ? [] : [{ id, run: run.id, head: run.head_sha, createdAt, fromMain: run.head_branch === MAIN_BRANCH && run.head_repository_id === run.repository_id }]
+function storedArtifact({ id, expired, created_at: createdAt, workflow_run: run }: ArtifactAnswer, branch: string): StoredArtifact[] {
+  return expired || run === null ? [] : [{ id, run: run.id, head: run.head_sha, createdAt, fromMain: run.head_branch === branch && run.head_repository_id === run.repository_id }]
 }
 
 function closedPull({ number, updated_at: updatedAt, merged_at: mergedAt, merge_commit_sha: merge, head }: PullAnswer): ClosedPull {
@@ -165,10 +165,15 @@ export class GitHubCommitCi implements CiOfCommits {
 }
 
 export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns, MergedMutations {
-  constructor(private readonly gh: GhPort = PROCESS_GH_PORT) {}
+  constructor(private readonly gh: GhPort = PROCESS_GH_PORT, private readonly branch = MAIN_BRANCH) {}
 
   private read<T>(args: string[]): CiRead<T> {
     return readGhJson<T>(call => this.gh.call(call), args)
+  }
+
+  defaultBranch(): CiRead<string> {
+    const repository = this.read<{ default_branch: string }>([GH_API, 'repos/{owner}/{repo}'])
+    return repository.kind === 'failed' ? repository : { kind: 'read', value: repository.value.default_branch }
   }
 
   private readPages<Answer, Item>(endpoint: string, itemsOf: (answer: Answer) => Item[], isLast: (item: Item) => boolean): CiRead<Item[]> {
@@ -186,11 +191,11 @@ export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns, MergedMut
 
   artifactsStored(name: string): CiRead<StoredArtifact[]> {
     const read = this.readPages<{ artifacts: ArtifactAnswer[] }, ArtifactAnswer>(`repos/{owner}/{repo}/actions/artifacts?name=${name}`, answer => answer.artifacts, () => false)
-    return read.kind === 'failed' ? read : { kind: 'read', value: read.value.flatMap(storedArtifact).sort((a, b) => b.id - a.id) }
+    return read.kind === 'failed' ? read : { kind: 'read', value: read.value.flatMap(artifact => storedArtifact(artifact, this.branch)).sort((a, b) => b.id - a.id) }
   }
 
   closedPulls(order: PullOrder, isLast: (pull: ClosedPull) => boolean): CiRead<ClosedPull[]> {
-    return this.readPages<PullAnswer[], ClosedPull>(`repos/{owner}/{repo}/pulls?state=closed&base=${MAIN_BRANCH}&sort=${order}&direction=desc`, answer => answer.map(closedPull), isLast)
+    return this.readPages<PullAnswer[], ClosedPull>(`repos/{owner}/{repo}/pulls?state=closed&base=${encodeURIComponent(this.branch)}&sort=${order}&direction=desc`, answer => answer.map(closedPull), isLast)
   }
 
   pullRequest(pr: PullRequest, repository: string): PrDetails {

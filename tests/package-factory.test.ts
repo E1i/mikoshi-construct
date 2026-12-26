@@ -46,6 +46,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/intake/tails-to-records-root.ts': { args: [], exit: 1, prints: '[bus:tails-to-records] no bus at' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
   'scripts/cli/task-close-root.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
+  'scripts/cli/mutations-root.ts': { args: ['pr'], exit: 2, prints: '[construct-mutations] --out names the directory' },
   'scripts/nodes/close/close-root.ts': { args: [], exit: 0, prints: '[bus:close] switched off; start it with --on' },
   'scripts/cli/task-start-root.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
   'scripts/supervisor/start-root.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
