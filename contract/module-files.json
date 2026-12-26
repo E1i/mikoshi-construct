@@ -1580,6 +1580,8 @@
     "scripts/tests/nodes/witness-holds-no-connection.test.ts",
     "scripts/tests/nodes/witness-title-before-push.test.ts",
     "scripts/tests/nodes/witness/killed-check-is-not-red.test.ts",
+    "scripts/tests/nodes/witness/timed-shell-mutations.test.ts",
+    "scripts/tests/nodes/witness/witness-mutations.test.ts",
     "scripts/tests/owner/answer-stop-word.test.ts",
     "scripts/tests/owner/channel.test.ts",
     "scripts/tests/owner/construct-answer.test.ts",
