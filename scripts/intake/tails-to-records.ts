@@ -11,6 +11,7 @@ export const READ_FROM_PROSE = 'review:prose'
 
 const TAIL_CARD = /^card: #\d+ \S+-tail \[/
 const PULL_OF_THE_REVIEW = /^Tail of card #\d+: the review of PR #(\d+) at ([0-9a-f]+) /
+const ORIGIN_BY_HAND = /^(?:Review tail|Tail) of (?:card )?#(\d+)[^#\d][^#]*\bPR #(\d+)/
 const REVIEWED = String.raw`^Tail of card #\d+: the review of PR #\S+ at \S+ recorded pass`
 const ONLY_MUTATIONS = new RegExp(String.raw`${REVIEWED} (?:because every finding was a surviving mutation|with a surviving mutation|with surviving mutations(?: that escaped the card session's pre-push mutation run)?) \(D-638\)\. Kill (?:it|each one|each surviving mutation) with a test; the (?:finding|findings|mutations), word for word:$`)
 const MUTATIONS_AND_BODY_NOTES = new RegExp(String.raw`${REVIEWED} because every finding was a surviving mutation or a note on the pull request body \(D-638\)\. Kill each surviving mutation with a test and settle each body note through the pull request body; the findings, word for word:$`)
@@ -26,6 +27,7 @@ const SURVIVES = /surviv/gi
 const CUT_SHORT = '…'
 const STARTS_WITH_A_SIGN = /^\s*(?:[=!]==?|&&|\|\||\?\?|[<>]=?)\s/
 const WORD = /\w/
+const SAYS_SOMETHING = /[\p{L}\p{N}]/u
 const ROW_TEXTS = ['words', 'file', 'source', 'replacement'] as const
 
 export interface NamedChange {
@@ -47,6 +49,11 @@ export interface CodeFiles {
 export interface PullOfTail {
   pr: number
   head: string
+}
+
+interface SeenPull {
+  pr: number | null
+  head: string | null
 }
 
 export interface TailsParts {
@@ -87,6 +94,12 @@ interface TailBody {
   otherWork: string[]
   onlyMutations: boolean
   pull: PullOfTail | null
+  origin: OriginOfTail | null
+}
+
+interface OriginOfTail {
+  card: number
+  pr: number
 }
 
 type Place
@@ -103,19 +116,22 @@ interface HoldingLine {
 export function tailBodyOf(text: string): TailBody {
   const lines = text.split(LINE_BREAK).map(line => line.trimEnd())
   const start = lines.indexOf('')
-  const body: TailBody = { findings: [], otherWork: [], onlyMutations: false, pull: null }
-  let insideFinding = false
+  const body: TailBody = { findings: [], otherWork: [], onlyMutations: false, pull: null, origin: null }
+  let open: string[] | null = null
   let insideWitnesses = false
   for (const line of start === -1 ? [] : lines.slice(start)) {
     const pull = PULL_OF_THE_REVIEW.exec(line)
     if (pull !== null)
       body.pull = { pr: Number(pull[1]), head: pull[2]! }
+    const origin = ORIGIN_BY_HAND.exec(line)
+    if (origin !== null)
+      body.origin ??= { card: Number(origin[1]), pr: Number(origin[2]) }
     if (line === '') {
-      insideFinding = false
+      open = null
       insideWitnesses = false
     }
     else if (line === WITNESSES_HEADING) {
-      insideFinding = false
+      open = null
       insideWitnesses = true
     }
     else if (insideWitnesses) {
@@ -123,19 +139,28 @@ export function tailBodyOf(text: string): TailBody {
     }
     else if (line.startsWith(BULLET)) {
       body.findings.push(line.slice(BULLET.length))
-      insideFinding = true
+      open = body.findings
     }
-    else if (insideFinding) {
+    else if (open === body.findings) {
       body.findings.push(`${body.findings.pop()}${LINE_BREAK}${line}`)
     }
     else if (ONLY_MUTATIONS.test(line)) {
       body.onlyMutations = true
     }
     else if (!MUTATIONS_AND_BODY_NOTES.test(line) && !FIELD_LINE.test(line)) {
-      body.otherWork.push(line)
+      body.otherWork.push(open === body.otherWork ? `${body.otherWork.pop()}${LINE_BREAK}${line}` : line)
+      open = body.otherWork
     }
   }
   return body
+}
+
+export function pullLeftBy(rows: readonly SeenPull[], observed: () => readonly SeenPull[]): PullOfTail | null {
+  const last = rows.at(-1)
+  if (last === undefined || last.pr === null)
+    return null
+  const head = last.head ?? observed().filter(seen => seen.pr === last.pr && seen.head !== null).at(-1)?.head ?? null
+  return head === null ? null : { pr: last.pr, head }
 }
 
 function countOf(pattern: RegExp, text: string): number {
@@ -200,19 +225,46 @@ function isRowOf(row: SurvivorRow, card: number, words: string): boolean {
   return row.card === card && row.words.trim() === words.trim()
 }
 
+function standsOnceIn(paragraphs: readonly string[], words: string): boolean {
+  return paragraphs.reduce((times, paragraph) => times + paragraph.split(words).length - 1, 0) === 1
+}
+
+function unquotedOf(paragraph: string, quotes: readonly string[]): string[] {
+  const quoted = quotes.flatMap((words) => {
+    const from = paragraph.indexOf(words)
+    return from === -1 ? [] : [{ from, to: from + words.length }]
+  }).sort((left, right) => left.from - right.from)
+  const left: string[] = []
+  let at = 0
+  for (const { from, to } of quoted) {
+    left.push(paragraph.slice(at, Math.max(at, from)))
+    at = Math.max(at, to)
+  }
+  return [...left, paragraph.slice(at)].map(text => text.trim()).filter(text => SAYS_SOMETHING.test(text))
+}
+
 class TailReader {
   constructor(private readonly parts: TailsParts, private readonly rows: readonly SurvivorRow[]) {}
 
-  read(card: number, text: string, parent: number | null): TailOutcome {
+  read(card: number, text: string, depends: number | null): TailOutcome {
     const body = tailBodyOf(text)
-    const pull = body.pull ?? (parent === null ? null : this.parts.pullOf(parent))
-    const settled = body.findings.flatMap((words) => {
+    const parent = body.origin?.card ?? depends
+    const pull = body.pull ?? this.pullOfParent(parent, body.origin)
+    const ofFindings = body.findings.flatMap((words) => {
       const rows = this.rows.filter(row => isRowOf(row, card, words))
       const changes = rows.length > 0 ? rows : [changeInProse(words, body.onlyMutations)]
       return changes.map(change => this.settle(words, change, pull, parent))
     })
-    const closes = settled.length > 0 && body.otherWork.length === 0 && settled.every(({ kind }) => kind !== 'unclear')
-    return { card, settled, otherWork: body.otherWork, closes }
+    const quoting = this.rows.filter(row => row.card === card && !body.findings.some(words => isRowOf(row, card, words)) && standsOnceIn(body.otherWork, row.words.trim()))
+    const settled = [...ofFindings, ...quoting.map(row => this.settle(row.words, row, pull, parent))]
+    const otherWork = body.otherWork.flatMap(paragraph => unquotedOf(paragraph, quoting.map(({ words }) => words.trim())))
+    const closes = settled.length > 0 && otherWork.length === 0 && settled.every(({ kind }) => kind !== 'unclear')
+    return { card, settled, otherWork, closes }
+  }
+
+  private pullOfParent(parent: number | null, origin: OriginOfTail | null): PullOfTail | null {
+    const pull = parent === null ? null : this.parts.pullOf(parent)
+    return origin === null || pull?.pr === origin.pr ? pull : null
   }
 
   private settle(words: string, change: NamedChange | null, pull: PullOfTail | null, parent: number | null): Settled {
@@ -287,7 +339,7 @@ function rowFaults(row: unknown, at: number): string[] {
   if (row === null || typeof row !== 'object')
     return [`row ${at + 1} is not an object`]
   const value = row as Record<string, unknown>
-  const missing = ROW_TEXTS.filter(key => typeof value[key] !== 'string' || (key !== 'replacement' && value[key] === ''))
+  const missing = ROW_TEXTS.filter(key => typeof value[key] !== 'string' || (key !== 'replacement' && String(value[key]).trim() === ''))
   return [...(Number.isInteger(value.card) ? [] : ['card']), ...missing].map(key => `row ${at + 1} has no ${key}`)
 }
 
@@ -322,10 +374,10 @@ export function movedLines({ tails, unusedRows, added, closed }: TailsMoved, wri
   return [
     ...tails.flatMap(tail => [
       ...tail.settled.map(finding => settledLine(tail.card, finding)),
-      ...tail.otherWork.map(line => `#${tail.card} asks for other work: ${line}`),
+      ...tail.otherWork.map(line => `#${tail.card} asks for other work, or names a survivor that needs a row: ${line}`),
       endLine(tail, write),
     ]),
-    ...unusedRows.map(({ card, words }) => `the row of #${card} matches no finding of a tail that never started: ${words}`),
+    ...unusedRows.map(({ card, words }) => `the row of #${card} matches no finding and no words that stand once in a tail that never started: ${words}`),
     write
       ? `${tails.length} tails read, ${added} records written, ${closed.length} cards closed`
       : `${tails.length} tails read, ${tails.filter(({ closes }) => closes).length} would close; nothing is written without --write`,

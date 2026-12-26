@@ -1,12 +1,14 @@
-import type { SurvivorRow, TailsParts } from './tails-to-records.js'
+import type { PullOfTail, SurvivorRow, TailsParts } from './tails-to-records.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { fromArchivedCardRows } from '../core/archive.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { MODULE_FILES } from '../core/declarations.js'
 import { messageOf } from '../core/errors.js'
+import { PR_OBSERVED } from '../core/events.js'
 import { generatorOf } from '../core/generated-files.js'
 import { mutationRowsOf } from '../core/mutation-rows.js'
 import { ofCard } from '../core/pr-readings.js'
@@ -19,7 +21,7 @@ import { isTest } from '../policy/touch-scope.js'
 import { processGit } from '../ports/git.js'
 import { ownerOfPull } from '../supervisor/composition-merge.js'
 import { busContract, SESSION_BUS } from '../supervisor/composition.js'
-import { movedLines, moveTails, rowsOf } from './tails-to-records.js'
+import { movedLines, moveTails, pullLeftBy, rowsOf } from './tails-to-records.js'
 
 const PREFIX = '[bus:tails-to-records] '
 const CODE_FILE = /\.[cm]?[jt]sx?$/
@@ -38,16 +40,17 @@ function filesAt(root: string): TailsParts['files'] {
   }
 }
 
+function pullInRowsOf(db: Parameters<typeof ofCard>[0], card: number): PullOfTail | null {
+  return pullLeftBy(ofCard(db, card), () => busContract().slicesOf(db).where({ card }).slice(PR_OBSERVED, []))
+}
+
 function partsOf(db: ReturnType<typeof SESSION_BUS.openBus>, root: string): TailsParts {
   const bus = busContract()
   const registry = JSON.parse(readFileSync(path.join(root, MODULE_FILES), 'utf8')) as Record<string, string[]>
   return {
     bodies: cardBodyReadsOf(db),
     hasStarted: card => hasLeftTheQueue(bus.slicesOf(db).where({ card })),
-    pullOf: (card) => {
-      const last = ofCard(db, card).at(-1)
-      return last === undefined || last.head === null ? null : { pr: last.pr, head: last.head }
-    },
+    pullOf: card => pullInRowsOf(db, card) ?? fromArchivedCardRows(db, archive => pullInRowsOf(archive, card), null),
     ownerOf: pr => ownerOfPull(db, pr),
     moduleOf: file => moduleOfFile(registry, file),
     mutations: mutationRepositoryOf(db, { appendEvent: bus.appendEvent, rows: mutationRowsOf }),

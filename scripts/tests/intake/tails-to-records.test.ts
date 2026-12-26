@@ -11,7 +11,7 @@ import { cardBodyReadsOf } from '../../core/repositories/card-body-repository.js
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { hasLeftTheQueue } from '../../core/repositories/review-repository.js'
 import { Rejection } from '../../core/stored-event.js'
-import { changeInProse, closingReason, movedLines, moveTails, placeOf, READ_FROM_PROSE, rowsOf, tailBodyOf, TAILS_ACTOR } from '../../intake/tails-to-records.js'
+import { changeInProse, closingReason, movedLines, moveTails, placeOf, pullLeftBy, READ_FROM_PROSE, rowsOf, tailBodyOf, TAILS_ACTOR } from '../../intake/tails-to-records.js'
 import { SUPERSEDED_TARGET, tailCardText } from '../../nodes/review/tail-card.js'
 import { BusFakeStore, busOnFakeStore, slicesOnFakeStore } from '../bus/bus-fake.js'
 import { projectionsOnTheFake } from '../bus/merge-bench.js'
@@ -129,7 +129,7 @@ describe('the old tail cards become mutation records', () => {
     const printed = movedLines(moved, true)
     expect(printed).toContain(`#101 needs a row, the words do not name one file, one source text and one replacement: ${VAGUE}`)
     expect(printed).toContain('#101 stays open')
-    expect(printed).toContain('#102 asks for other work: Rename the helper as well.')
+    expect(printed).toContain('#102 asks for other work, or names a survivor that needs a row: Rename the helper as well.')
     expect(printed).toContain('#102 stays open')
     expect(printed).toContain(`#${TAIL} gone, \`removed()\` stands in no code file: ${GONE}`)
     expect(printed).toContain(`#${TAIL} record ${ids[0]} at ${FILE}:2: ${CLEAR}`)
@@ -173,7 +173,58 @@ describe('the old tail cards become mutation records', () => {
     expect(moved).toMatchObject({ added: 2, closed: [TAIL], unusedRows: [stray] })
     expect(stateOf(TAIL)).toBe('dropped')
     expect(parts.mutations.openRecords().map(({ line, replacement }) => [line, replacement])).toEqual([[1, 'const first = 2'], [2, '  if (true)']])
-    expect(movedLines(moved, true)).toContain(`the row of #999 matches no finding of a tail that never started: ${VAGUE}`)
+    expect(movedLines(moved, true)).toContain(`the row of #999 matches no finding and no words that stand once in a tail that never started: ${VAGUE}`)
+  })
+
+  describe('a survivor a paragraph states', () => {
+    const FIRST = '(M1) dropping the count guard survives'
+    const SECOND = '(M2) a changed first\nis held by no test'
+    const OTHER = 'Also restore the writer of the file map.'
+    const FIRST_ROW: SurvivorRow = { card: TAIL, words: FIRST, file: FILE, source: 'count > 0', replacement: 'true' }
+    const SECOND_ROW: SurvivorRow = { ...VAGUE_ROW, words: SECOND }
+    const byHand = (paragraph: string): string => `${tailText(TAIL, []).split('\n\n')[0]}\n\n${paragraph}\n`
+    const withPull = { pullOf: () => ({ pr: PR, head: HEAD }) }
+
+    it('is recorded from a row that quotes it, and the card closes when the rows quote all its words', () => {
+      const { move, stateOf, parts } = bench({ [TAIL]: byHand(`${FIRST}; ${SECOND}.`) }, withPull)
+
+      expect(move(true, [SECOND_ROW, FIRST_ROW])).toMatchObject({ added: 2, closed: [TAIL], unusedRows: [], tails: [{ otherWork: [] }] })
+      expect(stateOf(TAIL)).toBe('dropped')
+      expect(parts.mutations.openRecords().map(({ line }) => line).sort()).toEqual([1, 2])
+    })
+
+    it('takes several rows that quote the whole paragraph', () => {
+      const words = `${FIRST}; ${SECOND}.`
+      const { move } = bench({ [TAIL]: byHand(words) }, withPull)
+      expect(move(true, [{ ...FIRST_ROW, words }, { ...SECOND_ROW, words }])).toMatchObject({ added: 2, closed: [TAIL], unusedRows: [] })
+    })
+
+    it.each([OTHER, 'Переименуй помощника.'])('is recorded while the card stays open for the words no row quotes: %s', (other) => {
+      const { move, stateOf } = bench({ [TAIL]: byHand(`${FIRST}; ${SECOND}. ${other}`) }, withPull)
+
+      const moved = move(true, [FIRST_ROW, SECOND_ROW])
+
+      expect(moved).toMatchObject({ added: 2, closed: [], unusedRows: [] })
+      expect(stateOf(TAIL)).toBe('queued')
+      expect(movedLines(moved, true)).toContain(`#${TAIL} asks for other work, or names a survivor that needs a row: . ${other}`)
+      expect(move(true, [FIRST_ROW, SECOND_ROW])).toMatchObject({ added: 0, closed: [] })
+    })
+
+    it('leaves the card open when its row names no single line', () => {
+      const { move } = bench({ [TAIL]: byHand(FIRST) }, withPull)
+      expect(move(true, [{ ...FIRST_ROW, source: 'twice' }])).toMatchObject({ added: 0, closed: [], tails: [{ settled: [{ kind: 'unclear', words: FIRST }], otherWork: [] }] })
+    })
+
+    it('is not taken from words that stand twice in the card', () => {
+      const { move } = bench({ [TAIL]: byHand(`${FIRST}\n\n${FIRST}`) }, withPull)
+      expect(move(true, [FIRST_ROW])).toMatchObject({ added: 0, closed: [], unusedRows: [FIRST_ROW], tails: [{ otherWork: [FIRST, FIRST] }] })
+    })
+
+    it('keeps the other words when the quotes of two rows overlap', () => {
+      const { move } = bench({ [TAIL]: byHand(`Rename it. ${FIRST} today`) }, withPull)
+      const inner = { ...FIRST_ROW, words: 'the count guard' }
+      expect(move(true, [inner, FIRST_ROW])).toMatchObject({ added: 1, closed: [], tails: [{ otherWork: ['Rename it.', 'today'] }] })
+    })
   })
 
   it('a row that does not stand on one line leaves the card open', () => {
@@ -219,6 +270,23 @@ describe('the old tail cards become mutation records', () => {
     expect(rows(MUTATION_SURVIVED)).toMatchObject([{ card_id: PARENT, pr: 71, head: HEAD, payload: { release: null } }])
   })
 
+  it.each([
+    `Tail of #8 (PR #71, merged 16104aa2), from its review.`,
+    `Review tail of #8 (PR #71, pass on 3dbab6f).`,
+    `Tail of card #8: the owner merges PR #71 as it is.`,
+  ])('a card cut by hand takes the pull request of the card it names, not of the one it depends on: %s', (opening) => {
+    const text = `${tailText(TAIL, []).split('\n\n')[0]}\n\n${opening}\n\n- ${CLEAR}\n`
+    const asked: number[] = []
+    const { move, rows } = bench({ [TAIL]: text }, { pullOf: card => asked.push(card) > 0 ? { pr: 71, head: HEAD } : null })
+
+    expect(move(true)).toMatchObject({ added: 1, closed: [], tails: [{ otherWork: [opening] }] })
+    expect(asked).toEqual([8])
+    expect(rows(MUTATION_SURVIVED)).toMatchObject([{ card_id: 8, pr: 71, head: HEAD }])
+
+    const another = bench({ [TAIL]: text }, { pullOf: () => ({ pr: 72, head: HEAD }) })
+    expect(another.move(true)).toMatchObject({ added: 0, tails: [{ settled: [{ kind: 'unclear', why: 'the card names no pull request that left the survivor' }] }] })
+  })
+
   it('a card with no finding stays open', () => {
     const { move } = bench({ [TAIL]: tailText(TAIL, []) })
     expect(move(true)).toMatchObject({ closed: [], tails: [{ settled: [], closes: false }] })
@@ -227,7 +295,7 @@ describe('the old tail cards become mutation records', () => {
 
 describe('the body of a tail card', () => {
   it('holds its findings, the pull request of the review and nothing else for a card the bus cut', () => {
-    expect(tailBodyOf(tailText(TAIL, [CLEAR, `${VAGUE}\nover two lines`]))).toEqual({ findings: [CLEAR, `${VAGUE}\nover two lines`], otherWork: [], onlyMutations: true, pull: { pr: PR, head: HEAD } })
+    expect(tailBodyOf(tailText(TAIL, [CLEAR, `${VAGUE}\nover two lines`]))).toEqual({ findings: [CLEAR, `${VAGUE}\nover two lines`], otherWork: [], onlyMutations: true, pull: { pr: PR, head: HEAD }, origin: { card: PARENT, pr: PR } })
   })
 
   it.each([
@@ -237,7 +305,7 @@ describe('the body of a tail card', () => {
     ['because every finding was a surviving mutation or a note on the pull request body (D-638). Kill each surviving mutation with a test and settle each body note through the pull request body; the findings, word for word:', false],
   ])('reads an earlier wording as no other work: recorded pass %s', (wording, onlyMutations) => {
     const text = `card: x\n\nTail of card #${PARENT}: the review of PR #${PR} at ${HEAD} recorded pass ${wording}\n\n- ${CLEAR}\n`
-    expect(tailBodyOf(text)).toEqual({ findings: [CLEAR], otherWork: [], onlyMutations, pull: { pr: PR, head: HEAD } })
+    expect(tailBodyOf(text)).toEqual({ findings: [CLEAR], otherWork: [], onlyMutations, pull: { pr: PR, head: HEAD }, origin: { card: PARENT, pr: PR } })
   })
 
   it('takes neither the witnesses of a card nor the notes of intake for a finding or other work', () => {
@@ -251,7 +319,25 @@ describe('the body of a tail card', () => {
   })
 
   it('has nothing in a text with no body', () => {
-    expect(tailBodyOf('card: x')).toEqual({ findings: [], otherWork: [], onlyMutations: false, pull: null })
+    expect(tailBodyOf('card: x')).toEqual({ findings: [], otherWork: [], onlyMutations: false, pull: null, origin: null })
+  })
+})
+
+describe('the pull request a card left', () => {
+  const rows = [{ pr: 60, head: 'b' }, { pr: PR, head: null }]
+
+  it('is its last one, at the head the bus holds', () => {
+    expect(pullLeftBy([...rows, { pr: 71, head: HEAD }], () => [])).toEqual({ pr: 71, head: HEAD })
+  })
+
+  it('takes the last observed head when a merged row holds none', () => {
+    const observed = [{ pr: PR, head: 'old' }, { pr: PR, head: HEAD }, { pr: PR, head: null }, { pr: 60, head: 'b' }]
+    expect(pullLeftBy(rows, () => observed)).toEqual({ pr: PR, head: HEAD })
+  })
+
+  it('is unknown with no row or no head', () => {
+    expect(pullLeftBy([], () => [{ pr: PR, head: HEAD }])).toBeNull()
+    expect(pullLeftBy(rows, () => [{ pr: 60, head: 'b' }])).toBeNull()
   })
 })
 
@@ -328,6 +414,7 @@ describe('the rows of the window', () => {
     [{}, 'the rows are not a list'],
     [[VAGUE_ROW, null], 'row 2 is not an object'],
     [[{ ...VAGUE_ROW, card: '100', source: '' }], 'row 1 has no card; row 1 has no source'],
+    [[{ ...VAGUE_ROW, words: ' ' }], 'row 1 has no words'],
   ])('are refused as %j', (rows, why) => {
     expect(() => rowsOf(JSON.stringify(rows))).toThrow(why)
   })
