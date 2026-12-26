@@ -7,6 +7,7 @@ import { MUTATIONS_JOB, NIGHT_ARTIFACT } from '../../ci/mutants/survivors.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events.js'
 import { GONE_MUTATION, KILLED_MUTATION, mutationIdOf, OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/mutation-record.js'
+import { ONCE_PER_RUN } from '../../core/repositories/mutation-repository.js'
 import { COMPLETED_RUN } from '../../ports/ci-reading.js'
 import { SKIPPED_CONCLUSION } from './weights-drift.js'
 
@@ -219,7 +220,7 @@ class NightRecorder {
     const seen = this.placed(id, mutant)
     if (seen === null)
       return
-    this.written.survived += Number(this.parts.mutations.survived(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, seen, this.run))
+    this.written.survived += Number(this.parts.mutations.survived(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, seen, this.run, ONCE_PER_RUN))
     this.standing.set(id, { ...seen, state: OPEN_MUTATION, reason: null })
   }
 
@@ -229,7 +230,7 @@ class NightRecorder {
     const known = this.standingOf(id)
     if (known === null)
       return
-    this.written[state] += Number(this.parts.mutations[state](this.ts, MUTATION_SURVIVORS_ACTOR, this.head, id, this.run))
+    this.written[state] += Number(this.parts.mutations[state](this.ts, MUTATION_SURVIVORS_ACTOR, this.head, id, this.run, ONCE_PER_RUN))
     this.standing.set(id, { ...known, state, reason: null })
   }
 
@@ -245,7 +246,7 @@ class NightRecorder {
     if (seen === null)
       return false
     this.standing.set(id, { ...seen, state: UNCHECKED_MUTATION, reason })
-    return this.parts.mutations.unchecked(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, { ...seen, reason }, this.run)
+    return this.parts.mutations.unchecked(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, { ...seen, reason }, this.run, ONCE_PER_RUN)
   }
 
   private standingOf(id: string): Standing | null {

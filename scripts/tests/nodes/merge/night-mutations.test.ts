@@ -24,6 +24,7 @@ const OWNERS: Record<number, { card: number, release: string }> = { [PR]: { card
 const PR_RUN = 41
 const NIGHT = 50
 const NEXT_NIGHT = 51
+const LAST_NIGHT = 52
 const NO_TIME = 'the time of the run ended before it was judged'
 const NO_TEST = 'no test loads its file'
 const MODULES = { quality: ['scripts/ci/a.ts'] }
@@ -162,6 +163,37 @@ describe('the outcomes of the night runs', () => {
     expect(world.eventsOf(MUTATION_UNCHECKED).map(({ payload }) => payload.file)).toEqual([A.file, B.file])
     expect(world.turn(world.started())).toEqual([])
     expect(world.asked).toEqual([NIGHT, NEXT_NIGHT])
+  })
+
+  it('a new reason and a reason that returns are written when the nights ran on one main head', () => {
+    const head = headOf(NIGHT)
+    const world = bench({})
+    const nightLeaves = (run: number, reason: string): unknown => {
+      world.nights[run] = nightOf(run, { head, unchecked: [left(A, reason)] })
+      const outcomes = world.turn(world.started())
+      return [outcomes, world.mutations.record(mutationIdOf(A))?.reason]
+    }
+
+    for (const [run, reason] of [[NIGHT, NO_TIME], [NEXT_NIGHT, NO_TEST], [LAST_NIGHT, NO_TIME]] as const)
+      expect(nightLeaves(run, reason)).toEqual([[{ ...NONE_WRITTEN, kind: 'night', run, unchecked: 1 }], reason])
+    expect(world.eventsOf(MUTATION_UNCHECKED).map(({ payload }) => payload.reason)).toEqual([NO_TIME, NO_TEST, NO_TIME])
+  })
+
+  it.each([
+    ['killed', 'killed', 'killed'],
+    ['gone', 'gone', 'gone'],
+    ['survived', 'survivors', 'open'],
+  ] as const)('an outcome %s that changes and comes back on one main head is written again', (counted, named, state) => {
+    const head = headOf(NIGHT)
+    const other = named === 'survivors' ? 'killed' : 'survivors'
+    const world = bench({
+      [NIGHT]: nightOf(NIGHT, { head, [named]: [inPull(A)] }),
+      [NEXT_NIGHT]: nightOf(NEXT_NIGHT, { head, [other]: [inPull(A)] }),
+      [LAST_NIGHT]: nightOf(LAST_NIGHT, { head, [named]: [inPull(A)] }),
+    })
+
+    expect(world.turn(world.started())).toMatchObject([{ [counted]: 1 }, { [counted]: 0 }, { [counted]: 1 }])
+    expect(world.stateOf(A)).toBe(state)
   })
 
   it('a mutation known to survive is not written as unchecked', () => {
