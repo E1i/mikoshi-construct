@@ -2,6 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
 
@@ -28,7 +29,7 @@ describe('a node state is derived from its facts and never stored', () => {
   it('reads an assumption, an absence and an unknown for a present file, an absent file and no fact', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'engram-state-'))
     writeFileSync(path.join(root, 'present.txt'), 'x\n')
-    const { nodes } = deriveModelState(parseModel(document(), 'M'), root)
+    const { nodes } = deriveModelState(parseModel(document(), 'M'), repositoryFilesAt(root))
     expect(nodes.held).toEqual({ status: 'assumption', reason: 'written-in-repo', state: 'unknown' })
     expect(nodes.unsupported).toEqual({ status: 'unknown', reason: 'absent', state: 'unsupported' })
     expect(nodes.unknown).toEqual({ status: 'unknown', reason: 'written-in-repo', state: 'unknown' })

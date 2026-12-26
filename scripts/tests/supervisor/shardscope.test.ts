@@ -10,6 +10,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsAdderOpeningTheBus } from '../../policy/decisions/projection.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
+import { decisionsDisk } from '../../ports/decisions-disk.js'
 import { busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
 import { busOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 import { activeDecisionsShard, activeWindowShards } from '../bus/rules-on.js'
@@ -53,7 +54,7 @@ function bench(): { parts: ModeParts, onBus: <T>(read: (db: DatabaseSync) => T) 
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
+      addDecision: decisionsAdderOpeningTheBus(decisionsDisk, busDb, () => NOW, (_busPath, work) => onBus(db => work(decisionRepositoryOf(db, DECISION_READS)))),
       decisionsText: busDecisionsText(busDb),
     },
   }

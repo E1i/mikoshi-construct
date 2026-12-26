@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DOCTOR_FIELD_FAMILY, projectKnowledge, RESULT_FAMILIES } from '../src/commands/doctor/index.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
 import { buildModel } from '../src/model/write.js'
@@ -112,7 +113,7 @@ describe('doctor\'s knowledge family is a projection of the model', () => {
   it('takes every verdict\'s level, state and mechanism from the claim it renders', () => {
     const repository = model()
     const root = scratch(HARNESS_IN_CI)
-    const derived = deriveModelState(repository, root)
+    const derived = deriveModelState(repository, repositoryFilesAt(root))
     for (const verdict of projectKnowledge(repository, root).checks) {
       const claim = repository.claims.find(entry => entry.id === verdict.claimId)
       expect(claim?.id).toBe(verdict.claimId)

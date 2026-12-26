@@ -1,4 +1,4 @@
-import type { Lore } from './types.js'
+import type { BoardDaemonState, Lore } from './types.js'
 import { constructCommand } from '../../../scripts/core/owner-commands.js'
 import { BUS_PICKER_LORE } from '../header-lore.js'
 
@@ -81,7 +81,7 @@ export const BOARD_TABS_LORE = {
   boardCardBehind: (card: string, reason: string) => `waits behind ${card}: ${reason}`,
   boardCardNoBlocker: 'no blocker recorded',
   boardDaemonsHead: { title: 'DAEMONS', installed: (count: number) => `INSTALLED \u00B7 ${count}`, loaded: (count: number) => `${count} LOADED` },
-  boardDaemonState: (loaded: boolean) => loaded ? 'LOADED' : 'SLEEPING',
+  boardDaemonState: (state: BoardDaemonState) => ({ loaded: 'LOADED', sleep: 'SLEEPING', unread: 'NOT READ' })[state],
   boardBusRestarting: (sha: string | null, elapsed: string) => `RESTARTING · new main ${sha ?? '—'} · ${elapsed}`,
   boardDaemonPane: { mutations: (count: number) => `MUTATIONS \u00B7 ${count}`, count: (count: number) => `${count} ${count === 1 ? 'mutation' : 'mutations'}`, noDescription: 'no description' },
   boardDaemonsUnread: (reader: string, loadedIn: string) => `no daemon in the catalog yet \u00B7 ${reader} reads it \u00B7 LOADED is observed in ${loadedIn}`,

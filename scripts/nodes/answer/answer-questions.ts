@@ -8,6 +8,7 @@ import { OUTSIDE_TOUCHES } from '../../core/events.js'
 import { QUESTION_KINDS } from '../../core/question.js'
 import { GROWTH_KIND, mayBeWidened, readSessionQuestion, refusedLine, settledByWidening, WIDENED_KIND, writeAgainLine } from '../../policy/session-question.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
+import { realSpelling, treeText } from '../../ports/worktree.js'
 import { questionWidenOf } from './twin-widen.js'
 
 export const NOT_A_RECORD = 'the question file holds no JSON question record'
@@ -56,7 +57,7 @@ export function writtenQuestionIn(file: string): string | null {
 }
 
 export function answerQuestion(raw: string, { id, card, worktree }: QuestionOrigin): SessionQuestion {
-  return readSessionQuestion(raw, { role: 'answer', id, card, worktree, notJson: NOT_A_RECORD })
+  return readSessionQuestion(raw, { role: 'answer', id, card, worktree, realSpelling, treeText, notJson: NOT_A_RECORD })
 }
 
 export function askedText(asked: SessionQuestion): string {
