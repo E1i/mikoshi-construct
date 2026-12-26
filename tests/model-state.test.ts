@@ -1,7 +1,9 @@
+import type { RepositoryFiles } from '../src/detect/repository-files.js'
 import type { FactEvaluation, StageFinding } from '../src/model/state.js'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { parseModel } from '../src/model/schema.js'
 import { deriveModelState, resolveFinding } from '../src/model/state.js'
 
@@ -60,7 +62,7 @@ function snapshot(): Record<string, string> {
 describe('state is derived from the tree on every read', () => {
   for (const [tree, expectation] of Object.entries(TREES)) {
     it(`derives ${tree} where ${expectation.reads}`, () => {
-      const derived = deriveModelState(model(), path.join(FIXTURES, tree))
+      const derived = deriveModelState(model(), repositoryFilesAt(path.join(FIXTURES, tree)))
 
       expect(derived.hypotheses[HYPOTHESIS]).toEqual(expectation.hypothesis)
       expect(derived.claims[CLAIM]).toEqual({ enforcement: expectation.enforcement, verification: expectation.verification })
@@ -70,7 +72,7 @@ describe('state is derived from the tree on every read', () => {
   }
 
   it('does not restate an unsupported hypothesis as standing', () => {
-    const derived = deriveModelState(model(), path.join(FIXTURES, 'unsupported'))
+    const derived = deriveModelState(model(), repositoryFilesAt(path.join(FIXTURES, 'unsupported')))
     expect(Object.values(derived.hypotheses).map(finding => finding.state)).not.toContain('held')
   })
 
@@ -99,17 +101,66 @@ describe('state is derived from the tree on every read', () => {
 
   it('leaves a hypothesis with no facts named under it unknown in every tree', () => {
     for (const tree of Object.keys(TREES))
-      expect(deriveModelState(model(), path.join(FIXTURES, tree)).hypotheses[UNNAMED_HYPOTHESIS]).toEqual({ state: 'unknown', reason: 'no-fact-named' })
+      expect(deriveModelState(model(), repositoryFilesAt(path.join(FIXTURES, tree))).hypotheses[UNNAMED_HYPOTHESIS]).toEqual({ state: 'unknown', reason: 'no-fact-named' })
   })
 
   it('writes nothing: two derivations agree and the fixtures stay byte-identical', () => {
     const before = snapshot()
-    const first = deriveModelState(model(), path.join(FIXTURES, 'held'))
-    const second = deriveModelState(model(), path.join(FIXTURES, 'held'))
+    const first = deriveModelState(model(), repositoryFilesAt(path.join(FIXTURES, 'held')))
+    const second = deriveModelState(model(), repositoryFilesAt(path.join(FIXTURES, 'held')))
 
     expect(second).toEqual(first)
     expect(snapshot()).toEqual(before)
     expect(readFileSync(MODEL_FILE, 'utf8')).not.toContain('"state"')
+  })
+})
+
+describe('state is derived from what a reader answers', () => {
+  const UNREADABLE = null
+  const ANSWERS: Record<string, string | typeof UNREADABLE> = { 'present.md': 'the step is here', 'unreadable.md': UNREADABLE }
+  const READER: RepositoryFiles = {
+    root: { given: '/no/such/repository', real: '/no/such/repository' },
+    exists: file => file in ANSWERS,
+    text: file => ANSWERS[file] ?? null,
+    textInsideRoot: file => ANSWERS[file] ?? null,
+    list: () => Object.keys(ANSWERS),
+    modifiedAt: () => null,
+  }
+
+  const EVALUATIONS: [kind: 'file-exists' | 'file-contains' | 'file-lacks', file: string, needle: string | undefined, evaluation: FactEvaluation][] = [
+    ['file-exists', 'present.md', undefined, 'holds'],
+    ['file-exists', 'unreadable.md', undefined, 'holds'],
+    ['file-exists', 'missing.md', undefined, 'does-not-hold'],
+    ['file-contains', 'present.md', 'the step', 'holds'],
+    ['file-contains', 'present.md', 'another step', 'does-not-hold'],
+    ['file-contains', 'unreadable.md', 'the step', 'unevaluable'],
+    ['file-contains', 'missing.md', 'the step', 'does-not-hold'],
+    ['file-lacks', 'present.md', 'another step', 'holds'],
+    ['file-lacks', 'present.md', 'the step', 'does-not-hold'],
+    ['file-lacks', 'unreadable.md', 'the step', 'unevaluable'],
+    ['file-lacks', 'missing.md', 'the step', 'unevaluable'],
+  ]
+
+  function derivedFrom(kind: string, file: string, needle: string | undefined): ReturnType<typeof deriveModelState> {
+    return deriveModelState(parseModel(JSON.stringify({
+      modelVersion: 5,
+      facts: [{ id: 'fact', kind, path: file, needle, authoredBy: 'discovery' }],
+      claims: [{ id: 'claim', statement: 's', authoredBy: 'discovery', enforcement: { mechanism: 'm', level: 'L1', supportedBy: ['fact'] }, verification: null }],
+      hypotheses: [],
+      stages: [],
+      nodes: [],
+      links: [],
+    }), 'M'), READER)
+  }
+
+  it('the state of a claim is derived from a reader with no file on the disk', () => {
+    expect(derivedFrom('file-contains', 'present.md', 'the step').claims.claim?.enforcement).toEqual({ state: 'held' })
+    expect(derivedFrom('file-contains', 'missing.md', 'the step').claims.claim?.enforcement).toEqual({ state: 'unsupported', doesNotHold: ['missing.md'] })
+    expect(derivedFrom('file-contains', 'unreadable.md', 'the step').claims.claim?.enforcement).toEqual({ state: 'unknown', reason: 'unevaluable', unevaluable: ['unreadable.md'] })
+  })
+
+  it.each(EVALUATIONS)('evaluates %s of %s with the needle %s as %s', (kind, file, needle, evaluation) => {
+    expect(derivedFrom(kind, file, needle).facts.fact).toBe(evaluation)
   })
 })
 

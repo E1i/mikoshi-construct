@@ -6,6 +6,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { embed, extractEmbedded, PICTURE_DOC, PICTURE_DOC_PATH, renderEmbedded, REPO_ROOT, staleProblems } from '../scripts/model/render.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { PICTURE_PROSE, pictureOfModel, renderModelGraph } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
@@ -75,7 +76,7 @@ function edgeLines(mermaid: string): string[] {
 
 describe('the model drawn as a graph', () => {
   const root = scratch({ 'docs/shared.md': 'the "step" is here\n' })
-  const mermaid = renderModelGraph(SHARED, deriveModelState(SHARED, root))
+  const mermaid = renderModelGraph(SHARED, deriveModelState(SHARED, repositoryFilesAt(root)))
 
   it('draws a fact several entries stand on once, with one edge from each dependent', () => {
     expect(nodeLineFor(mermaid, 'docs/shared.md<br/>')).toHaveLength(1)
@@ -113,7 +114,7 @@ describe('the model drawn as a graph', () => {
 
 describe('the gate against a state the renderer decides for itself', () => {
   const root = scratch({ 'docs/shared.md': 'the "step" is here\n' })
-  const honest = mermaidOf(pictureOfModel(SHARED, root))
+  const honest = mermaidOf(pictureOfModel(SHARED, repositoryFilesAt(root)))
 
   const IMPOSTORS: Record<string, StateSource> = {
     'by how many dependents a fact carries': model => ({
@@ -137,13 +138,13 @@ describe('the gate against a state the renderer decides for itself', () => {
   }
 
   it('reads the state of the tree it was given, because deriveModelState is the only source', () => {
-    expect(honest).toBe(renderModelGraph(SHARED, deriveModelState(SHARED, root)))
+    expect(honest).toBe(renderModelGraph(SHARED, deriveModelState(SHARED, repositoryFilesAt(root))))
     expect(honest).toContain('docs/alone.md<br/>does not hold')
   })
 
   for (const [derivation, impostor] of Object.entries(IMPOSTORS)) {
     it(`fails on a renderer deciding a state ${derivation}`, () => {
-      expect(mermaidOf(pictureOfModel(SHARED, root, impostor))).not.toBe(honest)
+      expect(mermaidOf(pictureOfModel(SHARED, repositoryFilesAt(root), impostor))).not.toBe(honest)
     })
   }
 })
@@ -152,26 +153,26 @@ describe('a repository with no model of its own', () => {
   const empty: RepositoryModel = { modelVersion: MODEL_VERSION, facts: [], claims: [], hypotheses: [], stages: [], nodes: [], links: [] }
 
   it('says there is no construct.model.json and draws nothing at all', () => {
-    const picture = pictureOfModel(null, scratch())
+    const picture = pictureOfModel(null, repositoryFilesAt(scratch()))
     expect(picture).toEqual({ at: 'no-model' })
     expect(renderEmbedded(picture)).not.toContain('```mermaid')
     expect(renderEmbedded(picture)).toContain('There is no construct.model.json here')
   })
 
   it('separates a model that parses and carries no entry from no model at all', () => {
-    expect(pictureOfModel(empty, scratch())).toEqual({ at: 'no-entry' })
-    expect(renderEmbedded(pictureOfModel(empty, scratch()))).not.toContain('```mermaid')
-    expect(renderEmbedded(pictureOfModel(empty, scratch()))).not.toBe(renderEmbedded(pictureOfModel(null, scratch())))
+    expect(pictureOfModel(empty, repositoryFilesAt(scratch()))).toEqual({ at: 'no-entry' })
+    expect(renderEmbedded(pictureOfModel(empty, repositoryFilesAt(scratch())))).not.toContain('```mermaid')
+    expect(renderEmbedded(pictureOfModel(empty, repositoryFilesAt(scratch())))).not.toBe(renderEmbedded(pictureOfModel(null, repositoryFilesAt(scratch()))))
   })
 
   it('reads the absence off the repository rather than off a model handed to it', () => {
-    expect(pictureOfModel(readModel(scratch()), scratch())).toEqual({ at: 'no-model' })
+    expect(pictureOfModel(readModel(scratch()), repositoryFilesAt(scratch()))).toEqual({ at: 'no-model' })
   })
 })
 
 describe('the rendering states what is held and pronounces on nothing else', () => {
   it('carries no word in its own prose, labels or legend that reads as refutation or as proof', () => {
-    for (const picture of [pictureOfModel(SHARED, scratch()), pictureOfModel(null, scratch()), pictureOfModel({ modelVersion: MODEL_VERSION, facts: [], claims: [], hypotheses: [], stages: [], nodes: [], links: [] }, scratch())])
+    for (const picture of [pictureOfModel(SHARED, repositoryFilesAt(scratch())), pictureOfModel(null, repositoryFilesAt(scratch())), pictureOfModel({ modelVersion: MODEL_VERSION, facts: [], claims: [], hypotheses: [], stages: [], nodes: [], links: [] }, repositoryFilesAt(scratch()))])
       expect(READS_AS_A_VERDICT.test(renderEmbedded(picture)), renderEmbedded(picture)).toBe(false)
   })
 
@@ -184,7 +185,7 @@ describe('the rendering states what is held and pronounces on nothing else', () 
 
 describe('this repository\'s own picture is committed and checked', () => {
   const doc = readFileSync(PICTURE_DOC_PATH, 'utf8')
-  const picture = pictureOfModel(readModel(REPO_ROOT), REPO_ROOT)
+  const picture = pictureOfModel(readModel(REPO_ROOT), repositoryFilesAt(REPO_ROOT))
 
   it('carries the rendering of the model as it stands, so the committed block is current', () => {
     expect(picture.at).toBe('drawn')
@@ -202,7 +203,7 @@ describe('this repository\'s own picture is committed and checked', () => {
     const model = readModel(REPO_ROOT)
     if (model == null)
       throw new Error('this repository carries a construct.model.json')
-    const grown = pictureOfModel({ ...model, hypotheses: [...model.hypotheses, SHARED.hypotheses[0]], facts: [...model.facts, SHARED.facts[0], SHARED.facts[2]] }, REPO_ROOT)
+    const grown = pictureOfModel({ ...model, hypotheses: [...model.hypotheses, SHARED.hypotheses[0]], facts: [...model.facts, SHARED.facts[0], SHARED.facts[2]] }, repositoryFilesAt(REPO_ROOT))
     expect(staleProblems(doc, grown, PICTURE_DOC)).toHaveLength(1)
     expect(staleProblems(embed(doc, grown, PICTURE_DOC), grown, PICTURE_DOC)).toEqual([])
   })

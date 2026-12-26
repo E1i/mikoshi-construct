@@ -10,6 +10,7 @@ import path from 'node:path'
 import { QUALITY_COMMAND } from '../../scripts/core/owner-commands.js'
 import { factsTheRepositoryEstablishes } from '../detect/facts.js'
 import { DEFAULT_COMPOSITION_DIR, detect } from '../detect/index.js'
+import { repositoryFilesAt } from '../detect/repository-files.js'
 import { buildManifest, DEFAULT_LANES, isLaneCount, readManifest, recordedShas, recordedVariants, writeManifest } from '../manifest.js'
 import { applyPlan } from '../materialize/apply.js'
 import { planMaterialize } from '../materialize/plan.js'
@@ -425,7 +426,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
-  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, root)
+  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, repositoryFilesAt(root))
   const merged = mergeModel(existingModel, born.model)
   writeModel(root, merged.model)
   writeOwnerDecisionsBeside(root, options.env, options.home)
