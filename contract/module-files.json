@@ -1151,6 +1151,7 @@
     "scripts/tests/contract/lines-lore.test.ts",
     "scripts/tests/contract/lines-supervisor.test.ts",
     "scripts/tests/contract/lore-names.test.ts",
+    "scripts/tests/contract/may-use-is-used.test.ts",
     "scripts/tests/contract/module-graph-boundary.test.ts",
     "scripts/tests/contract/module-graph-cycles.test.ts",
     "scripts/tests/contract/module-graph-inner.test.ts",
