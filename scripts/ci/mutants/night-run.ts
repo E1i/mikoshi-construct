@@ -2,7 +2,7 @@ import type { MergedMutations } from '../../ports/ci-reading.js'
 import type { MutantProcess } from '../../ports/mutant-process.js'
 import type { FoundMutant } from '../gate-mutations.js'
 import type { MutationHost } from './ci-run.js'
-import type { Mutant } from './generate.js'
+import type { Mutant, MutantGenerator } from './generate.js'
 import type { LeftMutant, PullRange } from './night-backlog.js'
 import type { MutantResult } from './run.js'
 import type { NightMutant, NightReport } from './survivors.js'
@@ -13,11 +13,11 @@ import { mutationIdOf } from '../../core/mutation-record.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { processGit } from '../../ports/git.js'
 import { judgeMutants, reasonOf } from '../gate-mutations.js'
-import { cruise } from '../select.js'
 import { REPO_ROOT } from '../test-command.js'
-import { judgeParts, minutesSince, MS_IN_A_SECOND, SECONDS_IN_A_MINUTE, writeReport } from './ci-run.js'
-import { everyLine, MutantGenerator } from './generate.js'
+import { generatorFor, judgeParts, minutesSince, MS_IN_A_SECOND, SECONDS_IN_A_MINUTE, writeReport } from './ci-run.js'
+import { everyLine } from './generate.js'
 import { lastNight, rangeOf, takenFromArtifacts, takenFromRange, withoutRepeats } from './night-backlog.js'
+import { thisRepository } from './project.js'
 import { mutantChild } from './run.js'
 import { NIGHT_FILE, nightText, survivorOf } from './survivors.js'
 
@@ -62,7 +62,7 @@ class CodeOnMain {
     if (known !== undefined)
       return known
     const made = new Map<string, Mutant[]>()
-    for (const mutant of this.generator.mutantsOf(text, everyLine(text))) {
+    for (const mutant of this.generator.mutantsOf(text, everyLine(text), file)) {
       const id = mutationIdOf(survivorOf(file, text, mutant))
       made.set(id, [...made.get(id) ?? [], mutant])
     }
@@ -83,7 +83,7 @@ function foundIn(located: readonly Located[]): FoundMutant[] {
 async function resultsOf(found: readonly FoundMutant[], host: NightHost, until: number): Promise<Map<Mutant, MutantResult>> {
   if (found.length === 0)
     return new Map()
-  const judged = await judgeMutants(found, judgeParts(host, until))
+  const judged = await judgeMutants(found, await judgeParts(host, until))
   return new Map(judged.map(({ candidate, result }) => [candidate.mutant, result]))
 }
 
@@ -117,15 +117,15 @@ function carriedLines(unchecked: NightReport['unchecked']): string[] {
 
 export async function runTheNight(host: NightHost): Promise<void> {
   const started = Date.now()
-  const { ci, range, read, root, log, out, seconds = NIGHT_MINUTES * SECONDS_IN_A_MINUTE } = host
-  const generator = await MutantGenerator.load()
+  const { ci, range, read, project, log, out, seconds = NIGHT_MINUTES * SECONDS_IN_A_MINUTE } = host
+  const generator = await generatorFor(project)
   const head = read(['rev-parse', 'HEAD']).trim()
   const before = lastNight(ci)
-  const asked = range === null ? { taken: [], left: [], lines: [] } : takenFromRange(ci, range, { read, generator })
+  const asked = range === null ? { taken: [], left: [], lines: [] } : takenFromRange(ci, range, { read, generator, project })
   const merged = takenFromArtifacts(ci, new Set([...before.taken, ...asked.taken]))
   for (const line of [...asked.lines, ...merged.lines])
     log(line)
-  const code = new CodeOnMain(root, generator)
+  const code = new CodeOnMain(project.root, generator)
   const located = withoutRepeats([...before.left, ...asked.left, ...merged.left]).map(left => code.locate(left))
   const outcomes = sortedOut(located, await resultsOf(foundIn(located), host, started + seconds * MS_IN_A_SECOND))
   const { survivors, killed, gone, unchecked } = outcomes
@@ -145,5 +145,5 @@ if (process.argv[1] === import.meta.filename) {
   const [directory, range = ''] = process.argv.slice(2)
   if (directory === undefined)
     throw new Error('name the directory the night is written to')
-  await runTheNight({ ci: new GhCiRuns(), start: mutantChildWithoutTheToken, range: rangeOf(range), read: args => processGit.read(REPO_ROOT, args), root: REPO_ROOT, graph: cruise, log: line => console.log(line), out: path.join(directory, NIGHT_FILE) })
+  await runTheNight({ ci: new GhCiRuns(), start: mutantChildWithoutTheToken, range: rangeOf(range), read: args => processGit.read(REPO_ROOT, args), project: thisRepository(), log: line => console.log(line), out: path.join(directory, NIGHT_FILE) })
 }
