@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const PAGE_SOURCE = 'scripts/cli/board-page.ts'
 const STYLE_FILE = 'scripts/cli/board-page/style.css'
 const SCRIPT_FILE = 'scripts/cli/board-page/script.js'
-const SCRIPT_FILES = ['scripts/cli/board-page/patch.js', SCRIPT_FILE, 'scripts/cli/board-page/round-clock.js']
+const SCRIPT_FILES = ['scripts/cli/board-page/patch.js', 'scripts/cli/board-page/table-view.js', SCRIPT_FILE, 'scripts/cli/board-page/round-clock.js']
 const NOW = new Date('2026-11-09T12:00:00.000Z')
 
 function text(file: string): string {

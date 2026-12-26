@@ -478,8 +478,9 @@ describe('board.html', () => {
       expect(filterRule(state)).toContain(`tr[data-card]:not([data-stage="${state}"])`)
     }
     expect(html).toContain('<a class="chip" href="#show-all">all</a>')
-    expect(html).toContain('<tr data-card="864" data-stage="merged" data-open="card-864" tabindex="0" aria-haspopup="dialog"><td class="id">#864</td><td class="slug">old-lease</td><td>implement</td><td>netwatch</td><td>M</td><td>cheap</td><td>owner</td><td><span class="capped"><span>#860</span></span></td><td>—</td>')
-    expect(html).toContain('<td><span class="capped"><span>#860</span></span></td><td>—</td><td><span class="capped"><span class="st" data-stage="merged">merged</span>')
+    expect(html).toContain('<tr data-card="864" data-stage="merged" data-open="card-864" tabindex="0" aria-haspopup="dialog"><td data-col="card" data-value="#864" class="id">#864</td><td data-col="slug" data-value="old-lease" class="slug">old-lease</td><td data-col="kind" data-value="implement">implement</td><td data-col="contour" data-value="unknown"><button type="button" class="contour" data-keep="unknown" aria-pressed="false">unknown</button></td><td data-col="size" data-value="M">M</td><td data-col="path" data-value="cheap">cheap</td><td data-col="gate" data-value="owner">owner</td><td data-col="depends" data-value="#860"><span class="capped"><span>#860</span></span></td><td data-col="blocks" data-value="—">—</td>')
+    expect(html).toMatch(/<tr data-card="861"[^\n]*?<td data-col="contour" data-value="board">/)
+    expect(html).toContain('<td data-col="depends" data-value="#860"><span class="capped"><span>#860</span></span></td><td data-col="blocks" data-value="—">—</td><td data-col="state" data-value="merged"><span class="capped"><span class="st" data-stage="merged">merged</span>')
   })
 
   it('every number on the page is in the bus, in eddies.json or in the machine load', () => {
@@ -1097,7 +1098,7 @@ describe('board.html', () => {
     expect(board.content.innerHTML).toBe(board.templates.get('dialog-card-860'))
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     const pointerOwners = [...style.matchAll(/([^{}\n][^{}]*)\{[^{}]*cursor: pointer/g)].map(match => match[1]!.trim())
-    expect(pointerOwners).toEqual(['.tty-bar > span', '.wtab', '[data-open], [data-link], [data-agents], .drill-close'])
+    expect(pointerOwners).toEqual(['.tty-bar > span', '.wtab', '[data-sort], [data-keep]', '[data-open], [data-link], [data-agents], .drill-close'])
     expect(style).toMatch(/\[data-open\], \[data-link\], \[data-agents\], \.drill-close \{\n {2}cursor: pointer;\n {2}color: var\(--wire\);[\s\S]*?&:focus-visible \{ outline: 2px solid var\(--amber\)/)
     expect(style).not.toMatch(/\.svc-target \{[^}]*color/)
   })
@@ -1289,7 +1290,7 @@ describe('board.html', () => {
     before.scroller.scrollTop = 120
     before.scroller.dispatch('scroll')
     before.click('TR', 'card-862')
-    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '' })
+    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '', tables: {} })
     const after = boardWindow(html, storage)
     expect(after.location.hash).toBe('#show-queue')
     expect(after.scroller.scrollTop).toBe(120)
