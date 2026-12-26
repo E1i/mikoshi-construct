@@ -3,6 +3,8 @@ import type { LimitLore } from '../limit-lore.js'
 import type { ExpectLore } from './expect.js'
 import type { LEDGER_LORE, MIKO_TREE_LORE, QUEUE_LORE } from './shared.js'
 
+export type BoardDaemonState = 'loaded' | 'sleep' | 'unread'
+
 export interface Notice {
   what: string
   why: string
@@ -404,7 +406,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardMikoTree: typeof MIKO_TREE_LORE
   boardQueue: typeof QUEUE_LORE
   boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
-  boardDaemonState: (loaded: boolean) => string
+  boardDaemonState: (state: BoardDaemonState) => string
   boardBusRestarting: (sha: string | null, elapsed: string) => string
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
