@@ -2014,6 +2014,18 @@
       "json": false,
       "unknownFlag": "not read"
     },
+    "bus:tails-to-records": {
+      "entries": [
+        "scripts/intake/tails-to-records-root.ts"
+      ],
+      "exits": [],
+      "flags": [
+        "rows",
+        "write"
+      ],
+      "json": false,
+      "unknownFlag": "strict parseArgs"
+    },
     "bus:update": {
       "entries": [
         "scripts/nodes/update/update-root.ts"
