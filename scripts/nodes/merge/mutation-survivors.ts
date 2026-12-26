@@ -2,13 +2,13 @@ import type { MutantsLeft, NightMutant, NightOfRun, NightReport, NightUnchecked,
 import type { BusEventDraft } from '../../core/bus-contract.js'
 import type { MutationRecord } from '../../core/mutation-record.js'
 import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
-import type { CiRead, MergedMutations, PullRequestRuns } from '../../ports/ci-reading.js'
+import type { CiRead, MergedMutations, PullRequestRuns, PullRequestWorkflow } from '../../ports/ci-reading.js'
 import { MUTATIONS_JOB, NIGHT_ARTIFACT } from '../../ci/mutants/survivors.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events.js'
 import { GONE_MUTATION, KILLED_MUTATION, mutationIdOf, OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/mutation-record.js'
 import { ONCE_PER_RUN } from '../../core/repositories/mutation-repository.js'
-import { COMPLETED_RUN } from '../../ports/ci-reading.js'
+import { CI_WORKFLOW, COMPLETED_RUN, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
 import { SKIPPED_CONCLUSION } from './weights-drift.js'
 
 export type ModuleRegistry = Readonly<Record<string, readonly string[]>>
@@ -49,6 +49,7 @@ export interface NightRuns {
 }
 
 export interface MutationSurvivorsParts {
+  on: () => boolean
   merged: () => readonly MergedHead[]
   runOn: (head: string) => MutationsRun
   artifactOf: (run: number, head: string) => SurvivorsOfRun
@@ -104,20 +105,34 @@ export const NIGHTS_LISTED_EVERY_MS = 10 * 60_000
 export const NIGHT_READ_COMMAND = 'mutations-night-read'
 export const NAMED_BY_A_NIGHT_FIRST = 'a night judged it before the bus had a record of it'
 
-export function mutationsRunOn(ci: PullRequestRuns, head: string): MutationsRun {
-  const run = ci.pullRequestRunOn(head)
+type JobInRun = MutationsRun | { kind: 'unlisted', ended: boolean }
+
+function mutationsJobIn(ci: PullRequestRuns, head: string, workflow: PullRequestWorkflow): JobInRun {
+  const run = ci.pullRequestRunOn(head, workflow)
   if (run.kind === 'failed')
     return { kind: 'later', why: run.reason }
   if (run.value === null)
-    return { kind: 'no-job' }
+    return { kind: 'unlisted', ended: true }
   const { databaseId, status } = run.value
   const jobs = ci.jobsOfRun(databaseId)
   if (jobs.kind === 'failed')
     return { kind: 'later', why: jobs.reason }
   const conclusion = jobs.value.jobs.find(each => each.name === MUTATIONS_JOB)?.conclusion
-  if (conclusion === SKIPPED_CONCLUSION || (conclusion === undefined && status === COMPLETED_RUN))
+  if (conclusion === undefined)
+    return { kind: 'unlisted', ended: status === COMPLETED_RUN }
+  if (conclusion === SKIPPED_CONCLUSION)
     return { kind: 'no-job' }
-  return conclusion === undefined || conclusion === '' ? { kind: 'going' } : { kind: 'ended', run: databaseId }
+  return conclusion === '' ? { kind: 'going' } : { kind: 'ended', run: databaseId }
+}
+
+export function mutationsRunOn(ci: PullRequestRuns, head: string): MutationsRun {
+  const inCi = mutationsJobIn(ci, head, CI_WORKFLOW)
+  if (inCi.kind !== 'unlisted')
+    return inCi
+  const inMutations = mutationsJobIn(ci, head, MUTATIONS_WORKFLOW)
+  if (inMutations.kind !== 'unlisted')
+    return inMutations
+  return inCi.ended && inMutations.ended ? { kind: 'no-job' } : { kind: 'going' }
 }
 
 export function finishedNights(ci: Pick<MergedMutations, 'artifactsStored'>): CiRead<number[]> {
@@ -285,6 +300,8 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
   constructor(private readonly parts: MutationSurvivorsParts) {}
 
   watch(): SurvivorsOutcome[] {
+    if (!this.parts.on())
+      return []
     this.turn += 1
     return [...this.due().map(merged => this.settle(merged)), ...this.watchNights()]
   }

@@ -8,6 +8,7 @@ import type { GitHub } from '../ports/github.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { ATTACH_RECORD_FILE, MANIFEST_FILE, mutationsOf } from '../../src/manifest.js'
 import { nightOfRun, survivorsOfRun } from '../ci/mutants/survivors.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { fromArchivedCardRows } from '../core/archive.js'
@@ -63,6 +64,20 @@ function modulesAt(root: string): ModuleRegistry {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as ModuleRegistry : {}
 }
 
+function recordAt(root: string, file: string): { mutations?: unknown } | null {
+  try {
+    return JSON.parse(readFileSync(path.join(root, file), 'utf8')) as { mutations?: unknown } | null
+  }
+  catch {
+    return null
+  }
+}
+
+function mutationsAreOnAt(root: string): boolean {
+  const record = [MANIFEST_FILE, ATTACH_RECORD_FILE].map(file => recordAt(root, file)).find(each => each?.mutations !== undefined) ?? null
+  return mutationsOf(record).run === 'ci'
+}
+
 function ownerInRowsOf(db: Parameters<typeof ofPr>[0], pr: number): OwnerOfPull | null {
   const card = ofPr(db, pr)?.card_id ?? null
   return card === null ? null : { card, release: releases.ofCard(db, card) }
@@ -76,6 +91,7 @@ export function mutationSurvivorsWatch(root: string): Required<MergeRun>['surviv
   const ci = new GhCiRuns()
   const clock = (): Date => new Date()
   return db => new MutationSurvivorsWatch({
+    on: () => mutationsAreOnAt(root),
     merged: () => pullRequests(db).flatMap(({ pr, card_id: card, head, state }) => state === 'merged' && card !== null && head !== null ? [{ pr, card, head }] : []),
     runOn: head => mutationsRunOn(ci, head),
     artifactOf: (run, head) => survivorsOfRun((id, artifact) => ci.downloadArtifact(id, artifact), run, head),

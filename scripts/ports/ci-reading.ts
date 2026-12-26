@@ -47,6 +47,7 @@ export type CiRead<T> = GhRead<T>
 
 export const RELEASE_WORKFLOW = 'Release'
 export const CI_WORKFLOW = 'CI'
+export const MUTATIONS_WORKFLOW = 'Mutations'
 export const COMPLETED_RUN = 'completed'
 export const RUN_NOT_ENDED = 'ci_run_not_ended'
 
@@ -56,8 +57,10 @@ export interface ReleaseRun {
   conclusion: string | null
 }
 
+export type PullRequestWorkflow = typeof CI_WORKFLOW | typeof MUTATIONS_WORKFLOW
+
 export interface PullRequestRuns {
-  pullRequestRunOn: (head: string) => CiRead<ReleaseRun | null>
+  pullRequestRunOn: (head: string, workflow: PullRequestWorkflow) => CiRead<ReleaseRun | null>
   jobsOfRun: (runId: number) => CiRead<{ jobs: RunJob[] }>
 }
 
@@ -227,8 +230,8 @@ export class GhCiRuns implements CiRuns, ReleaseRuns, PullRequestRuns, MergedMut
     return this.runOnHead(sha, releaseRunOf)
   }
 
-  pullRequestRunOn(head: string): CiRead<ReleaseRun | null> {
-    return this.runOnHead(head, runs => runOf(runs, CI_WORKFLOW, PULL_REQUEST_EVENT))
+  pullRequestRunOn(head: string, workflow: PullRequestWorkflow): CiRead<ReleaseRun | null> {
+    return this.runOnHead(head, runs => runOf(runs, workflow, PULL_REQUEST_EVENT))
   }
 
   artifactsNamed(run: RunIdentity, name: string): CiRead<number> {
@@ -254,7 +257,7 @@ export interface CiWorld {
   runsOnMain?: RunOnMain[]
   jobs?: Record<number, RunJob[]>
   releaseRuns?: Record<string, ReleaseRun>
-  pullRequestRuns?: Record<string, ReleaseRun>
+  pullRequestRuns?: Partial<Record<PullRequestWorkflow, Record<string, ReleaseRun>>>
   artifacts?: Record<string, string[]>
   stored?: Record<string, StoredArtifact[]>
   closed?: ClosedPull[]
@@ -302,8 +305,8 @@ export class InMemoryCi implements CiOfCommits, CiRuns, ReleaseRuns, PullRequest
     return { kind: 'read', value: this.world.releaseRuns?.[sha] ?? null }
   }
 
-  pullRequestRunOn(head: string): CiRead<ReleaseRun | null> {
-    return { kind: 'read', value: this.world.pullRequestRuns?.[head] ?? null }
+  pullRequestRunOn(head: string, workflow: PullRequestWorkflow): CiRead<ReleaseRun | null> {
+    return { kind: 'read', value: this.world.pullRequestRuns?.[workflow]?.[head] ?? null }
   }
 
   artifactsNamed(run: RunIdentity, name: string): CiRead<number> {

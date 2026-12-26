@@ -1,9 +1,9 @@
-import type { CiState, RollupCheck } from '../../ports/ci-reading.js'
+import type { CiState, ReleaseRun, RollupCheck } from '../../ports/ci-reading.js'
 import type { GhSpawned } from '../../ports/gh-account.js'
 import type { PullRequest } from '../../ports/gh.js'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { annotationTitles, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi } from '../../ports/ci-reading.js'
+import { annotationTitles, CI_LOG_CEILING, CI_WORKFLOW, ciFieldsOfObservation, ciLogForPrompt, ciWord, GhCiRuns, GitHubCommitCi, InMemoryCi, MUTATIONS_WORKFLOW } from '../../ports/ci-reading.js'
 import { GhBudgetWindow, ghPort, REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { Meter } from '../../ports/meter.js'
 
@@ -101,14 +101,18 @@ describe('the two adapters of the CI reading', () => {
     ])
   })
 
-  it('the CI run of a pull request on a head reads the same over both, and no other workflow or event stands for it', () => {
+  it('the CI and the Mutations run of a pull request on a head read the same over both, and no other workflow or event stands for them', () => {
     const listed = { id: 7, name: 'CI', event: 'pull_request', status: 'in_progress', conclusion: null }
-    const others = [{ ...listed, id: 5, event: 'push' }, { ...listed, id: 6, name: 'Release' }]
-    const { port } = ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: [...others, listed] }), stderr: '' })
-    const inMemory = new InMemoryCi({ pullRequestRuns: { [HEAD]: { databaseId: 7, status: 'in_progress', conclusion: null } } })
+    const others = [{ ...listed, id: 4, name: 'Mutations', event: 'schedule' }, { ...listed, id: 5, event: 'push' }, { ...listed, id: 6, name: 'Release' }]
+    const answering = (runs: object[]): GhCiRuns => new GhCiRuns(ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: runs }), stderr: '' }).port)
+    const runOf = (databaseId: number): ReleaseRun => ({ databaseId, status: 'in_progress', conclusion: null })
+    const inMemory = new InMemoryCi({ pullRequestRuns: { [CI_WORKFLOW]: { [HEAD]: runOf(7) }, [MUTATIONS_WORKFLOW]: { [HEAD]: runOf(8) } } })
 
-    expect(new GhCiRuns(port).pullRequestRunOn(HEAD)).toEqual(inMemory.pullRequestRunOn(HEAD))
-    expect(new GhCiRuns(ghAnswering({ status: 0, stdout: JSON.stringify({ workflow_runs: others }), stderr: '' }).port).pullRequestRunOn(HEAD)).toEqual(inMemory.pullRequestRunOn('other'))
+    for (const [workflow, id] of [[CI_WORKFLOW, 7], [MUTATIONS_WORKFLOW, 8]] as const) {
+      expect(inMemory.pullRequestRunOn(HEAD, workflow)).toEqual({ kind: 'read', value: runOf(id) })
+      expect(answering([...others, listed, { ...listed, id: 8, name: 'Mutations' }]).pullRequestRunOn(HEAD, workflow)).toEqual(inMemory.pullRequestRunOn(HEAD, workflow))
+      expect(answering(others).pullRequestRunOn(HEAD, workflow)).toEqual(inMemory.pullRequestRunOn('other', workflow))
+    }
   })
 
   it('the stored artifacts are read page by page, newest first, without the expired ones, and read the same over both', () => {
