@@ -1,13 +1,15 @@
 import type { EngramPlace } from '../../scripts/core/factory-paths.js'
 import type { CommandReading } from '../detect/git.js'
+import type { RepositoryFiles } from '../detect/repository-files.js'
 import type { ReadModule, ResolveImport } from './channels.js'
 import type { SpecifierTargets } from './imports/specifiers.js'
 import type { ModuleReading } from './scan.js'
 import type { CommandSource, Component, Mechanics, Relation, RepositoryModel } from './schema.js'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { engramFile } from '../../scripts/core/factory-paths.js'
 import { readHead, readTrackedFiles } from '../detect/git.js'
+import { repositoryFilesAt } from '../detect/repository-files.js'
 import { fileChannels } from './channels.js'
 import { discoverContours } from './contours.js'
 import { discoverEntries } from './entries/index.js'
@@ -15,7 +17,7 @@ import { importReaderFor } from './imports/index.js'
 import { readPathAliases } from './imports/path-aliases.js'
 import { readWorkspaces } from './imports/workspaces.js'
 import { MECHANICS_FILE, MODEL_VERSION, parseMechanicsDocument } from './schema.js'
-import { readModel, writeModel } from './write.js'
+import { modelRecordText, readModel } from './write.js'
 
 export interface GitReadings {
   head: CommandReading
@@ -69,29 +71,17 @@ function resolve(targets: string[], tracked: Set<string>): string | null {
   return targets.flatMap(candidates).find(candidate => tracked.has(candidate)) ?? null
 }
 
-function readInside(root: string, file: string): string | null {
-  try {
-    const absolute = path.join(root, file)
-    if (!lstatSync(absolute).isFile() || !realpathSync(absolute).startsWith(`${realpathSync(root)}${path.sep}`))
-      return null
-    return readFileSync(absolute, 'utf8')
-  }
-  catch {
-    return null
-  }
-}
-
 interface ComponentReading {
   component: Component
   relations: Relation[]
   module: ReadModule | null
 }
 
-function readComponent(root: string, file: string, resolution: Resolution): ComponentReading {
+function readComponent(repository: RepositoryFiles, file: string, resolution: Resolution): ComponentReading {
   const reader = importReaderFor(file)
   if (reader === undefined)
     return { component: { id: file, path: file, relations: 'unknown', reason: 'type-not-scanned' }, relations: [], module: null }
-  const source = readInside(root, file)
+  const source = repository.textInsideRoot(file)
   if (source == null)
     return { component: { id: file, path: file, relations: 'unknown', reason: 'unreadable' }, relations: [], module: null }
   const reading = reader.read(source)
@@ -136,9 +126,10 @@ export function discoverMechanics(root: string, readings: GitReadings = readGit(
   const treeFound = readings.tracked.exit === 0
   const files = treeFound ? readings.tracked.stdout.split('\0').filter(file => file !== '') : []
   const tracked = new Set(files)
-  const readFile = (file: string): string | null => tracked.has(file) ? readInside(root, file) : null
+  const repository = repositoryFilesAt(root)
+  const readFile = (file: string): string | null => tracked.has(file) ? repository.textInsideRoot(file) : null
   const resolution: Resolution = { tracked, nonRelative: [readPathAliases(tracked, readFile), readWorkspaces(files, readFile)] }
-  const read = [...files].sort(compare).map(file => readComponent(root, file, resolution))
+  const read = [...files].sort(compare).map(file => readComponent(repository, file, resolution))
   const components: Component[] = read.map(reading => reading.component)
   const modules = read.flatMap(reading => reading.module == null ? [] : [reading.module])
   const unique = new Map<string, Relation>()
@@ -180,18 +171,18 @@ export function writeEngram(root: string, place: EngramPlace, mechanics: Mechani
   const file = engramFile(root, place)
   const directory = path.dirname(file)
   mkdirSync(directory, { recursive: true })
-  const existing = { ...withoutMechanics(readModel(directory) ?? emptyModel()), modelVersion: MODEL_VERSION }
+  const existing = { ...withoutMechanics(readModel(repositoryFilesAt(directory)) ?? emptyModel()), modelVersion: MODEL_VERSION }
   if (place.attached) {
-    writeModel(directory, { ...existing, mechanics })
+    writeFileSync(file, modelRecordText({ ...existing, mechanics }))
     return file
   }
-  writeModel(directory, existing)
+  writeFileSync(file, modelRecordText(existing))
   writeMechanics(root, mechanics)
   return file
 }
 
 export function readEngram(root: string, place: EngramPlace): RepositoryModel | null {
-  const model = readModel(path.dirname(engramFile(root, place)))
+  const model = readModel(repositoryFilesAt(path.dirname(engramFile(root, place))))
   if (model == null || place.attached)
     return model
   const mechanics = readMechanics(root)

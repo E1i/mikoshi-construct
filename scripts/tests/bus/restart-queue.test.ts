@@ -42,7 +42,6 @@ afterEach(() => {
 const CARD = 809
 const DIR = '/shift/lane-1'
 const LEADER = 4242
-const OPERATOR_HANDOFF = '/handoff/operator.md'
 const MIKO_HANDOFF = `/handoff/${MIKO_HANDOFF_NAME}`
 const restart = (head = MAIN_2, cardId = CARD): string => taskKey({ queue: 'restart', cardId, head })
 
@@ -283,15 +282,13 @@ describe('the restart queue', () => {
 })
 
 describe('a role stopped at a threshold', () => {
-  it('the Operator and the Miko window stopped at a threshold with STATUS: CONTINUE go to the owner, and the bus raises neither', () => {
+  it('the Miko window stopped at a threshold with STATUS: CONTINUE goes to the owner, and the bus does not raise it', () => {
     const bench = restartBench()
-    bench.stopRole({ role: 'operator', handoff: OPERATOR_HANDOFF, status: 'CONTINUE', reason: 'context' })
     bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'spend' })
     bench.tick()
     const worker = bench.worker()
 
     expect(worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', handoff: MIKO_HANDOFF, wait: 'Q1' })
-    expect(worker.step()).toMatchObject({ kind: 'to_owner', role: 'operator', handoff: OPERATOR_HANDOFF, wait: null })
     expect(worker.step()).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, 'role.raised')).toEqual([])
     expect(eventsOf(bench.db, 'card.stopped')).toEqual([])
@@ -299,7 +296,6 @@ describe('a role stopped at a threshold', () => {
     bench.tick()
     expect(bench.db.prepare('SELECT role, state, lease_gen, pid FROM roles ORDER BY role').all()).toEqual([
       { role: 'miko', state: 'owner', lease_gen: 0, pid: null },
-      { role: 'operator', state: 'owner', lease_gen: 0, pid: null },
     ])
     expect(worker.step()).toEqual({ kind: 'idle' })
     const live = projectionDump(bench.db)
@@ -308,10 +304,9 @@ describe('a role stopped at a threshold', () => {
     bench.close()
   })
 
-  it('a role stopped on another STATUS or not at a threshold does not go to the owner', () => {
+  it.each([{ status: 'OWNER', reason: 'context' }, { status: 'CONTINUE', reason: 'ctrl-c' }])('a role stopped on STATUS: $status by $reason does not go to the owner', (stop) => {
     const bench = restartBench()
-    bench.stopRole({ role: 'operator', handoff: OPERATOR_HANDOFF, status: 'OWNER', reason: 'context' })
-    bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'ctrl-c' })
+    bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, ...stop })
     bench.tick()
 
     expect(bench.worker().step()).toEqual({ kind: 'idle' })

@@ -16,6 +16,7 @@ import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { DECISIONS_SCOPE, printedTerm, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
+import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { instancesOf, printBg, provenOnBus } from './bg.js'
 import { failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf } from './launchd/install-process.js'
@@ -441,5 +442,5 @@ export function runMode(command: Exclude<StartCommand, { kind: 'start' }>, parts
 }
 
 export function busDecisionsText(busDb: string): ModeParts['decisionsText'] {
-  return () => projectionText(busDb)
+  return () => projectionText(decisionsDisk, busDb)
 }

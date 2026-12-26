@@ -1,3 +1,4 @@
+import type { RepositoryFiles } from '../src/detect/repository-files.js'
 import type { Claim, Enforcement, Fact, Hypothesis, RepositoryModel } from '../src/model/schema.js'
 import type { PresetId, TemplateVars } from '../src/presets/index.js'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -6,16 +7,18 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runInit } from '../src/commands/init.js'
 import { detect } from '../src/detect/index.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { sha256 } from '../src/manifest.js'
 import { planMaterialize } from '../src/materialize/plan.js'
 import { selectPath } from '../src/model/path.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
 import { deriveModelState } from '../src/model/state.js'
-import { buildModel, mergeModel, writeModel } from '../src/model/write.js'
+import { buildModel, mergeModel, modelRecordText, readModel } from '../src/model/write.js'
 import { aiGroups, getPreset, PRESET_IDS, sampleGroups } from '../src/presets/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { modelAt, putModel } from './model-record.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const FRESH_INIT = path.resolve(import.meta.dirname, 'fixtures/model/fresh-init/construct.model.json')
@@ -38,6 +41,18 @@ const VARS: TemplateVars = {
 
 function scratch(): string {
   return mkdtempSync(path.join(tmpdir(), 'construct-model-'))
+}
+
+function filesInMemory(texts: Record<string, string | null>): RepositoryFiles {
+  const text = (file: string): string | null => texts[file] ?? null
+  return {
+    root: { given: '/in-memory', real: '/in-memory' },
+    exists: file => file in texts,
+    text,
+    textInsideRoot: text,
+    list: () => Object.keys(texts),
+    modifiedAt: () => null,
+  }
 }
 
 function presetVars(dir: string, presetId: PresetId): TemplateVars {
@@ -93,13 +108,24 @@ describe('the model init writes', () => {
     })
   }
 
-  it('writes construct.model.json the way the manifest is written: two-space JSON and a trailing newline', () => {
-    const dir = scratch()
+  it('spells construct.model.json the way the manifest is written: two-space JSON and a trailing newline', () => {
     const model = buildModel({ vars: VARS, contracts: false, sample: false })
-    writeModel(dir, model)
-    const source = readFileSync(path.join(dir, MODEL_FILE), 'utf8')
+    const source = modelRecordText(model)
     expect(source).toBe(`${JSON.stringify(model, null, 2)}\n`)
     expect(parseModel(source, MODEL_FILE)).toEqual(model)
+  })
+
+  it('a model given as text reads back as the same model with no file on the disk', () => {
+    const model = buildModel({ vars: VARS, contracts: false, sample: false })
+    expect(readModel(filesInMemory({ [MODEL_FILE]: modelRecordText(model) }))).toEqual(model)
+  })
+
+  it('reads no record as no model', () => {
+    expect(readModel(filesInMemory({}))).toBeNull()
+  })
+
+  it('refuses a record that is there and cannot be read, instead of taking it for no model', () => {
+    expect(() => readModel(filesInMemory({ [MODEL_FILE]: null }))).toThrow(`${MODEL_FILE} is there and cannot be read`)
   })
 
   it('is the model this repository commits: the construct half built from its own manifest, the rest carried over', () => {
@@ -130,7 +156,7 @@ async function initInto(dir: string, write = silentWriter): Promise<string> {
 }
 
 function readModelAt(dir: string): RepositoryModel {
-  return parseModel(readFileSync(path.join(dir, MODEL_FILE), 'utf8'), MODEL_FILE)
+  return modelAt(dir) as RepositoryModel
 }
 
 const DISCOVERED_FACT: Fact = { id: 'discovered-workspace-file', kind: 'file-exists', path: 'pnpm-workspace.yaml', authoredBy: 'discovery' }
@@ -149,7 +175,7 @@ describe('a second init rewrites what the construct authored and carries the res
     const dir = scratch()
     await initInto(dir)
     const seeded = readModelAt(dir)
-    writeModel(dir, {
+    putModel(dir, {
       ...seeded,
       facts: [...seeded.facts, DISCOVERED_FACT],
       hypotheses: [DISCOVERED_HYPOTHESIS],
@@ -178,7 +204,7 @@ describe('a second init rewrites what the construct authored and carries the res
       enforcement: { mechanism: '.husky/pre-commit runs the harness', level: 'L2', supportedBy: [abandonedFact.id] },
       verification: null,
     }
-    writeModel(dir, {
+    putModel(dir, {
       ...seeded,
       facts: [...seeded.facts, abandonedFact],
       claims: [{ ...stale, statement: 'a statement an earlier preset wrote' }, ...seeded.claims.slice(1), abandoned],
@@ -197,7 +223,7 @@ describe('merging the model preserves the declaration order selectPath reads', (
   const existing = parseModel(readFileSync(path.join(AMBIGUOUS, 'construct.model.json'), 'utf8'), 'ambiguous-path')
 
   function stopOf(model: RepositoryModel): string | undefined {
-    return selectPath(model, deriveModelState(model, path.join(AMBIGUOUS, 'tree')))?.claimId
+    return selectPath(model, deriveModelState(model, repositoryFilesAt(path.join(AMBIGUOUS, 'tree'))))?.claimId
   }
 
   it('keeps a surviving claim where it was declared, so the tie still breaks the same way', () => {
@@ -272,7 +298,7 @@ const STOOD_ON_BY_A_CLAIM: Claim = {
 async function seedAndReinit(dir: string, seed: (model: RepositoryModel) => RepositoryModel): Promise<RepositoryModel> {
   await initInto(dir)
   const base = readModelAt(dir)
-  writeModel(dir, seed({ ...base, facts: [...base.facts, ...ABANDONED_FACTS] }))
+  putModel(dir, seed({ ...base, facts: [...base.facts, ...ABANDONED_FACTS] }))
   expect(await initInto(dir)).toBe('done')
   expect(await initInto(dir)).toBe('done')
   return readModelAt(dir)
@@ -300,15 +326,13 @@ describe('every entry the model keeps still stands on a fact the model declares'
 })
 
 describe('the model is checked against its own schema before it is committed', () => {
-  it('refuses to write a merge result that would not parse, and leaves no file behind', () => {
-    const dir = scratch()
+  it('gives no text for a merge result that would not parse', () => {
     const fresh = buildModel({ vars: VARS, contracts: false, sample: false })
     const stoodOn: RepositoryModel = { ...fresh, hypotheses: [STOOD_ON_BY_A_HYPOTHESIS] }
     const { model } = mergeModel({ ...stoodOn, facts: [...fresh.facts, ABANDONED_FACTS[0]] }, fresh)
     const withoutRetention: RepositoryModel = { ...model, facts: model.facts.filter(fact => fact.id !== 'abandoned-hook') }
 
-    expect(() => writeModel(dir, withoutRetention)).toThrow('abandoned-hook')
-    expect(existsSync(path.join(dir, MODEL_FILE))).toBe(false)
+    expect(() => modelRecordText(withoutRetention)).toThrow('abandoned-hook')
   })
 })
 
@@ -403,7 +427,7 @@ describe('a second init says which facts it kept for an entry it does not own', 
     const spoken: string[] = []
     await initInto(dir)
     const base = readModelAt(dir)
-    writeModel(dir, { ...base, facts: [...base.facts, ABANDONED_FACTS[0]], hypotheses: [STOOD_ON_BY_A_HYPOTHESIS] })
+    putModel(dir, { ...base, facts: [...base.facts, ABANDONED_FACTS[0]], hypotheses: [STOOD_ON_BY_A_HYPOTHESIS] })
 
     await initInto(dir, text => spoken.push(text))
     const line = spoken.join('').split('\n').find(text => text.includes(STOOD_ON_BY_A_HYPOTHESIS.id))

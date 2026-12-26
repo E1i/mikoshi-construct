@@ -49,6 +49,7 @@
   "scripts/tests/ghosts/status.test.ts",
   "scripts/tests/miko/watch-orphan.test.ts",
   "scripts/tests/nodes/merge/merge-mutations.test.ts",
+  "scripts/tests/nodes/merge/merge-node-mutations.test.ts",
   "scripts/tests/nodes/node-laws.test.ts",
   "scripts/tests/nodes/review/review-node-mutations.test.ts",
   "scripts/tests/nodes/witness/witness-mutations.test.ts",

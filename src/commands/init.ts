@@ -4,18 +4,20 @@ import type { FileOp } from '../materialize/plan.js'
 import type { AiTarget, Preset, PresetId, ReviewProvider, TemplateVars } from '../presets/index.js'
 import type { Ui } from '../ui/console.js'
 import type { Prompter } from '../ui/prompts.js'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { QUALITY_COMMAND } from '../../scripts/core/owner-commands.js'
 import { factsTheRepositoryEstablishes } from '../detect/facts.js'
 import { DEFAULT_COMPOSITION_DIR, detect } from '../detect/index.js'
+import { repositoryFilesAt } from '../detect/repository-files.js'
 import { buildManifest, DEFAULT_LANES, isLaneCount, readManifest, recordedShas, recordedVariants, writeManifest } from '../manifest.js'
 import { applyPlan } from '../materialize/apply.js'
 import { planMaterialize } from '../materialize/plan.js'
 import { repositoryCarriesTheSample } from '../materialize/sample.js'
 import { withoutStillbornClaims } from '../model/birth.js'
-import { buildModel, mergeModel, readModel, writeModel } from '../model/write.js'
+import { MODEL_FILE } from '../model/schema.js'
+import { buildModel, mergeModel, modelRecordText, readModel } from '../model/write.js'
 import { AI_TARGET_LABELS, DEFAULT_REVIEW_MODEL, defaultProjectName, getPreset, groupsFor, isPresetId, keysGivenADefault, pinnedPnpm, PRESET_LIST, sampleGroups, sampleMounts, workspacePackagesFor } from '../presets/index.js'
 import { ownedSha } from '../sync/ownership.js'
 import { isValidProjectName, parseLaneCount } from '../ui/prompts.js'
@@ -410,7 +412,7 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   if (interactive != null && (await interactive.confirm(ui.lore.confirm)) !== true)
     return aborted(skipped, plan.conflicts)
 
-  const existingModel = readModel(root)
+  const existingModel = readModel(repositoryFilesAt(root))
   const changing = applied.filter(op => changesTheTree(root, op))
   const next = nextStepAfter(changing, vars)
   const written = applyPlan(root, plan.ops.map(op => withTheRoleEnvironment(root, op)))
@@ -425,9 +427,9 @@ export async function runInit(ui: Ui, options: InitOptions, prompter?: Prompter)
   const manifest = buildManifest({ version: VERSION, preset: presetId, ai, review, vars: recordedVars, written, ownedShas: ownedShasOfBlocks(written), contracts: preset.contracts, previous, policy, lanes, serve: preset.serve })
   writeManifest(root, manifest)
   const sample = sampleIsHere({ preset, vars, ai, review, omittedGroups: plan.omittedGroups, previous })
-  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, root)
+  const born = withoutStillbornClaims(buildModel({ vars, contracts: preset.contracts, sample }), existingModel, repositoryFilesAt(root))
   const merged = mergeModel(existingModel, born.model)
-  writeModel(root, merged.model)
+  writeFileSync(path.join(root, MODEL_FILE), modelRecordText(merged.model))
   writeOwnerDecisionsBeside(root, options.env, options.home)
   for (const claim of born.stillborn)
     ui.line(ui.theme.dim(`  ${ui.lore.recordClaimNotBorn(claim.claimId, claim.doesNotHold)}`))

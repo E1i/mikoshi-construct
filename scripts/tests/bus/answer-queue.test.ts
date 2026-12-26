@@ -34,6 +34,7 @@ import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/transcript.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
@@ -236,7 +237,7 @@ describe('the answer queue', () => {
     expect(run!.cwd).toBe(bench.treeOf(1093))
     expect(run!.argv.slice(-3, -1)).toEqual(['--resume', CARD_SESSION])
     expect(run!.argv).not.toContain('--session-id')
-    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1093), resumed: true, source: 'changes', from: sha('a'), to: PUSHED, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer') }])
+    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1093), resumed: true, source: 'changes', from: sha('a'), to: PUSHED, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer', factoryText) }])
     expect(taskState(bench.db, answer(1093, 993, sha('a'))).state).toBe('completed')
     bench.close()
   })
@@ -671,7 +672,7 @@ describe('the answer queue', () => {
 
     expect(await bench.answer(lease)).toMatchObject({ kind: 'answered', taskKey: answer(1101, 1001, sha('a')), head: PUSHED })
     expect(bench.tools.runs[0]!.argv.at(-1)).toContain('The failed checks: lint, vitest (1/2).')
-    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1101), resumed: true, source: 'ci', from: sha('a'), to: PUSHED, reentry: true, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer') }])
+    expect(eventsOf(bench.db, CARD_ANSWERED)).toEqual([{ session: CARD_SESSION, worktree: bench.treeOf(1101), resumed: true, source: 'ci', from: sha('a'), to: PUSHED, reentry: true, steps: SILENT_SESSION_STEPS, ...roleStampOf('answer', factoryText) }])
     bench.tick()
     expect(bench.leaseAnswer()).toBeNull()
     bench.close()

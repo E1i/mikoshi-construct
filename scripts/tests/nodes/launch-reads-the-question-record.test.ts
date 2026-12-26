@@ -20,6 +20,7 @@ import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
 import { ROLE_CONTRACTS } from '../../policy/role-contract.js'
 import { inRepositorySpelling } from '../../policy/session-question.js'
+import { realSpelling } from '../../ports/worktree.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
 import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
@@ -292,8 +293,8 @@ describe('the launch node reads the question record (#3088)', () => {
     const link = path.join(scratch(), 'link')
     symlinkSync(tree, link)
     for (const [worktree, spelled] of [[link, tree], [tree, link]]) {
-      expect(inRepositorySpelling(worktree!, `${spelled}/.github/workflows/new.yml`)).toBe('.github/workflows/new.yml')
-      expect(inRepositorySpelling(worktree!, `${spelled}/scripts/new/`)).toBe('scripts/new/')
+      expect(inRepositorySpelling(worktree!, `${spelled}/.github/workflows/new.yml`, realSpelling)).toBe('.github/workflows/new.yml')
+      expect(inRepositorySpelling(worktree!, `${spelled}/scripts/new/`, realSpelling)).toBe('scripts/new/')
     }
   })
 
@@ -304,7 +305,7 @@ describe('the launch node reads the question record (#3088)', () => {
     const shared = path.join(scratch(), 'shared.mjs')
     writeFileSync(shared, 'export {}\n')
     symlinkSync(shared, path.join(tree, R1_PATH))
-    expect(inRepositorySpelling(link, path.join(tree, R1_PATH))).toBe(R1_PATH)
+    expect(inRepositorySpelling(link, path.join(tree, R1_PATH), realSpelling)).toBe(R1_PATH)
   })
 
   it('a path outside the tree is recorded in one spelling too', async () => {

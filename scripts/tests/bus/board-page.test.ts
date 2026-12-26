@@ -2,7 +2,7 @@ import type { BusFacts } from '../../../src/commands/board/bus.js'
 import type { BusSeed, SeedBeat, SeedEvent } from '../../../tests/board/bus-fixture.js'
 import type { BoardData, BoardFiles } from '../../cli/board-page.js'
 import { EventEmitter } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -23,7 +23,7 @@ import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, startBoardTimer, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
-import { DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
+import { BOARD_STAMP_FILE, DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
@@ -383,7 +383,7 @@ describe('board.html', () => {
       ],
       verdicts: [[12, null]],
       tasks: [{ queue: 'review', card: 862, pr: 12, head: 'abcdef1234567', state: 'leased' }],
-      roles: [{ role: 'operator', status: 'idle', state: 'awake' }],
+      roles: [{ role: 'miko', status: 'idle', state: 'awake' }],
       decisions: [[216, 'Prerelease rights stay with the shard until #863 ships.']],
       events: [
         { ts: minutesAgo(1), type: 'netwatch.tick', card: null, payload: '{}' },
@@ -1351,11 +1351,11 @@ describe('board.html', () => {
     const db = openBoardBeatWriter(busPath)
     try {
       expect(lastBoardBeat(db)).toBeUndefined()
-      const writer = { record: (ts: string) => recordBoardBeat(db, ts), staleTicks: BOARD_STALE_TICKS }
+      const writer = { record: (ts: string, building: boolean) => recordBoardBeat(db, ts, building), staleTicks: BOARD_STALE_TICKS }
       boardBeatRecorder(() => new Date(minutesAgo(2)))(writer)()
-      expect(lastBoardBeat(db)).toBe(minutesAgo(2))
+      expect(lastBoardBeat(db)).toEqual({ ts: minutesAgo(2), building: false })
       boardBeatRecorder(() => new Date(minutesAgo(1)))(writer)()
-      expect(lastBoardBeat(db)).toBe(minutesAgo(1))
+      expect(lastBoardBeat(db)).toEqual({ ts: minutesAgo(1), building: false })
       const rows = db.prepare(`SELECT ts, payload FROM ${HEARTBEATS} WHERE process = ? AND type = ?`).all(BOARD_THREAD, PROCESS_HEARTBEAT)
       expect(rows).toEqual([{ ts: minutesAgo(1), payload: JSON.stringify({ process: BOARD_THREAD }) }])
     }
@@ -1373,10 +1373,33 @@ describe('board.html', () => {
       board.projection.project(NOW)
       const after = Date.now()
       expect(existsSync(board.projection.dataFile)).toBe(true)
-      const writtenAt = lastBoardBeat(beats)!
+      const { ts: writtenAt, building } = lastBoardBeat(beats)!
+      expect(building).toBe(false)
       expect(new Date(writtenAt).toISOString()).toBe(writtenAt)
       expect(Date.parse(writtenAt)).toBeGreaterThanOrEqual(before)
       expect(Date.parse(writtenAt)).toBeLessThanOrEqual(after)
+    }
+    finally {
+      board.close()
+      beats.close()
+    }
+  })
+
+  function boardBeatingAt(busPath: string, beatTimes: string[]): ReturnType<typeof readOnlyBoardProjection> {
+    return readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, boardBeatRecorder(() => new Date(beatTimes.shift()!)))
+  }
+
+  it('a start beat the bus cannot record is reported and does not stop the projection', () => {
+    const busPath = seededBus()
+    const beats = new DatabaseSync(busPath)
+    beats.exec(`CREATE TRIGGER start_refused BEFORE INSERT ON ${HEARTBEATS} WHEN json_extract(NEW.payload, '$.building') BEGIN SELECT RAISE(ABORT, 'start refused'); END`)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const board = boardBeatingAt(busPath, [2, 1].map(minutesAgo))
+    try {
+      board.projection.project(NOW)
+      expect(errors.mock.calls).toEqual([[boardBeatUnrecordedLine(new Error('start refused'), BOARD_STALE_TICKS)]])
+      expect(existsSync(board.projection.dataFile)).toBe(true)
+      expect(lastBoardBeat(beats)).toEqual({ ts: minutesAgo(1), building: false })
     }
     finally {
       board.close()
@@ -1398,7 +1421,7 @@ describe('board.html', () => {
     const reader = new DatabaseSync(busPath, { readOnly: true })
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      boardBeatRecorder()({ record: ts => recordBoardBeat(reader, ts), staleTicks: BOARD_STALE_TICKS })()
+      boardBeatRecorder()({ record: (ts, building) => recordBoardBeat(reader, ts, building), staleTicks: BOARD_STALE_TICKS })()
     }
     finally {
       reader.close()
@@ -1436,14 +1459,40 @@ describe('board.html', () => {
 
   it('closing the read-only board also closes its beat writer', () => {
     const busPath = seededBus()
-    const writers: Array<{ record: (ts: string) => boolean }> = []
+    const writers: Array<{ record: (ts: string, building: boolean) => boolean }> = []
     const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, (writer) => {
       writers.push(writer)
       return () => {}
     })
-    expect(writers[0]!.record(minutesAgo(1))).toBe(true)
+    expect(writers[0]!.record(minutesAgo(1), false)).toBe(true)
     board.close()
-    expect(() => writers[0]!.record(minutesAgo(0))).toThrow(/not open/)
+    expect(() => writers[0]!.record(minutesAgo(0), false)).toThrow(/not open/)
+  })
+
+  it('a board projection that fails again and again keeps the start time of the first one', () => {
+    const busPath = seededBus()
+    const beatTimes = [9, 8, 7, 6, 5, 4].map(minutesAgo)
+    const beats = new DatabaseSync(busPath)
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const [board, restarted] = [boardBeatingAt(busPath, beatTimes), boardBeatingAt(busPath, beatTimes)]
+    const unwritableStamp = path.join(path.dirname(board.projection.dataFile), BOARD_STAMP_FILE)
+    try {
+      mkdirSync(unwritableStamp)
+      for (const [failed, timer] of [board, board, board, restarted].entries()) {
+        timer.projection.project(NOW)
+        expect(errors).toHaveBeenCalledTimes(failed + 1)
+        expect(lastBoardBeat(beats)).toEqual({ ts: minutesAgo(9), building: true })
+      }
+      rmdirSync(unwritableStamp)
+      restarted.projection.project(NOW)
+      expect(errors).toHaveBeenCalledTimes(4)
+      expect(lastBoardBeat(beats)).toEqual({ ts: minutesAgo(4), building: false })
+    }
+    finally {
+      board.close()
+      restarted.close()
+      beats.close()
+    }
   })
 
   function busGoneDown(waits: Parameters<typeof withOwnerWaits>[1], handoff: string): string {

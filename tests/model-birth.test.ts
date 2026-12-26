@@ -5,11 +5,12 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { projectKnowledge } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { withoutStillbornClaims } from '../src/model/birth.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
-import { readModel } from '../src/model/write.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { modelAt } from './model-record.js'
 
 const HARNESS_STEPS = 'harness-steps'
 const MANIFEST = 'package.json'
@@ -35,7 +36,7 @@ function claimIds(built: RepositoryModel): string[] {
 }
 
 function stateOf(dir: string, claimId: string): string | undefined {
-  return projectKnowledge(readModel(dir), dir).checks.find(check => check.claimId === claimId)?.state
+  return projectKnowledge(modelAt(dir), dir).checks.find(check => check.claimId === claimId)?.state
 }
 
 function ownerAuthoredManifest(dir: string): void {
@@ -149,7 +150,7 @@ describe('a construct claim is only written when its evidence holds on the tree 
       links: [],
     }
 
-    const born = withoutStillbornClaims(named, null, dir)
+    const born = withoutStillbornClaims(named, null, repositoryFilesAt(dir))
 
     expect(born.stillborn.map(claim => claim.claimId)).toEqual(['stands-on-a-fact-that-does-not-hold'])
     expect(born.model.claims.map(claim => claim.id)).toEqual(['names-no-fact-at-all'])

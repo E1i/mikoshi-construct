@@ -57,6 +57,7 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { processGit } from '../../ports/git.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
 import { HTTPS_ORIGIN_ENV, launchDirOf, treePrCommand } from '../../ports/tree-publish.js'
 import { heartbeatEnv, measureCardSession } from '../../supervisor/heartbeat.js'
@@ -450,7 +451,7 @@ describe('the launch node', () => {
     roots.push(root)
     const prompt = 'Shift task 970\n\nthe card body'
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt, stamp: roleStampOf('launch') } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt, stamp: roleStampOf('launch', factoryText) } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
@@ -475,7 +476,7 @@ describe('the launch node', () => {
     const blocker = path.join(root, 'a-file')
     writeFileSync(blocker, '')
     const starter: CardStarter = {
-      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt', stamp: roleStampOf('launch') } } }),
+      start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, input: { prompt: 'the launch prompt', stamp: roleStampOf('launch', factoryText) } } }),
       stop: () => {},
     }
     admit(made, 970, 'lane-a')
@@ -1163,7 +1164,7 @@ describe('the launch node', () => {
     live.clear()
     expect(node.stopOverdue()).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
-    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1, ...roleStampOf('launch') }])
+    expect(eventsOf(made.db, CARD_CONTINUED)).toMatchObject([{ session: 'sess-2', worktree: '/trees/mc-1129', from: 'sess-1', continuation: 1, ...roleStampOf('launch', factoryText) }])
     expect(spawned.map(run => run.cwd)).toEqual(['/trees/mc-1129', '/trees/mc-1129'])
     expect(spawned[1]!.input).toContain(CONTINUE_PROMPT)
     expect(spawned[1]!.input).toContain(`${CARD_TEXT_HEADING}\n\nDo the amended text.`)

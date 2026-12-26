@@ -57,7 +57,7 @@ export const BOARD_PAGE_BUS: BoardPageBus = {
   open: busPath => openBoardRepository(BOARD_PAGE_BUS, busPath),
   openBeats: (busPath) => {
     const beats = openBoardBeatWriter(busPath)
-    return { record: ts => recordBoardBeat(beats, ts), close: () => beats.close() }
+    return { record: (ts, building) => recordBoardBeat(beats, ts, building), close: () => beats.close() }
   },
   staleTicks: BOARD_STALE_TICKS,
   periodMs: BOARD_TIMER_PERIOD_MS,

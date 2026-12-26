@@ -118,8 +118,12 @@ function belowInTheLayers(id: string): string[] {
   return [...LAYERS.slice(0, at).flatMap(layer => layer.modules), ...(ordered ? modules.slice(0, modules.indexOf(id)) : [])]
 }
 
-function decided(id: string): DrawnModule {
-  return { may_use: belowInTheLayers(id), status: 'decided' }
+export function decided(id: string, uses: readonly string[]): DrawnModule {
+  const below = belowInTheLayers(id)
+  const outside = uses.filter(used => !below.includes(used))
+  if (outside.length > 0)
+    throw new Error(`${id} may use only the modules below it in the layers, not ${outside.join(', ')}`)
+  return { may_use: uses, status: 'decided' }
 }
 
 const TOOL: DrawnModule = { may_use: [], status: 'tool' }
@@ -129,38 +133,49 @@ export function isTool(spec: ModuleSpec | undefined): boolean {
 }
 
 export const DRAWN: Readonly<Record<string, DrawnModule>> = {
-  'bus': decided('bus'),
-  'session': decided('session'),
-  'card': decided('card'),
-  'plan': decided('plan'),
-  'pr': decided('pr'),
-  'command-registry': decided('command-registry'),
-  'node-answer': decided('node-answer'),
-  'node-close': decided('node-close'),
-  'node-launch': decided('node-launch'),
-  'node-merge': decided('node-merge'),
-  'node-restart': decided('node-restart'),
-  'node-review': decided('node-review'),
-  'node-update': decided('node-update'),
-  'node-witness': decided('node-witness'),
-  'events': decided('events'),
-  'layout': decided('layout'),
-  'decisions': decided('decisions'),
-  'rules': decided('rules'),
-  'quality': decided('quality'),
-  'intake': decided('intake'),
-  'cost': decided('cost'),
-  'ladder': decided('ladder'),
-  'ports': decided('ports'),
-  'window': decided('window'),
-  'board': decided('board'),
-  'release': decided('release'),
+  'bus': decided('bus', ['layout', 'ui', 'ports', 'events']),
+  'session': decided('session', ['layout', 'command-registry', 'ports', 'events', 'bus', 'card', 'plan', 'decisions', 'quality', 'intake', 'rules', 'pr']),
+  'card': decided('card', ['layout', 'command-registry', 'ports', 'events']),
+  'plan': decided('plan', ['layout', 'ports', 'events', 'card']),
+  'pr': decided('pr', ['layout', 'ports', 'events', 'card', 'project', 'quality', 'intake', 'rules']),
+  'command-registry': decided('command-registry', []),
+  'node-answer': decided('node-answer', ['layout', 'ports', 'events', 'card', 'project', 'plan', 'decisions', 'quality', 'intake', 'rules', 'pr', 'session']),
+  'node-close': decided('node-close', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'project', 'decisions', 'quality', 'rules', 'pr', 'session', 'ladder']),
+  'node-launch': decided('node-launch', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'project', 'plan', 'decisions', 'quality', 'rules', 'pr', 'session']),
+  'node-merge': decided('node-merge', ['layout', 'ports', 'events', 'card', 'project', 'decisions', 'quality', 'rules', 'pr', 'session']),
+  'node-restart': decided('node-restart', ['layout', 'command-registry', 'ports', 'events', 'card', 'session']),
+  'node-review': decided('node-review', ['layout', 'command-registry', 'ports', 'events', 'card', 'project', 'decisions', 'quality', 'rules', 'pr', 'session']),
+  'node-update': decided('node-update', ['layout', 'ports', 'events', 'card', 'project', 'rules', 'pr', 'session']),
+  'node-witness': decided('node-witness', ['ports', 'events', 'project', 'quality', 'rules', 'session']),
+  'events': decided('events', ['ui']),
+  'layout': decided('layout', []),
+  'decisions': decided('decisions', ['layout', 'command-registry', 'ports', 'events', 'bus', 'card']),
+  'rules': decided('rules', ['layout', 'command-registry', 'ports', 'events', 'card', 'decisions', 'quality', 'intake']),
+  'quality': decided('quality', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'model']),
+  'intake': decided('intake', ['layout', 'command-registry', 'ui', 'ports', 'events', 'bus', 'card', 'project', 'model', 'plan', 'decisions', 'quality']),
+  'cost': decided('cost', ['layout', 'ui', 'project', 'ladder']),
+  'ladder': decided('ladder', ['layout', 'command-registry', 'ui', 'ports', 'events', 'bus', 'card', 'project', 'quality', 'rules', 'pr', 'session']),
+  'ports': decided('ports', ['layout', 'command-registry']),
+  'window': decided('window', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'project', 'plan', 'decisions', 'quality', 'intake', 'rules', 'pr', 'session', 'ladder', 'node-answer', 'node-launch', 'node-restart', 'node-review', 'cli', 'release']),
+  'board': decided('board', ['layout', 'command-registry', 'ui', 'ports', 'events', 'bus', 'card', 'project', 'plan', 'decisions', 'quality', 'rules', 'pr', 'session', 'ladder', 'node-launch', 'node-review', 'node-update', 'window']),
+  'release': decided('release', ['layout', 'command-registry', 'ports', 'events', 'card', 'project', 'intake', 'rules', 'session', 'node-close']),
   'contract-generator': TOOL,
-  'project': decided('project'),
-  'cli': decided('cli'),
-  'model': decided('model'),
-  'atlas': decided('atlas'),
-  'ui': decided('ui'),
+  'project': decided('project', ['layout', 'ports']),
+  'cli': decided('cli', ['layout', 'command-registry', 'ui', 'ports', 'events', 'card', 'project', 'model', 'plan', 'decisions', 'quality', 'session']),
+  'model': decided('model', ['layout', 'command-registry', 'project']),
+  'atlas': decided('atlas', ['command-registry', 'ui', 'ports', 'project', 'model']),
+  'ui': decided('ui', ['command-registry']),
+}
+
+export interface UsedModule {
+  from: string
+  to: string
+}
+
+export function unusedPermissions(drawn: Readonly<Record<string, DrawnModule>>, used: readonly UsedModule[]): string[] {
+  return Object.entries(drawn).flatMap(([id, { may_use }]) => may_use
+    .filter(permitted => !used.some(({ from, to }) => from === id && to === permitted))
+    .map(permitted => `${id} -> ${permitted}`))
 }
 
 const NO_CONTRACT: readonly string[] = []

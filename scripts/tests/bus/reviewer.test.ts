@@ -16,6 +16,7 @@ import { claudeReviewer, commandMayWrite, missedBeatLine, ReviewFailed } from '.
 import { policyOf, roleStampOf } from '../../policy/role-contract.js'
 import { PREPARE_TREE, prepareEnv } from '../../ports/prepare-tree.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 import { sha } from './github-fake.js'
@@ -250,7 +251,7 @@ describe('reviewer', () => {
       const review = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), passing)(lease, full)
       expect(review).toMatchObject({ verdict: 'pass', findings: [] })
       expect(given).toContain(`[review:${lease.taskKey}]`)
-      expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review') })
+      expect(review.input).toEqual({ prompt: given, stamp: roleStampOf('review', factoryText) })
       expect(review.tree!.path.startsWith(`${dir}/`)).toBe(true)
       expect(review.tree!.release()).toBe('fatal: the tree is locked')
       const failed = await claudeReviewer(claudeClient, trees, reviewStartOnTheFake(), async () => 1)(lease, full).catch((error: unknown) => error)
