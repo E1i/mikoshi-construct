@@ -21,7 +21,7 @@ const TAIL_LINES = 20
 const FROZEN_INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 const LOCKLESS_INSTALL_ARGS = ['install', '--prefer-offline']
 const LOCKFILE = 'pnpm-lock.yaml'
-const FETCH_MAIN_OVER_HTTPS = ['-c', 'url.https://github.com/.insteadOf=git@github.com:', '-c', 'url.https://github.com/.insteadOf=ssh://git@github.com/', 'fetch', 'origin', 'main']
+export const FETCH_MAIN_OVER_HTTPS = ['-c', 'url.https://github.com/.insteadOf=git@github.com:', '-c', 'url.https://github.com/.insteadOf=ssh://git@github.com/', 'fetch', 'origin', 'main']
 const UNABLE_TO_CREATE = /unable to create file (.+?): /g
 const ADD_FOUND_ANOTHER_CUT = /already exists/
 export const FREE_TREES = '.free'

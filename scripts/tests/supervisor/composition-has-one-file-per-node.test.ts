@@ -15,7 +15,7 @@ const DECLARED_BY_NODE: Readonly<Record<string, readonly string[]>> = {
   merge: ['MERGE_BUS', 'mergeReadsUnder', 'mergeParts', 'mergeQueueRow', 'mergesDue', 'mergeCardsSelected', 'mainOverlapAt', 'mutationSurvivorsWatch', 'ownerOfPull', 'weightsDriftWatch'],
   close: ['CLOSE_BUS', 'closesDue', 'closeCardsSelected'],
   review: ['REVIEW_BUS', 'cardSessionMeasure', 'reviewsDue', 'reviewCardsSelected', 'reviewQueueRow'],
-  launch: ['LAUNCH_BUS', 'launchSessionEnv', 'launchQueueRow'],
+  launch: ['LAUNCH_BUS', 'launchSessionEnv', 'launchQueueRow', 'mutationFiller'],
   answer: ['ANSWER_BUS', 'CONTINUATION_READS', 'answerParts', 'answerQueueRow', 'noCardTreeRow', 'downgradeParkedRow', 'stopNoLongerHoldsRow'],
 }
 

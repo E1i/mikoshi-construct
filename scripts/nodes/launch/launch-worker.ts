@@ -7,6 +7,7 @@ import type { ProcessTable } from '../restart/chain-process.js'
 import type { AskedPaths } from './asked-paths.js'
 import type { BodyAmend } from './body-amend.js'
 import type { Contour } from './card-lives.js'
+import type { SlotFiller } from './filler.js'
 import type { LaunchHost } from './host-gate.js'
 import type { LatestSessionStart } from './launch-candidates.js'
 import type { CardStarter, LaunchOutcome, Lease, QueuedLaunch, StartedCard } from './launch-executor.js'
@@ -20,13 +21,16 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
-import { CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, SCOPE_WIDENED } from '../../core/events.js'
+import { messageOf } from '../../core/errors.js'
+import { BOARD_ALARM, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, SCOPE_WIDENED } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { objectOrEmpty } from '../../core/stored-event.js'
 import { writeAgainLine } from '../../policy/session-question.js'
 import { clientTranscript } from '../../ports/client/claude/transcript.js'
 import { gitRefusalIn } from '../../ports/git.js'
+import { hostAlarmKey } from '../../ports/host-fault.js'
+import { thermalFree } from '../../ports/host-thermal.js'
 import { lacksItsPackages } from '../../ports/prepare-tree.js'
 import { launchDirOf } from '../../ports/tree-publish.js'
 import { isAlive } from '../../quality/lock.js'
@@ -36,6 +40,7 @@ import { splitByRepository } from './asked-paths.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { cardLives } from './card-lives.js'
 import { sessionWrittenPart } from './continuation.js'
+import { FILLER_FAILED, launchesAboutToStart } from './filler.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
 import { commandRanSince, latestSessionStarts, launchLeaseOrder, launchTasks, startableCards, stopsWithCode } from './launch-candidates.js'
@@ -96,6 +101,7 @@ export interface LaunchDutyParts {
   lanes?: () => number
   machine?: MachineSessions
   thermal?: LaunchHost['thermal']
+  filler?: SlotFiller
 }
 
 type RunningStart = LatestSessionStart
@@ -559,11 +565,29 @@ export class LaunchDuty {
   candidates(): QueuedLaunch[] {
     if (!this.executes())
       return launchTasks(this.launches)
+    this.withFiller('settle', filler => filler.settle())
     if (this.host.held() !== null)
       return []
     const ts = this.ts()
     layLanes(this.launches, this.lanes(), ts, this.actor)
-    return launchTasks(this.launches, laneOverlapRecorder(this.launches, ts, this.actor), this.host.launchHost(this.lanes))
+    const host = this.host.launchHost(this.lanes)
+    const tasks = launchTasks(this.launches, laneOverlapRecorder(this.launches, ts, this.actor), host)
+    if (tasks.length === 0 && thermalFree(host.machine.free(), host.thermal.level()) > launchesAboutToStart(this.launches))
+      this.withFiller('fill', filler => filler.fill())
+    return tasks
+  }
+
+  private withFiller(step: keyof SlotFiller, act: (filler: SlotFiller) => unknown): void {
+    const { filler } = this.launchParts
+    if (filler === undefined)
+      return
+    try {
+      act(filler)
+    }
+    catch (error) {
+      const ts = this.ts()
+      this.launches.append({ ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(FILLER_FAILED, step, ts)}`, payload: { reason: FILLER_FAILED, cause: step, detail: `the filler of a free slot failed at its step ${step}, and the launch goes on without it: ${messageOf(error)}` }, legacy: false })
+    }
   }
 
   derivedCandidates(): QueuedLaunch[] {

@@ -247,6 +247,20 @@ describe('the mutation repository', () => {
     expect(mutations.openRecords()).toEqual([])
   })
 
+  it('the last run of a record is the newest one that saw or closed it, and null with no run or no record', () => {
+    const { mutations, folded } = bench()
+    const lastRunAfter = (write: () => boolean): number | null => {
+      write()
+      expect(folded()).toBe(0)
+      return mutations.lastRun(ID)
+    }
+
+    expect(mutations.lastRun(ID)).toBeNull()
+    expect(lastRunAfter(() => mutations.survived(TS, ACTOR, HEAD, SURVIVOR))).toBeNull()
+    expect(lastRunAfter(() => mutations.survived(TS, ACTOR, NEXT_HEAD, SURVIVOR, RUN))).toBe(RUN)
+    expect(lastRunAfter(() => mutations.killed(TS, ACTOR, LAST_HEAD, ID, NEWER_RUN))).toBe(NEWER_RUN)
+  })
+
   it('the open records come in the order of their file and line', () => {
     const { mutations, folded } = bench()
     const places = [['src/b.ts', 1], ['src/a.ts', 20], ['src/a.ts', 3]] as const
@@ -260,7 +274,7 @@ describe('the mutation repository', () => {
   it('the repository hands out no connection and no SQL', () => {
     const { mutations } = bench()
 
-    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
+    expect(Object.keys(mutations).sort()).toEqual(['gone', 'killed', 'lastRun', 'openRecords', 'record', 'survived', 'unchecked', 'uncheckedRecords'])
     expect(Object.values(mutations).every(member => typeof member === 'function')).toBe(true)
   })
 })

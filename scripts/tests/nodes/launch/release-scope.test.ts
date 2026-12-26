@@ -1,7 +1,11 @@
+import type { BusEventRow } from '../../../core/bus-contract.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { CARD_ADMITTED } from '../../../core/events.js'
+import { FILLER_ACTOR } from '../../../nodes/launch/filler-card.js'
 import { launchReads, releaseScopeOf, scopeAround } from '../../../nodes/launch/release-scope.js'
 import { LAUNCH_BUS } from '../../bus/merge-bench.js'
+import { launchesInMemory } from './launches-in-memory.js'
 
 const RELEASE = 'factory-scope'
 const OTHER = 'factory-later'
@@ -31,8 +35,14 @@ function planBus(plans: ReadonlyArray<{ id: string, state: string, cards: readon
   return db
 }
 
-function inScopeOf(db: DatabaseSync): number[] {
-  const inScope = releaseScopeOf(LAUNCH_BUS.launches(db), LIVES)
+function admittedBy(actor: string, cardId: number): BusEventRow {
+  const data = { source: 'filler', text: `card: #${cardId}\n` }
+  return { id: cardId, ts: '2026-12-26T10:00:00.000Z', type: CARD_ADMITTED, actor, card_id: cardId, pr: null, head: null, dedupe_key: `admit-${cardId}`, payload: JSON.stringify(data), legacy: false, data }
+}
+
+function inScopeOf(db: DatabaseSync, admitted: readonly BusEventRow[] = [], merged: readonly number[] = []): number[] {
+  const { launches } = launchesInMemory(admitted, { cardsOfOpenReleases: () => LAUNCH_BUS.launches(db).cardsOfOpenReleases(), mergedCards: () => [...merged] })
+  const inScope = releaseScopeOf(launches, LIVES)
   return [...LIVES.keys()].filter(cardId => inScope({ cardId }))
 }
 
@@ -50,6 +60,17 @@ describe('the release scope launch reads', () => {
   it('is every card when no plan is open', () => {
     const db = planBus([{ id: OTHER, state: 'closed', cards: [LATER_CARD] }])
     expect(inScopeOf(db)).toEqual([...LIVES.keys()])
+  })
+
+  it('the open pack is in scope beside the cards of the open plan', () => {
+    const db = planBus([{ id: RELEASE, state: 'open', cards: [RELEASE_CARD] }])
+    const packed = [admittedBy(FILLER_ACTOR, BACKLOG), admittedBy('worker:intake:window', LATER_CARD)]
+    expect(inScopeOf(db, packed)).toEqual([BLOCKER_OF_BLOCKER, BLOCKER, RELEASE_CARD, BACKLOG])
+    expect(inScopeOf(db, packed, [BACKLOG])).toEqual([BLOCKER_OF_BLOCKER, BLOCKER, RELEASE_CARD])
+  })
+
+  it('the open pack narrows nothing when no plan is open', () => {
+    expect(inScopeOf(planBus([]), [admittedBy(FILLER_ACTOR, BACKLOG)])).toEqual([...LIVES.keys()])
   })
 
   it('keeps a started backlog card that holds a lane, and drops only the unstarted one', () => {

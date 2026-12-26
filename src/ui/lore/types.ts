@@ -376,6 +376,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardLaneLine: (lane: string | undefined, count: number) => string
   boardBacklogRow: (card: string, state: string) => string
   boardServiceLine: (role: string, task: string, tree: string | undefined, step: string) => string
+  boardFillerLine: (pack: { card: number, module: string | null } | null, records: { open: number, openAWeekAgo: number, opened: number, closed: number }) => string
   boardNoServices: string
   boardWindowAgentsStep: string
   boardAgentsLine: (count: number, largest: string, limit: string) => string

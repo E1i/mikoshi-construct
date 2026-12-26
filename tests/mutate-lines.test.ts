@@ -20,6 +20,24 @@ describe('a mutation line', () => {
     expect(parsed).toMatchObject({ line: { change: { find: 'a `b` c', replace: 'd' }, prediction: { kind: 'green' }, message: null } })
   })
 
+  it('a find in double quotes holds a line break', () => {
+    const parsed = parseMutationLine('M7 | src/x.ts | find: "if (a | b)\\n  return \\"c\\"" → "" | red: tests/x.test.ts › M7')
+    expect(parsed).toMatchObject({ line: { change: { kind: 'find', find: 'if (a | b)\n  return "c"', replace: '' }, prediction: { titles: ['M7'] } } })
+  })
+
+  it('takes one side in double quotes and the other in backticks', () => {
+    expect(parseMutationLine('M8 | src/x.ts | find: `a` → "b\\nc" | red: green')).toMatchObject({ line: { change: { find: 'a', replace: 'b\nc' } } })
+  })
+
+  it('a double quote that opens no find or replacement is plain text', () => {
+    expect(parseMutationLine('M9 | src/x.ts | find: `"a` → `"b` | red: tests/x.test.ts › says "no | expected "1')).toMatchObject({ line: { change: { find: '"a', replace: '"b' }, prediction: { titles: ['says "no'] }, message: 'expected "1' } })
+  })
+
+  it('a double-quoted find that is not closed or is no JSON string is malformed', () => {
+    expect(parseMutationLine('M10 | src/x.ts | find: "a → `b` | red: green')).toEqual({ id: 'M10', malformed: 'a backtick or double-quoted literal is not closed' })
+    expect(parseMutationLine('M11 | src/x.ts | find: "a\\q" → "b" | red: green')).toEqual({ id: 'M11', malformed: 'a backtick or double-quoted literal is not closed' })
+  })
+
   it('reads an edit: line as prose, which apply refuses', () => {
     expect(parseMutationLine('M3 | src/x.ts | edit: make it inclusive | red: green')).toMatchObject({ line: { change: { kind: 'edit', prose: 'make it inclusive' } } })
   })

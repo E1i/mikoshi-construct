@@ -413,6 +413,8 @@ export const MODULE_CONTRACTS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/launch-worker.ts`,
     `${FACTORY_ROOT}/nodes/launch/lane-assign.ts`,
     `${FACTORY_ROOT}/nodes/launch/card-lives.ts`,
+    `${FACTORY_ROOT}/nodes/launch/filler.ts`,
+    `${FACTORY_ROOT}/nodes/launch/filler-card.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-candidates.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-holds.ts`,
     `${FACTORY_ROOT}/nodes/launch/launch-starter.ts`,

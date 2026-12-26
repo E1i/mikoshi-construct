@@ -25,6 +25,7 @@ import type { WaitPort, WaitRepository } from '../core/repositories/wait-reposit
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
+import type { SlotFiller } from '../nodes/launch/filler.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
@@ -127,7 +128,7 @@ import { PREFIX } from './bg.js'
 import { CARD_WAIT_FOLDS, closeTheWaitsOfAClosedPr, closeWaitsOfAnEndedCardOn, closeWaitsOpenedBeforeTheEndOn, OWNER_WAIT_FOLDS } from './card-waits.js'
 import { ANSWER_BUS as ANSWER_NODE_BUS, answerParts as answerPartsWith, answerQueueRow, downgradeParkedRow, noCardTreeRow, stopNoLongerHoldsRow } from './composition-answer.js'
 import { closeCardsSelected, closesDue } from './composition-close.js'
-import { LAUNCH_BUS, launchQueueRow } from './composition-launch.js'
+import { LAUNCH_BUS, launchQueueRow, mutationFiller as mutationFillerOver } from './composition-launch.js'
 import { MERGE_BUS as MERGE_NODE_BUS, mergeCardsSelected, mergeParts as mergePartsUnder, mergeQueueRow, mergeReadsUnder, mergesDue, weightsDriftWatch as weightsDriftWatchOver } from './composition-merge.js'
 import { REVIEW_BUS as REVIEW_NODE_BUS, reviewCardsSelected, reviewQueueRow, reviewsDue } from './composition-review.js'
 import { derivedHolds as derivedHoldsUnder, ratchetThresholdSets as ratchetThresholdSetsIn, UPDATE_BUS as UPDATE_NODE_BUS, updateParts as updatePartsUnder, updateQueueRow, updatesDue } from './composition-update.js'
@@ -690,6 +691,10 @@ export function gateRunSpoolPlaces(env: NodeJS.ProcessEnv, busPath: string, repo
 
 export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: BusConnection) => DriftWatch {
   return weightsDriftWatchOver(gitHub, busPath)
+}
+
+export function mutationFiller(gitHub: GitHub, root: string): (db: BusConnection) => SlotFiller {
+  return mutationFillerOver(gitHub, root)
 }
 
 export function busOrderTick(db: BusConnection, root: string): PrOrderTick {
