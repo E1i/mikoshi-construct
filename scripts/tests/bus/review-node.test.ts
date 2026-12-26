@@ -27,6 +27,7 @@ import * as reviewWorker from '../../nodes/review/review-worker.js'
 import { ReviewFailed } from '../../nodes/review/reviewer.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { cardIdOfDescription, prBodySha } from '../../ports/identifier-shapes.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -481,7 +482,7 @@ describe('the review node', () => {
       let given = ''
       const reviewer = async (lease: Lease, planned: ReviewPlan): Promise<Review & { input: SessionInput }> => {
         given = reviewPrompt(lease, planned, '/trees/review-1097', '/verdicts/1097.json')
-        return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, input: { prompt: given, stamp: roleStampOf('review') } }
+        return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, input: { prompt: given, stamp: roleStampOf('review', factoryText) } }
       }
       const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING.review, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => plan, clock: made.clock.now, session: 'worker-1', isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
@@ -518,7 +519,7 @@ describe('the review node', () => {
         openGreen(made, 1097)
         made.tick()
         detectReview(made)
-        const reviewer = async (lease: Lease): Promise<Review & { input?: SessionInput }> => ({ verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, ...(each.input ? { input: { prompt: 'the review prompt', stamp: roleStampOf('review') } } : {}) })
+        const reviewer = async (lease: Lease): Promise<Review & { input?: SessionInput }> => ({ verdict: 'pass', findings: [], session: `reviewer-${lease.pr}`, ...(each.input ? { input: { prompt: 'the review prompt', stamp: roleStampOf('review', factoryText) } } : {}) })
         const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING.review, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => each.plan, clock: made.clock.now, session: 'worker-1', isolation: sandboxed, prompts: each.prompts })
 
         expect(await worker.stepOn(reviewKey(1097)), each.name).toMatchObject({ kind: 'recorded', verdict: 'pass' })
