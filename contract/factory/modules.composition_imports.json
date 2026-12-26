@@ -42,6 +42,7 @@
     "scripts/window/window-subagents-root.ts"
   ],
   "scripts/window/window-door.ts": [
+    "scripts/cli/board-server-root.ts",
     "scripts/cli/decisions-add-root.ts",
     "scripts/owner/answer.ts"
   ]

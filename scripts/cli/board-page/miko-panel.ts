@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { printedTerm } from '../../policy/shards.js'
+import { cardDropScript } from './card-drop-script.js'
 import { CONFIG_COMMAND, configCell, machineConfig } from './config-tree.js'
 import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
@@ -462,10 +463,15 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     if (tab)
       refit(tab)
   }, true)
+${cardDropScript(REASON_MARK)}
   if (endpoint !== null) {
-    liven()
+    const serve = () => {
+      liven()
+      offerDrops()
+    }
+    serve()
     if (typeof MutationObserver === 'function')
-      new MutationObserver(liven).observe(document.body, { childList: true, subtree: true })
+      new MutationObserver(serve).observe(document.body, { childList: true, subtree: true })
   }
   document.addEventListener('click', (event) => {
     const row = event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')
