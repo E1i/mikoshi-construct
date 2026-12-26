@@ -18,7 +18,7 @@ import { inForceDecisions } from '../policy/decisions/index.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
 import { recordWindowSubagent } from '../window/window-subagents.js'
 import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, servingBus, thisBus } from './bg.js'
-import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
+import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess, registeredStart } from './bus-heal.js'
 import { BusSnapshot, shellCopying } from './bus-snapshot.js'
 import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
 import { freeLeasesOf } from './executor-lease.js'
@@ -102,9 +102,9 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     runningOnThisBus: () => known.flatMap(launch => instancesOf(everyProcess(), launch.markers).map(each => `${launch.script} (pid ${each.pid})`)),
     pause: sleep,
     now: () => new Date(),
-  })
+  }, SUPERVISOR_LAUNCH.script)
   const processes = withoutRetiringOn(records, everyProcess, () => nodes.held())
-  const start = (launch: DetachedLaunch): BgResult => nodes.started(launch, starts.node(launch, busDir, generationEnv(generation, env), processes))
+  const start = (launch: DetachedLaunch): BgResult => registeredStart(busPath, starts.node)(launch, busDir, generationEnv(generation, env), processes)
   const wanted = (): DetachedLaunch[] => nodes.held() ? [] : wantedLaunches(busDir, reviewOfTheBus, inForceDecisions(decisionReadsOf(db)))
   recordOwnStart(db, 'supervisor', env)
   foreignBusLines(groupedPsList(table)(), ownPackage()).concat(retiredRowsLines(PREFIX, SUPERVISOR_BUS.retirePreviousGeneration(db, ownStart().started, new Date().toISOString(), pid => !recordedPidLives(pid)))).forEach(line => console.log(line))

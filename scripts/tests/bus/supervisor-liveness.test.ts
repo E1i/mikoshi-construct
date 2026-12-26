@@ -41,7 +41,7 @@ import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as car
 
 const { StaleLease } = LAUNCH_BUS
 const reviewLaunch = (preflight: () => string[]): DetachedLaunch => fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG, preflight)
-const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, reviewLaunch(() => []), () => '', cardTransitions)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, reviewLaunch(() => []), scratchBusPath, cardTransitions)
 const HEARTBEAT_BUS = heartbeatBusOnFakeStore(DatabaseSync, Rejection)
 const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
 const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_PROCESS_BUS.supervisor, heartbeats: HEARTBEAT_BUS }
@@ -150,6 +150,12 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function scratchBusPath(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'supervisor-liveness-bus-'))
+  roots.push(root)
+  return path.join(root, 'bus.db')
+}
 
 function startedForReal(processes: ProcessList): (launch: DetachedLaunch) => BgResult {
   const busDir = mkdtempSync(path.join(tmpdir(), 'supervisor-liveness-'))

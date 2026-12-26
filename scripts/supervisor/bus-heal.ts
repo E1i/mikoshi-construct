@@ -1,9 +1,9 @@
 import type { BusWaitAsk } from '../core/bus-contract.js'
 import type { BusFile, BusFileCheck, LiveBusFile, SupervisorRepository } from '../core/repositories/supervisor-repository.js'
-import type { BgResult, DetachedLaunch } from './bg.js'
+import type { BgResult, DetachedLaunch, Starter } from './bg.js'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { backupsDirOf, BUS_FILE, busDirOf } from '../core/bus-path.js'
@@ -99,15 +99,17 @@ export interface ProcessSignals {
   now: () => Date
 }
 
-export class RecordedNodes implements NodeControl {
-  private readonly busDir: string
+const PID_LINE = /^\d+$/
 
-  constructor(private readonly busPath: string, private readonly signals: ProcessSignals) {
+export class NodeRegistry {
+  protected readonly busDir: string
+
+  constructor(protected readonly busPath: string) {
     this.busDir = busDirOf(busPath)
   }
 
   started(launch: DetachedLaunch, result: BgResult): BgResult {
-    const pid = Number(result.stdout[0])
+    const pid = Number(result.stdout.find(line => PID_LINE.test(line)))
     if (result.exitCode === 0 && Number.isSafeInteger(pid) && pid > 0)
       this.write([...this.record().filter(node => node.script !== launch.script), { script: launch.script, pid, bus: path.resolve(this.busPath) }])
     return result
@@ -118,9 +120,38 @@ export class RecordedNodes implements NodeControl {
     return this.record().filter(node => path.resolve(node.bus) === own)
   }
 
+  protected record(): RecordedNode[] {
+    try {
+      const nodes = JSON.parse(readFileSync(path.join(this.busDir, NODES_RECORD), 'utf8')) as unknown
+      return Array.isArray(nodes) ? nodes.filter(isRecordedNode) : []
+    }
+    catch {
+      return []
+    }
+  }
+
+  protected write(nodes: RecordedNode[]): void {
+    mkdirSync(this.busDir, { recursive: true })
+    const file = path.join(this.busDir, NODES_RECORD)
+    const whole = `${file}.${process.pid}.tmp`
+    writeFileSync(whole, `${JSON.stringify(nodes)}\n`)
+    renameSync(whole, file)
+  }
+}
+
+export function registeredStart(busPath: string, start: Starter): Starter {
+  const registry = new NodeRegistry(busPath)
+  return (launch, busDir, env, processes) => registry.started(launch, start(launch, busDir, env, processes))
+}
+
+export class RecordedNodes extends NodeRegistry implements NodeControl {
+  constructor(busPath: string, private readonly signals: ProcessSignals, private readonly healingScript: string | null = null) {
+    super(busPath)
+  }
+
   async stop(): Promise<string[]> {
     this.writeFlag({ state: 'healing', since: (this.stoppedSince() ?? this.signals.now()).toISOString() })
-    const recorded = this.ownNodes().filter(node => node.pid !== process.pid)
+    const recorded = this.ownNodes().filter(node => node.pid !== process.pid && node.script !== this.healingScript)
     const nodes = recorded.filter(node => this.stillTheNode(node))
     const stale = recorded.filter(node => !nodes.includes(node))
     this.write(this.record().filter(node => !stale.some(gone => gone.pid === node.pid && gone.script === node.script)))
@@ -184,21 +215,6 @@ export class RecordedNodes implements NodeControl {
   private writeFlag(flag: HealFlag): void {
     mkdirSync(this.busDir, { recursive: true })
     writeFileSync(this.flagFile(), `${JSON.stringify(flag)}\n`)
-  }
-
-  private record(): RecordedNode[] {
-    try {
-      const nodes = JSON.parse(readFileSync(path.join(this.busDir, NODES_RECORD), 'utf8')) as unknown
-      return Array.isArray(nodes) ? nodes.filter(isRecordedNode) : []
-    }
-    catch {
-      return []
-    }
-  }
-
-  private write(nodes: RecordedNode[]): void {
-    mkdirSync(this.busDir, { recursive: true })
-    writeFileSync(path.join(this.busDir, NODES_RECORD), `${JSON.stringify(nodes)}\n`)
   }
 }
 
