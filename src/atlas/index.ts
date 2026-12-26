@@ -2,6 +2,7 @@ import type { Ui } from '../ui/console.js'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { detectExisting } from '../detect/existing.js'
+import { repositoryFilesAt } from '../detect/repository-files.js'
 import { readAtlasRecord } from '../manifest.js'
 import { readEngram, writeEngram } from '../model/discovery.js'
 import { MODEL_FILE } from '../model/schema.js'
@@ -62,7 +63,7 @@ export function runAtlas(options: AtlasOptions): AtlasWritten {
   const page = options.out == null ? defaultPage(root, constructed || options.attached, engram) : path.resolve(options.out)
   mkdirSync(path.dirname(page), { recursive: true })
   const links = { template: constructed ? editorTemplate(readAtlasRecord(root)?.open) : null, remote: readRemoteBlob(root) }
-  const input = { repo: repoIdentity(root), model, states: deriveModelState(model, root), mechanics: model.mechanics, links }
+  const input = { repo: repoIdentity(root), model, states: deriveModelState(model, repositoryFilesAt(root)), mechanics: model.mechanics, links }
   const modeFiles = constructed && !options.attached ? { map: path.basename(page), docs: docsFileOf(page) } : undefined
   writeFileSync(page, renderAtlas(input, MODEL_FILE, rootFrom(page, root), modeFiles))
   if (modeFiles != null)

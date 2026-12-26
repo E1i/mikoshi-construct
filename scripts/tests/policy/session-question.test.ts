@@ -1,7 +1,8 @@
 import type { Question, QuestionKind } from '../../core/question.js'
-import type { SessionQuestion } from '../../policy/session-question.js'
+import type { AskedIn, RealSpelling, SessionQuestion, TreeText } from '../../policy/session-question.js'
 import type { Role } from '../../ports/client/contract.js'
 import { describe, expect, it } from 'vitest'
+import { RATCHET_FILE } from '../../core/factory-paths.js'
 import { parseQuestion } from '../../core/question.js'
 import { answerQuestion } from '../../nodes/answer/answer-questions.js'
 import { sessionQuestions } from '../../nodes/launch/session-questions.js'
@@ -18,8 +19,11 @@ function rawOf(kind: QuestionKind, paths: string[] = []): string {
   return JSON.stringify(questionRecord('which reader?', { kind, paths }))
 }
 
-function asked(role: Role, raw: string): SessionQuestion {
-  return readSessionQuestion(raw, { ...ORIGIN, role, notJson: 'not JSON' })
+const NO_LINKS: RealSpelling = file => file
+const NO_FILES: TreeText = () => null
+
+function asked(role: Role, raw: string, read: Partial<Pick<AskedIn, 'realSpelling' | 'treeText'>> = {}): SessionQuestion {
+  return readSessionQuestion(raw, { ...ORIGIN, role, realSpelling: NO_LINKS, treeText: NO_FILES, notJson: 'not JSON', ...read })
 }
 
 function recordOf(raw: string): { record: Question } {
@@ -85,6 +89,20 @@ describe('the question of a session and the contract of its role', () => {
 
     const growth = asked('launch', JSON.stringify(questionRecord('may it grow?', { kind: 'ratchet-growth', paths: [FREE_PATH], options })))
     expect(growth).toMatchObject({ refused: { reasons: [expect.stringContaining('question.rows')] } })
+  })
+
+  it('a question is judged with no tree on the disk', () => {
+    const throughTheLink: RealSpelling = file => file.replace(/^\/link(?=\/|$)/, ORIGIN.worktree)
+    const linked = rawOf('agent-question', [`/link/${R1_PATH}`])
+    expect(asked('launch', linked, { realSpelling: throughTheLink })).toEqual(recordOf(rawOf('agent-question', [R1_PATH])))
+    expect(asked('launch', linked)).toEqual(recordOf(linked))
+
+    const raw = JSON.stringify(questionRecord('may it grow?', { kind: 'ratchet-growth', rows: ['lines:a', 'lines:b'] }))
+    const holding = (text: string | null): SessionQuestion => asked('launch', raw, { treeText: (worktree, file) => worktree === ORIGIN.worktree && file === RATCHET_FILE.path ? text : '{}' })
+    expect(holding('{"lines:a":1,"lines:b":2}')).toEqual(recordOf(raw))
+    expect(holding('{"lines:a":1}')).toEqual({ refused: { raw, reasons: [`question.rows[1]: lines:b is not a row of ${RATCHET_FILE.path}`], owners: true } })
+    for (const unread of [null, '{', '[]'])
+      expect(holding(unread), String(unread)).toEqual({ refused: { raw, reasons: [`question.rows: ${RATCHET_FILE.path} of the tree could not be read`], owners: true } })
   })
 
   it('a launch, a ladder and an answer are each read by the contract of their own role', () => {

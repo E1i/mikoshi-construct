@@ -8,6 +8,7 @@ import { OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT, QUESTION_OWNER } from '
 import { isTheOwners } from '../../policy/question-decider.js'
 import { readSessionQuestion, refusedLine, settledByWidening, WIDENED_KIND } from '../../policy/session-question.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
+import { realSpelling, treeText } from '../../ports/worktree.js'
 import { NOT_A_REPOSITORY_PATH } from './asked-paths.js'
 import { sessionWrittenPart } from './continuation.js'
 
@@ -58,7 +59,7 @@ function questionBlocks(report: string): QuestionBlock[] {
 }
 
 function readBlock({ body, closed }: QuestionBlock, id: string, { role, card, worktree }: AskedBy): SessionQuestion {
-  return closed ? readSessionQuestion(body, { role, id, card, worktree, notJson: NOT_JSON }) : { refused: { raw: body, reasons: [NO_CLOSING_FENCE], owners: false } }
+  return closed ? readSessionQuestion(body, { role, id, card, worktree, realSpelling, treeText, notJson: NOT_JSON }) : { refused: { raw: body, reasons: [NO_CLOSING_FENCE], owners: false } }
 }
 
 export function sessionQuestions(report: string | null, by: AskedBy): AskedQuestions {

@@ -144,6 +144,15 @@ function realOrAsWritten(where: string): string {
   return existsSync(where) ? realpathSync(where) : where
 }
 
+export function realSpelling(file: string): string {
+  return existsSync(file) ? realpathSync(file) : path.join(realSpelling(path.dirname(file)), path.basename(file))
+}
+
+export function treeText(worktree: string, file: string): string | null {
+  const where = path.join(worktree, file)
+  return existsSync(where) ? readFileSync(where, 'utf8') : null
+}
+
 function freeTreesIn(git: GitRun, repo: string, home: string): string[] {
   const inside = realOrAsWritten(home)
   return git(repo, ['worktree', 'list', '--porcelain'])

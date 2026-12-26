@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { projectKnowledge } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { withoutStillbornClaims } from '../src/model/birth.js'
 import { MODEL_FILE, MODEL_VERSION, parseModel } from '../src/model/schema.js'
 import { readModel } from '../src/model/write.js'
@@ -149,7 +150,7 @@ describe('a construct claim is only written when its evidence holds on the tree 
       links: [],
     }
 
-    const born = withoutStillbornClaims(named, null, dir)
+    const born = withoutStillbornClaims(named, null, repositoryFilesAt(dir))
 
     expect(born.stillborn.map(claim => claim.claimId)).toEqual(['stands-on-a-fact-that-does-not-hold'])
     expect(born.model.claims.map(claim => claim.id)).toEqual(['names-no-fact-at-all'])
