@@ -5,10 +5,12 @@ import type { WordedAsk } from './bus-questions.js'
 import type { BoundReadOnlyBus } from './bus-readings.js'
 import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
+import { busIdOfPath, codeStandsInLinkedWorktree } from './bus-path.js'
 import { wordedAsk } from './bus-questions.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
 import { events } from './events-query.js'
@@ -291,15 +293,64 @@ function addMissingColumns(db: DatabaseSync): void {
   }
 }
 
-export function openBus(file: string): DatabaseSync {
+const COLUMNS_BY_TABLE = `
+  SELECT tables.name AS tbl, columns.name AS col FROM sqlite_master AS tables JOIN pragma_table_info(tables.name) AS columns
+  WHERE tables.type = 'table' AND tables.name NOT LIKE 'sqlite_%'
+  ORDER BY tables.name, columns.cid
+`
+
+function columnsByTable(db: DatabaseSync): Map<string, string[]> {
+  const tables = new Map<string, string[]>()
+  for (const { tbl, col } of db.prepare(COLUMNS_BY_TABLE).all() as { tbl: string, col: string }[])
+    tables.set(tbl, [...tables.get(tbl) ?? [], col])
+  return tables
+}
+
+function schemaOfThisCode(): Map<string, string[]> {
+  const db = openDatabase(IN_MEMORY, { timeout: BUSY_TIMEOUT_MS })
+  try {
+    db.exec(SCHEMA)
+    return columnsByTable(db)
+  }
+  finally {
+    db.close()
+  }
+}
+
+function missingFromSchema(db: DatabaseSync): string[] {
+  const standing = columnsByTable(db)
+  return [...schemaOfThisCode()].flatMap(([table, columns]) => {
+    const present = standing.get(table)
+    return present === undefined ? [`table ${table}`] : columns.filter(column => !present.includes(column)).map(column => `column ${table}.${column}`)
+  })
+}
+
+function nameWhatIsMissing(db: DatabaseSync, file: string): void {
+  const missing = missingFromSchema(db)
+  if (missing.length > 0)
+    console.error(`the live bus ${file} is opened as it is by the code of a linked worktree; missing: ${missing.join(', ')}; the bus of main adds them once the card has merged`)
+}
+
+export interface BusOpener {
+  home: string
+  codeDir: string
+}
+
+export function openBus(file: string, { home = os.homedir(), codeDir = import.meta.dirname }: Partial<BusOpener> = {}): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
   const reclaimableFromBirth = !existsSync(file)
+  const schemaIsLeftToMain = !reclaimableFromBirth && busIdOfPath(home, file) !== null && codeStandsInLinkedWorktree(codeDir)
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
   if (reclaimableFromBirth)
     db.exec('PRAGMA auto_vacuum = INCREMENTAL;')
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
-  db.exec(SCHEMA)
-  addMissingColumns(db)
+  if (schemaIsLeftToMain) {
+    nameWhatIsMissing(db, file)
+  }
+  else {
+    db.exec(SCHEMA)
+    addMissingColumns(db)
+  }
   if (file !== IN_MEMORY)
     watchLocks(db, { now: () => performance.now(), observe: lockLogger(locksLogOf(file)) })
   return db
