@@ -2059,6 +2059,20 @@ carries only live cards — those not merged, dropped or closed — and the card
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
 
+The Backlog table of the page can be sorted, searched and narrowed. A click on a heading sorts by that column,
+a second click turns the order, and a third brings back the usual order with its groups; unknown and empty
+values stay last both ways. The find field beside the stage chips matches the number, the slug and the contour,
+whatever the case. A click on a contour keeps only the cards of that contour, and a second click releases it.
+The field, the contour and the stage chip narrow together, and a folded group shows its matching cards while the
+field or the contour is on. A column that reads the same for all shown cards, two or more, moves into a line under
+the table and comes back when the cards differ. The browser keeps the view through updates and reloads.
+
+The contour of a card is the module that owns most of the files the card touches or creates, by the module
+declarations of the repository the board runs in (`declarations/modules/`). Tests, generated files and changesets
+are not counted, and `+2` beside it counts the other modules, named when you hover over the cell. Where no
+module is declared or none owns a file of the card, the contour is the folder with the most files, and a card
+with no file left to count shows `unknown`. The card window shows the milestone in place of this contour.
+
 Its QUEUE panel shows the launch lanes as a tree, each lane with its cards in the order they start: `●` runs,
 `○` waits, `✕` stopped. A waiting card carries its reason: the card and the file it waits for, as the launch node
 recorded them, or the cards it depends on; hover over a reason to read it in full. `next after #<card>` is only

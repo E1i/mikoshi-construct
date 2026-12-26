@@ -113,11 +113,11 @@ describe('a slice card is told apart from a whole card on the board', () => {
 
   it('marks each slice on the page and counts cards apart from tasks in its header', () => {
     const html = readBus(db => page(boardFacts(BOARD_PAGE_BUS.board, db, NOW)))
-    expect(html).toContain(`<td class="id">#${FIRST_SLICE} ${FIRST_MARK}</td>`)
-    expect(html).toContain(`<td class="id">#${SECOND_SLICE} ${SECOND_MARK}</td>`)
-    expect(html).toContain(`<td class="id">#${BACKFILLED_SLICE} ${BACKFILLED_MARK}</td>`)
-    expect(html).toContain(`<td class="id">#${WHOLE}</td>`)
-    expect(html).toContain(`<td class="id">#${OTHER_WHOLE}</td>`)
+    expect(html).toContain(`<td data-col="card" data-value="#${FIRST_SLICE}" class="id">#${FIRST_SLICE} ${FIRST_MARK}</td>`)
+    expect(html).toContain(`<td data-col="card" data-value="#${SECOND_SLICE}" class="id">#${SECOND_SLICE} ${SECOND_MARK}</td>`)
+    expect(html).toContain(`<td data-col="card" data-value="#${BACKFILLED_SLICE}" class="id">#${BACKFILLED_SLICE} ${BACKFILLED_MARK}</td>`)
+    expect(html).toContain(`<td data-col="card" data-value="#${WHOLE}" class="id">#${WHOLE}</td>`)
+    expect(html).toContain(`<td data-col="card" data-value="#${OTHER_WHOLE}" class="id">#${OTHER_WHOLE}</td>`)
     expect(html).toContain(TALLY)
   })
 
