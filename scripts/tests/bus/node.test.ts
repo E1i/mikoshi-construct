@@ -146,7 +146,7 @@ describe('a node', () => {
     })
 
     expect(db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ?`).all(PROCESS_HEARTBEAT)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1) }])
-    expect(lastProcessBeatsOn(WINDOW_SESSION_BUS, db)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1) }])
+    expect(lastProcessBeatsOn(WINDOW_SESSION_BUS, db)).toEqual([{ process: 'bus:merge', ts: ticks.at(-1), completedPass: ticks.at(-2) }])
     expect(count(db, 'SELECT count(*) AS n FROM events WHERE type = ?', PROCESS_HEARTBEAT)).toBe(0)
   })
 
@@ -154,9 +154,10 @@ describe('a node', () => {
     for (const kind of NODE_KINDS) {
       for (const env of [{}, { [slotsVariable(kind)]: '5' }]) {
         const db = newBus()
-        await once(new KindNode(kind, db, new Clock(), env))
+        const clock = new Clock()
+        await once(new KindNode(kind, db, clock, env))
         const beats = (db.prepare(`SELECT payload FROM ${HEARTBEATS} WHERE type = ?`).all(PROCESS_HEARTBEAT) as { payload: string }[]).map(beat => JSON.parse(beat.payload) as unknown)
-        expect(beats).toEqual([{ process: `bus:${kind}`, queue: kind, slots: slotsOf(kind, env) }])
+        expect(beats).toEqual([{ process: `bus:${kind}`, queue: kind, slots: slotsOf(kind, env), completed_pass: clock.now().toISOString() }])
       }
     }
   })

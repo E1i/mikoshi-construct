@@ -12,9 +12,18 @@ const WINDOW_SESSION_KEY = '$.session'
 export interface ProcessBeat {
   process: string
   ts: string
+  completedPass?: string
 }
 
-export interface RecordedBeat extends ProcessBeat {
+export interface StoredProcessBeat {
+  process: string
+  ts: string
+  completed_pass?: string | null
+}
+
+export interface RecordedBeat {
+  process: string
+  ts: string
   type: string
   payload: unknown
 }
@@ -31,7 +40,7 @@ export interface SessionBeatPort extends BeatWrites {
   BY_CARD: 'card_id'
   events: BusEventsOf
   lastPer: (db: DatabaseSync, key: 'card_id' | `$.${string}`, query?: BusEventsWhere & { withCard?: boolean }) => BusEventRow[]
-  processBeats: (db: DatabaseSync) => readonly ProcessBeat[]
+  processBeats: (db: DatabaseSync) => readonly StoredProcessBeat[]
   LEASE_FOLDS: Readonly<Record<string, BusFold>>
 }
 
@@ -54,13 +63,17 @@ export interface SessionBeatRepository extends BeatRecorder {
 export type OpenSessionBeats = (busPath: string) => SessionBeatRepository & { close: () => void }
 
 function latestOfEachProcess(beats: readonly ProcessBeat[]): ProcessBeat[] {
-  const latest = new Map<string, string>()
+  const latest = new Map<string, ProcessBeat>()
   for (const beat of beats) {
     const held = latest.get(beat.process)
-    if (held === undefined || beat.ts > held)
-      latest.set(beat.process, beat.ts)
+    if (held === undefined || beat.ts > held.ts)
+      latest.set(beat.process, beat)
   }
-  return [...latest.keys()].sort().map(name => ({ process: name, ts: latest.get(name)! }))
+  return [...latest.keys()].sort().map(name => latest.get(name)!)
+}
+
+function nodeBeats(db: DatabaseSync, port: SessionBeatPort): ProcessBeat[] {
+  return port.processBeats(db).map(({ process, ts, completed_pass: completedPass }) => ({ process, ts, ...(typeof completedPass === 'string' ? { completedPass } : {}) }))
 }
 
 function cardBeats(db: DatabaseSync, port: SessionBeatPort): ProcessBeat[] {
@@ -93,7 +106,7 @@ export function sessionBeatRepositoryOf(db: DatabaseSync, port: SessionBeatPort)
     ...beatRecorderOf(db, port),
     recordSessionBeat: event => recordSessionBeat(db, port, event),
     lastHeartbeat: card => cardReadsOf(db, port.busCardReads(db)).lastHeartbeat(card),
-    lastProcessBeats: () => latestOfEachProcess([...port.processBeats(db), ...cardBeats(db, port), ...windowBeats(db, port)]),
+    lastProcessBeats: () => latestOfEachProcess([...nodeBeats(db, port), ...cardBeats(db, port), ...windowBeats(db, port)]),
     events: query => port.events(db, query),
   }
 }

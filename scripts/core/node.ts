@@ -8,7 +8,7 @@ import type { QueuedTask } from './queue.js'
 import type { StoredEvent } from './stored.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { LIVE_FLAG, SWITCH_FLAG } from '../ports/bus-process-flags.js'
-import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, UNRECORDED_VERSION } from './bus-version.js'
+import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, UNRECORDED_VERSION } from './bus-version.js'
 import { openBus } from './db.js'
 import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE } from './events.js'
 import { readEventsStamp } from './every.js'
@@ -83,6 +83,7 @@ export interface NodeCadence {
 export interface NodeCapacity {
   queue: string
   slots: number
+  completed_pass?: string
 }
 
 export type ProcessHeartbeat = (db: DatabaseSync, ts: string, process: string, capacity: NodeCapacity) => unknown
@@ -238,7 +239,7 @@ export interface NodeDeclaration {
 
 export type VersionedRecord = keyof Understood
 
-export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
+export const UNDERSTOOD_NOW: Understood = { bus: [UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_AMEND_REVIVE, BUS_VERSION_BEFORE_ALARM_PATHS, BUS_VERSION_BEFORE_QUESTION_RECORD, BUS_VERSION_BEFORE_MUTATION_RECORD, BUS_VERSION_BEFORE_UNCHECKED_MUTATION, BUS_VERSION_BEFORE_COMPLETED_PASS, BUS_VERSION], card: [CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION] }
 
 export function foreignVersion(understands: Understood, record: VersionedRecord, version: number, whose: string): string | null {
   if (understands[record].includes(version))
@@ -380,6 +381,7 @@ export abstract class Node<S extends NodeStep> {
   private lastStep: S | WaitStep | IdleStep | null = null
   private startedAt: string | null = null
   private startRecorded = false
+  private completedPass: string | undefined
   private ticksUntilDerive = 0
   private codeSha: string | null = null
 
@@ -469,6 +471,7 @@ export abstract class Node<S extends NodeStep> {
     this.before()
     this.codeSha = ctx.codeSha?.() ?? null
     this.startedAt = this.ts()
+    this.completedPass = this.startedAt
     this.recordStart()
     this.parts.repository.openCursor(this.kind)
     this.log(`the ${this.kind} node ${this.actor} takes the ${this.kind} queue, detection ${this.parts.mode}, ${this.slots} slot(s)`)
@@ -485,6 +488,7 @@ export abstract class Node<S extends NodeStep> {
       const mark = inFlight.size === 0 && this.startRecorded ? ctx.eventsMark?.() ?? null : null
       if (!tickDue && mark !== null && mark === seenMark) {
         this.lastStep = IDLE
+        this.endPass(true)
         await ctx.pause(this.pauseAfter(IDLE))
         continue
       }
@@ -492,11 +496,13 @@ export abstract class Node<S extends NodeStep> {
       if (this.retiring())
         break
       this.recordStart()
-      this.retryWhenLocked('deliver', () => this.deliver())
-      if (tickDue && this.retryWhenLocked('tick', () => this.tick()))
+      const delivered = this.retryWhenLocked('deliver', () => this.deliver())
+      const ticked = !tickDue || this.retryWhenLocked('tick', () => this.tick())
+      if (tickDue && ticked)
         lastTick = now
-      this.fill(inFlight)
-      if (inFlight.size > 0)
+      const filled = this.fill(inFlight)
+      const passed = this.endPass(this.startRecorded && delivered && ticked && filled)
+      if (inFlight.size > 0 || !passed)
         seenMark = null
       if (inFlight.size === 0) {
         this.lastStep = IDLE
@@ -509,6 +515,13 @@ export abstract class Node<S extends NodeStep> {
         await Promise.race([ctx.pause(this.pauseAfter(step)), ...inFlight.values(), checkWake ??= nextCheckWake()])
     }
     await Promise.all(inFlight.values())
+  }
+
+  private endPass(turned: boolean): boolean {
+    const passed = this.retryWhenLocked('pass duty', () => this.passDuty()) && turned
+    if (passed)
+      this.completedPass = this.ts()
+    return passed
   }
 
   private retiring(): boolean {
@@ -534,6 +547,8 @@ export abstract class Node<S extends NodeStep> {
   }
 
   protected before(): void {}
+
+  protected passDuty(): void {}
 
   protected abstract candidates(scope?: Scope): QueuedTask[]
 
@@ -608,7 +623,7 @@ export abstract class Node<S extends NodeStep> {
     const equivalence = derived === null ? null : equivalenceOf(found.map(keyOf), derived.map(keyOf))
     this.parts.repository.inTransaction(() => {
       const standing = this.cursor() === cursor ? found.filter(task => this.parts.repository.stillStands(task, this.actor, through)) : []
-      this.parts.repository.beat(this.supply, this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots })
+      this.parts.repository.beat(this.supply, this.ts(), nodeProcess(this.kind), { queue: this.kind, slots: this.slots, completed_pass: this.completedPass })
       for (const task of standing)
         this.record(task, 'tick', through)
       if (equivalence !== null) {
@@ -647,9 +662,9 @@ export abstract class Node<S extends NodeStep> {
     }
   }
 
-  private fill(inFlight: Map<string, Promise<S | WaitStep>>): void {
+  private fill(inFlight: Map<string, Promise<S | WaitStep>>): boolean {
     const taken: Lease[] = []
-    this.retryWhenLocked('take', () => {
+    const filled = this.retryWhenLocked('take', () => {
       const elsewhere = this.parts.repository.slotsHeldInHandover(this.kind, this.slots, this.identity(), this.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
@@ -670,6 +685,7 @@ export abstract class Node<S extends NodeStep> {
         }
       })())
     }
+    return filled
   }
 
   protected renewsByTimer(): boolean {

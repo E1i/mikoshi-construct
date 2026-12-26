@@ -474,8 +474,8 @@ export function beatsIn(db: DatabaseSync, type: string): { process: string, ts: 
   return (db.prepare(`SELECT process, ts, payload FROM ${HEARTBEATS} WHERE type = ?`).all(type) as { process: string, ts: string, payload: string }[]).map(({ process, ts, payload }) => ({ process, ts, data: dataOf(payload) ?? {} }))
 }
 
-export function processBeatsIn(db: DatabaseSync, prefix = ''): { process: string, ts: string }[] {
-  return beatsIn(db, PROCESS_HEARTBEAT).filter(beat => beat.process.startsWith(prefix)).map(({ process, ts }) => ({ process, ts }))
+export function processBeatsIn(db: DatabaseSync, prefix = ''): { process: string, ts: string, completed_pass: string | null }[] {
+  return beatsIn(db, PROCESS_HEARTBEAT).filter(beat => beat.process.startsWith(prefix)).map(({ process, ts, data }) => ({ process, ts, completed_pass: (data.completed_pass ?? null) as string | null }))
 }
 
 export type ClosedPrOnTheBus = Parameters<WindowRequestBus['closedPrEvent']>[2]

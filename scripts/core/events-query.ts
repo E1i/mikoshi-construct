@@ -246,7 +246,7 @@ const DUPLICATE_KEY_UNINDEXED = 'SELECT dedupe_key FROM events NOT INDEXED GROUP
 export const EVENTS_COUNT_UNINDEXED = 'SELECT count(*) FROM events NOT INDEXED;'
 const EVENTS_SINCE = 'SELECT count(*) AS events, count(DISTINCT card_id) AS cards FROM events WHERE ts >= ?'
 const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_watermarks WHERE projection <> ? ORDER BY projection'
-const PROCESS_BEATS = 'SELECT process, ts FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process'
+const PROCESS_BEATS = `SELECT process, ts, json_extract(payload, '$.completed_pass') AS completed_pass FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process`
 
 export function lastEventId(db: DatabaseSync): number {
   return (db.prepare(LAST_EVENT_ID).get() as { id: number }).id
@@ -286,6 +286,7 @@ export function watermarkRows(db: DatabaseSync): WatermarkRow[] {
 export interface ProcessBeatRow {
   process: string
   ts: string
+  completed_pass: string | null
 }
 
 export function processBeats(db: DatabaseSync, prefix = ''): ProcessBeatRow[] {

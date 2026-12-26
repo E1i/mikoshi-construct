@@ -9,13 +9,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BUS_VERSION } from '../../core/bus-version.js'
-import { TICK_MS } from '../../core/cadence.js'
+import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { HEARTBEATS, openBus, watchLocks } from '../../core/db.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
 import { completeTask } from '../../core/lease.js'
 import { DATABASE_LOCKED, DERIVE_EVERY_TICKS, Node, nodeProcess } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
 import { nodeRepositoryOf } from '../../core/repositories/node-repository.js'
+import { launchNodeBuilder } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { nodeRepositoryInMemory } from './bus-fake.js'
@@ -146,6 +148,62 @@ describe('the base class over a repository with no database behind it', () => {
     expect(beats).toHaveLength(1)
     expect(appended.map(event => [event.type, event.payload])).toEqual([[NODE_DETECTED, { key: keyOf(task(970)), via: 'tick', event_id: 0, outcome: 'queued' }]])
     expect(node.getState()).toMatchObject({ cursor: 0, leased: [keyOf(task(970))], lastStep: { kind: 'done' } })
+  })
+})
+
+function lockedBus(): never {
+  throw new Error(DATABASE_LOCKED)
+}
+
+async function passesBeaten(over: Partial<NodeRepository>, passDuty: () => void = () => {}, eventsMark?: () => string): Promise<{ beats: string[], passes: (string | undefined)[] }> {
+  const beats: string[] = []
+  const passes: (string | undefined)[] = []
+  const repository: NodeRepository = { ...nodeRepositoryInMemory(BUS_VERSION).repository, leaseNext: () => null, beat: (_supply, ts, _process, capacity) => {
+    beats.push(ts)
+    passes.push(capacity.completed_pass)
+  }, ...over }
+  const clock = new Clock()
+  const node = new class extends NodeInMemory {
+    protected override passDuty(): void {
+      passDuty()
+    }
+  }(repository, clock)
+  const controller = new AbortController()
+  await node.run({ signal: controller.signal, ...(eventsMark === undefined ? {} : { eventsMark }), pause: async () => {
+    clock.advance(CHECK_MS)
+    if (beats.length === 3)
+      controller.abort()
+  } })
+  return { beats, passes }
+}
+
+describe('a node beat carries the last pass the node completed', () => {
+  it('a node that completes its passes beats with the pass of its last check', async () => {
+    for (const eventsMark of [undefined, () => 'unmoved']) {
+      const { beats, passes } = await passesBeaten({}, () => {}, eventsMark)
+      expect(passes.slice(1)).toEqual(beats.slice(1).map(ts => new Date(Date.parse(ts) - CHECK_MS).toISOString()))
+    }
+  })
+
+  it('a node whose take or duty stays locked beats with its start and completes no pass', async () => {
+    for (const { beats, passes } of [await passesBeaten({ leaseNext: lockedBus }), await passesBeaten({}, lockedBus), await passesBeaten({}, lockedBus, () => 'unmoved'), await passesBeaten({ leaseNext: lockedBus }, () => {}, () => 'unmoved')])
+      expect(passes).toEqual([beats[0], beats[0], beats[0]])
+  })
+
+  it('every pass of the launch node runs the overdue stops', async () => {
+    const db = openBus(busFile())
+    const { build } = launchNodeBuilder({ busPath: '', session: 'launch', launchDir: '', pause: async () => {}, starter: { start: lockedBus, stop: lockedBus }, isolation: lockedBus })
+    const node = build(db, 'live', nodeRepositoryOf(db))
+    const stopOverdue = vi.spyOn(LaunchDuty.prototype, 'stopOverdue').mockReturnValue([])
+    const controller = new AbortController()
+    await node.run({ supply: nodeSupply(), signal: controller.signal, pause: async () => {
+      if (stopOverdue.mock.calls.length === 2)
+        controller.abort()
+    } })
+
+    expect(stopOverdue).toHaveBeenCalledTimes(2)
+    stopOverdue.mockRestore()
+    db.close()
   })
 })
 

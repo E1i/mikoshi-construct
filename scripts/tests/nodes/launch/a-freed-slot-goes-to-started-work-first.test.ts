@@ -67,7 +67,7 @@ class Room implements CardStarter, SessionContinuer {
     mkdirSync(path.join(root, 'machine'))
     writeFileSync(path.join(root, 'machine', MACHINE_LIMIT_FILE), JSON.stringify({ sessions: slots }))
     this.machine = new MachineSessions(path.join(root, 'machine'), (record: MachineRecord) => this.live.has(record.pid), CORES, this.made.clock.now, { read: () => ({ busy: this.busyCores, cores: CORES }) })
-    this.node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: this.made.db, starter: this, continuer: this, clock: this.made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, thermal: { level: () => this.heat }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine: this.machine })
+    this.node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: this.made.db, starter: this, continuer: this, clock: this.made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: pid => pid === CONTINUED_PID && this.live.has(pid) ? `client s-${STARTED}-c` : null, signalGroup: () => {} }, thermal: { level: () => this.heat }, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), lanes: () => LANES, machine: this.machine })
   }
 
   start(card: QueuedCard): CardStart {

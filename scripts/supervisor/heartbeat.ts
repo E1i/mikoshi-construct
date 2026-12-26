@@ -35,6 +35,7 @@ const SESSION_ID = /^[^:\s]+$/
 export interface QueueCapacity {
   queue: string
   slots: number
+  completed_pass?: string
 }
 
 export function ownStart(): { pid: number, started: string } {

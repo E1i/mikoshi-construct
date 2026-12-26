@@ -80,7 +80,7 @@
 {"key":"pr.status.refused","value":{"complete":true,"keys":["event_id","state","status","step"]}}
 {"key":"pr.status.set","value":{"complete":true,"keys":["event_id","state","status","step"]}}
 {"key":"process.ended","value":{"complete":true,"keys":["process"]}}
-{"key":"process.heartbeat","value":{"complete":true,"keys":["process","queue","slots","vitals"]}}
+{"key":"process.heartbeat","value":{"complete":true,"keys":["completed_pass","process","queue","slots","vitals"]}}
 {"key":"process.judged","value":{"complete":true,"keys":["last_beat","limit_ms","process","silent_ms","verdict"]}}
 {"key":"process.refused","value":{"complete":true,"keys":["last_beat","live","process"]}}
 {"key":"ratchet.threshold.set","value":{"complete":true,"keys":["decision","row","to"]}}
