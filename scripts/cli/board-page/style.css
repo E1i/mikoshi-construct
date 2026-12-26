@@ -394,8 +394,9 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .dtree .dsum { align-items: center; gap: 0.6rem; }
 .dsum .nm { color: var(--daemon-ink); font: 700 0.7rem var(--font-mono); letter-spacing: 0.1em; }
 .dsum[data-state="sleep"] .nm { color: var(--daemon-ink-off); }
+.dsum[data-state="unread"] .nm { color: var(--daemon-ink-off); }
 .dsum .d { color: var(--dim); }
-.tagd { padding: 0 0.35rem; background: var(--led-on); color: var(--void); font: 700 0.58rem var(--font-display); letter-spacing: 0.14em; &[data-state="sleep"] { background: var(--daemon-off); } }
+.tagd { padding: 0 0.35rem; background: var(--led-on); color: var(--void); font: 700 0.58rem var(--font-display); letter-spacing: 0.14em; &[data-state="sleep"] { background: var(--daemon-off); } &[data-state="unread"] { outline: 1px dashed var(--daemon-off); background: none; color: var(--daemon-ink-off); } }
 .mut { color: var(--daemon-on); font-family: var(--font-mono); &::before { content: "↳ "; } }
 .daemon-slot {
   --_ink: var(--daemon-ink);
@@ -406,6 +407,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   --_lit: 1;
   --_glow: 0 0 6px var(--_led);
   &[data-state="sleep"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: var(--daemon-off); --_ride: 22px; --_lit: 0.75; --_glow: none; }
+  &[data-state="unread"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: transparent; --_lit: 0.75; --_glow: none; }
 }
 .sd-mini { position: relative; flex: none; inline-size: 84px; block-size: 56px; margin-inline-end: 24px; overflow: visible; background: #080c16; border: 1px solid #232c40; border-inline-end: 0; box-shadow: inset 6px 0 14px rgb(0 0 0 / 60%); transition: border-color 0.2s; }
 .sd-mini::before { position: absolute; inset-block: 4px; inset-inline-start: 0; inline-size: 3px; background: #1a2236; content: ""; }
@@ -446,6 +448,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   text-align: start;
   cursor: default;
   &[data-state="sleep"] { --_tag: var(--daemon-off); }
+  &[data-state="unread"] { --_tag: var(--daemon-ink-off); }
 }
 .pane-name { color: var(--daemon-ink); font: 700 0.75rem var(--font-display); letter-spacing: 0.1em; }
 .pane-tag { justify-self: start; padding: 0.05rem 0.5rem; background: var(--_tag); color: var(--void); font: 700 0.6rem var(--font-display); letter-spacing: 0.14em; clip-path: polygon(0.3rem 0, 100% 0, 100% calc(100% - 0.3rem), calc(100% - 0.3rem) 100%, 0 100%, 0 0.3rem); }
