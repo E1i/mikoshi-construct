@@ -88,7 +88,7 @@
 {"key":"reducer.rejected","value":{"complete":true,"keys":["event_id","reason","type"]}}
 {"key":"release.run","value":{"complete":true,"keys":["conclusion","failed_step","run_id","sha","steps","verdict"]}}
 {"key":"review.drip","value":{"complete":true,"keys":["card","finding","head","pr"]}}
-{"key":"review.recorded","value":{"complete":true,"keys":["cache_r","cache_w","card_body","depth","depth_why","drip","findings","head","instruction_sha","instruction_unread","isolation","isolationGaps","model","prompt_path","prompt_sha","prompt_unstored","review_ms","reviewer_session","role","role_version","rules_version","since","tail_card","treeAfter","treeBefore","treeMutated","tree_origin","verdict"]}}
+{"key":"review.recorded","value":{"complete":true,"keys":["cache_r","cache_w","card_body","depth","depth_why","drip","findings","head","instruction_sha","instruction_unread","isolation","isolationGaps","merge_only_since","model","prompt_path","prompt_sha","prompt_unstored","review_ms","reviewer_session","role","role_version","rules_version","since","tail_card","treeAfter","treeBefore","treeMutated","tree_origin","verdict"]}}
 {"key":"review.rounds_spent","value":{"complete":true,"keys":["findings","pr","rounds","state"]}}
 {"key":"review.tree.orphaned","value":{"complete":true,"keys":["detail","path"]}}
 {"key":"role.leased","value":{"complete":true,"keys":["lease_gen","role"]}}

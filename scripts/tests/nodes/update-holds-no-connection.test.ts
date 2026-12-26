@@ -54,6 +54,7 @@ function executorInMemory(repository: UpdateRepository) {
     complete: vi.fn<UpdateTasks['complete']>(),
     fail: vi.fn<UpdateTasks['fail']>(() => 'withdrawn'),
     release: vi.fn<UpdateTasks['release']>(),
+    wait: vi.fn<UpdateTasks['wait']>(),
     append: vi.fn<UpdateTasks['append']>(() => true),
     openOwnerWait: vi.fn<UpdateTasks['openOwnerWait']>(() => 'Q1'),
     isStaleLease: () => false,

@@ -54,6 +54,8 @@ export function updateStepLine(step: UpdateStep): string | null {
     return `${step.taskKey}: stopped with ${step.reason}: ${step.detail}`
   if (step.kind === 'rerun')
     return `${step.taskKey}: ${step.requested ? 'a re-run requested' : 'no re-run'}: ${step.detail}`
+  if (step.kind === 'waiting')
+    return `${step.taskKey}: waits until ${step.until}: ${step.detail}`
   if (step.kind !== 'updated')
     return null
   const carry = step.carry.carried === null ? `no verdict carried: ${step.carry.why}` : `${step.carry.carried} carried`

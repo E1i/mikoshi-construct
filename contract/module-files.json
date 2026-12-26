@@ -725,6 +725,7 @@
     "scripts/tests/bus/merge-detection.ts",
     "scripts/tests/bus/merge-live.test.ts",
     "scripts/tests/bus/merge-node.test.ts",
+    "scripts/tests/bus/merge-only-round.test.ts",
     "scripts/tests/bus/merge-queue.test.ts",
     "scripts/tests/bus/merge-refusal-wakes-the-window.test.ts",
     "scripts/tests/bus/merge-requeue.test.ts",
