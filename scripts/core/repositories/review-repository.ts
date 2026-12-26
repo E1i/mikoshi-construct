@@ -214,7 +214,7 @@ function bodyOfKey(db: DatabaseSync, port: ReviewSourceBus, { taskKey, cardId }:
   return admitted !== undefined && admitted.textSha === textSha(admitted.text as string) ? admitted.text as string : null
 }
 
-function hasLeftTheQueue(card: ReviewSlices): boolean {
+export function hasLeftTheQueue(card: ReviewSlices): boolean {
   return LEFT_THE_QUEUE.some(type => card.slice(type, [], 'last').length > 0)
 }
 
