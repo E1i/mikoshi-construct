@@ -16,6 +16,7 @@ import { sessionBeatsAt } from '../core/repositories/session-beat-repository.js'
 import { requestToolRecordsOf } from '../core/repositories/window-request-repository.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { decisionWritesOfBus } from '../policy/decisions/projection.js'
+import { decisionsDisk } from '../ports/decisions-disk.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { requestRepositoryOver, WindowRequests } from '../window/window-requests.js'
@@ -88,7 +89,7 @@ export function composeReducerPass(db: BusConnection, busPath: string, clock: ()
   composeBus(db)
   const projections = busProjections()
   const requestBus = windowRequestBus()
-  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), busPath, () => new Date(), projections), busPath, repo, env)
+  const tools = realRequestTools(requestToolRecordsOf(db, requestBus), decisionWritesOfBus(decisionsOfTheBus(db), decisionsDisk, busPath, () => new Date(), projections), busPath, repo, env)
   return composeReducerPassOn({
     records: reducerRecordsOf(db, SUPERVISOR_BUS, projections),
     waker: eventsWakerOf(db, SUPERVISOR_BUS),
