@@ -25,13 +25,11 @@ function refusalOf(lock: string, holder: string): string {
 }
 
 describe('the disk of the decisions file', () => {
-  it('writes, reads and removes a file', () => {
+  it('writes and reads a file', () => {
     expect(decisionsDisk.exists(file)).toBe(false)
     decisionsDisk.write(file, '- D-1 · один\n')
     expect(decisionsDisk.exists(file)).toBe(true)
     expect(decisionsDisk.read(file)).toBe('- D-1 · один\n')
-    decisionsDisk.remove(file)
-    expect(existsSync(file)).toBe(false)
   })
 
   it('takes the lock beside the file under its own process and gives it back', () => {

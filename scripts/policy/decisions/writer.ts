@@ -22,7 +22,7 @@ const UNTIL_VALUE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z$/
 const RELEASE_VALUE = /^\w[\w.-]*$/
 const PLAIN_ARGUMENT = /^[\w./:=-]+$/
 
-export interface DecisionsAddDeps extends Omit<DecisionsDisk, 'remove'> {
+export interface DecisionsAddDeps extends DecisionsDisk {
   decisions: string
   now: () => Date
   record: (decision: OwnerDecision) => void

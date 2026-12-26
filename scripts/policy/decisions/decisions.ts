@@ -276,11 +276,11 @@ export function stampOf(now: Date): string {
   return `${iso.slice(0, 10)} ~${iso.slice(11, 16)}Z`
 }
 
-export function cardTail(cards: readonly number[]): string {
+function cardTail(cards: readonly number[]): string {
   return cards.length === 0 ? '' : ` · card ${[...new Set(cards)].map(card => `#${card}`).join(' ')}`
 }
 
-export function untilTail(until: string | null): string {
+function untilTail(until: string | null): string {
   return until === null ? '' : ` · until ${until}`
 }
 

@@ -134,7 +134,6 @@ describe('the decisions are given a repository', () => {
           throw new Error('ENOSPC')
         files.set(each, text)
       },
-      remove: each => void files.delete(each),
       lock: () => () => {},
     }
     const named = vi.spyOn(console, 'error').mockImplementation(() => {})

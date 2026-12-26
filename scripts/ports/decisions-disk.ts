@@ -1,11 +1,10 @@
-import { closeSync, existsSync, openSync, readFileSync, rmSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
 import process from 'node:process'
 
 export interface DecisionsDisk {
   exists: (file: string) => boolean
   read: (file: string) => string
   write: (file: string, text: string) => void
-  remove: (file: string) => void
   lock: (file: string) => (() => void) | string
 }
 
@@ -57,6 +56,5 @@ export const decisionsDisk: DecisionsDisk = {
   exists: existsSync,
   read: file => readFileSync(file, 'utf8'),
   write: (file, text) => writeFileSync(file, text),
-  remove: unlinkSync,
   lock: file => takeFileLock(lockFileOf(file)),
 }
