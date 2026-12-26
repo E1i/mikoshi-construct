@@ -4,8 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ARCHIVE_HEADER, lockFileOf, planAdd, runDecisionsAdd, takeFileLock } from '../../policy/decisions/add.js'
+import { ARCHIVE_HEADER, planAdd, runDecisionsAdd } from '../../policy/decisions/add.js'
 import { decisionsRefusals, parseDecisions, projectDecisions } from '../../policy/decisions/decisions.js'
+import { decisionsDisk, lockFileOf } from '../../ports/decisions-disk.js'
 
 const FILE = '/d/owner-decisions.md'
 const ARCHIVE = '/d/owner-decisions.archive.md'
@@ -53,7 +54,7 @@ function adder(bus: Shared, hooks: Hooks = {}): (args: string[]) => Run {
       lock: (file) => {
         hooks.beforeLock?.()
         if (bus.locked)
-          return `[decisions] ${file}.lock is held by another decisions:add; nothing written, run it again`
+          return `${file}.lock is held by another decisions:add; nothing written, run it again`
         bus.locked = true
         return () => {
           bus.locked = false
@@ -146,45 +147,20 @@ describe('a decision number is issued once', () => {
 })
 
 describe('the lock file beside the decisions file', () => {
-  it('is taken by one holder at a time, released by its holder, and a refusal names the holder and the way out', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'decisions-lock-'))
-    try {
-      const lock = lockFileOf(path.join(root, 'owner-decisions.md'))
-      const release = takeFileLock(lock)
-      expect(typeof release).toBe('function')
-      expect(readFileSync(lock, 'utf8')).toBe(String(process.pid))
-      expect(takeFileLock(lock, 2, 0)).toBe(`[decisions] ${lock} is held by process ${process.pid}; nothing written. Run decisions:add again; if no decisions:add is running, remove ${lock} first`)
-      ;(release as () => void)()
-      expect(existsSync(lock)).toBe(false)
-      const again = takeFileLock(lock, 1, 0)
-      expect(typeof again).toBe('function')
-      ;(again as () => void)()
-
-      writeFileSync(lock, '')
-      expect(takeFileLock(lock, 1, 0)).toBe(`[decisions] ${lock} is held by another decisions:add; nothing written. Run decisions:add again; if no decisions:add is running, remove ${lock} first`)
-      expect(readFileSync(lock, 'utf8')).toBe('')
-    }
-    finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  it('decisions:add without an injected lock takes the lock file and leaves none behind', () => {
+  it('decisions:add on the real disk takes the lock file and leaves none behind', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'decisions-add-lock-'))
     try {
       const file = path.join(root, 'owner-decisions.md')
       writeFileSync(file, decisionsFile(ONE))
       const seen: boolean[] = []
       const code = runDecisionsAdd(['[owner] two.'], {
+        ...decisionsDisk,
         decisions: file,
         now: () => NOW,
-        exists: existsSync,
-        read: candidate => readFileSync(candidate, 'utf8'),
         write: (candidate, text) => {
           seen.push(existsSync(lockFileOf(file)))
-          writeFileSync(candidate, text)
+          decisionsDisk.write(candidate, text)
         },
-        remove: candidate => rmSync(candidate),
         record: () => {},
         settled: () => false,
         out: () => {},

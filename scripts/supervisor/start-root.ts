@@ -21,6 +21,7 @@ import { inForceDecisions } from '../policy/decisions/index.js'
 import { decisionsAdderOpeningTheBus } from '../policy/decisions/projection.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { processPrograms } from '../ports/child-process.js'
+import { decisionsDisk } from '../ports/decisions-disk.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh-account.js'
 import { installedPackage, printBg, psList } from './bg.js'
 import { busProjections, cardTransitions, decisionsOfTheBus, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
       uuid: randomUUID,
       record: recordOn(OPENERS.openSupervisor, busDb),
       activeWindows: now => withOpened(openBus, busDb, db => activeWindowShards(windowShardRulesOf(db, RULE_READS), now)),
-      addDecision: decisionsAdderOpeningTheBus(busDb, () => new Date(), (file, work) => withOpened(openBus, file, db => work(decisionsOfTheBus(db)))),
+      addDecision: decisionsAdderOpeningTheBus(decisionsDisk, busDb, () => new Date(), (file, work) => withOpened(openBus, file, db => work(decisionsOfTheBus(db)))),
       decisionsText: busDecisionsText(busDb),
     }))
     return
