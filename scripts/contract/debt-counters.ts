@@ -9,6 +9,7 @@ interface DebtKind {
   id: string
   judges: (file: string) => boolean
   owes: (parsed: ParsedFile) => boolean
+  excepts: readonly string[]
   cure: string
 }
 
@@ -25,6 +26,20 @@ const COMPOSITION_ROOT = '-root.ts'
 const PROCESS = 'process'
 const PROCESS_MODULES = new Set([PROCESS, `node:${PROCESS}`])
 const ENVIRONMENT = 'env'
+const STARTS_A_PROGRAM_OUTSIDE_THE_PORTS = [
+  'scripts/ci/browser-tests-ran.mjs',
+  'scripts/ci/sandbox-trace-child.mjs',
+  'scripts/ci/sandbox-trace.ts',
+  'scripts/construct/browser-lab.mjs',
+  'scripts/construct/browser-witness.mjs',
+  'scripts/construct/check-acceptance.mjs',
+  'scripts/construct/check-baseline.mjs',
+  'scripts/construct/daemon-run.mjs',
+  'src/commands/board/opener.ts',
+  'src/commands/intake/bash-syntax.ts',
+  'src/detect/git.ts',
+  'src/detect/package-manager.ts',
+]
 
 function imports(module: string): (parsed: ParsedFile) => boolean {
   return ({ file, source }) => specifiersIn(file, source.text).some(({ text }) => text === module)
@@ -66,18 +81,21 @@ const DEBT_KINDS: readonly DebtKind[] = [
     id: 'db',
     judges: file => !file.startsWith(CORE),
     owes: imports('node:sqlite'),
+    excepts: [],
     cure: `node:sqlite is imported only under ${CORE}: take what the file needs from a repository, not from a database connection`,
   },
   {
     id: 'spawn',
     judges: file => !file.startsWith(PORTS),
     owes: imports('node:child_process'),
+    excepts: STARTS_A_PROGRAM_OUTSIDE_THE_PORTS,
     cure: `node:child_process is imported only under ${PORTS}: start the process through a port`,
   },
   {
     id: 'env',
     judges: file => ENVIRONMENT_TREES.some(tree => file.startsWith(tree)) && !file.endsWith(COMPOSITION_ROOT),
     owes: readsEnvironment,
+    excepts: [],
     cure: `process.env is read only in a composition root, a file named *${COMPOSITION_ROOT}: read it there and pass the value in`,
   },
 ]
@@ -91,12 +109,20 @@ function directoryOf(file: string): string {
 export function debtFiles(root: string): DebtFiles {
   const files = new Map<string, string[]>()
   for (const parsed of parsedFiles(root)) {
-    for (const { id } of DEBT_KINDS.filter(({ judges, owes }) => judges(parsed.file) && owes(parsed))) {
+    for (const { id } of DEBT_KINDS.filter(({ judges, owes, excepts }) => judges(parsed.file) && !excepts.includes(parsed.file) && owes(parsed))) {
       const key = `${DEBT_PREFIX}${id}:${directoryOf(parsed.file)}`
       files.set(key, [...files.get(key) ?? [], parsed.file])
     }
   }
   return files
+}
+
+export function deadExceptions(root: string): string[] {
+  const parsed = parsedFiles(root)
+  return DEBT_KINDS.flatMap(({ judges, owes, excepts }) => {
+    const owing = new Set(parsed.filter(entry => excepts.includes(entry.file) && judges(entry.file) && owes(entry)).map(({ file }) => file))
+    return excepts.filter(file => !owing.has(file))
+  })
 }
 
 export function debtNumbers(root: string): Record<string, number> {
