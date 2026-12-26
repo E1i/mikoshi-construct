@@ -316,7 +316,7 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     }
   }, 30_000)
 
-  it('own handoff: at the context threshold the window writes miko.md with handoff:write, miko:exit ends it, the loop raises the next session on miko.md, and the Operator mikoshi.md is untouched', async () => {
+  it('own handoff: at the context threshold the window writes miko.md with handoff:write, miko:exit ends it, the loop raises the next session on miko.md, and a mikoshi.md beside it is untouched', async () => {
     const dir = home(['threshold', 'owner 0'])
     atTheContextWarn(dir)
     mkdirSync(path.join(dir, 'parking'))

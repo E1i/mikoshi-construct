@@ -21,6 +21,7 @@ export const CONSUMER_COMMANDS = [
   { id: 'factory', bin: 'construct-factory', args: [], checkout: ['factory:start'] },
   { id: 'intake', bin: 'construct-intake', args: [], checkout: ['intake'] },
   { id: 'intake-admit', bin: 'construct-intake', args: ['--admit'], checkout: ['intake', '--admit'] },
+  { id: 'mutations', bin: 'construct-mutations', args: [], checkout: ['mutations'] },
   { id: 'construct', bin: 'construct', args: [], checkout: ['dev'] },
   { id: 'init', bin: 'construct', args: ['init'], checkout: ['dev', 'init'] },
   { id: 'attach', bin: 'construct', args: ['attach'], checkout: ['dev', 'attach'] },

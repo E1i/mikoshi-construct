@@ -226,16 +226,35 @@ describe('handoff:write', () => {
     expect(existsSync(task)).toBe(true)
   })
 
-  it('lets a card session that inherited the Operator CONSTRUCT_HANDOFF create its task handoff', () => {
+  it('a draft whose role is operator is refused as an unknown role', () => {
+    const { dir, handoff, draft: file } = world()
+    const written = '# Handoff\n\n## STOP — operator, 2026-10-16, session 1, boundary: none\nprev: none\n'
+    writeFileSync(handoff, written)
+    const refusalOf = (role: string): string[] => {
+      writeFileSync(file, draft().replace('role: window', `role: ${role}`))
+      const refused = write([handoff, file])
+      expect(refused.code).toBe(1)
+      return refused.err
+    }
+    const refused = refusalOf('operator')
+    expect(refused.join('\n')).toContain('role: "operator" is not one of window, card')
+    expect(refused).toEqual(refusalOf('stranger').map(line => line.replace('stranger', 'operator')))
+    expect(readFileSync(handoff, 'utf8')).toBe(written)
+    writeFileSync(file, draft())
+    expect(write([handoff, file]).code).toBe(0)
+    expect(readFileSync(path.join(dir, 'archive', '0001.md'), 'utf8')).toBe(written)
+  })
+
+  it('lets a card session that inherited another CONSTRUCT_HANDOFF create its task handoff', () => {
     const { dir, draft: file } = world()
-    const operator = path.join(dir, 'operator.md')
+    const inherited = path.join(dir, 'inherited.md')
     const task = path.join(dir, '866-handoff.md')
     writeFileSync(file, draft())
-    const session = sessionHandoffOf({ CONSTRUCT_CARD: '866', CONSTRUCT_HANDOFF: operator, CONSTRUCT_HANDOFF_DIR: dir }, '/home')
+    const session = sessionHandoffOf({ CONSTRUCT_CARD: '866', CONSTRUCT_HANDOFF: inherited, CONSTRUCT_HANDOFF_DIR: dir }, '/home')
     expect(session).toBeNull()
     expect(write([task, file], undefined, session).code).toBe(0)
     expect(existsSync(task)).toBe(true)
-    expect(existsSync(operator)).toBe(false)
+    expect(existsSync(inherited)).toBe(false)
   })
 
   it.each([

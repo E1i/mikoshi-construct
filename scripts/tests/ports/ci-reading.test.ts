@@ -135,6 +135,22 @@ describe('the two adapters of the CI reading', () => {
     expect(calls).toEqual([1, 2].map(at => ['api', `repos/{owner}/{repo}/pulls?state=closed&base=main&sort=created&direction=desc&per_page=100&page=${at}`]))
   })
 
+  it('a repository whose default branch is not main is read by that branch', () => {
+    const artifact = (id: number, branch: string): object => ({ id, expired: false, created_at: 'c', workflow_run: { id, head_sha: HEAD, head_branch: branch, repository_id: 1, head_repository_id: 1 } })
+    const answer = (stdout: object): GhSpawned => ({ status: 0, stdout: JSON.stringify(stdout), stderr: '' })
+    const { port, calls } = ghAnswering(answer({ default_branch: 'release/next' }), answer({ artifacts: [artifact(2, 'release/next'), artifact(1, 'main')] }), answer([]))
+    const branch = new GhCiRuns(port).defaultBranch()
+    const ci = new GhCiRuns(port, branch.kind === 'read' ? branch.value : undefined)
+    const stored = ci.artifactsStored('night')
+    ci.closedPulls('updated', () => true)
+
+    expect(branch).toEqual({ kind: 'read', value: 'release/next' })
+    expect(stored.kind === 'read' && stored.value.map(({ id, fromMain }) => [id, fromMain])).toEqual([[2, true], [1, false]])
+    expect(calls[0]).toEqual(['api', 'repos/{owner}/{repo}'])
+    expect(calls.at(-1)![1]).toContain('&base=release%2Fnext&')
+    expect(new GhCiRuns(ghAnswering({ status: 1, stdout: '', stderr: 'boom' }).port).defaultBranch()).toMatchObject({ kind: 'failed' })
+  })
+
   it('a download that failed says by which cause', () => {
     const { port } = ghAnswering({ status: 1, stdout: '', stderr: 'no artifact matches any of the names' })
 

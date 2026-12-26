@@ -3,9 +3,9 @@ import type { WaitLift, WaitLiftKind } from '../../../core/stored-event.js'
 import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { TreeMerge } from './tree.js'
 import { emptyRoundQuestion } from '../../../core/bus-questions.js'
-import { AMENDING_SOURCES, CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
+import { AMENDING_SOURCES, CARD_END_EVENTS, CLOSED_CARD, closedOrDropped, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { cardsNobodyHoldsOn } from '../../../core/cards-nobody-holds.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, WITNESS_RECORDED } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIVE_SOURCE, WITNESS_RECORDED } from '../../../core/events.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
 import { answerSourceOf } from '../answer-source.js'
@@ -62,7 +62,6 @@ const FULL_SHA = /^[0-9a-f]{40}$/
 const CARD_ENDS: readonly string[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD]
 const LATER_TURNS = [CARD_STOPPED, CARD_STARTED] as const
 const PULL_REQUEST_LINKS = [PR_OPENED, PR_OBSERVED] as const
-const CARD_END_EVENTS = [CARD_CLOSED, CARD_DROPPED] as const
 const NOBODY_IGNORED = ''
 
 export interface StrandedAnswer {
@@ -85,6 +84,23 @@ function underAnOpenOwnerWait(answers: AnswerReadings, read: AnswerSlices): (car
   }
 }
 
+function endsIn(card: AnswerSlices): { id: number }[] {
+  return CARD_END_EVENTS.flatMap(type => card.where({ legacy: true }).slice(type, [], 'last'))
+}
+
+export function endedCardOf(answers: AnswerRepository): (cardId: number) => boolean {
+  const states = answers.nobodyHolds().cardsWithAState()
+  const read = answers.slices()
+  return (cardId) => {
+    const card = read.where({ card: cardId })
+    return closedOrDropped({
+      state: states.get(cardId),
+      ends: endsIn(card),
+      admissions: card.slice(CARD_ADMITTED, ['source']).map(({ id, fields }) => ({ id, source: fields.source })),
+    })
+  }
+}
+
 function strandedAnswerIn(read: AnswerSlices, waited: (cardId: number) => boolean, cardId: number): StrandedAnswer | null {
   const card = read.where({ card: cardId })
   const answer = card.slice(CARD_ANSWERED, ['session', 'from', 'to'], 'last')[0]
@@ -95,7 +111,7 @@ function strandedAnswerIn(read: AnswerSlices, waited: (cardId: number) => boolea
     return null
   if (PULL_REQUEST_LINKS.some(type => card.where({ legacy: true }).slice(type, []).some(link => link.pr !== null)))
     return null
-  const ended = Math.max(...CARD_END_EVENTS.flatMap(type => card.where({ legacy: true }).slice(type, [], 'last').map(end => end.id)))
+  const ended = Math.max(...endsIn(card).map(end => end.id))
   const revived = Math.max(...card.slice(CARD_ADMITTED, ['source']).filter(admitted => admitted.fields.source === REVIVE_SOURCE).map(admitted => admitted.id))
   if (Number.isFinite(ended) && (ended > revived || answer.id < revived))
     return null
