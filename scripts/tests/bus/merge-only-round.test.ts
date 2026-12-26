@@ -8,6 +8,7 @@ import { OWNER_WAIT_OPENED, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT } from '../../c
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { UNREACHED_FINDING_HEAD } from '../../nodes/review/reachability.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
@@ -28,6 +29,7 @@ const PR = 966
 const CARD = PR + 100
 const CARD_FILE = 'src/card-file.ts'
 const MAIN_FILE = 'scripts/main-file.ts'
+const UNREACHED_FILE = 'src/nobody-imports.ts'
 const FIRST = ['nothing here matters at all yet']
 const ASKED = [`${CARD_FILE}: the parser drops the second row`, `${CARD_FILE}: an empty list throws`]
 const REWORDED = [`${CARD_FILE}: rows after row one vanish from output`]
@@ -50,6 +52,7 @@ function readableDiff(head: string): string {
 
 class ReviewedPr {
   readonly bench = liveBench()
+  unreached: string[] = []
   private findings: string[] = []
   private readonly worker: ReviewWorkerOnFakeStore
 
@@ -68,7 +71,7 @@ class ReviewedPr {
       session: 'worker-1',
       cardDiff,
       dripSources: { changed: (from, to) => readableDiff(from) === readableDiff(to) ? [MAIN_FILE] : [MAIN_FILE, CARD_FILE], files: () => [CARD_FILE, MAIN_FILE, 'docs/untouched.md'] },
-      reach: () => ({ added: [], files: () => [], read: () => null }),
+      reach: () => ({ added: this.unreached, files: () => ['package.json', 'src/cli.ts', ...this.unreached], read: file => file === 'package.json' ? '{"name":"p","bin":"dist/cli.js"}' : '' }),
     })
   }
 
@@ -77,9 +80,10 @@ class ReviewedPr {
     this.bench.gitHub.open({ number: PR, head })
     this.bench.tick()
     expect(await this.worker.step()).toMatchObject({ kind: 'recorded' })
-    this.bench.gitHub.open({ number: PR, head, review: findings.length === 0 ? 'success' : 'failure' })
+    const recorded = eventsOf(this.bench.db, REVIEW_RECORDED).at(-1)!
+    this.bench.gitHub.open({ number: PR, head, review: recorded.verdict === 'pass' ? 'success' : 'failure' })
     this.bench.tick()
-    return eventsOf(this.bench.db, REVIEW_RECORDED).at(-1)!
+    return recorded
   }
 
   counted(): number {
@@ -116,6 +120,20 @@ describe('a review round on a head that only merged the base', () => {
       expect(eventsOf(pr.bench.db, OWNER_WAIT_OPENED)).toEqual([])
       expect(pr.askedOn(head)).toMatchObject({ kind: 'changes', findings: ASKED })
     }
+  })
+
+  it('a reviewer pass beside code no entry point reaches spends no round on a merged base and keeps the earlier findings', async () => {
+    const pr = new ReviewedPr()
+    await pr.round(ONE, FIRST)
+    pr.unreached = [UNREACHED_FILE]
+    const asked = (await pr.round(TWO, ASKED)).findings
+    expect(asked).toEqual([expect.stringContaining(UNREACHED_FINDING_HEAD), ...ASKED])
+
+    expect(await pr.round(TWO_MERGED, [])).toMatchObject({ verdict: 'changes', findings: asked, merge_only_since: TWO })
+    expect(pr.counted()).toBe(RULE_READS.reviewRounds - 1)
+    expect(eventsOf(pr.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
+    expect(eventsOf(pr.bench.db, OWNER_WAIT_OPENED)).toEqual([])
+    expect(pr.askedOn(TWO_MERGED)).toMatchObject({ kind: 'changes', findings: asked })
   })
 
   it('the next changes verdict on a changed card diff counts and reaches the limit', async () => {

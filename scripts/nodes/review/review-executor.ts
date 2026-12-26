@@ -484,7 +484,7 @@ export class ReviewExecutor {
     const marked = this.markedDrip(lease, read)
     const judged = withUnreached(notesNeverMakeChanges(notReopened(reviews, lease, marked.review)), reviewed.unreached)
     const earlier = this.carriedFrom(lease, [withUnreached(read, reviewed.unreached), judged])
-    const mergedOnlySince = [read.verdict, earlier?.verdict].includes(CHANGES) ? this.mergedOnlySince(lease) : null
+    const mergedOnlySince = [read.verdict, judged.verdict, earlier?.verdict].includes(CHANGES) ? this.mergedOnlySince(lease) : null
     const unanswered = mergedOnlySince === null || earlier?.verdict === 'pass' ? null : this.unansweredRound(lease, read, judged, mergedOnlySince)
     const { review, tailCard } = this.settledReview(lease, judged, unanswered, earlier)
     const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
