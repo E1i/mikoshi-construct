@@ -29,6 +29,7 @@ import { ReviewFailed } from '../../../nodes/review/reviewer.js'
 import { roleStampOf } from '../../../policy/role-contract.js'
 import { SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { cardIdOfDescription, prBodySha } from '../../../ports/identifier-shapes.js'
+import { factoryText } from '../../../ports/repository-text.js'
 import { requiredCheckOf } from '../../../ports/snapshot.js'
 import { busProjections, openComposedBus, REVIEW_BUS, reviewLaunch, SESSION_BUS } from '../../../supervisor/composition.js'
 import { reviewCandidates } from '../../../supervisor/derive-queues.js'
@@ -314,7 +315,7 @@ export function reviewCases(): void {
         recordProcessHeartbeatOn(bus, db, at(3), 'bus:run')
         appendEvent(db, event({ ts: at(4), type: PROCESS_JUDGED, actor: 'policy', dedupeKey: 'judged', payload: { process: 'bus:run', last_beat: at(3) } }))
         const said: string[] = []
-        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1', roleStampOf('review'))
+        reviewPulse(file, () => new Date(at(6)), line => said.push(line), () => ({}))(lease, 's1', roleStampOf('review', factoryText))
         const answer = {
           said,
           last: [CARD, 404].map(card => lastHeartbeatOn(bus, db, card)),

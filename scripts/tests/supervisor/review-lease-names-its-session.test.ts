@@ -17,6 +17,7 @@ import { claudeReviewer, recordReviewSessionBegan } from '../../nodes/review/rev
 import { roleStampOf } from '../../policy/role-contract.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
@@ -85,7 +86,7 @@ function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
 describe('a review lease names its reviewer session from its start', () => {
   it('a started and live reviewer is never reported as having no live process, and its over_time alarm reads its transcript', () => {
     const { db, lease } = busWithReview()
-    expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review'))).toBe(true)
+    expect(recordReviewSessionBegan(reviewReadingsOnTheFake(db).append, at(0), lease, REVIEWER, { ...UNREAD_GAUGES }, roleStampOf('review', factoryText))).toBe(true)
 
     sweep(db, 'live')
 
@@ -161,7 +162,7 @@ describe('the reviewer as production wires it', () => {
     const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), start, spawn)(lease, fullReview('plan'))
 
     const began = db.prepare('SELECT payload FROM events WHERE type = ?').all(SESSION_HEARTBEAT) as { payload: string }[]
-    expect(began.map(row => JSON.parse(row.payload) as unknown)).toEqual([expect.objectContaining({ session: review.session, ...roleStampOf('review') })])
+    expect(began.map(row => JSON.parse(row.payload) as unknown)).toEqual([expect.objectContaining({ session: review.session, ...roleStampOf('review', factoryText) })])
   })
 })
 
