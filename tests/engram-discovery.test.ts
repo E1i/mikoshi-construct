@@ -4,16 +4,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ENGRAM_HOME_DIR, engramDirectoryName } from '../scripts/core/factory-paths.js'
+import { writeEngram } from '../src/atlas/index.js'
 import { runAttach } from '../src/commands/attach/index.js'
 import { runInit } from '../src/commands/init.js'
 import { readTrackedFiles } from '../src/detect/git.js'
-import { discoverMechanics, readEngram, writeEngram } from '../src/model/discovery.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
+import { engramFiles, engramFolder, readEngram } from '../src/model/discovery.js'
 import { scanModule } from '../src/model/scan.js'
 import { MECHANICS_FILE, MODEL_FILE, MODEL_VERSION, parseMechanicsDocument, parseModel } from '../src/model/schema.js'
 import { RecordAheadOfReader } from '../src/record-ahead.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { useIsolatedHome } from './isolated-home.js'
+import { mechanicsAt } from './model-record.js'
 
 const ui = createUi(resolveTheme({ plain: true }), silentWriter)
 const home = useIsolatedHome()
@@ -92,7 +95,7 @@ describe('every tracked file is a component, and a file discovery cannot read ke
   })
 
   it('resolves the import of a file of an unknown type to that file\'s component', () => {
-    const mechanics = discoverMechanics(fixtureRepository(UNKNOWN_TYPES))
+    const mechanics = mechanicsAt(fixtureRepository(UNKNOWN_TYPES))
     expect(mechanics.relations.filter(relation => relation.kind === 'imports').map(relation => `${relation.from} ${relation.specifier} ${relation.status} ${relation.to}`)).toEqual([
       'src/main.ts ./shader.glsl found src/shader.glsl',
       'src/main.ts ./scene.ts found src/scene.ts',
@@ -129,7 +132,7 @@ describe('a non-relative import resolves through the repository\'s own workspace
   })
 
   it('reads the workspaces of package.json, resolves a subpath of a workspace package, and marks a workspace import that reaches no tracked file unknown', () => {
-    const mechanics = discoverMechanics(foreignRepository({
+    const mechanics = mechanicsAt(foreignRepository({
       'package.json': JSON.stringify({ name: 'mono', workspaces: { packages: ['libs/**'] } }),
       'libs/ui/button/package.json': JSON.stringify({ name: 'button', main: './lib/index.js' }),
       'libs/ui/button/lib/index.js': 'export const button = 1\n',
@@ -144,7 +147,7 @@ describe('a non-relative import resolves through the repository\'s own workspace
   })
 
   it('resolves no workspace package the configuration does not list and no alias of a tsconfig that is not tracked', () => {
-    const mechanics = discoverMechanics(foreignRepository({
+    const mechanics = mechanicsAt(foreignRepository({
       'package.json': JSON.stringify({ name: 'mono' }),
       'tools/lib/package.json': JSON.stringify({ name: 'lib' }),
       'tools/lib/index.js': 'export const lib = 1\n',
@@ -165,7 +168,7 @@ describe('discovery writes what it found in the code into the Engram', () => {
 
   it('finds the components, their relations and the source line of each in a repository that is not Mikoshi', () => {
     const dir = foreignRepository()
-    const mechanics = discoverMechanics(dir)
+    const mechanics = mechanicsAt(dir)
     expect(mechanics.identity).toEqual({ sha: git(dir, 'rev-parse', 'HEAD').trim(), status: 'found', source: { command: 'git rev-parse HEAD', exit: 0, effects: [] } })
     expect(mechanics.tree).toEqual({ status: 'found', source: { command: 'git ls-files -z', exit: 0, effects: [] } })
     expect(mechanics.components.map(component => component.path)).toEqual(['README.md', 'package.json', 'src/audit/log.ts', 'src/index.ts', 'src/orders/api.ts', 'src/orders/order.ts', 'src/orders/store.ts'])
@@ -182,7 +185,7 @@ describe('discovery writes what it found in the code into the Engram', () => {
   })
 
   it('marks a relation whose import resolves to no tracked file unknown instead of guessing its target', () => {
-    const mechanics = discoverMechanics(foreignRepository())
+    const mechanics = mechanicsAt(foreignRepository())
     const unknown = mechanics.relations.filter(relation => relation.status === 'unknown')
     expect(unknown).toEqual([
       { from: 'src/orders/store.ts', to: null, kind: 'imports', specifier: './gone.js', status: 'unknown', source: { path: 'src/orders/store.ts', line: 2 } },
@@ -196,7 +199,7 @@ describe('discovery writes what it found in the code into the Engram', () => {
       'src/data.json': '[]\n',
       'src/style.css': 'body {}\n',
     })
-    const mechanics = discoverMechanics(dir)
+    const mechanics = mechanicsAt(dir)
     const componentIds = new Set(mechanics.components.map(component => component.id))
     expect(mechanics.relations.filter(relation => relation.to !== null && !componentIds.has(relation.to))).toEqual([])
     expect(mechanics.relations.map(relation => `${relation.specifier} ${relation.status} ${relation.to}`)).toEqual(['./data.json found src/data.json', './style.css found src/style.css'])
@@ -207,7 +210,7 @@ describe('discovery writes what it found in the code into the Engram', () => {
   it('marks the identity and the tree unknown in a directory git does not hold', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'construct-discovery-plain-'))
     writeFileSync(path.join(dir, 'a.ts'), 'export const a = 1\n')
-    const mechanics = discoverMechanics(dir)
+    const mechanics = mechanicsAt(dir)
     expect(mechanics.identity.sha).toBeNull()
     expect(mechanics.identity.status).toBe('unknown')
     expect(mechanics.identity.source.exit).not.toBe(0)
@@ -282,13 +285,46 @@ describe('discovery writes what it found in the code into the Engram', () => {
     expect([after.facts, after.claims, after.mechanics]).toEqual([before.facts, before.claims, undefined])
     const mechanics = parseMechanicsDocument(readFileSync(path.join(dir, MECHANICS_FILE), 'utf8'), MECHANICS_FILE)
     expect(mechanics.components.some(component => component.path === 'src/app.ts')).toBe(true)
-    expect(readEngram(dir, place)?.mechanics).toEqual(mechanics)
+    const repository = repositoryFilesAt(dir)
+    expect(readEngram(repository, repository, place)?.mechanics).toEqual(mechanics)
+  })
+
+  it('the Engram is given as files to write and nothing is written', () => {
+    const dir = foreignRepository()
+    const repository = repositoryFilesAt(dir)
+    const mechanics = mechanicsAt(dir)
+    const attached = { attached: true, home: home() }
+    const folder = engramFolder(dir, attached)
+    const beside = engramFiles(repositoryFilesAt(folder), repository, attached, mechanics)
+    const own = engramFiles(repository, repository, { attached: false }, mechanics)
+
+    expect(beside.map(file => file.path)).toEqual([path.join(home(), ENGRAM_HOME_DIR, engramDirectoryName(dir), MODEL_FILE)])
+    expect(own.map(file => file.path)).toEqual([path.join(dir, MODEL_FILE), path.join(dir, MECHANICS_FILE)])
+    expect(parseModel(beside[0]!.text, MODEL_FILE).mechanics).toEqual(mechanics)
+    expect(parseModel(own[0]!.text, MODEL_FILE).mechanics).toBeUndefined()
+    expect(own[1]!.text).toBe(`${JSON.stringify({ modelVersion: MODEL_VERSION, mechanics }, null, 2)}\n`)
+    expect(existsSync(folder)).toBe(false)
+    expect(git(dir, 'status', '--porcelain', '--ignored')).toBe('')
+
+    expect(readFileSync(writeEngram(dir, attached), 'utf8')).toBe(beside[0]!.text)
+    writeEngram(dir, { attached: false, home: home() })
+    expect(own.map(file => readFileSync(file.path, 'utf8'))).toEqual(own.map(file => file.text))
+  })
+
+  it('refuses a mechanics file that is there and cannot be read, and reads a missing one as no mechanics', () => {
+    const dir = foreignRepository()
+    const repository = repositoryFilesAt(dir)
+    writeEngram(dir, { attached: false, home: home() })
+    rmSync(path.join(dir, MECHANICS_FILE))
+    expect(readEngram(repository, repository, { attached: false })?.mechanics).toBeUndefined()
+    mkdirSync(path.join(dir, MECHANICS_FILE))
+    expect(() => readEngram(repository, repository, { attached: false })).toThrow(`${MECHANICS_FILE} is there and cannot be read`)
   })
 
   it('drops the mechanics an earlier build wrote into the tracked construct.model.json of an init repository', async () => {
     const dir = await initRepository()
     const model = JSON.parse(readFileSync(path.join(dir, MODEL_FILE), 'utf8')) as Record<string, unknown>
-    writeFileSync(path.join(dir, MODEL_FILE), `${JSON.stringify({ ...model, mechanics: discoverMechanics(dir) }, null, 2)}\n`)
+    writeFileSync(path.join(dir, MODEL_FILE), `${JSON.stringify({ ...model, mechanics: mechanicsAt(dir) }, null, 2)}\n`)
     writeEngram(dir, { attached: false, home: home() })
     expect(parseModel(readFileSync(path.join(dir, MODEL_FILE), 'utf8'), MODEL_FILE).mechanics).toBeUndefined()
   })
@@ -344,7 +380,7 @@ describe('discovery reads only what git holds and only inside the repository', (
     symlinkSync(path.join(outside, 'target.ts'), path.join(dir, 'link.ts'))
     git(dir, 'add', '-A')
     git(dir, 'commit', '-qm', 'link')
-    const mechanics = discoverMechanics(dir)
+    const mechanics = mechanicsAt(dir)
     expect(mechanics.components.map(component => component.path)).toEqual(['a.ts', 'link.ts'])
     expect(mechanics.components.find(component => component.path === 'link.ts')).toEqual({ id: 'link.ts', path: 'link.ts', relations: 'unknown', reason: 'unreadable' })
     expect(mechanics.relations.some(relation => relation.from === 'link.ts')).toBe(false)
@@ -356,7 +392,7 @@ describe('discovery reads only what git holds and only inside the repository', (
     const dir = foreignRepository({ 'src/a.ts': 'export const a = 1\n' })
     rmSync(path.join(dir, 'src'), { recursive: true, force: true })
     symlinkSync(outside, path.join(dir, 'src'))
-    const mechanics = discoverMechanics(dir)
+    const mechanics = mechanicsAt(dir)
     expect(mechanics.components.find(component => component.path === 'src/a.ts')?.relations).toBe('unknown')
     expect(mechanics.relations.some(relation => relation.from === 'src/a.ts')).toBe(false)
     expect(readFileSync(writeEngram(dir, { attached: true, home: home() }), 'utf8')).not.toContain('outside-marker')

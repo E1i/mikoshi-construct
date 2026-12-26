@@ -4,7 +4,7 @@ import path from 'node:path'
 import { detectExisting } from '../detect/existing.js'
 import { repositoryFilesAt } from '../detect/repository-files.js'
 import { readAtlasRecord } from '../manifest.js'
-import { readEngram, writeEngram } from '../model/discovery.js'
+import { discoverMechanics, engramFiles, engramFolder, readEngram, readGit } from '../model/discovery.js'
 import { MODEL_FILE } from '../model/schema.js'
 import { deriveModelState } from '../model/state.js'
 import { PLAIN_LORE } from '../ui/lore/index.js'
@@ -50,6 +50,16 @@ function rootFrom(page: string, root: string): string {
   return path.relative(path.dirname(page), root).split(path.sep).join('/')
 }
 
+export function writeEngram(root: string, place: Pick<AtlasOptions, 'attached' | 'home'>): string {
+  const folder = engramFolder(root, place)
+  const repository = repositoryFilesAt(root)
+  for (const file of engramFiles(repositoryFilesAt(folder), repository, place, discoverMechanics(repository, readGit(root)))) {
+    mkdirSync(path.dirname(file.path), { recursive: true })
+    writeFileSync(file.path, file.text)
+  }
+  return path.join(folder, MODEL_FILE)
+}
+
 export function runAtlas(options: AtlasOptions): AtlasWritten {
   const root = path.resolve(options.dir)
   const constructed = detectExisting(root).constructJson
@@ -57,13 +67,14 @@ export function runAtlas(options: AtlasOptions): AtlasWritten {
     throw new AtlasRefusedUnconstructed()
   const place = { attached: options.attached || !constructed, home: options.home }
   const engram = writeEngram(root, place)
-  const model = readEngram(root, place)
+  const repository = repositoryFilesAt(root)
+  const model = readEngram(repositoryFilesAt(path.dirname(engram)), repository, place)
   if (model == null)
     throw new Error(`${engram} was written and cannot be read back`)
   const page = options.out == null ? defaultPage(root, constructed || options.attached, engram) : path.resolve(options.out)
   mkdirSync(path.dirname(page), { recursive: true })
   const links = { template: constructed ? editorTemplate(readAtlasRecord(root)?.open) : null, remote: readRemoteBlob(root) }
-  const input = { repo: repoIdentity(root), model, states: deriveModelState(model, repositoryFilesAt(root)), mechanics: model.mechanics, links }
+  const input = { repo: repoIdentity(root), model, states: deriveModelState(model, repository), mechanics: model.mechanics, links }
   const modeFiles = constructed && !options.attached ? { map: path.basename(page), docs: docsFileOf(page) } : undefined
   writeFileSync(page, renderAtlas(input, MODEL_FILE, rootFrom(page, root), modeFiles))
   if (modeFiles != null)
