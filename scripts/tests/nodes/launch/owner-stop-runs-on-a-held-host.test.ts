@@ -8,18 +8,20 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED } from '../../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, LADDER_APPROVAL, OPEN_QUESTION, QUESTION_OWNER } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../../core/owner-commands.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { HOST_OVERLOADED } from '../../../nodes/launch/host-gate.js'
 import { LaunchDuty, PULSE_MINUTES } from '../../../nodes/launch/launch-worker.js'
+import { REPORT_MISSING } from '../../../nodes/launch/report-collect.js'
 import { OUTLIVED_STOP_CAUSE, STOP_GRACE_MS } from '../../../nodes/launch/session-stops.js'
 import { DISK_FLOOR_BYTES } from '../../../ports/disk.js'
 import { HOST_HOT } from '../../../ports/host-thermal.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LaunchNodeOnFakeStore } from '../../bus/bus-fake.js'
 import { eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../../bus/merge-bench.js'
+import { questionBlock } from '../question-report.js'
 
 const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -30,8 +32,10 @@ const PID = 24039
 const CORES = 4
 const OVERLOAD = 100
 const MINUTE = 60_000
+const DECISION_TEXT = 'May the card go on?'
+const HOLDS: HostState[] = [{ busy: OVERLOAD }, { thermal: 'heavy' }]
 
-interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone' }
+interface HostState { busy?: number, thermal?: ThermalLevel, survivesTheSignal?: boolean, process?: 'live' | 'gone', contour?: 'cheap' | 'ladder', handedOff?: boolean, resulted?: boolean, missing?: string | null, asks?: string }
 
 class Host {
   readonly bench: MergeBench = mergeBench()
@@ -39,15 +43,21 @@ class Host {
   readonly root = mkdtempSync(path.join(tmpdir(), 'held-host-'))
   live: boolean
   survives: boolean
+  busy: number
+  thermal: ThermalLevel
+  readonly continued: number[] = []
+  readonly published: number[] = []
   private late = 0
   private readonly node: LaunchNodeOnFakeStore
 
-  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live' }: HostState) {
+  constructor({ busy = 0, thermal = 'nominal', survivesTheSignal = false, process = 'live', contour = 'cheap', handedOff = true, resulted = true, missing = null, asks }: HostState) {
+    this.busy = busy
+    this.thermal = thermal
     this.live = process === 'live'
     this.survives = survivesTheSignal
-    const text = `card: #${CARD} card-${CARD} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: src/shared.ts\ncontinue: auto\nwho: shift\n\nDo the thing.\n`
-    this.record(CARD_ADMITTED, { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}`, text, textSha: textSha(text) })
-    this.record(CARD_STARTED, { session: SESSION, worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: PID, pgid: PID, contour: 'cheap' })
+    const text = `card: #${CARD} card-${CARD} [implement/construct/S/${contour}/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: src/shared.ts\ncontinue: auto\nwho: shift\n\nDo the thing.\n`
+    this.record(CARD_ADMITTED, { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour, depends: [], admission: `admission-${CARD}`, text, textSha: textSha(text) })
+    this.record(CARD_STARTED, { session: SESSION, worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: PID, pgid: PID, contour })
     const refuse = (): never => {
       throw new Error('a held host starts no session')
     }
@@ -60,18 +70,28 @@ class Host {
       silentMs: SILENT_MS,
       db: this.bench.db,
       starter: { start: refuse, stop },
-      continuer: { continueFrom: refuse },
+      continuer: {
+        continueFrom: (card, from) => {
+          this.continued.push(card.cardId)
+          return { kind: 'started', card: { ...from, session: `${SESSION}-next` } }
+        },
+      },
       clock: () => this.now(),
       session: 'node-1',
       mode: 'live',
       env: {},
       processes,
       pidAlive: () => this.live,
-      collected: () => null,
-      handedOff: () => true,
-      resulted: () => true,
-      machine: new MachineSessions(path.join(this.root, 'machine'), () => false, CORES, () => this.now(), { read: () => ({ busy, cores: CORES }) }),
-      thermal: { level: () => thermal },
+      collected: () => missing,
+      handedOff: () => handedOff,
+      resulted: () => resulted,
+      reportOf: () => asks ?? null,
+      committed: () => true,
+      publish: () => {
+        this.published.push(CARD)
+      },
+      machine: new MachineSessions(path.join(this.root, 'machine'), () => false, CORES, () => this.now(), { read: () => ({ busy: this.busy, cores: CORES }) }),
+      thermal: { level: () => this.thermal },
       disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }),
       isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }),
     })
@@ -88,6 +108,12 @@ class Host {
 
   ownerStops(): this {
     this.record(COMMAND_EXECUTED, { command: ownerMoveCommand('stop', CARD) })
+    return this
+  }
+
+  holdEnds(): this {
+    this.busy = 0
+    this.thermal = 'nominal'
     return this
   }
 
@@ -167,13 +193,90 @@ describe('a held host holds new starts only', () => {
   })
 
   it('a session that ended with a handoff is not continued until the hold ends', () => {
-    for (const held of [{ busy: OVERLOAD }, { thermal: 'heavy' as const }]) {
+    for (const held of HOLDS) {
       const host = hostWith({ ...held, process: 'gone' })
 
       expect(host.pass()).toEqual([])
 
       expect(host.events(CARD_CONTINUED)).toEqual([])
       expect(host.events(CARD_STOPPED)).toEqual([])
+
+      host.holdEnds().pass()
+
+      expect(host.continued).toEqual([CARD])
+      expect(host.events(CARD_CONTINUED)).toHaveLength(1)
+    }
+  })
+
+  it('a dead session with no handoff is recorded once and queued again while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false, resulted: false })
+
+      expect(host.pass()).toEqual([CARD])
+      expect(host.pass()).toEqual([])
+
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining(`session-end: card #${CARD} session ${SESSION}`) })])
+      expect(host.events(CARD_ADMITTED)).toHaveLength(2)
+      expect(host.continued).toEqual([])
+    }
+  })
+
+  it('a session that left no report is stopped while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false, missing: 'the shift report is absent' })
+
+      expect(host.pass()).toEqual([CARD])
+
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ code: REPORT_MISSING, detail: 'the shift report is absent' })])
+    }
+  })
+
+  it('a ladder step that ended with a result waits for its approval while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', contour: 'ladder', handedOff: false })
+
+      expect(host.pass()).toEqual([])
+
+      expect(host.events(CARD_WAITING)).toEqual([expect.objectContaining({ reason: LADDER_APPROVAL, session: SESSION })])
+    }
+  })
+
+  it('a session that ended on a question for a decision is stopped on it while the host is held', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', asks: questionBlock(DECISION_TEXT, { kind: 'owner-command' }) })
+
+      expect(host.pass()).toEqual([CARD])
+
+      expect(host.events(CARD_STOPPED)).toEqual([expect.objectContaining({ code: OPEN_QUESTION, reason: QUESTION_OWNER, blocker: DECISION_TEXT })])
+      expect(host.continued).toEqual([])
+    }
+  })
+
+  it('a question that goes back to its session is kept until the hold ends', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', asks: questionBlock(DECISION_TEXT, { kind: 'outside-touches', paths: ['src/other.ts'], options: [{ label: 'yes', effect: 'goes on' }, { label: 'no', effect: 'is cut' }] }) })
+
+      expect(host.pass()).toEqual([])
+      expect(host.continued).toEqual([])
+      expect(host.events(CARD_STOPPED)).toEqual([])
+
+      host.holdEnds().pass()
+
+      expect(host.continued).toEqual([CARD])
+    }
+  })
+
+  it('a session whose commit is not published yet is published only after the hold ends', () => {
+    for (const held of HOLDS) {
+      const host = hostWith({ ...held, process: 'gone', handedOff: false })
+
+      expect(host.pass()).toEqual([])
+      expect(host.published).toEqual([])
+      expect(host.events(CARD_STOPPED)).toEqual([])
+
+      host.holdEnds().pass()
+
+      expect(host.published).toEqual([CARD])
     }
   })
 
