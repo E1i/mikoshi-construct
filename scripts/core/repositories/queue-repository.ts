@@ -4,8 +4,8 @@ import type { HoldBus } from '../card-hold.js'
 import type { CardBus, CardReads } from '../card-reads.js'
 import type { LiftedWaitAsk } from './wait-repository.js'
 import { EITHER_JOURNAL } from '../bus-contract.js'
-import { CLOSED_CARD, DROPPED_CARD, endedSinceAdmitted } from '../card-automaton.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED } from '../events.js'
+import { CARD_END_EVENTS, closedOrDropped } from '../card-automaton.js'
+import { CARD_ADMITTED } from '../events.js'
 
 export type QuestionAnswered = (stop: string) => string
 
@@ -200,11 +200,12 @@ function reviewReadingsOf(db: DatabaseSync, bus: QueueBus): ReviewReadings {
   }
 }
 
-const ENDED_STATES: ReadonlySet<string | null | undefined> = new Set([CLOSED_CARD, DROPPED_CARD])
-
 function cardEnded(db: DatabaseSync, bus: QueueBus, card: number): boolean {
-  return ENDED_STATES.has(bus.cards(db).cardsAmong([card]).get(card)?.state)
-    || endedSinceAdmitted(bus.events(db, { types: [CARD_CLOSED, CARD_DROPPED], card, legacy: EITHER_JOURNAL }), bus.events(db, { types: [CARD_ADMITTED], card }))
+  return closedOrDropped({
+    state: bus.cards(db).cardsAmong([card]).get(card)?.state,
+    ends: bus.events(db, { types: CARD_END_EVENTS, card, legacy: EITHER_JOURNAL }),
+    admissions: bus.events(db, { types: [CARD_ADMITTED], card }).map(({ id, data }) => ({ id, source: data?.source })),
+  })
 }
 
 export function candidateRepositoryOf(db: DatabaseSync, rules: ReviewRules): CandidateRepository {

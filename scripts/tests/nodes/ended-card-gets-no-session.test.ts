@@ -1,9 +1,9 @@
 import type { MergeBench } from '../bus/merge-bench.js'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { CLOSED_CARD, DROPPED_CARD } from '../../core/card-automaton.js'
+import { CLOSED_CARD, closedOrDropped, DROPPED_CARD } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -14,6 +14,11 @@ import { recordDecision } from '../bus/decisions-on.js'
 import { sha } from '../bus/github-fake.js'
 import { cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { reviewCandidatesOf } from '../bus/review-detection.js'
+
+vi.mock('../../core/card-automaton.js', async (importOriginal) => {
+  const automaton = await importOriginal<typeof import('../../core/card-automaton.js')>()
+  return { ...automaton, closedOrDropped: vi.fn(automaton.closedOrDropped) }
+})
 
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
@@ -156,6 +161,25 @@ describe('an ended card gets no session from any node', () => {
 
     admit(CARD)
     expect(reviewed()).toEqual([CARD])
+  })
+
+  it('answer and review take the end of a card from the one predicate of the automaton', () => {
+    const asked = CARD + 1
+    stoppedOnAQuestion(asked, QUESTION_AGENT)
+    admit(CARD)
+    record(CARD_STARTED, CARD)
+    bench.gitHub.open({ number: PR, head: sha('1'), body: cardLine(CARD) })
+    bench.tick()
+    expect({ answer: answered(), review: reviewed() }).toEqual({ answer: [asked], review: [CARD] })
+
+    vi.mocked(closedOrDropped).mockReturnValue(true)
+    try {
+      expect({ answer: answered(), review: reviewed() }).toEqual({ answer: [], review: [] })
+    }
+    finally {
+      vi.mocked(closedOrDropped).mockReset()
+    }
+    expect({ answer: answered(), review: reviewed() }).toEqual({ answer: [asked], review: [CARD] })
   })
 
   it('no node selects an ended card as a candidate', () => {

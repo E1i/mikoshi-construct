@@ -178,10 +178,11 @@ function mergedInTheJournalBefore(bus: BusContract, db: DatabaseSync, cardId: nu
 
 export const AMEND_SOURCE = 'amend'
 export const AMENDING_SOURCES: ReadonlySet<unknown> = new Set([AMEND_SOURCE, REVIVE_SOURCE])
-const AN_AMEND_KEEPS_ENDED = new Set<CardState>([CLOSED_CARD, DROPPED_CARD])
+const CLOSED_OR_DROPPED: ReadonlySet<unknown> = new Set([CLOSED_CARD, DROPPED_CARD])
+export const CARD_END_EVENTS = [CARD_CLOSED, CARD_DROPPED] as const
 
 function amendOfAnEndedCard(db: DatabaseSync, event: StoredEvent, cardId: number): boolean {
-  return payloadObjectOf(event).source === AMEND_SOURCE && AN_AMEND_KEEPS_ENDED.has(stateOf(db, cardId))
+  return payloadObjectOf(event).source === AMEND_SOURCE && CLOSED_OR_DROPPED.has(stateOf(db, cardId))
 }
 
 function foldAdmitted(bus: BusContract, db: DatabaseSync, event: StoredEvent): void {
@@ -261,9 +262,15 @@ export function endsSinceTheLastRevive<T extends CardEvent>(ends: readonly T[], 
   return ends.filter(end => !revives.some(revived => revived.card_id === end.card_id && revived.id > end.id))
 }
 
-export function endedSinceAdmitted(ends: readonly CardEvent[], admissions: readonly CardEvent[]): boolean {
-  const admittedAnew = admissions.filter(admitted => admitted.data?.source !== AMEND_SOURCE)
-  return ends.some(end => !admittedAnew.some(admitted => admitted.id > end.id))
+export interface CardEnding {
+  state: string | null | undefined
+  ends: readonly { id: number }[]
+  admissions: readonly { id: number, source: unknown }[]
+}
+
+export function closedOrDropped({ state, ends, admissions }: CardEnding): boolean {
+  const admittedAnew = admissions.filter(admitted => admitted.source !== AMEND_SOURCE)
+  return CLOSED_OR_DROPPED.has(state) || ends.some(end => !admittedAnew.some(admitted => admitted.id > end.id))
 }
 
 function lastReviveOf(bus: BusContract, db: DatabaseSync, cardId: number): number {
