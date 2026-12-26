@@ -23,10 +23,10 @@ export function boardBeatUnrecordedLine(error: unknown, staleTicks: number): str
   return `${BOARD_TIMER_PREFIX}recording the board timer's beat failed: ${(error instanceof Error ? error.message : String(error)).split('\n')[0]}; miko watch reads the board as stale once ${staleTicks} beats are missing`
 }
 
-export function boardBeatRecorder(clock: () => Date = () => new Date()): (writer: BoardBeatWriter) => () => void {
-  return writer => () => {
+export function boardBeatRecorder(clock: () => Date = () => new Date()): (writer: BoardBeatWriter) => (building?: boolean) => void {
+  return writer => (building = false) => {
     try {
-      writer.record(clock().toISOString())
+      writer.record(clock().toISOString(), building)
     }
     catch (error) {
       console.error(boardBeatUnrecordedLine(error, writer.staleTicks))
