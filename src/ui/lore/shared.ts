@@ -30,6 +30,7 @@ export const BOARD_TABS_LORE = {
   boardTabFlow: 'Flow',
   boardHeaderReadings: { model: 'ghost protocol', ui: 'board', refresh: 'refresh in' },
   boardTabBacklog: 'Backlog',
+  boardTable: { find: 'find by number, slug or contour', same: 'the same for all shown cards' },
   boardTabServices: 'Services',
   boardFlowColumns: ['planned', 'in work', 'in review', 'ready to merge'],
   boardColumnLine: (title: string, cards: string[]) => `${title} (${cards.length}): ${cards.length === 0 ? '\u2014' : cards.join(' \u00B7 ')}`,
