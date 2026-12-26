@@ -1,10 +1,12 @@
-import type { MutantsLeft, SurvivingMutant, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
+import type { MutantsLeft, NightMutant, NightOfRun, NightReport, NightUnchecked, SurvivingMutant, SurvivorsOfRun } from '../../ci/mutants/survivors.js'
 import type { BusEventDraft } from '../../core/bus-contract.js'
+import type { MutationRecord } from '../../core/mutation-record.js'
 import type { MutationRepository, Survivor } from '../../core/repositories/mutation-repository.js'
-import type { PullRequestRuns } from '../../ports/ci-reading.js'
-import { MUTATIONS_JOB } from '../../ci/mutants/survivors.js'
+import type { CiRead, MergedMutations, PullRequestRuns } from '../../ports/ci-reading.js'
+import { MUTATIONS_JOB, NIGHT_ARTIFACT } from '../../ci/mutants/survivors.js'
 import { messageOf } from '../../core/errors.js'
-import { BOARD_ALARM } from '../../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED } from '../../core/events.js'
+import { GONE_MUTATION, KILLED_MUTATION, mutationIdOf, OPEN_MUTATION, UNCHECKED_MUTATION } from '../../core/mutation-record.js'
 import { COMPLETED_RUN } from '../../ports/ci-reading.js'
 import { SKIPPED_CONCLUSION } from './weights-drift.js'
 
@@ -22,16 +24,35 @@ export type MutationsRun
     | { kind: 'no-job' }
     | { kind: 'later', why: string }
 
+export interface UnreadSource {
+  ref: string
+  name: string
+}
+
 export interface SurvivorAlarms {
   told: () => ReadonlySet<string>
-  tell: (merged: MergedHead, why: string) => void
+  tell: (source: UnreadSource, why: string) => void
+}
+
+export interface OwnerOfPull {
+  card: number
+  release: string | null
+}
+
+export interface NightRuns {
+  finished: () => CiRead<number[]>
+  reportOf: (run: number) => NightOfRun
+  read: () => ReadonlySet<number>
+  markRead: (run: number, head: string) => void
+  ownerOf: (pr: number) => OwnerOfPull | null
 }
 
 export interface MutationSurvivorsParts {
   merged: () => readonly MergedHead[]
   runOn: (head: string) => MutationsRun
   artifactOf: (run: number, head: string) => SurvivorsOfRun
-  mutations: Pick<MutationRepository, 'survived' | 'unchecked'>
+  nights: NightRuns
+  mutations: Pick<MutationRepository, 'survived' | 'unchecked' | 'killed' | 'gone' | 'record'>
   together: (work: () => void) => void
   releaseOf: (card: number) => string | null
   modules: () => ModuleRegistry
@@ -44,20 +65,43 @@ interface AddedToTheBus {
   uncheckedAdded: number
 }
 
-export type SurvivorsOutcome
+interface NightWritten {
+  killed: number
+  survived: number
+  gone: number
+  unchecked: number
+  unowned: number[]
+}
+
+export type HeadOutcome
   = | { kind: 'recorded', pr: number, survivors: number, unchecked: number, unnamed: number } & AddedToTheBus
     | { kind: 'going', pr: number }
     | { kind: 'no-job', pr: number }
     | { kind: 'later', pr: number, why: string }
     | { kind: 'unread', pr: number, why: string }
 
+export type NightOutcome
+  = | { kind: 'night', run: number } & NightWritten
+    | { kind: 'nights-later', why: string }
+    | { kind: 'night-later', run: number, why: string }
+    | { kind: 'night-unread', run: number, why: string }
+
+export type SurvivorsOutcome = HeadOutcome | NightOutcome
+
 export interface SurvivorsWatch {
   watch: () => SurvivorsOutcome[]
 }
 
+type ClosedState = typeof KILLED_MUTATION | typeof GONE_MUTATION
+type Standing = Pick<MutationRecord, 'state' | 'reason' | 'card' | 'pr' | 'release'>
+
 export const MUTATION_SURVIVORS_ACTOR = 'worker:merge:mutation-survivors'
 export const MUTATIONS_UNREAD = 'mutation_survivors_unread'
 export const HEADS_ASKED_IN_A_TURN = 5
+export const NIGHTS_ASKED_IN_A_TURN = 5
+export const NIGHTS_LISTED_EVERY_MS = 10 * 60_000
+export const NIGHT_READ_COMMAND = 'mutations-night-read'
+export const NAMED_BY_A_NIGHT_FIRST = 'a night judged it before the bus had a record of it'
 
 export function mutationsRunOn(ci: PullRequestRuns, head: string): MutationsRun {
   const run = ci.pullRequestRunOn(head)
@@ -75,6 +119,11 @@ export function mutationsRunOn(ci: PullRequestRuns, head: string): MutationsRun 
   return conclusion === undefined || conclusion === '' ? { kind: 'going' } : { kind: 'ended', run: databaseId }
 }
 
+export function finishedNights(ci: Pick<MergedMutations, 'artifactsStored'>): CiRead<number[]> {
+  const stored = ci.artifactsStored(NIGHT_ARTIFACT)
+  return stored.kind === 'failed' ? stored : { kind: 'read', value: [...new Set(stored.value.filter(({ fromMain }) => fromMain).map(({ run }) => run))] }
+}
+
 export function moduleOfFile(registry: ModuleRegistry, file: string): string | null {
   return Object.entries(registry).find(([, files]) => files.includes(file))?.[0] ?? null
 }
@@ -83,13 +132,32 @@ export function unreadRefOf({ pr, head }: MergedHead): string {
   return `${pr}:${head}`
 }
 
-export function unreadAlarm(merged: MergedHead, why: string, ts: string): BusEventDraft {
-  const ref = unreadRefOf(merged)
-  return { ts, type: BOARD_ALARM, actor: MUTATION_SURVIVORS_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${MUTATIONS_UNREAD}:${ref}`, payload: { reason: MUTATIONS_UNREAD, ref, detail: `pull request #${merged.pr} of card #${merged.card}: ${why}` }, legacy: false }
+function sourceOfHead(merged: MergedHead): UnreadSource {
+  return { ref: unreadRefOf(merged), name: `pull request #${merged.pr} of card #${merged.card}` }
+}
+
+function sourceOfNight(run: number): UnreadSource {
+  return { ref: `night:${run}`, name: `night run ${run}` }
+}
+
+function sourceWithNoCard(pr: number): UnreadSource {
+  return { ref: `no-card:${pr}`, name: `pull request #${pr}` }
+}
+
+export function unreadAlarm({ ref, name }: UnreadSource, why: string, ts: string): BusEventDraft {
+  return { ts, type: BOARD_ALARM, actor: MUTATION_SURVIVORS_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${MUTATIONS_UNREAD}:${ref}`, payload: { reason: MUTATIONS_UNREAD, ref, detail: `${name}: ${why}` }, legacy: false }
+}
+
+export function nightReadDraft(run: number, head: string, ts: string): BusEventDraft {
+  return { ts, type: COMMAND_EXECUTED, actor: MUTATION_SURVIVORS_ACTOR, cardId: null, pr: null, head, dedupeKey: `${COMMAND_EXECUTED}:${NIGHT_READ_COMMAND}:${run}`, payload: { command: NIGHT_READ_COMMAND, run, ok: true }, legacy: false }
 }
 
 function unnamedNote(unnamed: number): string {
   return unnamed === 0 ? '' : `; ${unnamed} more were unchecked and are not known: its artifact carries only their number`
+}
+
+function unownedNote(unowned: readonly number[]): string {
+  return unowned.length === 0 ? '' : `; not recorded, the bus knows no card of ${unowned.map(pr => `#${pr}`).join(', ')}`
 }
 
 export function survivorsLine(outcome: SurvivorsOutcome): string | null {
@@ -100,22 +168,124 @@ export function survivorsLine(outcome: SurvivorsOutcome): string | null {
       return `mutations: pull request #${outcome.pr} is asked again on a later turn: ${outcome.why}`
     case 'unread':
       return `mutations: the survivors of pull request #${outcome.pr} are not known and not asked again: ${outcome.why}`
+    case 'night':
+      return `mutations: night run ${outcome.run} is read: ${outcome.killed} killed, ${outcome.survived} survived, ${outcome.gone} gone, ${outcome.unchecked} unchecked that are new to the bus or have a new reason${unownedNote(outcome.unowned)}`
+    case 'nights-later':
+      return `mutations: the night runs are asked again on a later turn: ${outcome.why}`
+    case 'night-later':
+      return `mutations: night run ${outcome.run} is asked again on a later turn: ${outcome.why}`
+    case 'night-unread':
+      return `mutations: the outcomes of night run ${outcome.run} are not known and not asked again: ${outcome.why}`
     case 'going':
     case 'no-job':
       return null
   }
 }
 
+class NightRecorder {
+  readonly written: NightWritten = { killed: 0, survived: 0, gone: 0, unchecked: 0, unowned: [] }
+  private readonly handled = new Set<string>()
+  private readonly owners = new Map<number, OwnerOfPull | null>()
+  private readonly ts: string
+  private readonly registry: ModuleRegistry
+
+  constructor(private readonly parts: MutationSurvivorsParts, private readonly run: number, private readonly head: string, readonly standing: Map<string, Standing>) {
+    this.ts = parts.clock().toISOString()
+    this.registry = parts.modules()
+  }
+
+  write({ survivors, killed, gone, unchecked }: NightReport): void {
+    this.each(survivors, (id, mutant) => this.survive(id, mutant))
+    this.each(killed, (id, mutant) => this.close(KILLED_MUTATION, id, mutant))
+    this.each(gone, (id, mutant) => this.close(GONE_MUTATION, id, mutant))
+    this.each(unchecked, (id, mutant) => this.leaveUnchecked(id, mutant))
+    for (const pr of this.written.unowned)
+      this.parts.alarms.tell(sourceWithNoCard(pr), `the bus knows no card of it, so the mutations night run ${this.run} names for it are not recorded`)
+    this.parts.nights.markRead(this.run, this.head)
+  }
+
+  private each<Mutant extends NightMutant>(mutants: readonly Mutant[], handle: (id: string, mutant: Mutant) => void): void {
+    for (const mutant of mutants) {
+      const id = mutationIdOf(mutant)
+      if (this.handled.has(id))
+        continue
+      handle(id, mutant)
+      if (this.standingOf(id) !== null)
+        this.handled.add(id)
+    }
+  }
+
+  private survive(id: string, mutant: NightMutant): void {
+    const seen = this.placed(id, mutant)
+    if (seen === null)
+      return
+    this.written.survived += Number(this.parts.mutations.survived(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, seen, this.run))
+    this.standing.set(id, { ...seen, state: OPEN_MUTATION, reason: null })
+  }
+
+  private close(state: ClosedState, id: string, mutant: NightMutant): void {
+    if (this.standingOf(id) === null)
+      this.see(id, mutant, NAMED_BY_A_NIGHT_FIRST)
+    const known = this.standingOf(id)
+    if (known === null)
+      return
+    this.written[state] += Number(this.parts.mutations[state](this.ts, MUTATION_SURVIVORS_ACTOR, this.head, id, this.run))
+    this.standing.set(id, { ...known, state, reason: null })
+  }
+
+  private leaveUnchecked(id: string, mutant: NightUnchecked): void {
+    const known = this.standingOf(id)
+    if (known?.state === OPEN_MUTATION || (known?.state === UNCHECKED_MUTATION && known.reason === mutant.reason))
+      return
+    this.written.unchecked += Number(this.see(id, mutant, mutant.reason))
+  }
+
+  private see(id: string, mutant: NightMutant, reason: string): boolean {
+    const seen = this.placed(id, mutant)
+    if (seen === null)
+      return false
+    this.standing.set(id, { ...seen, state: UNCHECKED_MUTATION, reason })
+    return this.parts.mutations.unchecked(this.ts, MUTATION_SURVIVORS_ACTOR, this.head, { ...seen, reason }, this.run)
+  }
+
+  private standingOf(id: string): Standing | null {
+    return this.standing.get(id) ?? this.parts.mutations.record(id)
+  }
+
+  private placed(id: string, { file, line, operator, source, replacement, pr }: NightMutant): Survivor | null {
+    const owner = this.ownerOf(pr)
+    const known = owner === null ? this.standingOf(id) : { ...owner, pr }
+    if (known === null) {
+      if (!this.written.unowned.includes(pr))
+        this.written.unowned.push(pr)
+      return null
+    }
+    return { file, line, operator, source, replacement, card: known.card, pr: known.pr, release: known.release, module: moduleOfFile(this.registry, file) }
+  }
+
+  private ownerOf(pr: number): OwnerOfPull | null {
+    const asked = this.owners.get(pr)
+    if (asked !== undefined)
+      return asked
+    const owner = this.parts.nights.ownerOf(pr)
+    this.owners.set(pr, owner)
+    return owner
+  }
+}
+
 export class MutationSurvivorsWatch implements SurvivorsWatch {
   private readonly settled = new Set<string>()
   private readonly askedOn = new Map<string, number>()
+  private nights: readonly number[] = []
+  private nightsListedAt = Number.NEGATIVE_INFINITY
+  private standingInTurn = new Map<string, Standing>()
   private turn = 0
 
   constructor(private readonly parts: MutationSurvivorsParts) {}
 
   watch(): SurvivorsOutcome[] {
     this.turn += 1
-    return this.due().map(merged => this.settle(merged))
+    return [...this.due().map(merged => this.settle(merged)), ...this.watchNights()]
   }
 
   private due(): MergedHead[] {
@@ -127,7 +297,7 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
       .slice(0, HEADS_ASKED_IN_A_TURN)
   }
 
-  private settle(merged: MergedHead): SurvivorsOutcome {
+  private settle(merged: MergedHead): HeadOutcome {
     const ref = unreadRefOf(merged)
     this.askedOn.set(ref, this.turn)
     const outcome = this.outcomeOf(merged)
@@ -136,7 +306,7 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
     return outcome
   }
 
-  private outcomeOf(merged: MergedHead): SurvivorsOutcome {
+  private outcomeOf(merged: MergedHead): HeadOutcome {
     const { pr, head } = merged
     try {
       const run = this.parts.runOn(head)
@@ -146,7 +316,7 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
       if (artifact.kind === 'read')
         return { kind: 'recorded', pr, survivors: artifact.survivors.length, unchecked: artifact.unchecked.length, unnamed: artifact.unnamed, ...this.record(merged, run.run, artifact) }
       if (artifact.kind === 'unread')
-        this.parts.alarms.tell(merged, artifact.why)
+        this.parts.alarms.tell(sourceOfHead(merged), artifact.why)
       return { ...artifact, pr }
     }
     catch (error) {
@@ -168,5 +338,62 @@ export class MutationSurvivorsWatch implements SurvivorsWatch {
       counted.uncheckedAdded = unchecked.filter(mutant => mutations.unchecked(ts, MUTATION_SURVIVORS_ACTOR, head, placed(mutant), run)).length
     })
     return counted
+  }
+
+  private watchNights(): NightOutcome[] {
+    this.standingInTurn = new Map()
+    try {
+      const refused = this.listNights()
+      return [...refused, ...this.nightsDue().map(run => this.settleNight(run))]
+    }
+    catch (error) {
+      return [{ kind: 'nights-later', why: messageOf(error) }]
+    }
+  }
+
+  private listNights(): NightOutcome[] {
+    const now = this.parts.clock().getTime()
+    if (now - this.nightsListedAt < NIGHTS_LISTED_EVERY_MS)
+      return []
+    this.nightsListedAt = now
+    const finished = this.parts.nights.finished()
+    if (finished.kind === 'failed')
+      return [{ kind: 'nights-later', why: finished.reason }]
+    this.nights = finished.value
+    return []
+  }
+
+  private nightsDue(): number[] {
+    if (this.nights.length === 0)
+      return []
+    const turnOf = (run: number): number => this.askedOn.get(sourceOfNight(run).ref) ?? 0
+    const read = this.parts.nights.read()
+    const told = this.parts.alarms.told()
+    this.nights = this.nights.filter(run => !read.has(run) && !told.has(sourceOfNight(run).ref))
+    return [...this.nights].sort((a, b) => turnOf(a) - turnOf(b) || a - b).slice(0, NIGHTS_ASKED_IN_A_TURN)
+  }
+
+  private settleNight(run: number): NightOutcome {
+    const source = sourceOfNight(run)
+    this.askedOn.set(source.ref, this.turn)
+    try {
+      const report = this.parts.nights.reportOf(run)
+      if (report.kind === 'read')
+        return { kind: 'night', run, ...this.recordNight(run, report) }
+      if (report.kind === 'later')
+        return { kind: 'night-later', run, why: report.why }
+      this.parts.alarms.tell(source, report.why)
+      return { kind: 'night-unread', run, why: report.why }
+    }
+    catch (error) {
+      return { kind: 'night-later', run, why: messageOf(error) }
+    }
+  }
+
+  private recordNight(run: number, report: NightReport): NightWritten {
+    const recorder = new NightRecorder(this.parts, run, report.head, new Map(this.standingInTurn))
+    this.parts.together(() => recorder.write(report))
+    this.standingInTurn = recorder.standing
+    return recorder.written
   }
 }
