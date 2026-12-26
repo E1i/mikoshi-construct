@@ -1,4 +1,7 @@
+import { RUN_NOT_ENDED } from '../ports/ci-reading.js'
+
 export const RELEASES_IN_A_ROW = 3
+const WAITS_THAT_ARE_NO_LOOP: ReadonlySet<string> = new Set([RUN_NOT_ENDED])
 
 export interface ReleaseTypes {
   released: string
@@ -57,6 +60,8 @@ export class ReleaseLoops {
       return false
     }
     const reason = textOf(fields, 'reason') ?? '-'
+    if (WAITS_THAT_ARE_NO_LOOP.has(reason))
+      return false
     const before = this.runs.get(task)
     const run = before?.reason === reason ? { ...before, count: before.count + 1 } : { reason, count: 1, firstTs: event.ts ?? '-' }
     this.runs.set(task, run)

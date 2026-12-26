@@ -50,6 +50,7 @@ export function updateRepositoriesOnTheFake(db: DatabaseSync, transitions: BusCa
       complete: (ts, lease, outcome) => BUS_CONTRACT.completeTask(db, transitions, ts, lease, outcome),
       fail: (ts, lease, failure, context) => BUS_CONTRACT.failTask(db, transitions, ts, lease, failure, silentMs, context),
       release: (ts, lease, reason, context) => BUS_CONTRACT.releaseTask(db, transitions, ts, lease, reason, context),
+      wait: (ts, lease, wait) => void BUS_CONTRACT.waitTask(db, transitions, ts, lease, wait),
       append: event => BUS_CONTRACT.appendEvent(db, event),
       openOwnerWait: (closedWaits, ts, actor, ask) => openBusWait(db, closedWaits, ts, actor, ask),
       isStaleLease: BUS_CONTRACT.isStaleLease,
