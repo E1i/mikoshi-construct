@@ -119,7 +119,23 @@ export class SessionStops {
       return false
     this.parts.collected?.(card, { cardId: start.card_id, ts: start.ts })
     const [moved, at, gone] = start.state === DROPPED_CARD ? ['is dropped', 'the drop', 'ended on its own'] : [`was stopped by the owner while ${start.state}`, 'the owner stop', 'had no process left, so the bus records its end']
-    return this.append(start.card_id, { ts: this.ts(), type: CARD_SESSION_ENDED, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: live, detail: `card #${start.card_id} ${moved}; its session ${card.session} ${live ? `was stopped at ${at}` : gone}` } })
+    return this.recordEnd(start, card, live, `card #${start.card_id} ${moved}; its session ${card.session} ${live ? `was stopped at ${at}` : gone}`)
+  }
+
+  private recordEnd(start: LatestSessionStart, card: StartedCard, stopped: boolean, detail: string): boolean {
+    return this.append(start.card_id, { ts: this.ts(), type: CARD_SESSION_ENDED, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped, detail } })
+  }
+
+  recordDeath(start: LatestSessionStart, card: StartedCard): boolean {
+    return this.recordEnd(start, card, false, `card #${start.card_id} session ${card.session} has no process left (pid ${card.pid}), so the bus records its end`)
+  }
+
+  stopGone(start: LatestSessionStart, card: StartedCard, cause: string, why: string): boolean {
+    this.parts.collected?.(card, { cardId: start.card_id, ts: start.ts })
+    return this.launches.inTransaction(() => {
+      this.recordDeath(start, card)
+      return this.stopFor(start, cause, why)
+    })
   }
 
   stopFor(start: LatestSessionStart, cause: string, why: string): boolean {
