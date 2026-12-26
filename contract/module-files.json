@@ -1760,6 +1760,7 @@
     "scripts/tests/supervisor/supervisor-process-holds-no-connection.test.ts",
     "scripts/tests/supervisor/supervisor-starts-through-the-port.test.ts",
     "scripts/tests/supervisor/term-end-opens-owner-wait.test.ts",
+    "scripts/tests/supervisor/tick-reads-no-machine-bus.test.ts",
     "scripts/tests/supervisor/tick-step-timing.test.ts",
     "scripts/tests/supervisor/vitals-sampled-once.test.ts",
     "scripts/tests/supervisor/wait-lifts.test.ts",
