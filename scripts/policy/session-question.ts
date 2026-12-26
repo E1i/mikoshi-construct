@@ -1,6 +1,5 @@
 import type { OptionAction, Question } from '../core/question.js'
 import type { Role } from '../ports/client/contract.js'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { RATCHET_FILE } from '../core/factory-paths.js'
 import { parseQuestion, parseSessionQuestion, QUESTION_KINDS } from '../core/question.js'
@@ -26,11 +25,16 @@ export interface RuledPaths {
   dropped: string[]
 }
 
+export type RealSpelling = (file: string) => string
+export type TreeText = (worktree: string, file: string) => string | null
+
 export interface AskedIn {
   role: Role
   id: string
   card: number
   worktree: string
+  realSpelling: RealSpelling
+  treeText: TreeText
   notJson: string
 }
 
@@ -38,14 +42,10 @@ export function isUnder(root: string, file: string): boolean {
   return file.startsWith(`${root}${path.sep}`)
 }
 
-function onDisk(file: string): string {
-  return existsSync(file) ? realpathSync(file) : path.join(onDisk(path.dirname(file)), path.basename(file))
-}
-
-export function inRepositorySpelling(worktree: string, file: string): string {
+export function inRepositorySpelling(worktree: string, file: string, realSpelling: RealSpelling): string {
   const root = path.resolve(worktree)
   const asked = path.resolve(root, file)
-  const named = [[root, asked], [onDisk(root), asked], [onDisk(root), onDisk(asked)]].find(([tree, each]) => isUnder(tree!, each!))
+  const named = [[root, asked], [realSpelling(root), asked], [realSpelling(root), realSpelling(asked)]].find(([tree, each]) => isUnder(tree!, each!))
   if (named === undefined)
     return path.normalize(file)
   return `${path.relative(named[0]!, named[1]!)}${file.endsWith('/') ? '/' : ''}`
@@ -68,16 +68,15 @@ function namesAnOwnerKind(value: unknown): boolean {
   return isObject(value) && Object.entries(QUESTION_KINDS).some(([kind, decider]) => kind === value.kind && decider === 'owner')
 }
 
-function ratchetRowsOf(worktree: string): readonly string[] | null {
-  const file = path.join(worktree, RATCHET_FILE.path)
-  const recorded = existsSync(file) ? jsonOf(readFileSync(file, 'utf8'))?.value : null
+function ratchetRowsIn(text: string | null): readonly string[] | null {
+  const recorded = text === null ? null : jsonOf(text)?.value
   return isObject(recorded) ? Object.keys(recorded) : null
 }
 
-function rowFaults({ kind, rows = [] }: Question, worktree: string): string[] {
+function rowFaults({ kind, rows = [] }: Question, { worktree, treeText }: Pick<AskedIn, 'worktree' | 'treeText'>): string[] {
   if (rows.length === 0)
     return kind === GROWTH_KIND ? [`question.rows: the kind ${GROWTH_KIND} names the rows of ${RATCHET_FILE.path} it asks to grow`] : []
-  const recorded = ratchetRowsOf(worktree)
+  const recorded = ratchetRowsIn(treeText(worktree, RATCHET_FILE.path))
   if (recorded === null)
     return [`question.rows: ${RATCHET_FILE.path} of the tree could not be read`]
   return rows.flatMap((row, at) => recorded.includes(row) ? [] : [`question.rows[${at}]: ${row} is not a row of ${RATCHET_FILE.path}`])
@@ -95,7 +94,7 @@ function widenFaults({ kind, paths, options }: Question): string[] {
     : [`question.options: the question names ${paths.join(', ')} in paths and no option has "action": "${WIDEN_ACTION}", so a yes would not widen the card; put it on the option that allows the paths`]
 }
 
-export function readSessionQuestion(raw: string, { role, id, card, worktree, notJson }: AskedIn): SessionQuestion {
+export function readSessionQuestion(raw: string, { role, id, card, worktree, realSpelling, treeText, notJson }: AskedIn): SessionQuestion {
   const json = jsonOf(raw)
   if (json === null)
     return { refused: { raw, reasons: [notJson], owners: false } }
@@ -103,8 +102,8 @@ export function readSessionQuestion(raw: string, { role, id, card, worktree, not
   const parsed = parseSessionQuestion(isObject(json.value) ? { ...json.value, id, card } : json.value)
   if (!('record' in parsed))
     return refused(parsed.refused)
-  const record = { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file)))] }
-  const faults = [...rowFaults(record, worktree), ...ownDecisionFaults(record, role)]
+  const record = { ...parsed.record, paths: [...new Set(parsed.record.paths.map(file => inRepositorySpelling(worktree, file, realSpelling)))] }
+  const faults = [...rowFaults(record, { worktree, treeText }), ...ownDecisionFaults(record, role)]
   const unwidened = widenFaults(record)
   if (faults.length > 0)
     return refused([...faults, ...unwidened])

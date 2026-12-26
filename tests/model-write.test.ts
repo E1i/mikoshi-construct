@@ -6,6 +6,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runInit } from '../src/commands/init.js'
 import { detect } from '../src/detect/index.js'
+import { repositoryFilesAt } from '../src/detect/repository-files.js'
 import { sha256 } from '../src/manifest.js'
 import { planMaterialize } from '../src/materialize/plan.js'
 import { selectPath } from '../src/model/path.js'
@@ -197,7 +198,7 @@ describe('merging the model preserves the declaration order selectPath reads', (
   const existing = parseModel(readFileSync(path.join(AMBIGUOUS, 'construct.model.json'), 'utf8'), 'ambiguous-path')
 
   function stopOf(model: RepositoryModel): string | undefined {
-    return selectPath(model, deriveModelState(model, path.join(AMBIGUOUS, 'tree')))?.claimId
+    return selectPath(model, deriveModelState(model, repositoryFilesAt(path.join(AMBIGUOUS, 'tree'))))?.claimId
   }
 
   it('keeps a surviving claim where it was declared, so the tie still breaks the same way', () => {
