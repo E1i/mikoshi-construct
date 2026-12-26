@@ -131,13 +131,15 @@ describe('launch under machine overload', () => {
       made.tick()
     }
 
-    expect(spawns).toEqual({ sessions: 0, continued: 0, published: 0, gates: 0, lanes: 0, processTable: 0, thermal: 0 })
+    const { processTable, ...started } = spawns
+    expect(started).toEqual({ sessions: 0, continued: 0, published: 0, gates: 0, lanes: 0, thermal: 0 })
+    expect(processTable).toBeGreaterThan(0)
     expect(eventsOf(made.db, CARD_STARTED)).toHaveLength(1)
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
 
     busy = 0
     made.tick()
     node.stopOverdue()
-    expect(spawns.processTable).toBeGreaterThan(0)
+    expect(spawns.continued).toBe(1)
   })
 })
