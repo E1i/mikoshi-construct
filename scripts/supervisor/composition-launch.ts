@@ -47,7 +47,7 @@ function mainAt(root: string): MainOfTheRepository {
   const holds = (commit: string, file: string): boolean => gitIn(root, ['ls-tree', '--full-tree', '--name-only', commit, '--', file]) !== ''
   const textAt = (commit: string, file: string): string | null => holds(commit, file) ? processGit.read(root, ['show', `${commit}:${file}`], { maxBuffer: FILE_BUFFER }) : null
   return {
-    modules: () => JSON.parse(textAt(MAIN, MODULE_FILES) ?? '{}') as ReturnType<MainOfTheRepository['modules']>,
+    modules: head => JSON.parse(textAt(head, MODULE_FILES) ?? '{}') as ReturnType<MainOfTheRepository['modules']>,
     head: () => {
       gitIn(root, FETCH_MAIN_OVER_HTTPS)
       return gitIn(root, ['rev-parse', MAIN])

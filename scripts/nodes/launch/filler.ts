@@ -21,8 +21,8 @@ const MERGED_PULL = 'merged'
 export type FilesOfModules = Readonly<Record<string, readonly string[]>>
 
 export interface MainOfTheRepository {
-  modules: () => FilesOfModules
   head: () => string
+  modules: (head: string) => FilesOfModules
   textAt: (head: string, file: string) => string | null
 }
 
@@ -88,11 +88,12 @@ export function launchesAboutToStart(launches: LaunchRepository): number {
 }
 
 export class MutationFiller implements SlotFiller {
-  private readonly goneInRun = new Map<string, number | null>()
+  private readonly closedBeforeTheFold = new Map<string, number | null>()
 
   constructor(private readonly parts: FillerParts) {}
 
   settle(): number {
+    this.forgetTheFolded()
     const { launches, mutations } = this.parts
     const pack = packsIn(launches).at(-1)
     if (pack === undefined || this.isSettled(pack) || !isMergedPack(launches, pack.card))
@@ -102,11 +103,13 @@ export class MutationFiller implements SlotFiller {
       return 0
     const red = this.judgedRed(pack.card)
     const ts = this.parts.clock().toISOString()
-    return launches.inTransaction(() => {
-      const killed = pack.mutations.filter(id => red.has(id) && mutations.record(id)?.state === OPEN_MUTATION && mutations.killed(ts, FILLER_ACTOR, head, id, mutations.lastRun(id) ?? undefined))
+    const killed = launches.inTransaction(() => {
+      const closed = pack.mutations.filter(id => red.has(id) && mutations.record(id)?.state === OPEN_MUTATION && mutations.killed(ts, FILLER_ACTOR, head, id, mutations.lastRun(id) ?? undefined))
       launches.append({ ts, type: COMMAND_EXECUTED, actor: FILLER_ACTOR, cardId: pack.card, pr: null, head, dedupeKey: this.settledKey(pack), payload: { command: PACK_SETTLED_COMMAND, ok: true }, legacy: false })
-      return killed.length
+      return closed
     })
+    killed.forEach(id => this.closedBeforeTheFold.set(id, mutations.lastRun(id)))
+    return killed.length
   }
 
   fill(): number | null {
@@ -118,12 +121,12 @@ export class MutationFiller implements SlotFiller {
     const open = this.openMutations()
     if (open.length === 0)
       return null
-    const files = main.modules()
+    const head = main.head()
+    const files = main.modules(head)
     const touched = touchesOfLiveCards(launches)
     const free = tailsOf(open, files).filter(({ module, mutations }) => ![...files[module ?? ''] ?? [], ...mutations.map(({ record }) => record.file)].some(file => withinTouches(file, touched)))
     if (free.length === 0)
       return null
-    const head = main.head()
     const packedIn = new Map([...this.parts.archivedPacks(), ...packs].sort((a, b) => a.event - b.event).flatMap(({ event, mutations }) => mutations.map(id => [id, event] as const)))
     for (const { module, mutations } of free) {
       const pack = this.packOf(mutations.sort((a, b) => (packedIn.get(a.id) ?? 0) - (packedIn.get(b.id) ?? 0)), head)
@@ -151,14 +154,21 @@ export class MutationFiller implements SlotFiller {
   private close(id: string, head: string): void {
     const run = this.parts.mutations.lastRun(id)
     this.parts.mutations.gone(this.parts.clock().toISOString(), FILLER_ACTOR, head, id, run ?? undefined)
-    this.goneInRun.set(id, run)
+    this.closedBeforeTheFold.set(id, run)
+  }
+
+  private forgetTheFolded(): void {
+    for (const id of this.closedBeforeTheFold.keys()) {
+      if (this.parts.mutations.record(id)?.state !== OPEN_MUTATION)
+        this.closedBeforeTheFold.delete(id)
+    }
   }
 
   private openMutations(): OpenMutation[] {
     const { mutations } = this.parts
     return mutations.openRecords()
       .map(record => ({ id: mutationIdOf(record), record }))
-      .filter(({ id }) => !this.goneInRun.has(id) || this.goneInRun.get(id) !== mutations.lastRun(id))
+      .filter(({ id }) => !this.closedBeforeTheFold.has(id) || this.closedBeforeTheFold.get(id) !== mutations.lastRun(id))
   }
 
   private judgedRed(card: number): Set<string> {

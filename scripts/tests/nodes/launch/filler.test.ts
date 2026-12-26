@@ -69,7 +69,7 @@ class World {
     launches: this.launches,
     mutations: this.mutations,
     archivedPacks: () => [],
-    main: { modules: () => this.modules, head: () => MAIN_HEAD, textAt: (head, file) => head === MAIN_HEAD ? this.code.get(file) ?? null : null },
+    main: { modules: head => head === MAIN_HEAD ? this.modules : {}, head: () => MAIN_HEAD, textAt: (head, file) => head === MAIN_HEAD ? this.code.get(file) ?? null : null },
     admit: (textOf, after) => {
       const card = FIRST_PACK + this.packs().length
       INTAKE_ON_THE_FAKE.repositoryOf(this.made.db).appendCard(FILLER_ACTOR, fillerAdmission(card, textOf(card), after, this.made.clock.now(), textSha))
@@ -342,6 +342,77 @@ describe('tails fill an empty slot (D-1199)', () => {
     world.made.tick()
     expect(world.filler.fill()).toBe(card + 1)
     expect(world.packs().at(-1)!.ids).toEqual([late, green, unjudged])
+  })
+
+  it('the turn that settles a pack packs none of the records it just closed, with no fold in between', () => {
+    const world = new World()
+    const red = [1, 2].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN))
+    world.made.tick()
+    const card = world.filler.fill()!
+    world.made.tick()
+    red.forEach(id => world.judge(card, id, 'named-red'))
+    world.mergeThePack(card)
+    const { node } = nodeOver(world, world.filler)
+
+    expect(node.candidates()).toEqual([])
+    expect(red.map(id => world.stateOf(id))).toEqual(['open', 'open'])
+    expect(eventsOf(world.made.db, MUTATION_KILLED).map(({ id }) => id)).toEqual(red)
+    expect(world.packs()).toHaveLength(1)
+
+    world.made.tick()
+    expect(red.map(id => world.stateOf(id))).toEqual(['killed', 'killed'])
+    node.candidates()
+    expect(world.packs()).toHaveLength(1)
+    expect(eventsOf(world.made.db, BOARD_ALARM).filter(({ reason }) => reason === FILLER_FAILED)).toEqual([])
+  })
+
+  it('the turn that settles a pack packs again only the record left open', () => {
+    const world = new World()
+    const [red, green] = [1, 2].map(line => world.survive(survivorOf('node-merge', line), NIGHT_RUN)) as [string, string]
+    world.made.tick()
+    const card = world.filler.fill()!
+    world.made.tick()
+    world.judge(card, red, 'named-red')
+    world.judge(card, green, 'green')
+    world.mergeThePack(card)
+
+    nodeOver(world, world.filler).node.candidates()
+    expect(world.packs().map(({ ids }) => ids)).toEqual([[red, green], [green]])
+  })
+
+  it.each([[NIGHT_RUN, NIGHT_RUN + 1], [undefined, undefined]])('a record closed by its pack in run %s and seen again in run %s is packed again', (first, again) => {
+    const world = new World()
+    const survivor = survivorOf('node-merge', 1)
+    const id = world.survive(survivor, first)
+    world.made.tick()
+    const card = world.filler.fill()!
+    world.made.tick()
+    world.judge(card, id, 'named-red')
+    world.mergeThePack(card)
+    const { node } = nodeOver(world, world.filler)
+    node.candidates()
+    world.made.tick()
+    expect(world.stateOf(id)).toBe('killed')
+    node.candidates()
+    world.mutations.survived(world.made.clock.now().toISOString(), NIGHT, 'd'.repeat(40), survivor, again)
+    world.made.tick()
+
+    expect(world.stateOf(id)).toBe('open')
+    expect(world.packs()).toHaveLength(1)
+    node.candidates()
+    expect(world.packs()).toHaveLength(2)
+    expect(world.packs().at(-1)!.ids).toEqual([id])
+  })
+
+  it('the files of the modules are read at the head of main the texts come from', () => {
+    const world = new World()
+    world.survive(survivorOf('node-merge', 1, { module: null }))
+    world.modules['node-merge'] = [fileOf('node-merge'), 'scripts/node-merge/added.ts']
+    world.admitCard(3100, 'scripts/node-merge/added.ts')
+    world.append(CARD_STARTED, 3100, {})
+    world.made.tick()
+    expect(world.filler.fill()).toBeNull()
+    expect(world.packs()).toEqual([])
   })
 })
 
