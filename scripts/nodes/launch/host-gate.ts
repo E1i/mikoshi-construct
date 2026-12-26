@@ -10,6 +10,7 @@ import { HOST_DEGRADED, HOST_FAILURES, hostAlarmKey, hostDegradedLine, hostFault
 import { HOST_HOT, hostHotLine, sampledThermal, thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 
 export const HOST_FAULT_RETRY_MS = MACHINE_POLL_MS
+export const HOST_OVERLOADED = 'host-overloaded'
 
 export interface LaunchHost {
   lanes: () => number
@@ -52,8 +53,11 @@ export class HostGate {
 
   held(): string | null {
     const load = this.machine.overload()
-    if (load !== null)
-      return machineHoldLine({ live: this.machine.live(), limit: this.machine.limit(), load })
+    if (load !== null) {
+      const line = machineHoldLine({ live: this.machine.live(), limit: this.machine.limit(), load })
+      this.alarm(HOST_OVERLOADED, 'load', line)
+      return line
+    }
     const level = this.thermal.level()
     if (level !== 'heavy')
       return null

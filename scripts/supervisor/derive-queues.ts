@@ -78,7 +78,7 @@ function liveReviewsUnderABody(reviews: ReviewReadings, prs: readonly ReviewedPr
 export function reviewCandidates(candidates: CandidateRepository, ts: string): QueuedTask[] {
   const reviewed = candidates.reviewedUnderTheCardDecision(ts)
   const prs = candidates.prs()
-  return [...candidates.openCandidates(ts, 'review', reviewCandidateRows(candidates, prs)), ...candidates.openCandidates(ts, 'review', candidates.mergeCandidateRows(prs).filter(row => !reviewed(row)))]
+  return [...candidates.openCandidates(ts, 'review', reviewCandidateRows(candidates, prs)), ...candidates.openCandidates(ts, 'review', candidates.mergeCandidateRows(prs).filter(row => !reviewed(row)))].filter(task => !candidates.cardEnded(task.cardId))
 }
 
 export function closeCandidates(candidates: CandidateRepository, ts: string): QueuedTask[] {

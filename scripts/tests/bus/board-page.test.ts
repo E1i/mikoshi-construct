@@ -23,6 +23,7 @@ import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, startBoardTimer, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
+import { TERMINAL_THEME } from '../../cli/board-page/miko-panel.js'
 import { BOARD_STAMP_FILE, DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
 import { defaultBusPath } from '../../core/bus-path.js'
@@ -684,7 +685,7 @@ describe('board.html', () => {
   it('the page style declares no custom property it never reads', () => {
     const style = /<style>([\s\S]*?)<\/style>/.exec(pageText(seededBus()))![1]!
     const declared = new Set([...style.matchAll(/(--[\w-]+)\s*:/g)].map(match => match[1]!))
-    const read = new Set([...style.matchAll(/var\((--[\w-]+)/g)].map(match => match[1]!))
+    const read = new Set([...[...style.matchAll(/var\((--[\w-]+)/g)].map(match => match[1]!), ...Object.values(TERMINAL_THEME)])
     expect([...declared].filter(name => !read.has(name))).toEqual([])
   })
 

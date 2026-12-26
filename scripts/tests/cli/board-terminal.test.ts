@@ -252,6 +252,8 @@ function board(location: PageLocation, status: number, stored: Map<string, strin
   }
   const document = {
     head,
+    documentElement: new Element('html'),
+    fonts: { add: () => {} },
     body: { dataset: { written: '2026-12-07T12:00:00.000Z', tickMs: '' } },
     getElementById: () => new Element('dialog'),
     querySelector: () => null,
@@ -268,6 +270,10 @@ function board(location: PageLocation, status: number, stored: Map<string, strin
   const context: Record<string, unknown> = {
     BOARD_NAMES: names,
     document,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    FontFace: class {
+      async load(): Promise<void> {}
+    },
     localStorage: { getItem: () => null, setItem: () => {} },
     MutationObserver: class {
       constructor(callback: () => void) {
