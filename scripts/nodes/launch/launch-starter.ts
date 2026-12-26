@@ -21,6 +21,7 @@ import { processPrograms, unlessRefused } from '../../ports/child-process.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { killedLauncherPath, restoreReport, shellRepeatedAfterAKill, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn, unfinishedMergeOfMain } from '../../ports/worktree.js'
@@ -334,7 +335,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
       const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: policyOf('launch', { gateCommands: [...places.gate.prepush, ...sandbox.commands], tools }) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
-      const stamp = roleStampOf('launch')
+      const stamp = roleStampOf('launch', factoryText)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)) }, client.positional),

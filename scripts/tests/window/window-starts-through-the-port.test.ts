@@ -10,6 +10,7 @@ import { specifiersIn } from '../../contract/module-graph/imports.js'
 import { sourceFiles } from '../../contract/module-graph/ownership.js'
 import { roleStampOf } from '../../policy/role-contract.js'
 import { InMemoryPrograms } from '../../ports/child-process.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { LOADED_ROLE_VARIABLE } from '../../window/eddies-measure.js'
 import { claudeArgv, runSession, runTabSession, sessionScript, TAB_MODE } from '../../window/loop.js'
@@ -63,7 +64,7 @@ describe('scripts/window starts its programs through the port', () => {
 })
 
 describe('the client of the window', () => {
-  const stamp = roleStampOf('window')
+  const stamp = roleStampOf('window', factoryText)
 
   async function sessionOn(programs: Programs, request = path.join(scratch(), 'request')): ReturnType<typeof runSession> {
     return runSession(CLIENT, 'go on', request, { KEPT: 'yes' }, POLL_MS, () => stamp, programs)

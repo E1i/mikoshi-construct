@@ -35,6 +35,7 @@ import { roleStampOf } from '../../policy/role-contract.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { pollLine } from '../../ports/netwatch.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { measureCardSession } from '../../supervisor/heartbeat.js'
 import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
@@ -561,8 +562,8 @@ describe('the factory board', () => {
     const measured = { context: 80_000, spent: 400_000 }
     const review = leaseWhileFree(bench.db, bench.ts(), { queue: 'review', cardId: 880, pr: 980, head: sha('8') }, 'worker:review:node-1', 1)!
     const answer = leaseWhileFree(bench.db, bench.ts(), { queue: 'answer', cardId: 881 }, 'worker:answer:node-1', 1)!
-    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880', roleStampOf('review'))
-    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881', roleStampOf('answer'))
+    busReviewPulse(busPath, bench.clock.now, () => {}, () => measured)(review, 'reviewer-880', roleStampOf('review', factoryText))
+    busSessionPulse(busPath, bench.clock.now, () => measured)(answer, 'answer-881', roleStampOf('answer', factoryText))
     const written: string[] = []
     expect(printBoard(busPath, bench.clock.now(), text => written.push(text), undefined, 'html')).toBe(0)
     const tiles = written.join('').split('<div class="svc bevel" ').slice(1)

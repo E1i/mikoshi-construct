@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GHOST_LINE } from '../../core/events.js'
 import { cardFellEvent, endLadderSession, fallEvent, resultPathOf, runSupervisor, sessionParams, supervisorStartOptions } from '../../ladder/supervise.js'
 import { roleStampOf } from '../../policy/role-contract.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { heartbeatOf, ROLE_STAMP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -32,14 +33,14 @@ describe('resultPathOf', () => {
 
 describe('sessionParams', () => {
   it('a Ghost session sees its card in CONSTRUCT_CARD', () => {
-    const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never, roleStampOf('ghost'))
+    const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never, roleStampOf('ghost', factoryText))
     expect(params.env?.CONSTRUCT_CARD).toBe('641')
   })
 
   it('a Ghost session beats under its own role, not under the role of the ladder that launched it', () => {
-    vi.stubEnv(ROLE_STAMP_VARIABLE, JSON.stringify(roleStampOf('ladder')))
-    const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never, roleStampOf('ghost'))
-    expect(heartbeatOf(params.env!, 's')?.stamp).toEqual(roleStampOf('ghost'))
+    vi.stubEnv(ROLE_STAMP_VARIABLE, JSON.stringify(roleStampOf('ladder', factoryText)))
+    const params = sessionParams(claudeClient, { worktree: '/w', sessionId: 's', approvedText: 'p', reportPath: '/r', stderrPath: '/e', card: { id: 641 } } as never, roleStampOf('ghost', factoryText))
+    expect(heartbeatOf(params.env!, 's')?.stamp).toEqual(roleStampOf('ghost', factoryText))
   })
 })
 
@@ -54,7 +55,7 @@ describe('cardFellEvent', () => {
 describe('endLadderSession', () => {
   const CARD = 2858
 
-  async function fallsAfter(closingResult: string, stamp: RoleStamp = roleStampOf('ghost')): Promise<{ falls: Array<{ card: number, kind: string, session: string }>, closed: string[], entries: JournalEntry[] }> {
+  async function fallsAfter(closingResult: string, stamp: RoleStamp = roleStampOf('ghost', factoryText)): Promise<{ falls: Array<{ card: number, kind: string, session: string }>, closed: string[], entries: JournalEntry[] }> {
     const dir = mkdtempSync(path.join(tmpdir(), 'end-ladder-session-'))
     const reportPath = path.join(dir, 'report.jsonl')
     writeFileSync(reportPath, `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: closingResult, num_turns: 3 })}\n`)
@@ -177,7 +178,7 @@ describe('the line of a supervised Ghost', () => {
 
   it('the line of a Ghost session names the version of its contract and the hash of its instruction', async () => {
     const { line, sessionStamp } = await supervisedLine({ pnpm: 'exit 0', claude: `printf '%s' "$${ROLE_STAMP_VARIABLE}" > ${STAMP_FILE}` })
-    const stamp = roleStampOf('ghost')
+    const stamp = roleStampOf('ghost', factoryText)
     expect(stamp).toHaveProperty('instruction_sha')
     expect(line).toMatchObject({ exit: 0, ...stamp })
     expect(sessionStamp).toEqual(stamp)
