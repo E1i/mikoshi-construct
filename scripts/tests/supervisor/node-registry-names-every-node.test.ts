@@ -13,12 +13,14 @@ import { BUS_DB_VARIABLE, BUS_FILE, busDirOf, defaultBusPath } from '../../core/
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { InMemoryPrograms } from '../../ports/child-process.js'
 import { BUS_RUN_LAUNCH } from '../../supervisor/bg.js'
 import { NODES_RECORD, RecordedNodes, registeredStart } from '../../supervisor/bus-heal.js'
+import { startReviewWorkerByHandOn } from '../../supervisor/review-bg-process.js'
 import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { switchWorker } from '../../supervisor/workers.js'
-import { startBusOn, superviseUntilReplacedOn } from '../bus/bound-supervisor.js'
-import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+import { reviewBgBusOf, startBusOn, superviseUntilReplacedOn } from '../bus/bound-supervisor.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, REVIEW_INSTANCE_FILE, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG), defaultBusPath)
@@ -98,6 +100,18 @@ describe('the node registry names every node, whoever starts it', () => {
     })
 
     expect(registry()).toEqual([entry(SUPERVISOR_LAUNCH.script, replacement)])
+  })
+
+  it('a review worker started by hand is in the node registry with its pid, and a refused second start leaves it there', () => {
+    const launch = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+    const reviewBus = reviewBgBusOf({ reviewProcess: launch.script }, leaseHoldersOnFakeStore(DatabaseSync, Rejection), REVIEW_INSTANCE_FILE, launch.markers, () => [])
+    const options = { argv: ['nohup', 'node'], table: NO_PROCESSES, programs: new InMemoryPrograms() }
+
+    const first = startReviewWorkerByHandOn(reviewBus, launch, busDir, process.env, () => [], options)
+    const second = startReviewWorkerByHandOn(reviewBus, launch, busDir, process.env, () => [{ pid: FIRST_PID, args: `node ${launch.markers[0]}`, bus: busPath }], options)
+
+    expect([first.exitCode, second.exitCode]).toEqual([0, 1])
+    expect(registry()).toEqual([entry(launch.script, Number(first.stdout[0]))])
   })
 
   it('a node whose start printed build lines first is recorded with its pid', () => {
