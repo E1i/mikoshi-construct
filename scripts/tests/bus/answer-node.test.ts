@@ -38,6 +38,7 @@ import { instructionShaOf, ROLE_CONTRACTS, roleStampOf } from '../../policy/role
 import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, RATCHET_GROWTH } from '../../policy/shards.js'
 import { cardAllowancesIn } from '../../policy/touch-scope.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
+import { factoryText } from '../../ports/repository-text.js'
 import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -775,7 +776,7 @@ describe('the answer node', () => {
     let given = ''
     const answerer = async (request: Parameters<Answerer>[0]): Promise<Answered & { input: AnswerInput }> => {
       given = answerPrompt(request, cardBody, windowGateRule(request.card, OWN_GATE, '/answers/card-session-1.1.owner.txt'))
-      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, stamp: roleStampOf('answer'), cardBody } }
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: given, stamp: roleStampOf('answer', factoryText), cardBody } }
     }
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(trees, 'prompts') })
 
@@ -795,7 +796,7 @@ describe('the answer node', () => {
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
     const blocker = path.join(trees, 'a-file')
     writeFileSync(blocker, '')
-    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', stamp: roleStampOf('answer'), cardBody: 'the card body' } })
+    const answerer = async (): Promise<Answered & { input: AnswerInput }> => ({ session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null, input: { prompt: 'the answer prompt', stamp: roleStampOf('answer', factoryText), cardBody: 'the card body' } })
     const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => OWNER_MERGES, clock: made.clock.now, trees: cardTrees, prompts: path.join(blocker, 'prompts') })
 
     expect(await executor.answer(lease())).toMatchObject({ kind: 'answered', head: sha('e') })

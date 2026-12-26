@@ -1,15 +1,11 @@
 import type { QuestionKind } from '../core/question.js'
 import type { Role, RoleStamp, SessionPolicy, SessionRights, SessionTool } from '../ports/client/contract.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
-import { repositoryRoot } from '../core/built-entry.js'
 import { messageOf } from '../core/errors.js'
 import { FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { QUESTION_KINDS } from '../core/question.js'
 
 const ROLE_CONTRACT = 1
-const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 export type RoleWrite = 'tree' | 'question-file' | 'proofs-file'
 
@@ -239,7 +235,7 @@ export function policyOf(role: Role, place: SessionWorkplace = {}): SessionPolic
   }
 }
 
-type InstructionReader = (file: string) => string | null
+export type InstructionReader = (file: string) => string | null
 
 function shaOfInstruction(owner: string, instruction: readonly string[], read: InstructionReader): string {
   const texts = instruction.map((file) => {
@@ -260,18 +256,11 @@ function instructionStampOf(shaOf: () => string): { instruction_sha: string } | 
   }
 }
 
-function textUnder(root: string): InstructionReader {
-  return (file) => {
-    const source = path.join(root, file)
-    return existsSync(source) ? readFileSync(source, 'utf8') : null
-  }
-}
-
 export function instructionShaOf(role: Role, read: InstructionReader): string {
   return shaOfInstruction(`role ${role}`, ROLE_CONTRACTS[role].instruction, read)
 }
 
-export function roleStampOf(role: Role, read: InstructionReader = textUnder(REPO_ROOT)): RoleStamp {
+export function roleStampOf(role: Role, read: InstructionReader): RoleStamp {
   return { role, role_version: ROLE_CONTRACTS[role].version, ...instructionStampOf(() => instructionShaOf(role, read)) }
 }
 
@@ -283,6 +272,6 @@ export function endedSubagentStampOf(name: string): SubagentStamp | null {
   return isSubagent(name) ? { role_version: SUBAGENT_CONTRACTS[name].version } : null
 }
 
-export function startedSubagentStampOf(name: string, root: string): SubagentStamp | null {
-  return isSubagent(name) ? { role_version: SUBAGENT_CONTRACTS[name].version, ...instructionStampOf(() => subagentInstructionShaOf(name, textUnder(root))) } : null
+export function startedSubagentStampOf(name: string, read: InstructionReader): SubagentStamp | null {
+  return isSubagent(name) ? { role_version: SUBAGENT_CONTRACTS[name].version, ...instructionStampOf(() => subagentInstructionShaOf(name, read)) } : null
 }

@@ -5,6 +5,7 @@ import { parseArgs } from 'node:util'
 import { WINDOW_SUBAGENT_EVENT } from '../core/events.js'
 import { TSX_COMMAND } from '../core/owner-commands.js'
 import { endedSubagentStampOf, startedSubagentStampOf } from '../policy/role-contract.js'
+import { textUnder } from '../ports/repository-text.js'
 import { agentLines, agentsFileText } from './window-agents.js'
 
 export const WINDOW_ACTOR = 'owner'
@@ -26,7 +27,7 @@ export function windowSubagentKey(subagent: Pick<WindowSubagent, 'session' | 'ph
 
 export function recordWindowSubagent(append: BeatRecorder['append'], subagent: WindowSubagent, at: Date, root: string): boolean {
   const { session, role, task, phase, tree, step } = subagent
-  const stamp = phase === 'started' ? startedSubagentStampOf(role, root) : endedSubagentStampOf(role)
+  const stamp = phase === 'started' ? startedSubagentStampOf(role, textUnder(root)) : endedSubagentStampOf(role)
   return append({
     ts: at.toISOString(),
     type: WINDOW_SUBAGENT_EVENT,
