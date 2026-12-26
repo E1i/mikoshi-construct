@@ -71,14 +71,14 @@ export function isMutated(file: string): boolean {
   return MUTATED_CODE.test(file) && !DECLARATIONS_ONLY.test(file) && !isTest(file) && !file.startsWith(`${FACTORY_FOLDERS.tests[0]}/`) && generatorOf(file) === null
 }
 
-export function testsOfChange(graph: Graph): MutationGateParts['testsOf'] {
+export function testsOfChange(graph: Graph, isTestFile: (file: string) => boolean = isTest): MutationGateParts['testsOf'] {
   const importers = reverseGraph(graph)
   return (file) => {
     const seen = new Set([file])
     let step = [file]
     while (step.length > 0) {
       step = [...new Set(step.flatMap(each => importers.get(each) ?? []))].filter(each => !seen.has(each))
-      const tests = step.filter(isTest)
+      const tests = step.filter(isTestFile)
       if (tests.length > 0)
         return tests.sort()
       step.forEach(each => seen.add(each))
@@ -126,7 +126,7 @@ function turnOf({ mutant, nights }: FoundMutant): number {
 }
 
 function generated({ changed, generator, read }: MutationGateParts): FoundMutant[] {
-  return [...changed].flatMap(([file, lines]) => generator.mutantsOf(read(file), lines).map((mutant): FoundMutant => ({ file, mutant, nights: 0 })))
+  return [...changed].flatMap(([file, lines]) => generator.mutantsOf(read(file), lines, file).map((mutant): FoundMutant => ({ file, mutant, nights: 0 })))
 }
 
 function taskOf(candidate: Candidate, parts: JudgeParts): MutantTask {

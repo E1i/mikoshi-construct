@@ -1,10 +1,10 @@
 import type { ClosedPull, MergedMutations, StoredArtifact } from '../../ports/ci-reading.js'
 import type { Git } from '../select.js'
 import type { MutantGenerator } from './generate.js'
+import type { MutatedProject } from './project.js'
 import type { NightMutant, SurvivingMutant } from './survivors.js'
 import { messageOf } from '../../core/errors.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
-import { isMutated } from '../gate-mutations.js'
 import { changedCode, filesOfChange } from './ci-run.js'
 import { NIGHT_ARTIFACT, nightOfRun, survivorOf, SURVIVORS_ARTIFACT, survivorsOfRun } from './survivors.js'
 
@@ -29,6 +29,7 @@ export interface PullRange {
 export interface MergedChange {
   read: Git
   generator: Pick<MutantGenerator, 'mutantsOf'>
+  project: Pick<MutatedProject, 'isMutated'>
 }
 
 const RANGE = /^#?([1-9]\d*)(?:\s*-\s*#?([1-9]\d*))?$/
@@ -112,12 +113,12 @@ export function takenFromArtifacts(ci: MergedMutations, before: ReadonlySet<numb
   return takenIn
 }
 
-function mutationsOfMerge(merge: string, { read, generator }: MergedChange): SurvivingMutant[] {
+function mutationsOfMerge(merge: string, { read, generator, project }: MergedChange): SurvivingMutant[] {
   const base = `${merge}^1`
-  const changed = changedCode(filesOfChange(read, base, merge).filter(isMutated), base, read, merge)
+  const changed = changedCode(filesOfChange(read, base, merge).filter(project.isMutated), base, read, merge)
   return [...changed].filter(([, lines]) => lines.size > 0).flatMap(([file, lines]) => {
     const text = read(['show', `${merge}:${file}`])
-    return generator.mutantsOf(text, lines).map(mutant => survivorOf(file, text, mutant))
+    return generator.mutantsOf(text, lines, file).map(mutant => survivorOf(file, text, mutant))
   })
 }
 

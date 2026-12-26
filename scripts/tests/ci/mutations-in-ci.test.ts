@@ -11,6 +11,7 @@ import YAML from 'yaml'
 import { TIME_RAN_OUT, UNCHECKED } from '../../ci/gate-mutations.js'
 import { MERGE_BASE, MUTATION_MINUTES, PULL_REQUEST_HEAD, runMutationsInCi } from '../../ci/mutants/ci-run.js'
 import { applied, everyLine, MutantGenerator } from '../../ci/mutants/generate.js'
+import { thisRepository } from '../../ci/mutants/project.js'
 import { MUTATIONS_JOB, parseSurvivors, survivorOf, SURVIVORS_ARTIFACT, SURVIVORS_FILE, survivorsOfRun, survivorsText } from '../../ci/mutants/survivors.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -46,7 +47,7 @@ function temporaryRoot(): string {
 
 function treeWith(files: Record<string, string>): string {
   const root = temporaryRoot()
-  for (const [file, text] of Object.entries({ 'scripts/ci/test-weights.json': '{}', ...files })) {
+  for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
     writeFileSync(path.join(root, file), text)
   }
@@ -70,12 +71,11 @@ async function ciRun({ changed, files, outcome = 'survived', seconds }: CiRunOf)
     stop: async () => {},
   })
   await runMutationsInCi({
-    root,
+    project: { ...thisRepository(), root, weights: () => ({}), graph: async () => new Map([[TEST, [FILE]], [FILE, []], [UNTESTED, []]]) },
     out,
     start,
     seconds,
     log: line => printed.push(line),
-    graph: () => new Map([[TEST, [FILE]], [FILE, []], [UNTESTED, []]]),
     read: (args) => {
       asked.push(args.join(' '))
       if (args[0] === 'rev-parse')

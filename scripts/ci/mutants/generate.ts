@@ -23,6 +23,9 @@ interface Pattern { from: number, to: number, holes: readonly Span[] }
 export const DROP_BRANCH = 'regex:drop-branch'
 export const DROP_OPTIONAL_GROUP = 'regex:drop-optional-group'
 
+const PLAIN_CODE = 'target.ts'
+const CODE_WITH_JSX = 'target.tsx'
+const MAY_HOLD_JSX = /\.(?:[jt]sx|js)$/
 const REGEX_OPERATOR = 'regex:'
 const RAW_TAG = 'String.raw'
 const OPTIONAL = /^(?:\?|\*|\{0,\d*\})/
@@ -115,13 +118,12 @@ function isPattern(source: string, { from, to, holes }: Pattern): boolean {
 export class MutantGenerator {
   constructor(private readonly ts: typeof TS) {}
 
-  static async load(): Promise<MutantGenerator> {
-    const { default: ts } = await import('typescript')
-    return new MutantGenerator(ts)
+  static async load(typescript: () => Promise<typeof TS> = async () => (await import('typescript')).default): Promise<MutantGenerator> {
+    return new MutantGenerator(await typescript())
   }
 
-  mutantsOf(source: string, lines: ReadonlySet<number>): Mutant[] {
-    const file = this.parsed(source)
+  mutantsOf(source: string, lines: ReadonlySet<number>, name = PLAIN_CODE): Mutant[] {
+    const file = this.parsed(source, MAY_HOLD_JSX.test(name) ? CODE_WITH_JSX : PLAIN_CODE)
     const changed = this.editsOf(file).map(edit => this.mutantOf(file, edit)).filter(mutant => lines.has(mutant.line))
     return [...changed.filter(mutant => mutant.kind === 'code'), ...changed.filter(mutant => mutant.kind === 'regex')]
   }
@@ -130,8 +132,8 @@ export class MutantGenerator {
     return this.mutantOf(this.parsed(source), edit)
   }
 
-  private parsed(source: string): TS.SourceFile {
-    return this.ts.createSourceFile('target.ts', source, this.ts.ScriptTarget.Latest)
+  private parsed(source: string, name = PLAIN_CODE): TS.SourceFile {
+    return this.ts.createSourceFile(name, source, this.ts.ScriptTarget.Latest)
   }
 
   private mutantOf(file: TS.SourceFile, edit: Edit): Mutant {
