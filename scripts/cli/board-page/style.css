@@ -1,5 +1,6 @@
 @property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @property --_sweep { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --ok-bright { syntax: "<color>"; inherits: true; initial-value: transparent; }
 :root {
   color-scheme: dark;
   --void: #07080d;
@@ -14,6 +15,9 @@
   --wire-soft: oklch(from var(--wire) l c h / 0.1);
   --amber: #f5c542;
   --ok: #5fe08a;
+  --ok-bright: oklch(from var(--ok) calc(l + 0.1) calc(c * 0.7) h);
+  --terminal-blue: #6ea8ff;
+  --terminal-magenta: #c58cff;
   --off: #545d72;
   --hijack: #ff4d6d;
   --daemon-on: #5ce1e6;
@@ -350,7 +354,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .tty-off b { color: var(--wire); }
 .tty-off .flatline-stamp { --signal: var(--off); box-shadow: none; text-shadow: none; transform: none; font-size: 0.8rem; }
 .tty[data-terminal-live] .tty-off { display: none; }
-.tty-screens { position: relative; min-block-size: 12rem; background: #000; }
+.tty-screens { position: relative; min-block-size: 12rem; background: var(--void); }
 .tty:not([data-terminal-live]) .tty-screens { display: none; }
 .tty-screens > div { position: absolute; inset: 0; }
 .tty-screens > [hidden] { display: none; }

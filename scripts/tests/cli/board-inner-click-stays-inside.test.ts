@@ -203,6 +203,8 @@ function board() {
   const listeners: { type: string, listener: Listener, capture: boolean }[] = []
   const document = {
     head: new Element('head', added => queueMicrotask(() => added.onload?.())),
+    documentElement: new Element('html'),
+    fonts: { add: () => {} },
     body: { dataset: { written: '2026-12-09T12:00:00.000Z', tickMs: '' } },
     getElementById: (id: string) => named[id] ?? body.querySelector(`#${id}`),
     querySelector: (selector: string) => body.querySelector(selector),
@@ -236,6 +238,10 @@ function board() {
   const context: Record<string, unknown> = {
     BOARD_NAMES: { drill: 'drill', drillContent: 'drill-content', dialogPrefix: 'dialog-', backlog: 'backlog', viewKey: 'view', round: {}, xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES },
     document,
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    FontFace: class {
+      async load(): Promise<void> {}
+    },
     localStorage: { getItem: () => null, setItem: () => {} },
     location: { protocol: 'http:', origin: ORIGIN, pathname: '/board.html', search: `?${TOKEN_PARAMETER}=t`, hash: '' },
     history: { state: null, replaceState: () => {} },

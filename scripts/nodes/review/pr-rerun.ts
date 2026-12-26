@@ -1,20 +1,22 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { RerunRecords } from '../../core/pull-request-records.js'
 import type { CommandResult, GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
-import type { WorkflowRun } from './ci-rerun-runs.js'
+import type { HungRun, WorkflowJob, WorkflowRun } from './ci-rerun-runs.js'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
 import { cardPrPolicy } from '../../policy/policy.js'
-import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
-import { runsToRerun } from './ci-rerun-runs.js'
+import { cancelRunEndpoint, jobsOfRunEndpoint, rerunFailedJobsEndpoint, rerunRunEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
+import { HUNG_JOB_MINUTES, hungRunsToRerun, runsToRerun } from './ci-rerun-runs.js'
 import { readPullOf } from './pr-close.js'
 
 export const RERUN_COMMAND = 'rerun'
 export const BODY_COMMAND = 'body'
 const REPO = 'repos/{owner}/{repo}'
 const RERUN_ACCEPTED = 201
+const CANCEL_ACCEPTED = 202
+const RUN_ENDED_ALREADY = 409
 const PULL_WRITTEN = 200
 const MINUTE_MS = 60_000
 export const NO_RUN_BOUND_MS = 15 * MINUTE_MS
@@ -119,8 +121,13 @@ function answerMessage(response: GhResponse): string {
   return typeof message === 'string' ? `: ${message}` : ''
 }
 
+function hungLine(hung: readonly HungRun[]): string {
+  return hung.map(({ run, jobs }) => `${String(run.id)} (${jobs.join(', ')})`).join('; ')
+}
+
 type CiWrite
   = | { kind: 'rerun', ids: number[] }
+    | { kind: 'hung', hung: HungRun[] }
     | { kind: 'restart' }
 
 export function ciRestartKeyOf(pr: number, head: string): string {
@@ -148,14 +155,36 @@ export class CiRerunner extends CardPrWrite<null, CiWrite> {
       return this.noRunOnHead(pull)
     const chosen = runsToRerun(onHead)
     if (chosen.kind === 'none')
-      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed or was cancelled with nothing newer of its workflow going, so nothing is re-run` }
+      return this.hungOnHead(pull, onHead)
     if (chosen.kind === 'again')
-      return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(chosen.run.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(chosen.run.run_attempt)}; a second re-run is the owner's` }
+      return this.rerunBefore(pull, chosen.run)
     return { kind: 'ready', write: { kind: 'rerun', ids: chosen.ids }, detail: `the failed or cancelled runs ${chosen.ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
   }
 
   protected write(pull: CardPull, write: CiWrite): Written {
-    return write.kind === 'restart' ? this.restarted(pull) : this.rerunAll(pull, write.ids)
+    if (write.kind === 'restart')
+      return this.restarted(pull)
+    return write.kind === 'hung' ? this.cancelledAndRerun(pull, write.hung) : this.rerunAll(pull, write.ids)
+  }
+
+  private rerunBefore(pull: CardPull, run: WorkflowRun): Prepared<CiWrite> {
+    return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(run.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(run.run_attempt)}; a second re-run is the owner's` }
+  }
+
+  private jobsOf(run: WorkflowRun): WorkflowJob[] {
+    const response = this.parts.gitHub(jobsOfRunEndpoint(Number(run.id)))
+    if (response.status !== 200)
+      throw new Error(`GitHub answered ${response.status} to the read of the jobs of run ${String(run.id)}${answerMessage(response)}`)
+    return (response.body as { jobs?: WorkflowJob[] } | null)?.jobs ?? []
+  }
+
+  private hungOnHead(pull: CardPull, onHead: readonly WorkflowRun[]): Prepared<CiWrite> {
+    const chosen = hungRunsToRerun(onHead, run => this.jobsOf(run), this.parts.clock().getTime())
+    if (chosen.kind === 'none')
+      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed or was cancelled with nothing newer of its workflow going, and no job of one is unfinished past ${HUNG_JOB_MINUTES} minutes or its own longer limit, so nothing is re-run` }
+    if (chosen.kind === 'again')
+      return this.rerunBefore(pull, chosen.run)
+    return { kind: 'ready', write: { kind: 'hung', hung: chosen.hung }, detail: `the runs with a hung job on the head ${pull.head} of PR #${pull.pr}, each at its first attempt: ${hungLine(chosen.hung)}` }
   }
 
   private noRunOnHead(pull: CardPull): Prepared<CiWrite> {
@@ -192,6 +221,21 @@ export class CiRerunner extends CardPrWrite<null, CiWrite> {
       return { result: { ok: false, status: response.status }, detail }
     }
     return { result: { ok: true, status: PULL_WRITTEN }, key: ciRestartKeyOf(pull.pr, pull.head), detail: `closed and reopened PR #${pull.pr} to start CI on the head ${pull.head}, which had no workflow run past ${this.boundMinutes()} minutes` }
+  }
+
+  private cancelledAndRerun(pull: CardPull, hung: HungRun[]): Written {
+    const runs = hung.map(({ run }) => Number(run.id))
+    for (const id of runs) {
+      const cancel = this.post(cancelRunEndpoint(id), {})
+      if (cancel.status !== CANCEL_ACCEPTED && cancel.status !== RUN_ENDED_ALREADY)
+        return { result: { ok: false, status: cancel.status }, fields: { runs, run: id }, detail: `GitHub answered ${cancel.status} to the cancel of run ${id} with a hung job on PR #${pull.pr}${answerMessage(cancel)}` }
+      const rerun = this.post(rerunRunEndpoint(id), {})
+      if (rerun.status === RERUN_ACCEPTED)
+        continue
+      const ending = cancel.status === CANCEL_ACCEPTED ? '; its cancel is accepted, so ask ci.rerun again once the run has ended' : ''
+      return { result: { ok: false, status: rerun.status }, fields: { runs, run: id }, detail: `GitHub answered ${rerun.status} to the re-run of run ${id} with a hung job on PR #${pull.pr}${answerMessage(rerun)}${ending}` }
+    }
+    return { result: { ok: true, status: RERUN_ACCEPTED }, fields: { runs }, detail: `cancelled and re-ran the runs with a hung job on the head ${pull.head} of PR #${pull.pr}: ${hungLine(hung)}` }
   }
 
   private rerunAll(pull: CardPull, ids: number[]): Written {

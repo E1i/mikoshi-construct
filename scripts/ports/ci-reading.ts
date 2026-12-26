@@ -4,7 +4,7 @@ import type { Meter } from './meter.js'
 import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitCiOfRuns, detailsOfPullRequestView, failedJobLog, hasApprovedRun, jobsOfRunArgs, pullRequestViewArgs, REQUIRED_CHECK, runCancelArgs, runsOnHeadEndpoint, shortHead, successfulRunsOnMainArgs, unreadPullRequest } from '../../src/commands/ci/state.js'
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
 
-export { CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../src/commands/ci/state.js'
+export { cancelRunEndpoint, CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, jobsOfRunEndpoint, rerunFailedJobsEndpoint, rerunRunEndpoint, runsOnHeadEndpoint } from '../../src/commands/ci/state.js'
 export type { CiObservation, CiReading, CiState, FailedJobLog, RollupCheck, RunIdentity } from '../../src/commands/ci/state.js'
 
 export interface AnnotatedCheck {
@@ -48,6 +48,7 @@ export type CiRead<T> = GhRead<T>
 export const RELEASE_WORKFLOW = 'Release'
 export const CI_WORKFLOW = 'CI'
 export const COMPLETED_RUN = 'completed'
+export const RUN_NOT_ENDED = 'ci_run_not_ended'
 
 export interface ReleaseRun {
   databaseId: number

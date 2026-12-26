@@ -20,7 +20,7 @@ import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, decisionRequestsOnFakeStore, FAILURES_TO_STOP, keyOf as mergeKeyOf, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, projectionsOnTheFake } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, forkOfALiveBench, LAUNCH_BUS, liveBench, projectionsOnTheFake } from './merge-bench.js'
 
 const { cardBodyShaOfCard } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
@@ -42,6 +42,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
+
+const STEPS_OF_A_SEQUENCE = 4
 
 const roots: string[] = []
 
@@ -372,38 +374,46 @@ describe('review queue', () => {
 
   it('one pull request keeps exactly one live review, of its current head and body, through every sequence of head pushes, body edits A→B→A and leases, and no supersede is lost', () => {
     type Step = 'A' | 'B' | 'push' | 'lease'
+    interface Reached { bench: MergeBench, body: 'A' | 'B', head: number, taken: readonly Step[] }
     const steps: Step[] = ['A', 'B', 'push', 'lease']
-    const sequences = steps.flatMap(a => steps.flatMap(b => steps.flatMap(c => steps.map(d => [a, b, c, d]))))
+    const sequences = steps.flatMap(a => steps.flatMap(b => steps.flatMap(c => steps.map(d => [a, b, c, d].join(' → ')))))
     const bodies = { A: cardBody(929), B: `${cardBody(929)}\n\nedited` }
     const heads = ['a', 'b', 'c', 'd', 'e'].map(letter => sha(letter))
-    for (const sequence of sequences) {
-      const { db, gitHub, clock, tick } = setUp()
-      let body: keyof typeof bodies = 'A'
-      let head = 0
-      const expectOneLiveReview = (after: string): void => {
-        const live = db.prepare(`SELECT task_key FROM tasks WHERE queue = 'review' AND pr = 929 AND state IN ('queued', 'leased')`).all() as { task_key: string }[]
-        const current = taskKey({ queue: 'review', cardId: 1029, pr: 929, head: heads[head]!, input: { prBody: prBodySha(bodies[body]), cardBody: null } })
-        expect({ after, live: live.map(row => row.task_key) }).toEqual({ after, live: [current] })
-      }
-      gitHub.open({ number: 929, body: bodies[body], head: heads[head] })
-      tick()
-      expectOneLiveReview('open')
-      for (const [index, step] of sequence.entries()) {
-        if (step === 'lease')
-          leaseNext(db, pullRequests(db), clock.now().toISOString(), 'review', 'worker:review:s1')
-        if (step === 'push')
-          head += 1
-        if (step === 'A' || step === 'B')
-          body = step
-        gitHub.open({ number: 929, body: bodies[body], head: heads[head] })
-        tick()
-        expectOneLiveReview(sequence.slice(0, index + 1).join(' → '))
-      }
+    const finished: string[] = []
+    const expectOneLiveReview = ({ bench: { db }, body, head, taken }: Reached): void => {
+      const after = taken.length === 0 ? 'open' : taken.join(' → ')
+      const live = db.prepare(`SELECT task_key FROM tasks WHERE queue = 'review' AND pr = 929 AND state IN ('queued', 'leased')`).all() as { task_key: string }[]
+      const current = taskKey({ queue: 'review', cardId: 1029, pr: 929, head: heads[head]!, input: { prBody: prBodySha(bodies[body]), cardBody: null } })
+      expect({ after, live: live.map(row => row.task_key) }).toEqual({ after, live: [current] })
+    }
+    const finish = ({ bench: { db }, taken }: Reached): void => {
       const projection = projectionDump(db)
       reduce(db, 'pending', projectionsOnTheFake())
       expect(projectionDump(db)).toBe(projection)
-      db.close()
+      finished.push(taken.join(' → '))
     }
+    const afterStep = (before: Reached, step: Step): Reached => {
+      const bench = forkOfALiveBench(before.bench)
+      roots.push(path.dirname(bench.busPath))
+      if (step === 'lease')
+        leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')
+      return { bench, body: step === 'A' || step === 'B' ? step : before.body, head: step === 'push' ? before.head + 1 : before.head, taken: [...before.taken, step] }
+    }
+    const walk = (reached: Reached): void => {
+      const { bench, body, head, taken } = reached
+      bench.gitHub.open({ number: 929, body: bodies[body], head: heads[head] })
+      bench.tick()
+      expectOneLiveReview(reached)
+      if (taken.length === STEPS_OF_A_SEQUENCE)
+        finish(reached)
+      else
+        steps.forEach(step => walk(afterStep(reached, step)))
+      bench.close()
+    }
+    const opened = liveBench()
+    roots.push(path.dirname(opened.busPath))
+    walk({ bench: opened, body: 'A', head: 0, taken: [] })
+    expect(finished).toEqual(sequences)
   }, 120_000)
 })
 

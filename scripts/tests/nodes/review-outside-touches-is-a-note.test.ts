@@ -98,6 +98,7 @@ interface Round {
   head?: string
   unreached?: string[]
   prBody?: string
+  cardDiff?: (head: string) => string
 }
 
 class ReviewedCard {
@@ -111,7 +112,7 @@ class ReviewedCard {
       admit(this.bench)
   }
 
-  async round({ changed, review, head = sha('c'), unreached = [], prBody = cardBody(PR) }: Round): Promise<{ verdict: string, findings: string[] }> {
+  async round({ changed, review, head = sha('c'), unreached = [], prBody = cardBody(PR), cardDiff = () => 'one card diff' }: Round): Promise<{ verdict: string, findings: string[] }> {
     const { bench, tails, recuts } = this
     const worker = new ReviewWorkerOnFakeStore(REVIEW, {
       silentMs: SILENT_MS,
@@ -128,7 +129,7 @@ class ReviewedCard {
         recuts.push(at)
         return { kind: 'parked', pr: PR, card: CARD }
       } },
-      cardDiff: () => 'one card diff',
+      cardDiff,
       dripSources: { changed: () => changed, files: () => changed },
       reach: () => ({ added: unreached, files: () => ['package.json', 'src/cli.ts', ...unreached], read: file => file === 'package.json' ? '{"name":"p","bin":"dist/cli.js"}' : '' }),
     })
@@ -250,8 +251,9 @@ describe('a file outside the touches that nothing reserves', () => {
   it('a repeated defect stops the rounds with a new marked finding beside it, and the stop names the defect alone', async () => {
     const card = new ReviewedCard()
     const changed = [TOUCHED, FREE]
-    await card.round({ changed, review: { findings: [DEFECT] } })
-    expect(await card.round({ head: sha('d'), changed, review: { findings: [DEFECT, outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'changes' })
+    const cardDiff = (head: string): string => `the card diff at ${head}`
+    await card.round({ cardDiff, changed, review: { findings: [DEFECT] } })
+    expect(await card.round({ cardDiff, head: sha('d'), changed, review: { findings: [DEFECT, outsideFinding(FREE)], outsideTouches: [markOf(FREE)] } })).toMatchObject({ verdict: 'changes' })
     expect(eventsOf(card.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([expect.objectContaining({ state: REPEAT_FINDINGS, findings: [DEFECT] })])
     expect(card.recuts.map(at => at.findings)).toEqual([[DEFECT]])
   })
