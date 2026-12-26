@@ -542,6 +542,13 @@ export function archivedCardOf(db: DatabaseSync, cardId: number): ArchivedCardRe
   return { state: card.state, events: [...own, ...unnamed].sort((a, b) => a.id - b.id) }
 }
 
+export function fromArchivedCardRows<T>(db: DatabaseSync, read: (archive: DatabaseSync) => T, none: T): T {
+  const file = archiveOfBus(db)
+  if (file === null)
+    return none
+  return readArchive(file, archive => CARD_TABLES.every(table => hasTable(archive, 'main', table)) ? read(archive) : none, none)
+}
+
 export interface ArchiveParts {
   db: DatabaseSync
   file: string

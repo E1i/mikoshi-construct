@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { MUTATION_GONE, MUTATION_KILLED, MUTATION_SURVIVED, MUTATION_UNCHECKED, REJECTED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { MUTATION_FOLDS, mutationRowsOf } from '../../core/mutation-rows.js'
-import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
+import { mutationRepositoryOf, ONCE_PER_RUN } from '../../core/repositories/mutation-repository.js'
 import { Rejection } from '../../core/stored-event.js'
 import { BusFakeStore } from '../bus/bus-fake.js'
 
@@ -84,6 +84,28 @@ describe('the mutation repository', () => {
       expect(close(TS, ACTOR, NEXT_HEAD, ID)).toBe(true)
       expect(close(TS, ACTOR, HEAD, 'another')).toBe(true)
     }
+  })
+
+  it('an event asked for once per run is appended for another run on one head, and once for the same run', () => {
+    const { mutations } = bench()
+    const appends = [
+      (run: number) => mutations.survived(TS, ACTOR, HEAD, SURVIVOR, run, ONCE_PER_RUN),
+      (run: number) => mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: REASON }, run, ONCE_PER_RUN),
+      (run: number) => mutations.killed(TS, ACTOR, HEAD, ID, run, ONCE_PER_RUN),
+      (run: number) => mutations.gone(TS, ACTOR, HEAD, ID, run, ONCE_PER_RUN),
+    ]
+
+    for (const append of appends)
+      expect([RUN, RUN, NEWER_RUN].map(append)).toEqual([true, false, true])
+  })
+
+  it('an event of another run on one head is appended once when no scope is asked for', () => {
+    const { mutations } = bench()
+
+    expect([RUN, NEWER_RUN].map(run => mutations.survived(TS, ACTOR, HEAD, SURVIVOR, run))).toEqual([true, false])
+    expect([RUN, NEWER_RUN].map(run => mutations.unchecked(TS, ACTOR, HEAD, { ...SURVIVOR, reason: REASON }, run))).toEqual([true, false])
+    expect([RUN, NEWER_RUN].map(run => mutations.killed(TS, ACTOR, HEAD, ID, run))).toEqual([true, false])
+    expect([RUN, NEWER_RUN].map(run => mutations.gone(TS, ACTOR, HEAD, ID, run))).toEqual([true, false])
   })
 
   it('the card and the pull request of a survivor and the judged head stand in the columns of the event', () => {
