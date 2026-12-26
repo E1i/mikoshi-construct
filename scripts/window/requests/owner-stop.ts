@@ -3,7 +3,7 @@ import type { RequestContext, RequestExecutor, RequestSlices } from './context.j
 import type { Executed } from './request.js'
 import { launchProcess, REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
 import { ownerMoveExecutor } from './owner-move.js'
-import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, OWNER, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, WITHDRAWN } from './reach.js'
+import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, OWNER, RUNNING_CARD, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, WITHDRAWN } from './reach.js'
 import { text } from './request.js'
 
 export const OWNER_STOP_CODE = 'owner-stop'
@@ -105,6 +105,11 @@ function keptTree(tree: string | null): string {
   return `${tree === null ? 'its tree' : `its tree ${tree}`} and its uncommitted changes are kept`
 }
 
+function sessionOfARunningCard(context: RequestContext, cardId: number): number | null {
+  const turn = context.heldCard(cardId)?.state === RUNNING_CARD ? context.latestTurn(cardId, true) : undefined
+  return turn?.type === CARD_STARTED && startedSessionOf(context.port.slices(), cardId, turn.id) !== null ? turn.id : null
+}
+
 function stopLaunchSession(asked: StopAsked, start: number): Executed {
   const { context: { port }, processes, cardId, reason, ts } = asked
   const later = `the launch node stops the session of card #${cardId} started at event ${start} on its next pass`
@@ -148,9 +153,12 @@ export function ownerStopExecutor(processes: ProcessTable): RequestExecutor {
     if (start !== null)
       return stopLaunchSession(asked, start)
     const leased = leasedSessionOf(context.port.slices(), cardId)
-    if (leased === null)
-      return { done: false, why: `card #${cardId} has no live session to stop: the bus holds no session of it that started and has not ended, and no task lease of it with an executor that has not ended` }
-    return stopLeasedSession(asked, leased)
+    if (leased !== null)
+      return stopLeasedSession(asked, leased)
+    const ended = sessionOfARunningCard(context, cardId)
+    if (ended !== null)
+      return stopLaunchSession(asked, ended)
+    return { done: false, why: `card #${cardId} has no live session to stop: the bus holds no session of it that started and has not ended, and no task lease of it with an executor that has not ended` }
   })
 }
 
