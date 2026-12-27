@@ -101,6 +101,7 @@ async function roundWith(runs: readonly GateRun[]): Promise<{ outcome: AnswerOut
       return 0
     },
     newSession: () => 'new-session-1',
+    now: Date.now,
     publish: () => {
       published += 1
     },

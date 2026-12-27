@@ -238,6 +238,7 @@ describe('the 150k line of an answer session', () => {
         return 0
       },
       newSession: () => 'fresh-session',
+      now: Date.now,
       publish: () => pushedAfter.push(current),
       context: session => contexts.get(session) ?? null,
       contextWarn: size => contextWarnOfEddies(process.env, size),

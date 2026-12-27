@@ -224,6 +224,7 @@ describe('the session carries the size of its card', () => {
         return 0
       },
       newSession: () => 'fresh-session',
+      now: Date.now,
       publish: () => {},
       context: () => 1000,
       contextWarn: (size) => {

@@ -182,6 +182,7 @@ function answererWith(root: string, runs: AnswerRun[], tools: Partial<Parameters
       return 0
     },
     newSession: () => 'new-session',
+    now: Date.now,
     publish: () => {},
     context: () => 1,
     contextWarn: () => 200_000,

@@ -23,6 +23,7 @@ export interface SliceParent {
   of: number
 }
 
+export const OWNER_WORDS_PREFIX = 'Owner, verbatim: '
 export const UNCLEAR_PREFIX = 'unclear: '
 export const WITNESSES_HEADING = 'Witnesses:'
 export const COVERING_REASON = 'a test that imports a touched file, directly or through other modules, follows the touches: the rule in src/card/covering-tests.ts'

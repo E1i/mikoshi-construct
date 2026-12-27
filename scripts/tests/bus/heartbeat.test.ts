@@ -539,6 +539,7 @@ describe('a session beat names its role contract', () => {
         return 0
       },
       newSession: () => 'unused',
+      now: Date.now,
       publish: () => {},
       pulse: busSessionPulse(file, clock, measure),
     })

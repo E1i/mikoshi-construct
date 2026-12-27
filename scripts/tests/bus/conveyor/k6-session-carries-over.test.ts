@@ -102,6 +102,7 @@ describe('scenario 08: the session carries over between rounds', () => {
         return 0
       },
       newSession: () => FRESH_SESSION,
+      now: Date.now,
       publish: () => {},
       context: session => contexts.get(session) ?? null,
       contextWarn: () => CONTEXT_WARN,

@@ -1,12 +1,10 @@
 import type { BusCardTransitions } from '../../core/bus-contract.js'
 import type { ReviewReadPort, ReviewRepository } from '../../core/repositories/review-repository.js'
-import type { GitHub } from '../../ports/github.js'
 import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
-import type { ReviewPlanner } from './review-depth.js'
 import type { ExecutorParts, Step } from './review-executor.js'
-import type { CardBodyOf, KeepDryRun, ReviewNodeParts, ReviewRun, ReviewScope, WorkerParts } from './review-worker.js'
-import type { Review, Reviewer, SessionPulse, TreeTools } from './reviewer.js'
+import type { CardBodyOf, DryRun, DryRunTarget, ReviewNodeParts, ReviewRun, ReviewScope, WorkerParts } from './review-worker.js'
+import type { Review, SessionPulse, TreeTools } from './reviewer.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -15,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { closedWaitIds } from '../../core/card-reads.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { shadowReading } from '../../core/report.js'
@@ -27,8 +26,8 @@ import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../../ports/github.js'
-import { cardIdOfDescription, isFullSha, prBodySha } from '../../ports/identifier-shapes.js'
 import { realIsolationReader } from '../../ports/isolation.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { sessionSpawner } from '../../ports/session.js'
 import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, cardTreesAt, clientAdapterOfTheBus, nodeLiveness, nodeSupply, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, rulesOf, withSlots } from '../../supervisor/composition.js'
@@ -41,7 +40,7 @@ import { RoundLimitRecutter } from './pr-close.js'
 import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
 import { PREFIX } from './review-session.js'
 import { GIT_TREE_TOOLS, ReviewTrees } from './review-trees.js'
-import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
+import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, dryRunTarget, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
 import { claudeReviewer, realReviewStart, REVIEW_BEAT_MS, ReviewFailed } from './reviewer.js'
 
 const WORKER_SCRIPT = fileURLToPath(import.meta.url)
@@ -184,22 +183,13 @@ export function sparingLiveLeases(busPath: string, tools: TreeTools = GIT_TREE_T
   }
 }
 
-export function dryRunLease(gitHub: GitHub, pr: number, cardBodyOf: CardBodyOf = NO_CARD_BODY): Lease {
-  const response = gitHub(`repos/{owner}/{repo}/pulls/${pr}`)
-  if (response.status !== 200)
-    throw new Error(`GitHub answered ${response.status} for pull request #${pr}`)
-  const pull = response.body as { head?: { sha?: unknown }, body?: string | null }
-  const head = pull.head?.sha
-  if (!isFullSha(head))
-    throw new Error(`pull request #${pr} has no head sha on GitHub`)
-  const cardId = cardIdOfDescription(pull.body)
-  if (cardId === null)
-    throw new Error(`the first line of pull request #${pr} names no card`)
-  return { taskKey: REVIEW_BUS.taskKey({ queue: 'review', cardId, pr, head, input: REVIEW_BUS.reviewInputOf(prBodySha(pull.body), cardBodyOf(cardId)) }), queue: 'review', cardId, pr, head, leaseGen: 0, actor: REVIEW_BUS.DRY_RUN_ACTOR }
+function dryRunLease({ cardId, pr, head, prBody }: DryRunTarget, cardBodyOf: CardBodyOf): Lease {
+  return { taskKey: REVIEW_BUS.taskKey({ queue: 'review', cardId, pr, head, input: REVIEW_BUS.reviewInputOf(prBody, cardBodyOf(cardId)) }), queue: 'review', cardId, pr, head, leaseGen: 0, actor: REVIEW_BUS.DRY_RUN_ACTOR }
 }
 
-export async function dryRun(gitHub: GitHub, reviewer: Reviewer, planner: ReviewPlanner, pr: number, cardBodyOf: CardBodyOf = NO_CARD_BODY, keep: KeepDryRun = () => {}): Promise<string[]> {
-  const lease = dryRunLease(gitHub, pr, cardBodyOf)
+export const dryRun: DryRun = async (gitHub, reviewer, planner, pr, cardBodyOf = NO_CARD_BODY, keep = () => {}) => {
+  const target = dryRunTarget(gitHub, pr)
+  const lease = dryRunLease(target, cardBodyOf)
   const plan = planned(planner, lease, null)
   let review: Review
   try {
@@ -212,7 +202,7 @@ export async function dryRun(gitHub: GitHub, reviewer: Reviewer, planner: Review
     }
     throw error
   }
-  keep(review.session, { pr, head: lease.head! })
+  keep(review.session, { pr, head: target.head })
   return [...dryRunLines(lease, plan, review), ...(review.tree === undefined ? [] : releasedLines(review.tree))]
 }
 
@@ -282,7 +272,7 @@ async function main(): Promise<number> {
     busPath,
     gitHub: ghApi(cwd),
     publish: ghStatusPublisher(cwd),
-    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
+    reviewer: claudeReviewer(client, trees, realReviewStart(reviewStartRecordsAt(REVIEW_BUS, busPath), process.env, new StoredProcessTable(machineProcesses()), () => new Date(), client), sessionSpawner(client), busReviewPulse(busPath, () => new Date(), console.log, cardSessionMeasure(client, process.env)), REVIEW_BEAT_MS, gitHubPrBody(ghApi(cwd))),
     plan: busReviewPlanner({ catalog: REVIEW_BUS, read: reviewReaderAt(REVIEW_BUS, busPath), treeOf: cardTreesAt(busPath, process.env) }, cardBodiesAt(busPath), cwd),
     planLater: childReviewPlanner(cwd),
     session: randomUUID(),
