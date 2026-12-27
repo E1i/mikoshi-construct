@@ -5,7 +5,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
+import { boardWarnings } from '../../cli/board-warnings.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
@@ -13,7 +13,7 @@ import * as intake from '../../intake/bus-intake.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates, PLANNED_STALL_MINUTES, plannedStalls } from '../../nodes/launch/launch-candidates.js'
 import { holdReason, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-holds.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { plannedStallLinesOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, intakeOnFakeStore } from './bus-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
@@ -97,7 +97,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(boardOnTheFake(this.db), new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLinesOnTheFake(this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {

@@ -277,7 +277,7 @@ describe('the state of a process is read by the open page', () => {
   })
 
   it('a skill named board does not make the board server LOADED', () => {
-    const bay = mikoBay(REPOSITORY_ROOT, ['board', BOARD_SERVER_DAEMON], LORE, () => false, '', NO_GRANTS)
+    const bay = mikoBay(REPOSITORY_ROOT, ['board', BOARD_SERVER_DAEMON], LORE, undefined, () => false, '', NO_GRANTS)
     const server = bay.daemons.daemons.find(daemon => daemon.daemon === BOARD_SERVER_DAEMON)!
     expect(server).toEqual({ kind: 'process', daemon: BOARD_SERVER_DAEMON, sketch: null, description: LORE.boardTerminal.daemon, state: 'unread', installed: true })
     const page = openPage('file:', daemonsCell(bay.daemons, LORE))

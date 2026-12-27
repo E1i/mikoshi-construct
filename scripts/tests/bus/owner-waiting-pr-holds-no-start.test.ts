@@ -5,14 +5,13 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { plannedStallLines } from '../../cli/board-warnings.js'
 import { CARD_ADMITTED, CARD_STARTED, LANE_HELD, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { holdReason, startHold } from '../../nodes/launch/launch-holds.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { boardOnTheFake } from './board-on-fake.js'
+import { plannedStallLinesOnTheFake } from './board-on-fake.js'
 import { busOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { busCardEvents } from './intake-on-fake.js'
 import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
@@ -117,7 +116,7 @@ class Bench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(boardOnTheFake(this.db), new Date(NOW_MS))
+    return plannedStallLinesOnTheFake(this.db, new Date(NOW_MS))
   }
 
   private append(type: string, cardId: number, pr: number | null, payload: Record<string, unknown>, head: string | null = null): this {

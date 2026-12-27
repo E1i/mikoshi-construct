@@ -15,7 +15,7 @@ import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as intake from '../../intake/bus-intake.js'
 import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
-import { BOARD_BUS, BOARD_PAGE_BUS, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_BUS, BOARD_PAGE_BUS, boardMemory, boardOnTheFake, printBoardOnTheFake as printBoard } from './board-on-fake.js'
 import { boardRequestOf, busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore } from './bus-fake.js'
 import { BusDecisions } from './decisions-on.js'
 import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
@@ -42,7 +42,7 @@ function printPlan(busPath: string, release: string, now: Date, write: (text: st
 }
 
 function runBoardCli(busPath: string, args: readonly string[]): number {
-  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
+  return page.runBoardCli(BOARD_PAGE_BUS, boardMemory(), busPath, boardRequestOf(args))
 }
 
 const RELEASE = 'factory-0.45.2'
