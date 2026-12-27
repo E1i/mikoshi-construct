@@ -1,4 +1,4 @@
-import type { InForceDecision } from '../policy/decisions/index.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { DetachedLaunch } from './bg.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -138,7 +138,7 @@ export function switchDetection(busDir: string, worker: BusWorker, live: boolean
   return next
 }
 
-export function wantedLaunches(busDir: string, review: DetachedLaunch, decisions: readonly InForceDecision[] = [], now: Date = new Date()): DetachedLaunch[] {
+export function wantedLaunches(busDir: string, review: DetachedLaunch, decisions: readonly ScopedDecision[] = [], now: Date = new Date()): DetachedLaunch[] {
   returnToWindowAtTermEnd(busDir, now)
   const launches = workerLaunches(review)
   const live = [...liveWorkers(busDir), ...(liveDecisionOf(decisions, 'launch') === null ? [] : ['launch' as const])]

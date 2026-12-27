@@ -3,19 +3,19 @@ import type { Goal } from '../../../src/commands/board/goal.js'
 import type { BoardPort } from '../../../src/commands/board/index.js'
 import type { FactoryState } from '../../../src/commands/liveness.js'
 import type { BusGlance } from '../../core/bus-path.js'
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { BoardRepository, BoardRepositoryBus } from '../../core/repositories/board-repository.js'
 import type { MutationRepository } from '../../core/repositories/mutation-repository.js'
 import type { PlannedStall } from '../../nodes/launch/launch-candidates.js'
 import type { QuestionReleasedOverlap } from '../../nodes/launch/launch-holds.js'
 import type { OwnerWaitingOverlap } from '../../nodes/launch/owner-waiting-pr.js'
-import type { InForceDecision } from '../../policy/decisions/index.js'
 import { latestCardEvents } from '../../../src/commands/board/bus-lanes.js'
 import { boardFacts, openTasks } from '../../../src/commands/board/bus.js'
 import { goalOf } from '../../../src/commands/board/goal.js'
 import { glanceBus } from '../../../src/commands/board/index.js'
 import { factoryLiveness } from '../../../src/commands/liveness.js'
 
-export type BoardDecisions = { stale: null, rows: InForceDecision[], at: number } | { stale: string }
+export type BoardDecisions = { stale: null, rows: ScopedDecision[], at: number } | { stale: string }
 
 export interface BoardBeats {
   record: (ts: string, building: boolean) => boolean

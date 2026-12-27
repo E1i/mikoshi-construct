@@ -1,7 +1,7 @@
 import type { Card } from '../../src/card/grammar.js'
 import type { ParkedTask } from '../../src/card/parking.js'
+import type { ScopedDecision } from '../core/decision-tables.js'
 import type { RoundReview, RoundRules, RuleEvent } from '../core/rule-reads.js'
-import type { InForceDecision } from './decisions/index.js'
 import type { CleanUpdate } from './decisions/read.js'
 import { cardLine, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parkingFileText, parseParkingFile } from '../../src/card/parking.js'
@@ -304,7 +304,7 @@ export function limitRuleOf(reading: LimitReading): LimitRule {
   return { kind: 'extend', findings, previous: [...trimmedSet(reading.previous)] }
 }
 
-export function roundLimitDecisionOf(decisions: readonly InForceDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
+export function roundLimitDecisionOf(decisions: readonly ScopedDecision[], pr: number, head: string, cleanUpdates: readonly CleanUpdate[]): number | null {
   return decisionUnder(ALLOW_MERGE, decisions, pr, head, cleanUpdates)
 }
 
@@ -326,7 +326,7 @@ export interface PushHistory {
   changesHeads: ReadonlySet<string>
 }
 
-export function pushedAfterContinueFixes(decisions: readonly InForceDecision[], pr: number, head: string, history: PushHistory): boolean {
+export function pushedAfterContinueFixes(decisions: readonly ScopedDecision[], pr: number, head: string, history: PushHistory): boolean {
   const { observedHeads, cleanUpdates, changesHeads } = history
   const continued = (each: string): boolean => continueFixesDecisionOf(decisions, pr, each, cleanUpdates) !== null
   if (!isFullSha(head) || continued(head))

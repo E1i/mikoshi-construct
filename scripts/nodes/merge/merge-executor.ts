@@ -1,8 +1,8 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusAfterFailure, BusContract, BusDecisionWait, BusEventDraft, BusFailure, BusLease, BusNeedsUpdate, BusOwnerAsk, BusQuestionOpen, BusTaskContract, BusWait, BusWaitLift, WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
+import type { ScopedDecision } from '../../core/decision-tables.js'
 import type { MergePr, MergeRepository } from '../../core/repositories/merge-repository.js'
 import type { CardFields } from '../../intake/card-contract.js'
-import type { InForceDecision } from '../../policy/decisions/index.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
 import type { UnspentShard, WindowShard } from '../../policy/shards.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
@@ -89,7 +89,7 @@ export interface MergeShards {
   expired: (now: Date, actor: string) => BusEventDraft[]
   active: (now: Date) => WindowShard[]
   activeForTheRun: () => boolean
-  unspent: (cardId: number, pr: number | null, decisions: readonly InForceDecision[]) => UnspentShard | null
+  unspent: (cardId: number, pr: number | null, decisions: readonly ScopedDecision[]) => UnspentShard | null
 }
 
 export type MergeOwnerAsk = BusOwnerAsk & { lift: BusWaitLift }
@@ -110,7 +110,7 @@ export interface MergeRepositories {
   cards: MergeCardReads
   shards: MergeShards
   tasks: MergeTasks
-  decisionsInForce: (now: Date) => InForceDecision[]
+  decisionsInForce: (now: Date) => ScopedDecision[]
   closedWaits: () => string[]
   recordedPullRequest: (pr: number) => Pick<MergePr, 'head' | 'mergeable'> | null
   reviewsInFlightOn: (pr: number | null, head: string | null) => string[]
