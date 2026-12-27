@@ -4,6 +4,7 @@ import type { StalledRoundPort } from '../../core/repositories/round-repository.
 import type { AnswerBus, HoldingCardTransitions } from '../../nodes/answer/answer-bus.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
 import type { ExecutorPartsOnTheBus } from './fake/answer.js'
+import process from 'node:process'
 import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -12,7 +13,7 @@ import { answerReadingsOf, answerRepositoryOf, answerRoundsOf } from '../../core
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates, answerSource } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { realCardTrees } from '../../ports/card-tree.js'
+import { realCardTrees } from '../../nodes/answer/card-tree.js'
 import { answerExecutorBusOnFakeStore, answerPartsOnFakeStore } from './bus-fake.js'
 import { decisionRecordedAfter } from './decisions-on.js'
 import { cardBusOnTheFake, journalOf, MERGE_EXECUTOR_BUS, RULES } from './merge-detection.js'
@@ -42,7 +43,7 @@ export function answerRoundsOnTheFake(db: DatabaseSync, cards: HoldingCardTransi
 }
 
 export class AnswerExecutorOnTheFake extends AnswerExecutor {
-  constructor({ db, cards, trees = realCardTrees(cards.bus.cardTree), ...parts }: ExecutorPartsOnTheBus) {
+  constructor({ db, cards, trees = realCardTrees(cards.bus.cardTree, process.env), ...parts }: ExecutorPartsOnTheBus) {
     super({ ...parts, trees, answers: answerRoundsOnTheFake(db, cards) })
   }
 }

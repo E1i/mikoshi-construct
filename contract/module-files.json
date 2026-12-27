@@ -2459,6 +2459,7 @@
     "scripts/nodes/answer/answerer-contract.ts",
     "scripts/nodes/answer/answerer-tools.ts",
     "scripts/nodes/answer/answerer.ts",
+    "scripts/nodes/answer/card-tree.ts",
     "scripts/nodes/answer/carried-tree.ts",
     "scripts/nodes/answer/concept-scope.ts",
     "scripts/nodes/answer/derived-refusal.ts",
@@ -2476,8 +2477,7 @@
     "scripts/nodes/answer/question-candidates.ts",
     "scripts/nodes/answer/round-timer.ts",
     "scripts/nodes/answer/stream-edits.ts",
-    "scripts/nodes/answer/twin-widen.ts",
-    "scripts/ports/card-tree.ts"
+    "scripts/nodes/answer/twin-widen.ts"
   ],
   "node-close": [
     "scripts/cli/task-close-root.ts",

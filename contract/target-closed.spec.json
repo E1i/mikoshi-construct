@@ -63,7 +63,7 @@
     ["scripts/ports/serve-record.ts", "project", ""],
     ["scripts/ports/shift-settings.ts", "project", ""],
     ["scripts/ports/prepare-tree.ts", "project", ""],
-    ["scripts/ports/card-tree.ts", "node-answer", ""],
+    ["scripts/nodes/answer/card-tree.ts", "node-answer", ""],
     ["scripts/ports/witnesses.ts", "quality", ""],
     ["scripts/ports/review-planner.ts", "node-review", ""],
     ["scripts/ports/result.ts", "session", ""],

@@ -25,7 +25,6 @@ import { checkCatalogsOf } from '../../core/repositories/check-catalog-repositor
 import { cardContract } from '../../intake/card-contract.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
-import { realCardTrees } from '../../ports/card-tree.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
 import { clientCwdsOf, StoredProcessTable } from '../../ports/process-table.js'
@@ -43,6 +42,7 @@ import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine,
 import { PREFIX } from './answerer-contract.js'
 import { realAnswererTools } from './answerer-tools.js'
 import { claudeAnswerer } from './answerer.js'
+import { realCardTrees } from './card-tree.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
 
@@ -103,7 +103,7 @@ export class AnswerNode extends Node<AnswerStep> {
     this.answerParts = answerParts
     this.answers = answerRoundsOf(db, { cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus }, decisionsShardAt: (on, now) => activeDecisionsShard(rulesOf(on), now) })
     this.bindings = answerBindingsOf(db, this.suppliedCards, answerParts)
-    this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree) })
+    this.executor = new AnswerExecutor({ ...answerParts, answers: this.answers, trees: answerParts.trees ?? realCardTrees(ANSWER_BUS.cardTree, process.env) })
     this.declare(ANSWER_NODE, answerScopeOf)
   }
 

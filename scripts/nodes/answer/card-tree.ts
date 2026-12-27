@@ -1,18 +1,18 @@
-import type { AnswerCardReads } from '../core/repositories/answer-repository.js'
-import type { CardSession } from '../nodes/answer/answer-source.js'
-import type { TreeReading, TreeRun } from './git.js'
-import type { GitHub } from './github.js'
-import type { TreePackages } from './prepare-tree.js'
+import type { AnswerCardReads } from '../../core/repositories/answer-repository.js'
+import type { TreeReading, TreeRun } from '../../ports/git.js'
+import type { GitHub } from '../../ports/github.js'
+import type { TreePackages } from '../../ports/prepare-tree.js'
+import type { CardSession } from './answer-source.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
-import { worktreeHome } from '../../.claude/hooks/tab-window.mjs'
-import { defaultBusPath } from '../core/bus-path.js'
-import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '../nodes/answer/answer-source.js'
-import { retriedGit as git, pnpmRerun, treeReading } from './git.js'
-import { ghApi } from './github.js'
-import { Meter } from './meter.js'
-import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
-import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
+import { defaultBusPath } from '../../core/bus-path.js'
+import { retriedGit as git, pnpmRerun, treeReading } from '../../ports/git.js'
+import { ghApi } from '../../ports/github.js'
+import { Meter } from '../../ports/meter.js'
+import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from '../../ports/prepare-tree.js'
+import { pnpmInstall, takeFreeTree, taskWorktree } from '../../ports/worktree.js'
+import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from './answer-source.js'
 
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 
@@ -88,8 +88,8 @@ function bringToHead(worktree: string, branch: string, head: string): void {
   }
 }
 
-export function realCardTrees(cardTree: CardTreeOfTheBus): CardTreeTools {
-  return gitCardTrees(process.cwd(), worktreeHome(process.env), cwd => pnpmInstall(cwd, INSTALL_ARGS), ghApi(process.cwd()), id => cardTree(process.env, defaultBusPath(), id))
+export function realCardTrees(cardTree: CardTreeOfTheBus, env: NodeJS.ProcessEnv): CardTreeTools {
+  return gitCardTrees(process.cwd(), worktreeHome(env), cwd => pnpmInstall(cwd, INSTALL_ARGS), ghApi(process.cwd()), id => cardTree(env, defaultBusPath(), id))
 }
 
 const BRANCH_SEPARATORS = /[^\w.-]+/g

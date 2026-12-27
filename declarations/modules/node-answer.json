@@ -2,14 +2,13 @@
   "module": "node-answer",
   "layer": "nodes",
   "paths": [
-    "scripts/nodes/answer/",
-    "scripts/ports/card-tree.ts"
+    "scripts/nodes/answer/"
   ],
   "exclude": [],
   "shared": [],
   "contract": [
     "scripts/nodes/answer/answer-worker.ts",
-    "scripts/ports/card-tree.ts",
+    "scripts/nodes/answer/card-tree.ts",
     "scripts/nodes/answer/answer-executor.ts",
     "scripts/nodes/answer/amended-stop.ts",
     "scripts/nodes/answer/answer-candidates.ts",
