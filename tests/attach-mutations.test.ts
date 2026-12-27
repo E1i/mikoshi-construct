@@ -211,12 +211,44 @@ describe('attach asks about the mutations', () => {
     const { result, output } = await attach(dir, { mutations: 'ci' })
     expect(result.created).not.toContain(MUTATIONS_WORKFLOW_FILE)
     expect(workflowOf(dir)).toBe(MINE)
-    expect(output).toContain(PLAIN_LORE.attachMutationsHeld(MUTATIONS_WORKFLOW_FILE))
+    expect(output).toContain(PLAIN_LORE.attachMutationsHeldTracked(MUTATIONS_WORKFLOW_FILE))
     expect(output).not.toContain(`+ ${MUTATIONS_WORKFLOW_FILE}`)
     expect(recordOf(dir).mutations).toEqual({ run: 'off', minutes: 15 })
     expect(recordOf(dir).files).not.toHaveProperty([MUTATIONS_WORKFLOW_FILE])
     await detach(dir)
     expect(workflowOf(dir)).toBe(MINE)
+  })
+
+  it('the way out named for a committed workflow leads to the workflow in one pass', async () => {
+    const dir = repository()
+    writeWorkflow(dir, MINE)
+    commitWorkflow(dir)
+    expect((await attach(dir, { mutations: 'ci' })).output).toContain('commit its removal')
+    rmSync(path.join(dir, MUTATIONS_WORKFLOW_FILE))
+    commitWorkflow(dir)
+    expect((await detach(dir)).result.status).toBe('done')
+    const again = await attach(dir, { mutations: 'ci' })
+    expect(again.output).toContain(PLAIN_LORE.attachMutationsToCommit(MUTATIONS_WORKFLOW_FILE))
+    expect(recordOf(dir).mutations?.run).toBe('ci')
+  })
+
+  it('a workflow on disk git does not track is only moved aside, and an unreadable index is named', async () => {
+    const untracked = repository()
+    writeWorkflow(untracked, MINE)
+    expect((await attach(untracked, { mutations: 'ci' })).output).toContain(PLAIN_LORE.attachMutationsHeld(MUTATIONS_WORKFLOW_FILE))
+
+    const unread = repository()
+    writeWorkflow(unread, MINE)
+    git(unread, 'update-index', '--index-version', '4')
+    expect((await attach(unread, { mutations: 'ci' })).output).toContain(PLAIN_LORE.attachMutationsHeldUnread(MUTATIONS_WORKFLOW_FILE))
+    expect(workflowOf(unread)).toBe(MINE)
+  })
+
+  it('the header of the workflow names the record and the command of an attached repository', async () => {
+    const dir = await attachedWithCi()
+    const header = workflowOf(dir).split('\nname:')[0]!.replaceAll('\n# ', ' ')
+    expect(header).toContain('With a construct.json the minutes come from its `mutations`, and `construct sync --apply` brings this file up to it.')
+    expect(header).toContain(`Where the construct is only attached, they come from ${ATTACH_RECORD_FILE}, and \`construct attach --upgrade\` renews this file as long as it is not edited.`)
   })
 
   it('a workflow that appears before the write, or a link that leads nowhere, is left as well', async () => {

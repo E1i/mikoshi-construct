@@ -102,7 +102,7 @@ export function planMutationsWorkflow(mutations: MutationsRecord): FileOp {
   return { target: template.target, strategy: strategyFor(template.target), action: 'create', content }
 }
 
-export type WorkflowObstacle = 'exists' | 'tracked' | 'not-plain-directories' | 'index-unreadable'
+export type WorkflowObstacle = 'exists' | 'exists-tracked' | 'exists-index-unreadable' | 'tracked' | 'not-plain-directories' | 'index-unreadable'
 
 function throughPlainDirectories(root: string, target: string): boolean {
   const parents = target.split('/').slice(0, -1).map((_, index, segments) => path.join(root, ...segments.slice(0, index + 1)))
@@ -112,12 +112,13 @@ function throughPlainDirectories(root: string, target: string): boolean {
 export function mutationsWorkflowObstacle(root: string): WorkflowObstacle | null {
   if (!throughPlainDirectories(root, MUTATIONS_WORKFLOW_FILE))
     return 'not-plain-directories'
-  if (presentAt(path.join(root, MUTATIONS_WORKFLOW_FILE)))
-    return 'exists'
+  const present = presentAt(path.join(root, MUTATIONS_WORKFLOW_FILE))
   const index = readTrackedPaths(root)
   if ('unreadable' in index)
-    return 'index-unreadable'
-  return index.tracked.has(MUTATIONS_WORKFLOW_FILE) ? 'tracked' : null
+    return present ? 'exists-index-unreadable' : 'index-unreadable'
+  if (index.tracked.has(MUTATIONS_WORKFLOW_FILE))
+    return present ? 'exists-tracked' : 'tracked'
+  return present ? 'exists' : null
 }
 
 export type WorkflowWrite

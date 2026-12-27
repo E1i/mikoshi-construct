@@ -1447,15 +1447,15 @@ carriers and before the settings entries. It is the one file outside the exclude
 git does not see never runs: `git status` shows it, and the report says it is there for a person to
 commit. attach commits nothing. It installs with pnpm and reads the Node version from `.nvmrc`.
 
-attach writes no workflow, says why and records `off` in four cases: a file of that name is already there;
+attach writes no workflow, says why and records `off` in four cases: a file of that name is already there
+(when git tracks it, the way out it names begins with a commit of its removal);
 git tracks the path though it is not on disk (deleted, or left out by a sparse checkout); `.github` or
 `.github/workflows` is a link or a file and not a plain directory; the git index cannot be read, so
 whether git tracks the path cannot be told. On a remote that is not GitHub attach does not ask, and
 `--mutations ci` records `off` and says that the workflow runs only on GitHub Actions. When the write
 itself fails, attach removes what this run wrote, as for a collision found during the write, and refuses.
 
-An
-upgrade renews the workflow, tracked by git or not, only while its bytes are the recorded ones, and says
+An upgrade renews the workflow, tracked by git or not, only while its bytes are the recorded ones, and says
 that a person commits it; an edited or deleted one is named and left. detach removes it only while its
 bytes are the recorded ones and git does not track it.
 

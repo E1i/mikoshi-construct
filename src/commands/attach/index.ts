@@ -135,6 +135,8 @@ function printRollback(ui: Ui, rollback: Rollback): void {
 
 const WORKFLOW_HELD_LINE: Record<WorkflowObstacle, (lore: Lore, file: string) => string> = {
   'exists': (lore, file) => lore.attachMutationsHeld(file),
+  'exists-tracked': (lore, file) => lore.attachMutationsHeldTracked(file),
+  'exists-index-unreadable': (lore, file) => lore.attachMutationsHeldUnread(file),
   'tracked': (lore, file) => lore.attachMutationsTracked(file),
   'not-plain-directories': (lore, file) => lore.attachMutationsNotPlain(file),
   'index-unreadable': (lore, file) => lore.attachMutationsIndexUnreadable(file),
