@@ -16,6 +16,7 @@ const SIZES = ['XS', 'S', 'M', 'L', undefined] as const
 const WIDTHS: readonly GateWidth[] = ['narrow', 'tier', 'closure']
 const RED_IN_THE_CI_OF_PR_2715 = ['scripts/tests/bus/projection-writes.test.ts', 'tests/always-on-budget.test.ts', 'tests/window-core-hook.test.ts']
 const LEFT_THE_HAND_WRITTEN_LIST = ['tests/contract/ratchet.test.ts', 'tests/contract/factory.test.ts', 'scripts/tests/client/seal.test.ts', 'scripts/tests/core/factory-paths.test.ts', 'scripts/tests/contract/module-graph-ownership.test.ts', 'scripts/tests/ci/test-weights-fresh.test.ts']
+const JUDGES_THROUGH_A_SECOND_MODULE = ['scripts/tests/contract/may-use-is-used.test.ts', 'scripts/tests/contract/module-graph-cycles.test.ts', 'tests/init-harness.test.ts', 'tests/parity-factory-files.test.ts', 'tests/plan.test.ts', 'tests/init-convergence.test.ts', 'tests/template-trust-pin.test.ts', 'tests/init-pins-a-patched-pnpm.test.ts', 'tests/harness-scripts-without-tsx-cli.test.ts']
 const READS_A_FILE_OF_THE_ROOT = /readFileSync\(path\.join\(REPO_ROOT, '(?![^)]*fixture)[^']+'(?:, '[^']+')*\)/
 const STARTS_THE_TSX_BINARY = /['"`](?:\.\.\/)*node_modules\/(?:tsx\/dist\/cli\.mjs|\.bin\/tsx)['"`]|'\.bin', ?'tsx'|'dist', ?'cli\.mjs'/
 const REPOSITORY_FILES = sourceFiles(REPO_ROOT, ['tests', 'scripts', 'src'])
@@ -36,7 +37,7 @@ describe('the tests of this repository', () => {
   const change = ['src/version.ts']
 
   it('every test of this repository that judges the whole repository is in the gate at every width and card size', () => {
-    expect(found).toEqual(expect.arrayContaining([...RED_IN_THE_CI_OF_PR_2715, ...LEFT_THE_HAND_WRITTEN_LIST]))
+    expect(found).toEqual(expect.arrayContaining([...RED_IN_THE_CI_OF_PR_2715, ...LEFT_THE_HAND_WRITTEN_LIST, ...JUDGES_THROUGH_A_SECOND_MODULE]))
     const readers = REPOSITORY_FILES.filter(file => isTest(file) && READS_A_FILE_OF_THE_ROOT.test(textOf(file)))
     expect(readers.length).toBeGreaterThan(50)
     expect(readers.filter(test => !found.includes(test) && !SEAL_TESTS.includes(test))).toEqual([])
@@ -76,6 +77,8 @@ describe('the tests of this repository', () => {
 })
 
 const HELPER = 'scripts/core/sources.ts'
+const DELEGATE = 'scripts/core/report.ts'
+const GIT_CONFIG = 'scripts/core/git-config.ts'
 const SUBJECT = 'src/subject.ts'
 const PRELUDE = `import { readdirSync, readFileSync, writeFileSync, mkdtempSync } from 'node:fs'\nimport { spawnSync, execFileSync } from 'node:child_process'\nimport { tmpdir } from 'node:os'\nimport path from 'node:path'\nconst REPO_ROOT = path.resolve(import.meta.dirname, '..')\n`
 const HELPER_TEXT = `${PRELUDE}
@@ -84,6 +87,24 @@ export function sourcesOf(root: string): string[] { return readdirSync(path.join
 export function rules(): string { return readFileSync(RULES, 'utf8') }
 export class Tree { constructor(private readonly root: string) {} texts(): string[] { return readdirSync(this.root) } }
 `
+const DELEGATE_TEXT = `import { rules, sourcesOf } from './sources.js'
+export function report(root: string): number { return sourcesOf(root).length }
+export const reportAt = report
+export function ruleCount(): number { return rules().length }
+export const LIVE = { rules }
+`
+const GIT_CONFIG_TEXT = `${PRELUDE}
+function gitDirOf(root: string): string {
+  const entry = path.join(root, '.git')
+  const pointer = /gitdir: (.*)/.exec(readFileSync(entry, 'utf8'))?.[1]
+  return pointer === undefined ? entry : path.resolve(root, pointer)
+}
+export function gitConfig(): string { return readFileSync(path.join(gitDirOf(process.cwd()), 'config'), 'utf8') }
+`
+
+function imports(names: string, file: string): string {
+  return `import { ${names} } from '../${file.replace('.ts', '.js')}'\n`
+}
 
 const JUDGES: Record<string, string> = {
   'walks a tree': `it('x', () => { readdirSync(path.join(REPO_ROOT, 'docs')) })`,
@@ -95,6 +116,12 @@ const JUDGES: Record<string, string> = {
   'hands its root to an imported function': `import { sourcesOf } from '../${HELPER.replace('.ts', '.js')}'\nsourcesOf(REPO_ROOT)`,
   'calls an imported function that knows the root': `import { rules } from '../${HELPER.replace('.ts', '.js')}'\nrules()`,
   'hands its root to an imported class': `import { Tree } from '../${HELPER.replace('.ts', '.js')}'\nnew Tree(REPO_ROOT).texts()`,
+  'hands its root to a function that hands it on to a second module': `${imports('report', DELEGATE)}report(REPO_ROOT)`,
+  'calls a function another module knows the root for': `${imports('ruleCount', DELEGATE)}ruleCount()`,
+  'calls a function under a second name': `${imports('reportAt', DELEGATE)}reportAt(REPO_ROOT)`,
+  'hands over a function that reads the repository': `${imports('rules', HELPER)}[1].map(rules)`,
+  'hands over an object that holds such a function': `${imports('rules', HELPER)}const deps = { read: rules }\nrun(deps)`,
+  'calls such a function through an object': `${imports('rules', HELPER)}const deps = { rules }\ndeps.rules()`,
 }
 
 const KEEPS_TO_ITSELF: Record<string, string> = {
@@ -103,13 +130,16 @@ const KEEPS_TO_ITSELF: Record<string, string> = {
   'starts a program at the root': `spawnSync(process.execPath, [path.join(REPO_ROOT, 'src/cli.ts')], { cwd: REPO_ROOT })`,
   'lists the files of a temporary repository': `const dir = mkdtempSync(path.join(tmpdir(), 'x-'))\nexecFileSync('git', ['ls-files'], { cwd: dir })`,
   'hands a temporary directory to an imported function': `import { sourcesOf } from '../${HELPER.replace('.ts', '.js')}'\nsourcesOf(mkdtempSync(path.join(tmpdir(), 'x-')))`,
+  'hands a temporary directory on to a second module': `${imports('report', DELEGATE)}report(mkdtempSync(path.join(tmpdir(), 'x-')))`,
+  'names a function that reads the repository and calls nothing': `${imports('rules', HELPER)}const held = { read: rules }\nexpect(rules).toBeDefined()\nconst kind = typeof rules`,
+  'reads the git config of the current directory': `${imports('gitConfig', GIT_CONFIG)}gitConfig()`,
 }
 
 function named(kind: string): string {
   return `tests/${kind.replaceAll(' ', '-')}.test.ts`
 }
 
-const TEXTS = new Map([[SUBJECT, ''], [HELPER, HELPER_TEXT], ...Object.entries({ ...JUDGES, ...KEEPS_TO_ITSELF }).map(([kind, body]): [string, string] => [named(kind), `${PRELUDE}${body}\n`])])
+const TEXTS = new Map([[SUBJECT, ''], [HELPER, HELPER_TEXT], [DELEGATE, DELEGATE_TEXT], [GIT_CONFIG, GIT_CONFIG_TEXT], ...Object.entries({ ...JUDGES, ...KEEPS_TO_ITSELF }).map(([kind, body]): [string, string] => [named(kind), `${PRELUDE}${body}\n`])])
 const NEW_GRAPH: Graph = new Map([...TEXTS.keys()].map((file): [string, string[]] => [file, isTest(file) ? [SUBJECT] : []]))
 const NEW_TEXT = (file: string): string => TEXTS.get(file) ?? ''
 

@@ -27,6 +27,7 @@ interface Parameter { owner: FunctionNode, index: number }
 interface Place {
   inRepository: boolean
   untracked: boolean
+  ofGit: boolean
   relative: boolean
   parameters: readonly Parameter[]
 }
@@ -38,13 +39,15 @@ type Declared
     | { kind: 'callable', unit: FunctionNode | TS.ClassLikeDeclaration }
     | { kind: 'imported', specifier: string, name: string }
 
-const ELSEWHERE: Place = { inRepository: false, untracked: false, relative: false, parameters: [] }
+const ELSEWHERE: Place = { inRepository: false, untracked: false, ofGit: false, relative: false, parameters: [] }
 const REPOSITORY: Place = { ...ELSEWHERE, inRepository: true }
 const RELATIVE: Place = { ...ELSEWHERE, relative: true }
 const UNTRACKED: Place = { ...ELSEWHERE, untracked: true }
+const OF_GIT: Place = { ...UNTRACKED, ofGit: true }
 
 const EVERY_EXPORT = '*'
 const UNTRACKED_SEGMENT = /(?:^|\/)(?:[\w.-]*fixture[\w.-]*|node_modules|dist|\.git|\.construct)(?:\/|$)/
+const GIT_FOLDER = /(?:^|\/)\.git(?:\/|$)/
 const NOT_A_RELATIVE_PATH = /^(?:[/~\-]|[a-z][\w+.-]*:)|[\n<>|{}*]/
 const LOOKS_ONLY: ReadonlySet<string> = new Set(['existsSync', 'statSync', 'lstatSync'])
 const READS: ReadonlySet<string> = new Set(['readFileSync', 'readFile', 'readdirSync', 'readdir', 'opendirSync', 'opendir', 'globSync', 'glob', 'createReadStream', 'cpSync', 'copyFileSync', 'cp', 'copyFile', ...LOOKS_ONLY])
@@ -53,15 +56,22 @@ const KEEPS_THE_PLACE: ReadonlySet<string> = new Set(['join', 'resolve', 'dirnam
 const OF_ITS_ITEMS: ReadonlySet<string> = new Set(['map', 'flatMap', 'filter', 'forEach', 'some', 'every', 'find', 'sort', 'toSorted', 'slice', 'concat', 'flat', 'at', 'values'])
 const LISTS_TRACKED_FILES: ReadonlySet<string> = new Set(['ls-files', 'ls-tree'])
 const STARTS_A_PROGRAM: ReadonlySet<string> = new Set(['execFileSync', 'spawnSync', 'execFile', 'spawn'])
+const ONLY_COMPARES = 'expect'
+const HOLDS_A_VALUE: readonly ((ts: typeof TS, node: TS.Node) => boolean)[] = [
+  (ts, node) => ts.isObjectLiteralExpression(node) || ts.isArrayLiteralExpression(node),
+  (ts, node) => ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) || ts.isSpreadAssignment(node) || ts.isSpreadElement(node),
+  (ts, node) => ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node),
+]
 const OWN_FILE = 'import.meta.filename'
 const MODULE_SUFFIX = /\.js$/
 
 function joined(places: readonly Place[]): Place {
   if (places.some(place => place.untracked))
-    return UNTRACKED
+    return places.some(place => place.ofGit) ? OF_GIT : UNTRACKED
   return {
     inRepository: places.some(place => place.inRepository),
     untracked: false,
+    ofGit: false,
     relative: places.length > 0 && places.every(place => place.relative),
     parameters: places.flatMap(place => place.parameters),
   }
@@ -74,12 +84,19 @@ function anyOf(places: readonly Place[]): Place {
   return {
     inRepository: tracked.some(place => place.inRepository),
     untracked: false,
+    ofGit: false,
     relative: tracked.some(place => place.relative),
     parameters: tracked.flatMap(place => place.parameters),
   }
 }
 
+function oneOf(places: readonly Place[]): Place {
+  return places.some(place => place.ofGit) ? OF_GIT : anyOf(places)
+}
+
 function placeOfText(text: string): Place {
+  if (GIT_FOLDER.test(text))
+    return OF_GIT
   if (UNTRACKED_SEGMENT.test(text))
     return UNTRACKED
   return text === '' || NOT_A_RELATIVE_PATH.test(text) ? ELSEWHERE : RELATIVE
@@ -97,9 +114,7 @@ interface Read { place: Place, looksOnly: boolean }
 
 interface Facts { reads: readonly Read[], calls: readonly Call[] }
 
-interface Visit extends Launch { hops: number }
-
-const FOLLOWED_IMPORTS = 1
+interface Visit extends Launch { ofTheTest: boolean }
 
 export type ModuleText = (file: string) => string | null
 
@@ -117,7 +132,7 @@ export class RepositoryReaders {
 
   judges(test: string): boolean {
     const source = this.sourceOf(test)
-    const waiting: Visit[] = source === null ? [] : [{ unit: source, given: [], hops: 0 }]
+    const waiting: Visit[] = source === null ? [] : [{ unit: source, given: [], ofTheTest: true }]
     const seen = new Set<string>()
     for (let visit = waiting.pop(); visit !== undefined; visit = waiting.pop()) {
       const key = this.keyOf(visit)
@@ -125,16 +140,15 @@ export class RepositoryReaders {
         continue
       seen.add(key)
       const { reads, calls } = this.factsOf(visit.unit)
-      if (reads.some(({ place, looksOnly }) => (visit.hops === 0 || !looksOnly) && isTracked(this.filled(place, visit))))
+      if (reads.some(({ place, looksOnly }) => (visit.ofTheTest || !looksOnly) && isTracked(this.filled(place, visit))))
         return true
-      waiting.push(...calls.filter(call => visit.hops === 0 || !call.isAConstant).map(call => this.next(call, visit)).filter(next => next.hops <= FOLLOWED_IMPORTS))
+      waiting.push(...calls.filter(call => visit.ofTheTest || !call.isAConstant).map(call => this.next(call, visit)))
     }
     return false
   }
 
   private next({ unit, given }: Launch, from: Visit): Visit {
-    const leaves = unit.getSourceFile() !== from.unit.getSourceFile()
-    return { unit, given: given.map(place => this.filled(place, from)), hops: from.hops + (leaves ? 1 : 0) }
+    return { unit, given: given.map(place => this.filled(place, from)), ofTheTest: from.ofTheTest && unit.getSourceFile() === from.unit.getSourceFile() }
   }
 
   private filled(place: Place, { unit, given }: Visit): Place {
@@ -142,9 +156,9 @@ export class RepositoryReaders {
     return joined([{ ...place, parameters: [] }, ...place.parameters.map(({ owner: of, index }) => of === owner ? given[index] ?? ELSEWHERE : ELSEWHERE)])
   }
 
-  private keyOf({ unit, given, hops }: Visit): string {
-    const bits = given.map(place => `${Number(place.inRepository)}${Number(place.untracked)}${Number(place.relative)}`).join()
-    return `${unit.getSourceFile().fileName}:${unit.pos}:${unit.end}:${bits}:${hops}`
+  private keyOf({ unit, given, ofTheTest }: Visit): string {
+    const bits = given.map(place => `${Number(place.inRepository)}${Number(place.untracked)}${Number(place.ofGit)}${Number(place.relative)}`).join()
+    return `${unit.getSourceFile().fileName}:${unit.pos}:${unit.end}:${bits}:${ofTheTest}`
   }
 
   private sourceOf(file: string): TS.SourceFile | null {
@@ -184,8 +198,9 @@ export class RepositoryReaders {
       }
       else if (this.ts.isIdentifier(node) && this.isAReference(node)) {
         const held = this.unitBehind(node)
-        if (held !== undefined)
-          calls.push({ unit: held, given: [], isAConstant: !this.ts.isFunctionLike(held) && !this.ts.isClassLike(held) })
+        const isAConstant = held !== undefined && !this.ts.isFunctionLike(held) && !this.ts.isClassLike(held)
+        if (held !== undefined && (isAConstant || this.isHandedOver(node)))
+          calls.push({ unit: held, given: [], isAConstant })
       }
       this.ts.forEachChild(node, visit)
     }
@@ -208,6 +223,34 @@ export class RepositoryReaders {
     if (this.ts.isCallExpression(parent) || this.ts.isNewExpression(parent))
       return parent.expression !== node
     return !(this.ts.isVariableDeclaration(parent) && parent.name === node) && !this.ts.isParameter(parent) && !this.ts.isFunctionDeclaration(parent) && !this.ts.isBindingElement(parent)
+  }
+
+  private isHandedOver(node: TS.Node, passed: ReadonlySet<TS.Node> = new Set()): boolean {
+    const { ts } = this
+    const { parent } = node
+    if (ts.isTypeOfExpression(parent) || ts.isExpressionStatement(parent))
+      return false
+    if (ts.isCallExpression(parent) || ts.isNewExpression(parent))
+      return this.nameOf(parent.expression) !== ONLY_COMPARES
+    if (ts.isPropertyAccessExpression(parent))
+      return ts.isCallExpression(parent.parent) && parent.parent.expression === parent ? true : this.isHandedOver(parent, passed)
+    if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name))
+      return !passed.has(parent) && this.usesOf(parent.name).some(use => this.isHandedOver(use, new Set([...passed, parent])))
+    if (HOLDS_A_VALUE.some(holds => holds(ts, parent)))
+      return this.isHandedOver(parent, passed)
+    return true
+  }
+
+  private usesOf(name: TS.Identifier): TS.Identifier[] {
+    const { ts } = this
+    const uses: TS.Identifier[] = []
+    const visit = (node: TS.Node): void => {
+      if (ts.isIdentifier(node) && node !== name && node.text === name.text)
+        uses.push(node)
+      ts.forEachChild(node, visit)
+    }
+    visit(name.getSourceFile())
+    return uses
   }
 
   private unitBehind(node: TS.Identifier): Unit | undefined {
@@ -312,7 +355,7 @@ export class RepositoryReaders {
     if (ts.isArrayLiteralExpression(node))
       return anyOf(node.elements.map(element => this.placeOf(element)))
     if (ts.isConditionalExpression(node))
-      return anyOf([this.placeOf(node.whenTrue), this.placeOf(node.whenFalse)])
+      return oneOf([this.placeOf(node.whenTrue), this.placeOf(node.whenFalse)])
     if (ts.isBinaryExpression(node))
       return node.operatorToken.kind === ts.SyntaxKind.PlusToken ? joined([this.placeOf(node.left), this.placeOf(node.right)]) : anyOf([this.placeOf(node.left), this.placeOf(node.right)])
     if (ts.isPropertyAccessExpression(node))
@@ -403,7 +446,7 @@ export class RepositoryReaders {
     const unit = this.unitOf(callee)
     if (unit === undefined || ts.isClassLike(unit) || !ts.isFunctionLike(unit))
       return ELSEWHERE
-    return this.withArguments(anyOf(this.returnedBy(unit).map(returned => this.placeOf(returned))), unit, given)
+    return this.withArguments(oneOf(this.returnedBy(unit).map(returned => this.placeOf(returned))), unit, given)
   }
 
   private returnedBy(unit: FunctionNode): TS.Expression[] {
@@ -441,6 +484,8 @@ export class RepositoryReaders {
     if (target?.kind === 'callable')
       return target.unit
     const value = target?.kind === 'value' ? target.expression : undefined
+    if (value !== undefined && this.ts.isIdentifier(value))
+      return this.callableIn(this.targetOf(value))
     return value !== undefined && (this.ts.isArrowFunction(value) || this.ts.isFunctionExpression(value) || this.ts.isClassExpression(value)) ? value : undefined
   }
 

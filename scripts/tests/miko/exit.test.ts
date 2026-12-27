@@ -183,8 +183,8 @@ describe('pnpm miko:exit ends the claude of the current Mikoshi window', () => {
   it('refuses when miko.md is older than two minutes', async () => {
     const dir = home(['quiet exit 1'])
     writeFileSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), 'old handoff')
-    const tenMinutesAgo = (Date.now() - 10 * 60 * 1000) / 1000
-    utimesSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), tenMinutesAgo, tenMinutesAgo)
+    const threeMinutesAgo = (Date.now() - 3 * 60 * 1000) / 1000
+    utimesSync(mikoHandoff(path.join(dir, '.construct', 'handoff')), threeMinutesAgo, threeMinutesAgo)
     const { code } = await run(dir, process.execPath, ['--import', TSX_LOADER, LOOP])
     expect(code).toBe(0)
     expect(read(dir, 'exit.code').trim()).toBe('1')
