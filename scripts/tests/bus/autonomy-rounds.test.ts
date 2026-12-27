@@ -206,7 +206,7 @@ describe('autonomy rounds at the window and the answer', () => {
 
     const lookalike = `continue-fixes PR #${PR} at headroom, and PR #${PR} at head-of-line`
     ownerSaid(window, lookalike)
-    asked(window, { kind: 'decisions:add', text: `[owner] ${lookalike}`, from: ANSWER_SOURCE })
+    asked(window, { kind: 'decisions:add', text: `[owner] ${lookalike}`, from: ANSWER_SOURCE, cards: [`#${CARD}`] })
     expect(window.requests.run()).toEqual([expect.objectContaining({ kind: 'done' })])
     expect(window.decisions()).toContain(`[owner] ${lookalike}`)
 

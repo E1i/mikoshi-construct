@@ -118,11 +118,11 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const at = room()
     const printed = allowLiveCommand('merge')
     expect(printed.startsWith(`${OWNER_ANSWER_START} `)).toBe(true)
-    const [named, ...said] = printed.slice(OWNER_ANSWER_START.length + 1).split(' ')
+    const [named, mark, ...said] = printed.slice(OWNER_ANSWER_START.length + 1).split(' ')
     expect(liveDecisionOf(decisionsInForceAt(at.bench.db, at.bench.clock.now()), 'merge')).toBeNull()
 
     const shellArgument = said.join(' ').replace(/^"|"$/g, '')
-    expect(answers(at, named!, shellArgument)).toBe(0)
+    expect(answers(at, named!, mark!, shellArgument)).toBe(0)
     const outcomes = busRun(at)
 
     expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }])

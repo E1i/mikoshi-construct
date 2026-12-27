@@ -1,6 +1,4 @@
 export const BUSY_TIMEOUT_MS = 30_000
-export const DECISION_IN_FORCE = 'in-force'
-export const DECISION_ARCHIVED = 'archived'
 
 export interface BusEvent {
   ts: string | null

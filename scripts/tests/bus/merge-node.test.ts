@@ -469,7 +469,7 @@ describe('the merge node', () => {
     await once(node)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ id: 'Q1', need: 'command', command: allowLiveCommand(MERGE_QUEUE) })])
-    expect(allowLiveCommand(MERGE_QUEUE)).toBe('construct-answer decide "allow-live merge"')
+    expect(allowLiveCommand(MERGE_QUEUE)).toBe('construct-answer decide --standing "allow-live merge"')
   })
 
   it('a merge under an allow-live decision opens no owner wait', async () => {

@@ -36,10 +36,6 @@ function eventIdOf(db: DatabaseSync, decisionId: number): number {
   return Number((db.prepare('SELECT id FROM events WHERE dedupe_key = ?').get(`decision.recorded:${decisionId}`) as { id: number }).id)
 }
 
-function removeAsTheFoldBefore1604Did(db: DatabaseSync, decisionId: number): void {
-  db.prepare('DELETE FROM decisions WHERE decision_id = ?').run(decisionId)
-}
-
 function tableRows(db: DatabaseSync): Record<string, unknown>[] {
   return db.prepare('SELECT * FROM decisions ORDER BY decision_id').all().map(row => ({ ...row }))
 }
@@ -55,11 +51,10 @@ describe('the history of decisions reads the events', () => {
     const store = bus()
     const { db } = store
     recordTwo(store)
-    removeAsTheFoldBefore1604Did(db, 84)
 
     expect(decisionHistory(decisionsOf(db))).toEqual([
-      { decisionId: 84, text: 'first.', cards: [], supersedes: [], eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
-      { decisionId: 90, text: 'second.', cards: [841], supersedes: [84], eventId: eventIdOf(db, 90), recordedAt: SECOND_AT },
+      { decisionId: 84, text: 'first.', cards: [], supersedes: [], release: null, standing: false, eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
+      { decisionId: 90, text: 'second.', cards: [841], supersedes: [84], release: null, standing: false, eventId: eventIdOf(db, 90), recordedAt: SECOND_AT },
     ])
   })
 
@@ -78,7 +73,7 @@ describe('the history of decisions reads the events', () => {
     expect(decisionRows(decisionsOf(db)).map(decision => decision.recordedAt)).toEqual([RECORDED_AT])
   })
 
-  it('a decision an import leaves out stays in the history and the table keeps it archived', () => {
+  it('a decision an import leaves out stays in the history and leaves the table', () => {
     const store = bus()
     const { db } = store
     recordTwo(store)
@@ -87,14 +82,10 @@ describe('the history of decisions reads the events', () => {
 
     expect(decisionHistory(decisionsOf(db)).map(decision => decision.decisionId)).toEqual([84, 90])
     expect(inForceDecisions(db)).toEqual([{ decisionId: 54, text: 'only in the file.', cards: [] }])
-    expect(db.prepare('SELECT decision_id, state FROM decisions ORDER BY 1').all().map(row => ({ ...row }))).toEqual([
-      { decision_id: 54, state: 'in-force' },
-      { decision_id: 84, state: 'archived' },
-      { decision_id: 90, state: 'archived' },
-    ])
+    expect(tableRows(db).map(row => row.decision_id)).toEqual([54])
   })
 
-  it('an import that leaves a decision out removes no row, and a rebuild folds the same table', () => {
+  it('a rebuild after an import that leaves decisions out folds the same table', () => {
     const store = bus()
     const { db } = store
     recordTwo(store)
@@ -103,22 +94,21 @@ describe('the history of decisions reads the events', () => {
 
     store.reduce('rebuild', projectionsOnTheFake())
 
-    expect(table.map(row => row.decision_id)).toEqual([54, 84, 90])
+    expect(table.map(row => row.decision_id)).toEqual([54])
     expect(tableRows(db)).toEqual(table)
   })
 
-  it('a rebuild gives back a row the fold before #1604 removed and leaves the in-force set as it was', () => {
+  it('a rebuild brings back no superseded row and leaves the in-force set as it was', () => {
     const store = bus()
     const { db } = store
     recordTwo(store)
     imported(store, 'lists-second', [{ decision_id: 90, text: 'second.', scope: [841] }])
     const inForce = inForceDecisions(db)
-    removeAsTheFoldBefore1604Did(db, 84)
 
     store.reduce('rebuild', projectionsOnTheFake())
 
     expect(inForceDecisions(db)).toEqual(inForce)
-    expect(tableRows(db).map(row => row.decision_id)).toEqual([84, 90])
+    expect(tableRows(db).map(row => row.decision_id)).toEqual([90])
   })
 
   it('the in-force set reads the table, not the history', () => {
@@ -150,7 +140,6 @@ describe('the history of decisions reads the events', () => {
     const { db } = store
     recordTwo(store)
     imported(store, 'file-number', [{ decision_id: 54, text: 'only in the file.', scope: [] }])
-    removeAsTheFoldBefore1604Did(db, 84)
 
     expect(recordedNumbers(decisionsOf(db)).sort((a, b) => a - b)).toEqual([54, 84, 90])
   })
@@ -163,7 +152,7 @@ describe('the history of decisions reads the events', () => {
     store.reduce('pending', projectionsOnTheFake())
 
     expect(decisionHistory(decisionsOf(db))).toEqual([
-      { decisionId: 84, text: 'first.', cards: [], supersedes: [], eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
+      { decisionId: 84, text: 'first.', cards: [], supersedes: [], release: null, standing: false, eventId: eventIdOf(db, 84), recordedAt: RECORDED_AT },
     ])
     expect(decisionRows(decisionsOf(db)).map(row => [row.number, row.text, row.recordedAt])).toEqual([[84, 'first.', RECORDED_AT]])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected'`).get()).toEqual({ n: 1 })

@@ -7,7 +7,7 @@ import type { Executed, RequestPayload } from './request.js'
 import { downgradeAskedOn, isDowngradeWait } from '../../core/downgrade-wait.js'
 import { isTheFixedQuestion } from '../../core/recorded-answer.js'
 import { answerChecked, answerLine, askedOnTheWait, wordsRefused } from './asked-question.js'
-import { writtenGeneralDecision } from './general-decision.js'
+import { generalDecisionLeftOut } from './general-decision.js'
 import { answerRoundOnARefusedMerge, bindingWordsToTheCard, closedWith, launchMove, mergeMove, noActionMove, openHeadOf, raiseDeadEnd, reviewMove, widenOnOwnerWord } from './owner-wait-close.js'
 import { ANSWER_SOURCE, CHOICE_BESIDE, consumeOwnerWord, decisionOnAWait, growthAskedIn, keptAsAsked, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
@@ -21,16 +21,14 @@ export function bound(context: RequestContext, words: string, card: number | nul
     return { done: true, why: 'bound to no card' }
   if (context.sameWordsBoundTo(words, [card]) !== null)
     return { done: true, why: `a decision with these words is bound to card #${card} already` }
-  const written = context.writtenDecision([...flagsOf('--card', `#${card}`), ...context.settledFlags(), `${OWNER_SOURCE} ${words}`])
+  const written = context.writtenDecision([...flagsOf('--card', `#${card}`), `${OWNER_SOURCE} ${words}`])
   return { done: written.code === 0, why: written.lines.join('; ') }
 }
 
 export function decisionOf(context: RequestContext, wait: Wait, answer: string): string {
   const words = decisionOnAWait(wait.id, answer)
-  if (wait.card_id === null) {
-    const decision = writtenGeneralDecision({ inForce: () => context.port.decisionsInForceAt(context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
-    return decision.done ? `written as a general decision: ${decision.why}` : `the general decision is not written: ${decision.why}`
-  }
+  if (wait.card_id === null)
+    return generalDecisionLeftOut(wait.id, words)
   const decision = bound(context, words, wait.card_id)
   return decision.done ? `bound to card #${wait.card_id} as a decision: ${decision.why}` : `the decision binding it to card #${wait.card_id} is not written: ${decision.why}`
 }

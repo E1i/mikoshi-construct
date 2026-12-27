@@ -1285,6 +1285,7 @@
     "scripts/tests/core/window-watch-repository.test.ts",
     "scripts/tests/core/witness-repository.test.ts",
     "scripts/tests/dead-modules.test.ts",
+    "scripts/tests/decisions/a-decision-ends-with-its-card.test.ts",
     "scripts/tests/decisions/add.test.ts",
     "scripts/tests/decisions/decision-history.test.ts",
     "scripts/tests/decisions/decisions-hold-no-connection.test.ts",

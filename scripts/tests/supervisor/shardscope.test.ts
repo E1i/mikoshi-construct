@@ -69,7 +69,7 @@ function ghostProtocol(parts: ModeParts) {
 
 function decided(parts: ModeParts, ...queues: string[]): void {
   for (const queue of queues)
-    expect(parts.addDecision([`[owner] allow-live ${queue}`]).code).toBe(0)
+    expect(parts.addDecision(['--standing', `[owner] allow-live ${queue}`]).code).toBe(0)
 }
 
 describe('shardscope:the ghost-protocol shard lets the window answer card questions', () => {

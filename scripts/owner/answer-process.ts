@@ -1,11 +1,11 @@
 import type { OwnerWaitRow } from '../core/card-reads.js'
 import type { CardAction } from '../core/owner-commands.js'
 import type { Invoker } from './channel.js'
-import { cardTargetOf, consumerDecisionCommand, GENERAL_DECISION_TARGET, OWNER_ANSWER_START } from '../core/consumer-commands.js'
+import { cardTargetOf, consumerDecisionCommand, GENERAL_DECISION_TARGET, OWNER_ANSWER_START, STANDING_FLAG } from '../core/consumer-commands.js'
 import { isDowngradeWait } from '../core/downgrade-wait.js'
 import { ANSWER_SOURCE } from '../core/inbox.js'
 import { CARD_ACTIONS, cardActionOf, ownerMoveAnswerLine, ownerMoveCommand, ownerOptionForm } from '../core/owner-commands.js'
-import { OWNER_SOURCE } from '../policy/decisions/decisions.js'
+import { hasNoEnd, noEndRefusal, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { asksForHelp, sayToOwnerChannel } from './channel.js'
 import { REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
 
@@ -17,7 +17,7 @@ const A_BOUND_CARD = /^#(\d+)$/
 const AN_OPTION = /^\d+$/
 const TYPOGRAPHIC_QUOTES_AT_ENDS = /^[«»“”‘’\s]+|[«»“”‘’\s]+$/g
 
-export const USAGE = `usage: ${ownerOptionForm('Q<N>')} | ${OWNER_ANSWER_START} #<card> ${CARD_ACTIONS.join('|')} [comment] | ${OWNER_ANSWER_START} ${GENERAL_DECISION_TARGET} [#<card>] <the owner's words, quotes optional>`
+export const USAGE = `usage: ${ownerOptionForm('Q<N>')} | ${OWNER_ANSWER_START} #<card> ${CARD_ACTIONS.join('|')} [comment] | ${OWNER_ANSWER_START} ${GENERAL_DECISION_TARGET} #<card>|${STANDING_FLAG} <the owner's words, quotes optional>`
 
 const MOVE_EFFECTS: Readonly<Record<CardAction, string>> = {
   launch: 'bus:run queues the launch of the card on its next tick, or refuses with why',
@@ -48,7 +48,13 @@ export interface OwnerAnswerParts {
   err: (line: string) => void
 }
 
-type Target = { id: string } | { card: number } | { general: true, card: number | null }
+interface DecisionTarget {
+  general: true
+  card: number | null
+  standing: boolean
+}
+
+type Target = { id: string } | { card: number } | DecisionTarget
 
 interface Asked {
   target: Target
@@ -65,10 +71,11 @@ export function ownerWordsOf(said: readonly string[]): string {
   return said.join(' ').replace(TYPOGRAPHIC_QUOTES_AT_ENDS, '')
 }
 
-function decisionAsked(said: readonly string[]): Asked | null {
+function decisionAsked(given: readonly string[]): Asked | null {
+  const said = given.filter(word => word !== STANDING_FLAG)
   const bound = said.length > 1 ? A_BOUND_CARD.exec(said[0]!) : null
   const words = ownerWordsOf(bound === null ? said : said.slice(1))
-  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]) }, word: words, comment: '' }
+  return words === '' ? null : { target: { general: true, card: bound === null ? null : Number(bound[1]), standing: said.length < given.length }, word: words, comment: '' }
 }
 
 function answerAsked([named = '', ...said]: readonly string[]): Asked | null {
@@ -80,8 +87,12 @@ function answerAsked([named = '', ...said]: readonly string[]): Asked | null {
   return target === null || ownerWordsOf([word]) === '' ? null : { target, word, comment: ownerWordsOf(comment) }
 }
 
-function decided({ written, out }: Said, card: number | null, words: string): number {
-  const request = written(words, { kind: 'decisions:add', text: `${OWNER_SOURCE} ${words}`, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [] })
+function decided(said: Said, { card, standing }: DecisionTarget, words: string): number {
+  const { written, out } = said
+  const text = `${OWNER_SOURCE} ${words}`
+  if (hasNoEnd(text, { cards: card === null ? [] : [card], release: null, standing, until: null }))
+    return refused(said, [noEndRefusal(consumerDecisionCommand(words))])
+  const request = written(words, { kind: 'decisions:add', text, from: ANSWER_SOURCE, cards: card === null ? [] : [cardTargetOf(card)], supersedes: [], ...(standing ? { standing } : {}) })
   const bound = card === null ? 'a general decision bound to no card or wait' : `a decision bound to card ${cardTargetOf(card)}`
   out(`${PREFIX}window.request ${request} (decisions:add) written with the owner's word as ${bound}; bus:run records it on its next tick with window.request.done, or answers window.request.refused with the reason`)
   return 0
@@ -152,7 +163,7 @@ export function runOwnerAnswer(args: readonly string[], { answers, toWindow, opt
   const said: Said = { out, written: writingTo(channel, toWindow, now) }
   const { target, word, comment } = asked
   if ('general' in target)
-    return decided(said, target.card, word)
+    return decided(said, target, word)
   if ('id' in target) {
     return answers.openWaitOf(target.id) !== null
       ? optionAnswered(said, target.id, optionSaid(target.id, word, comment))

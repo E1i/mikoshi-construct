@@ -206,8 +206,6 @@ function roundLimitedUnderTheRule(): Room {
   recordDecision(made.bench.db, { ts: made.bench.clock.now().toISOString(), decisionId: 186, text: D_186.split(' — ')[1]!.replace(' · decisions:add', ''), cards: [] })
   mkdirSync(path.join(made.root, '.construct'), { recursive: true })
   writeFileSync(path.join(made.root, '.construct', 'owner-decisions.md'), `# Owner decisions\n\n${D_186}\n`)
-  const archived = Array.from({ length: 185 }, (_, at) => `- D-${at + 1} · 2026-10-08 — archived. · superseded-by D-186\n`).join('')
-  writeFileSync(path.join(made.root, '.construct', 'owner-decisions.archive.md'), `# Owner decisions archive\n\n${archived}`)
   mkdirSync(path.join(made.root, 'dry-run-reviews'), { recursive: true })
   made.bench.tick()
   return made
@@ -909,7 +907,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const before = readFileSync(file, 'utf8')
 
     const first = windowAsks(made, '--from', ANSWER_SOURCE, '--card', '#1214', '[owner] allow-live witness for Q13 on card #1214.')
-    const second = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const second = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
     expect(readFileSync(file, 'utf8')).toBe(before)
 
     const outcomes = made.requests().run()
@@ -927,7 +925,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const made = room()
     const file = withDecisionsFile(made, '- D-1 · 2026-10-08 — first. · decisions:add')
     const before = readFileSync(file, 'utf8')
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
 
     expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: OWNER_WORD_NOT_FOUND }])
     expect(answerOf(made, request)).toEqual({ type: REQUEST_REFUSED, detail: 'слово владельца не найдено в канале владельца' })
@@ -938,11 +936,11 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const made = room()
     const file = withDecisionsFile(made, '- D-1 · 2026-10-08 — first. · decisions:add')
     const said = ownerSays(made, 'Q14: the second path.')
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
 
     expect(made.requests().run()).toMatchObject([{ kind: 'done', request }])
     expect(answerOf(made, request).type).toBe(REQUEST_DONE)
-    expect(readFileSync(file, 'utf8')).toContain(`- D-2 · ${stampOf(made.bench.clock.now())} — [owner] Q14: the second path. · decisions:add\n`)
+    expect(readFileSync(file, 'utf8')).toContain(`- D-2 · ${stampOf(made.bench.clock.now())} — [owner] Q14: the second path. · standing · decisions:add\n`)
     expect(readdirSync(channelOf(made))).toEqual([`${path.basename(said)}${USED_WORD}`])
   })
 
@@ -950,8 +948,8 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const made = room()
     withDecisionsFile(made, '- D-1 · 2026-10-08 — first. · decisions:add')
     ownerSays(made, 'Q14: the second path.')
-    const first = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
-    const again = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const first = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
+    const again = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
 
     expect(made.requests().run().map(outcome => [outcome.request, outcome.kind, outcome.kind === 'refused' ? outcome.detail : ''])).toEqual([
       [first, 'done', ''],
@@ -990,7 +988,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('a decisions:add write that throws is refused and leaves the owner file unused', () => {
     const made = room()
     const said = ownerSays(made, 'Q14: the second path.')
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
     const requests = made.requests({ addDecision: () => {
       throw new Error('the bus event write failed')
     } })
@@ -1002,7 +1000,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('a failed decisions:add whose used owner file is gone is still answered, naming the hand recovery', () => {
     const made = room()
     const said = ownerSays(made, 'Q14: the second path.')
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] Q14: the second path.')
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] Q14: the second path.')
     const requests = made.requests({ addDecision: () => {
       rmSync(`${said}${USED_WORD}`)
       return { code: 1, lines: ['nothing written'] }
@@ -1016,7 +1014,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const made = room()
     const file = withDecisionsFile(made, ...Array.from({ length: 7 }, (_, at) => `- D-${at + 1} · 2026-10-08 — ${`decision ${at + 1} `.repeat(100).trim()} · decisions:add`))
     ownerSays(made, 'over '.repeat(300).trim())
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, `[owner] ${'over '.repeat(300).trim()}`)
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', `[owner] ${'over '.repeat(300).trim()}`)
 
     expect(made.requests().run()).toMatchObject([{ kind: 'done', request }])
     expect(answerOf(made, request).type).toBe(REQUEST_DONE)
@@ -1033,29 +1031,25 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const before = readFileSync(file, 'utf8')
     const empty = windowAsks(made, '--from', ANSWER_SOURCE, '[owner]')
     const part = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] allow')
-    const whole = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] allow-live witness for Q13.')
+    const whole = windowAsks(made, '--from', ANSWER_SOURCE, '--standing', '[owner] allow-live witness for Q13.')
     expect(made.requests().run().map(outcome => [outcome.request, outcome.kind, outcome.detail.slice(0, 30)])).toEqual([
       [empty, 'refused', 'decisions:add: an empty decisi'],
       [part, 'refused', OWNER_WORD_NOT_FOUND.slice(0, 30)],
       [whole, 'done', `- D-2 · ${stampOf(made.bench.clock.now())} — [owner]`.slice(0, 30)],
     ])
-    expect(readFileSync(file, 'utf8')).toBe(`${before}- D-2 · ${stampOf(made.bench.clock.now())} — [owner] allow-live witness for Q13. · decisions:add\n`)
+    expect(readFileSync(file, 'utf8')).toBe(`${before}- D-2 · ${stampOf(made.bench.clock.now())} — [owner] allow-live witness for Q13. · standing · decisions:add\n`)
   })
 
-  it('a decisions:add request archives the decisions whose card the bus holds merged, with no D-54 in the file', () => {
+  it('a decisions:add request for no card, release or term is refused with the ready command, and the owner word stays unused', () => {
     const made = room()
-    const spent = `- D-1 · 2026-10-09 — ${'spent '.repeat(1200).trim()} · card #${CARD}`
-    const file = withDecisionsFile(made, spent)
-    appendEvent(made.bench.db, { ts: made.bench.clock.now().toISOString(), type: 'fixture.merged', actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `fixture.merged:${CARD}`, payload: {}, legacy: false })
-    const event = (made.bench.db.prepare('SELECT id FROM events WHERE dedupe_key = ?').get(`fixture.merged:${CARD}`) as { id: number }).id
-    made.bench.db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, \'merged\', NULL, ?)').run(CARD, event)
+    const file = withDecisionsFile(made, '- D-1 · 2026-10-08 — first. · decisions:add')
+    const before = readFileSync(file, 'utf8')
+    const said = ownerSays(made, 'keep the lock.')
+    const request = windowAsks(made, '--from', ANSWER_SOURCE, '[owner] keep the lock.')
 
-    ownerSays(made, 'kept '.repeat(300).trim())
-    const request = windowAsks(made, '--from', ANSWER_SOURCE, `[owner] ${'kept '.repeat(300).trim()}`)
-    expect(made.requests().run()).toMatchObject([{ kind: 'done', request }])
-    expect(readFileSync(file, 'utf8')).not.toContain(spent)
-    expect(readFileSync(file, 'utf8')).toContain('- D-2 · ')
-    expect(readFileSync(path.join(made.root, '.construct', 'owner-decisions.archive.md'), 'utf8')).toContain(`${spent}\n`)
+    expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: expect.stringContaining('mark it: pnpm decisions:add --standing "[owner] keep the lock."; nothing written') }])
+    expect(readFileSync(file, 'utf8')).toBe(before)
+    expect(readdirSync(channelOf(made))).toEqual([path.basename(said)])
   })
 
   it('a decisions:add request needs one text and one --from, and takes no --file', () => {
@@ -1214,18 +1208,6 @@ describe('the window takes the bus contract from the composition root', () => {
     const bare = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, null)
     expect(() => bare.cards).toThrow(NO_REQUEST_BUS)
     expect(() => bare.liveTask(CARD)).toThrow(NO_REQUEST_BUS)
-  })
-
-  it('the settled flags name a task the legacy journal merged before its history ends, and no later or live line', () => {
-    const made = room()
-    const merged = (task: string, ts: string, legacy: boolean): void => {
-      appendEvent(made.bench.db, { ts, type: 'merge', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `journal:${task}`, payload: { event: 'merge', task, ts }, legacy })
-    }
-    merged('731', '2026-10-01T00:00:00.000Z', true)
-    merged('732', '2026-11-01T00:00:00.000Z', true)
-    merged('733', '2026-10-01T00:00:00.000Z', false)
-    const context = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, windowRequestBus())
-    expect(context.settledFlags()).toEqual(['--settled', '#731'])
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {

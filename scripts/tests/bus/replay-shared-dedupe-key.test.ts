@@ -169,9 +169,9 @@ describe('the replay check after the archive moved closed cards', () => {
     const db = archivedBus()
     recordDecision(db, { ts: ENDED_AT, decisionId: 9005, text: `after PR #${CLOSED_CARDS[1]} and #${CLOSED_CARDS[0]}`, cards: [OPEN_CARD] })
     reduce(db, 'pending', busProjections())
-    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9005`)
+    db.exec(`UPDATE decisions SET source = 'by hand' WHERE decision_id = 9005`)
 
-    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: state live "archived", replay "in-force"'])
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: source live "by hand", replay "owner"'])
   })
 
   it('the events of archived cards still in the live log are not replayed', () => {
@@ -200,9 +200,9 @@ describe('the replay check after the archive moved closed cards', () => {
     const db = archivedBus()
     recordDecision(db, { ts: ENDED_AT, decisionId: 9003, text: `about #${OPEN_CARD}`, cards: [OPEN_CARD] })
     reduce(db, 'pending', busProjections())
-    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9003`)
+    db.exec(`UPDATE decisions SET source = 'by hand' WHERE decision_id = 9003`)
 
-    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9003: state live "archived", replay "in-force"'])
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9003: source live "by hand", replay "owner"'])
   })
 
   it('a task id the archive renumbered is not a difference, a task state still is', () => {

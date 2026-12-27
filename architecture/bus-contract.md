@@ -82,7 +82,7 @@
 
 **Решения owner:**
 
-`decision.recorded {text, scope, source:"owner"}` — только через команду владельца. `shard.issued {run, id}`, `shard.used`.
+`decision.recorded {decision_id, text, scope, source:"owner", supersedes?, release?, standing?}` — только через команду владельца; `release` — id открытого плана, `standing: true` — постоянное правило без срока. Свёртка кладёт строку в таблицу `decisions` и удаляет строки, которые новое решение заменяет. `decision.expired {decision_id, reason}` — пишет netwatch на следующем тике после конца решения, свёртка удаляет строку; `reason`: `until` — прошёл срок, `release` — план релиза закрыт, `cards` — все карты решения закончились, `archived` — строка, которую прежняя версия хранила в архиве, один раз при открытии шины. `shard.issued {run, id}`, `shard.used`.
 
 ## 5. Автомат карты
 

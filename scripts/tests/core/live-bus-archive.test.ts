@@ -15,7 +15,7 @@ import { BUS_VERSION_RECORD } from '../../core/bus-version.js'
 import { AMEND_SOURCE, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openWordedWait as openBusWait } from '../../core/db.js'
 import { events, lastEventId, watermarkRows } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, ROLE_STOPPED, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, DECISION_EXPIRED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED, REVIVE_SOURCE, ROLE_STOPPED, TASK_ENQUEUED } from '../../core/events.js'
 import { mutationIdOf } from '../../core/mutation-record.js'
 import { mutationRowsOf } from '../../core/mutation-rows.js'
 import { prClosed } from '../../core/observations.js'
@@ -25,11 +25,11 @@ import { replayDifferences } from '../../core/report.js'
 import { mutationRepositoryOf } from '../../core/repositories/mutation-repository.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { cardLives, cardLivesFold, droppedCards, launchableCard } from '../../nodes/launch/card-lives.js'
-import { DECISION_IN_FORCE } from '../../ports/bus-shapes.js'
+import { expireDecisions } from '../../policy/decisions/index.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mutationSurvivorsWatch, ownerOfPull } from '../../supervisor/composition-merge.js'
-import { busProjections, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, decisionsOfTheBus, LAUNCH_BUS, recordDecision, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
 import { sha } from '../bus/github-fake.js'
 
@@ -636,7 +636,10 @@ const RULES_MARK = `projection = 'rebuild_rules'`
 const BEFORE_THE_REBUILD = { cards: [`${OPEN}:queued`], decisions: [3, 4, 5, 6], waits: ['still open'], prs: [] }
 
 function reduced(db: DatabaseSync, scope: 'pending' | 'rebuild' = 'pending'): ReturnType<typeof reduce> {
-  return reduce(db, scope, busProjections())
+  const count = reduce(db, scope, busProjections())
+  expireDecisions(decisionsOfTheBus(db), new Date(NOW_MS))
+  reduce(db, 'pending', busProjections())
+  return count
 }
 
 function startWithAPr(db: DatabaseSync, card: number): void {
@@ -713,7 +716,7 @@ function damaged({ db }: Bench): void {
   const cameBack = events(db, { card: AMENDED_THEN_DROPPED, types: [CARD_ADMITTED] })[0]!.id
   for (const suffix of ['', '_snapshot']) {
     db.exec(`INSERT INTO cards${suffix} (card_id, state, event_id) VALUES (${AMENDED_THEN_DROPPED}, 'queued', ${cameBack})`)
-    db.exec(`UPDATE decisions${suffix} SET state = '${DECISION_IN_FORCE}'; UPDATE owner_waits${suffix} SET state = 'open', answer = NULL`)
+    db.exec(`INSERT INTO decisions${suffix} (decision_id, text, scope, source, event_id) VALUES (1, 'go on', '[${MERGED}]', 'owner', ${cameBack}); UPDATE owner_waits${suffix} SET state = 'open', answer = NULL`)
   }
   db.exec(`DELETE FROM projection_dirty; DELETE FROM projection_watermarks WHERE ${RULES_MARK}`)
 }
@@ -734,7 +737,7 @@ function valuesOf(db: DatabaseSync, sql: string): unknown[] {
 function setsOf({ db }: Bench): Record<'cards' | 'decisions' | 'waits' | 'prs', unknown[]> {
   return {
     cards: valuesOf(db, `SELECT card_id || ':' || state FROM cards ORDER BY card_id`),
-    decisions: valuesOf(db, `SELECT decision_id FROM decisions WHERE state = '${DECISION_IN_FORCE}' ORDER BY decision_id`),
+    decisions: valuesOf(db, 'SELECT decision_id FROM decisions ORDER BY decision_id'),
     waits: valuesOf(db, `SELECT text FROM owner_waits WHERE state = 'open' ORDER BY id`),
     prs: valuesOf(db, 'SELECT pr FROM prs ORDER BY pr'),
   }
@@ -773,6 +776,26 @@ describe('a rebuild of the projections brings nothing ended back', () => {
     expect(setsOf(live).decisions).toEqual([4, 6])
     reduced(live.db, 'rebuild')
     expect(setsOf(live).decisions).toEqual([4, 6])
+  })
+
+  it('a bus whose table still holds archived decisions loses them once when the supervisor opens it', () => {
+    const live = emptyBus()
+    for (const decisionId of [1, 2, 3])
+      decide(live.db, decisionId, [])
+    reduced(live.db)
+    live.db.exec(`ALTER TABLE decisions ADD COLUMN state TEXT NOT NULL DEFAULT 'in-force'; UPDATE decisions SET state = 'archived' WHERE decision_id < 3`)
+    live.db.close()
+    opened.splice(opened.indexOf(live.db), 1)
+
+    for (const _start of ['first', 'second']) {
+      const db = SUPERVISOR_BUS.openBus(live.busPath)
+      expect(valuesOf(db, 'SELECT decision_id FROM decisions')).toEqual([3])
+      reduced(db)
+      reduced(db, 'rebuild')
+      expect(valuesOf(db, 'SELECT decision_id FROM decisions')).toEqual([3])
+      expect(events(db, { types: [DECISION_EXPIRED] }).map(event => event.data)).toEqual([1, 2].map(decision_id => ({ decision_id, reason: 'archived' })))
+      db.close()
+    }
   })
 
   it('a closed wait of an archived card, or of the pull request of a dropped one, does not open again', () => {
@@ -878,13 +901,15 @@ describe('what the archive decides and what the table decides', () => {
       archive.exec(`INSERT INTO archived_cards VALUES (${DROPPED}, 'dropped', NULL, 1, '${new Date(NOW_MS).toISOString()}')`)
     } }] })
 
-    expect(setsOf(live)).toEqual({ cards: [`${OPEN}:queued`], decisions: [], waits: [], prs: [] })
+    expect(setsOf(live)).toEqual({ cards: [`${OPEN}:queued`], decisions: [1], waits: [], prs: [] })
+    reduced(live.db)
+    expect(setsOf(live).decisions).toEqual([])
   })
 
   it('a rebuild reads the archive index once for its folds and once to publish', () => {
     const live = busWithEndedCardsInTheArchive()
     const prepare = vi.spyOn(live.db, 'prepare')
-    reduced(live.db, 'rebuild')
+    reduce(live.db, 'rebuild', busProjections())
     expect(prepare.mock.calls.filter(([sql]) => sql.includes('AS revived'))).toHaveLength(2)
   })
 })

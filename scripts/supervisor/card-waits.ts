@@ -20,7 +20,6 @@ export function windowDecisionOfTheCard(ground: WaitGround): string | null {
 
 export interface CardWaitParts {
   waits: WaitRows
-  archiveSpentDecisions: () => void
   prRow: (pr: number) => { card_id: number | null } | undefined
   prsOfCard: (cardId: number) => readonly number[]
   foldCard: (event: StoredEvent) => void
@@ -232,7 +231,6 @@ export function closeWaitsOfEndedCardsOn(bus: EndedCardWaitsBus, ts: string): st
 function foldEndingTheWaitsOfAnEndedCard(parts: CardWaitParts, event: StoredEvent): void {
   parts.foldCard(event)
   parts.closeWaitsOfAnEndedCard(event.card_id, event.id)
-  parts.archiveSpentDecisions()
 }
 
 function checkTheChildrenADropNames(event: StoredEvent): void {
@@ -255,7 +253,6 @@ function foldDropNamingItsChildren(parts: CardWaitParts, event: StoredEvent): vo
   parts.foldCard(event)
   parts.closeWaitsOfAnEndedCard(event.card_id, event.id)
   closeWaitsOnThePrsOfADroppedCard(parts, event)
-  parts.archiveSpentDecisions()
 }
 
 const AMEND_COMMAND = `${ADMIT_COMMAND} `
@@ -283,7 +280,6 @@ export function closeTheWaitsOfAClosedPr(parts: CardWaitParts, event: StoredEven
   const merged = payloadOf(event).merged === true
   parts.waits.closeMergesOfPr(pr, { answer: `PR #${pr} ${merged ? 'merged' : 'closed'}`, event: event.id })
   parts.closeWaitsOfAnEndedCard(parts.prRow(pr)?.card_id ?? null, event.id)
-  parts.archiveSpentDecisions()
 }
 
 export const CARD_WAIT_FOLDS: Readonly<Record<string, FoldOver<CardWaitParts>>> = {

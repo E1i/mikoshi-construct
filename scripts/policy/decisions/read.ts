@@ -1,14 +1,12 @@
-import type { BusCardStates, JournalEntry } from '../../../src/card/closed.js'
 import type { EventType } from '../../core/events.js'
 import type { Decision } from './decisions.js'
 import type { InForceDecision } from './index.js'
-import { closedFromBus, mergedFromBus } from '../../../src/card/closed.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { calendarTerm, decisionsFileOf, decisionsFindings, decisionsRefusals, inForce, OWNER_SOURCE, parseDecisions, PREFIX, settleSupersedes, spentByCards, visibleToCard } from './decisions.js'
+import { calendarTerm, decisionsFileOf, decisionsFindings, decisionsRefusals, inForce, inForceInText, OWNER_SOURCE, parseDecisions, PREFIX, visibleToCard } from './decisions.js'
 
 export const USAGE = `usage: ${pnpmCommand('decisions', '[<owner-decisions.md>]')}`
 
@@ -85,8 +83,6 @@ export function withTermInWords(decision: Decision): Decision {
 export interface DecisionsReadDeps {
   decisions: string
   exists: (file: string) => boolean
-  history: readonly JournalEntry[]
-  bus: BusCardStates
   read: (file: string) => string
   out: (line: string) => void
   err: (line: string) => void
@@ -99,21 +95,12 @@ export function sessionCardOf(env: NodeJS.ProcessEnv): number | null {
   return /^[1-9]\d*$/.test(card) ? Number(card) : null
 }
 
-export function archiveOf(file: string): string {
-  return file.replace(/(?:\.md)?$/, '.archive.md')
-}
-
 export function defaultDecisionsFile(): string {
   return decisionsFileOf(defaultBusPath())
 }
 
-export function decisionsNumbered(file: string, read: (file: string) => string | null, number: number): Decision[] {
-  return [file, archiveOf(file)].flatMap(each => parseDecisions(read(each) ?? '').decisions).filter(decision => decision.number === number)
-}
-
-export function settledCards(history: readonly JournalEntry[], bus: BusCardStates): Set<number> {
-  const settled = [...closedFromBus(history, bus).keys(), ...mergedFromBus(history, bus)]
-  return new Set(settled.filter(task => /^[1-9]\d*$/.test(task)).map(Number))
+export function inForceNumbered(file: string, read: (file: string) => string | null, number: number, now: Date): Decision | undefined {
+  return inForceInText(read(file) ?? '', now).find(decision => decision.number === number)
 }
 
 export function runDecisionsRead(args: string[], deps: DecisionsReadDeps): number {
@@ -126,12 +113,8 @@ export function runDecisionsRead(args: string[], deps: DecisionsReadDeps): numbe
     deps.err(`${PREFIX}no decisions at ${file}`)
     return 1
   }
-  const read = deps.read(file)
-  const settled = settledCards(deps.history, deps.bus)
-  const archiveFile = archiveOf(file)
-  const archive = deps.exists(archiveFile) ? deps.read(archiveFile) : ''
-  const text = settleSupersedes(read, archive)
-  const refusals = decisionsRefusals(text, archive)
+  const text = deps.read(file)
+  const refusals = decisionsRefusals(text)
   if (refusals.length > 0) {
     for (const line of refusals)
       deps.err(line)
@@ -139,8 +122,7 @@ export function runDecisionsRead(args: string[], deps: DecisionsReadDeps): numbe
     return 1
   }
   const decisions = parseDecisions(text).decisions.map(withTermInWords)
-  const spent = new Set(spentByCards(decisions, card => settled.has(card)).map(decision => decision.number))
-  for (const decision of inForce(decisions).filter(each => !spent.has(each.number) && visibleToCard(each, deps.card ?? null)))
+  for (const decision of inForce(decisions).filter(each => visibleToCard(each, deps.card ?? null)))
     deps.out(decision.text)
   for (const line of decisionsFindings(text))
     deps.finding?.(line)
