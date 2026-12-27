@@ -14,7 +14,7 @@
     "scripts/contract/contours.ts",
     "src/client-record.ts",
     "src/commands/ci/state.ts",
-    "src/commands/intake/command-word.ts"
+    "src/card/command-word.ts"
   ],
   "exclude": [],
   "shared": [],
@@ -69,6 +69,6 @@
     "scripts/ci/required.ts",
     "src/client-record.ts",
     "src/commands/ci/state.ts",
-    "src/commands/intake/command-word.ts"
+    "src/card/command-word.ts"
   ]
 }

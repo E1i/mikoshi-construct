@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-export { unresolvedCommandWord } from '../intake/command-word.js'
+export { unresolvedCommandWord } from '../../card/command-word.js'
 
 const FILE_EDITING = [/\S+:fix(?=\s|$)/, /--fix(?=[\s=]|$)/, /--write(?=[\s=]|$)/]
 

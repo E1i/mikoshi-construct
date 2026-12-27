@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { unresolvedCommandWord } from '../../src/commands/intake/command-word.js'
+import { unresolvedCommandWord } from '../../src/card/command-word.js'
 
 export const TECHNOLOGY_WORDS = ['bwrap', 'exec', 'socat'] as const
 

@@ -577,6 +577,7 @@
         "purpose": "Parses the command line, wires the thirteen commands and their aliases, and is the only place that reads the terminal",
         "files": [
           "src/card/closed.ts",
+          "src/card/command-word.ts",
           "src/card/complexity.ts",
           "src/card/covering-tests.ts",
           "src/card/grammar.ts",
@@ -768,7 +769,6 @@
           "src/commands/intake/admit.ts",
           "src/commands/intake/bash-syntax.ts",
           "src/commands/intake/check.ts",
-          "src/commands/intake/command-word.ts",
           "src/commands/intake/confirm.ts",
           "src/commands/intake/draft.ts",
           "src/commands/intake/export.ts",

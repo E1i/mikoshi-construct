@@ -1186,6 +1186,7 @@
     "scripts/tests/contract/low-folders/daemon-commands.test.ts",
     "scripts/tests/contract/low-folders/policy.test.ts",
     "scripts/tests/contract/low-folders/watch-cursor.test.ts",
+    "scripts/tests/contract/low-folders/witness-command.test.ts",
     "scripts/tests/contract/may-use-is-used.test.ts",
     "scripts/tests/contract/module-contract-seal.test.ts",
     "scripts/tests/contract/module-contracts/command-modules.test.ts",
@@ -2649,9 +2650,9 @@
     "scripts/ports/tree-publish.ts",
     "scripts/ports/wide-vitest-guard.ts",
     "scripts/ports/worktree.ts",
+    "src/card/command-word.ts",
     "src/client-record.ts",
-    "src/commands/ci/state.ts",
-    "src/commands/intake/command-word.ts"
+    "src/commands/ci/state.ts"
   ],
   "pr": [
     "scripts/core/cards-nobody-holds.ts",
@@ -3526,12 +3527,12 @@
     "scripts/scratch/vitest-bus.ts",
     "scripts/scratch/vitest-setup.ts",
     "src/card/covering-tests.ts",
+    "src/card/test-runner.ts",
     "src/commands/mutate/apply.ts",
     "src/commands/mutate/journal.ts",
     "src/commands/mutate/judge.ts",
     "src/commands/mutate/lines.ts",
     "src/commands/mutate/record.ts",
-    "src/commands/test-runner.ts",
     "vitest.config.ts"
   ],
   "release": [
