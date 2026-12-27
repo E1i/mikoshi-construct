@@ -56,7 +56,6 @@ import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../s
 import { cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, mutationFiller, nodeLiveness, nodeSupply, rulesOf } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { LAUNCH_NODE } from '../node-rows.js'
-import { snapshotProcesses } from '../restart/chain-process.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
 import { LAUNCH_LOG_PREFIX } from './lane-assign.js'
 import { gitChangedPaths, killQuietly, psIdentity, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
@@ -84,7 +83,7 @@ export class LaunchNode extends Node<LaunchStep> {
 
   constructor({ db, ...parts }: LaunchNodeParts, repository: NodeRepository) {
     super(LAUNCH_NODE.kind, { repository, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs })
-    this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, waitOn: (lease, reason, until) => this.waitOn(lease, reason, until) }, { ...parts, launches: LAUNCH_BUS.launches(db) }, snapshotProcesses(new StoredProcessTable(machineProcesses(), undefined, Date.now), Date.now))
+    this.duty = new LaunchDuty(LAUNCH_BUS, { actor: this.actor, cards: () => this.supply.cards, waitOn: (lease, reason, until) => this.waitOn(lease, reason, until) }, { ...parts, launches: LAUNCH_BUS.launches(db) }, [new StoredProcessTable(machineProcesses(), undefined, Date.now), Date.now])
     this.declare(LAUNCH_NODE)
   }
 

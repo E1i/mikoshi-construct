@@ -12,7 +12,7 @@ import { MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js
 import { hostAlarmKey } from '../../ports/host-fault.js'
 import { thermalFree } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
-import { PROCESSES_NOT_GIVEN } from '../restart/chain-process.js'
+import { PROCESSES_NOT_GIVEN, snapshotProcesses } from '../restart/chain-process.js'
 import { cardLives } from './card-lives.js'
 import { EndedSession } from './ended-session.js'
 import { EndedWithQuestions } from './ended-with-questions.js'
@@ -45,7 +45,7 @@ export class LaunchDuty {
   private readonly continuation: SessionContinuation
   private readonly running: RunningSessions
 
-  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts, machineTable: NonNullable<LaunchDutyParts['processes']> = PROCESSES_NOT_GIVEN) {
+  constructor(rules: LaunchRules, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchDutyParts, machineTable?: Parameters<typeof snapshotProcesses>) {
     this.launches = launchParts.launches
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
@@ -57,7 +57,7 @@ export class LaunchDuty {
       ...parts,
       completed: rules.COMPLETED,
       cards: () => self.cards(),
-      processes: launchParts.processes ?? machineTable,
+      processes: launchParts.processes ?? (machineTable === undefined ? PROCESSES_NOT_GIVEN : snapshotProcesses(...machineTable)),
       pidAlive: launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true),
     })
     this.continuation = new SessionContinuation({
